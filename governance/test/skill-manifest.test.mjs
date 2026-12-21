@@ -441,7 +441,8 @@ function releaseFixtureDb() {
           classification: params[20], prev_event_hash: params[21], event_hash: params[22],
           checkpoint_id: params[23], corrects_event_id: params[24],
         });
-        return { rows: [], rowCount: 1 };
+        // 与真实 PostgreSQL `INSERT ... RETURNING event_id` 语义一致：插入成功返回新行。
+        return { rows: [{ event_id: params[0] }], rowCount: 1 };
       }
       throw new Error(`unhandled sql: ${sql}`);
     },

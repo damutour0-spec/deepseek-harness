@@ -1,0 +1,275 @@
+{
+  "kind": "item111-outbox-interrupt",
+  "admission": false,
+  "os": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64"
+  },
+  "node": "v24.19.0",
+  "pgMode": "embedded",
+  "pgImage": null,
+  "pgServerVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+  "scenarios": {
+    "sigkillPublish": {
+      "status": "PASS",
+      "kill": {
+        "pid": 42872,
+        "exitCodeBefore": null,
+        "method": "child.kill('SIGKILL')",
+        "exitCode": null,
+        "signalCode": "SIGKILL",
+        "timedOut": false,
+        "backendPid": 46960,
+        "backendXid": "1690",
+        "cleared": {
+          "gone": true,
+          "releasedGate": true
+        }
+      },
+      "during": {
+        "lifecycleState": "EVALUATED",
+        "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+        "versionXmin": "1688",
+        "publishedEvents": 0,
+        "publishAudits": 0,
+        "publishedOutbox": 0,
+        "publishKey": null
+      },
+      "afterKill": {
+        "lifecycleState": "EVALUATED",
+        "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+        "versionXmin": "1688",
+        "publishedEvents": 0,
+        "publishAudits": 0,
+        "publishedOutbox": 0,
+        "publishKey": null
+      },
+      "committed": {
+        "lifecycleState": "PUBLISHED",
+        "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+        "versionXmin": "1693",
+        "publishedEvents": 1,
+        "publishAudits": 1,
+        "publishedOutbox": 1,
+        "publishKey": "asset-lifecycle:publish:asset.item111.kill@1.0.0:sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16"
+      },
+      "replayed": {
+        "lifecycleState": "PUBLISHED",
+        "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+        "versionXmin": "1693",
+        "publishedEvents": 1,
+        "publishAudits": 1,
+        "publishedOutbox": 1,
+        "publishKey": "asset-lifecycle:publish:asset.item111.kill@1.0.0:sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16"
+      },
+      "xmin": {
+        "event_xmin": "1693",
+        "audit_xmin": "1693",
+        "outbox_xmin": "1693",
+        "version_xmin": "1693"
+      },
+      "singleExternalInvocation": "not this scenario"
+    },
+    "deliveryInterrupt": {
+      "status": "PASS",
+      "crash": {
+        "kill": {
+          "pid": 6404,
+          "exitCodeBefore": null,
+          "method": "child.kill('SIGKILL')",
+          "exitCode": null,
+          "signalCode": "SIGKILL",
+          "timedOut": false,
+          "backendPid": 48528,
+          "backendXid": "1696",
+          "cleared": {
+            "gone": true,
+            "releasedGate": false
+          }
+        },
+        "afterKill": {
+          "effects": 0,
+          "receipts": 0,
+          "facts": {
+            "lifecycleState": "PUBLISHED",
+            "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+            "versionXmin": "1693",
+            "publishedEvents": 1,
+            "publishAudits": 1,
+            "publishedOutbox": 1,
+            "publishKey": "asset-lifecycle:publish:asset.item111.kill@1.0.0:sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16"
+          },
+          "outbox": {
+            "status": "pending",
+            "retry_count": 0
+          }
+        },
+        "afterRetry": {
+          "effects": 1,
+          "receipts": 1,
+          "facts": {
+            "lifecycleState": "PUBLISHED",
+            "contentDigest": "sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16",
+            "versionXmin": "1693",
+            "publishedEvents": 1,
+            "publishAudits": 1,
+            "publishedOutbox": 1,
+            "publishKey": "asset-lifecycle:publish:asset.item111.kill@1.0.0:sha256:4693f3a998322bdb2a91423011c83931609cee8eb9cf9de3d36c4feef4afbe16"
+          }
+        },
+        "sameTransactionEffect": "one after retry"
+      },
+      "timeout": {
+        "status": "PASS",
+        "receiptsAfterThrow": 0,
+        "effectsAfterRetry": 1
+      },
+      "notifyWindow": {
+        "status": "PASS",
+        "kill": {
+          "pid": 36308,
+          "exitCodeBefore": null,
+          "method": "child.kill('SIGKILL')",
+          "exitCode": null,
+          "signalCode": "SIGKILL",
+          "timedOut": false
+        },
+        "rawNotifySingleCall": "NOT CLAIMED",
+        "attemptsAfterKill": 1,
+        "attemptsFinal": 2,
+        "dedupedEffects": 1,
+        "receipts": 1,
+        "falseDelivered": false
+      }
+    },
+    "concurrentSameKey": {
+      "status": "RECORDED",
+      "sameLifecycleKey": {
+        "overlap": [
+          {
+            "pid": 23688,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": "1717"
+          },
+          {
+            "pid": 39268,
+            "state": "active",
+            "wait": "transactionid",
+            "xid": null
+          }
+        ],
+        "firstAttempt": "PASS",
+        "firstAttemptHttp": [
+          {
+            "status": 200,
+            "code": null,
+            "message": null
+          },
+          {
+            "status": 200,
+            "code": null,
+            "message": null
+          }
+        ],
+        "firstAttemptDefect": null,
+        "afterRetry": "PASS",
+        "shot": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:18635b5eee1b62ed1ae8675b90b2baf3d9457e21d43fb043dd550ffd87ba1d6c",
+          "versionXmin": "1717",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1,
+          "publishKey": "asset-lifecycle:publish:asset.item111.conc.same@1.0.0:sha256:18635b5eee1b62ed1ae8675b90b2baf3d9457e21d43fb043dd550ffd87ba1d6c"
+        },
+        "xmin": {
+          "event_xmin": "1717",
+          "audit_xmin": "1717",
+          "outbox_xmin": "1717",
+          "version_xmin": "1717"
+        }
+      },
+      "differentLifecycleKeys": {
+        "overlap": [
+          {
+            "pid": 23688,
+            "state": "active",
+            "xid": "1727"
+          },
+          {
+            "pid": 39268,
+            "state": "active",
+            "xid": "1726"
+          }
+        ],
+        "firstAttempt": "PASS",
+        "firstAttemptHttp": [
+          {
+            "status": 200,
+            "code": null,
+            "message": null
+          },
+          {
+            "status": 200,
+            "code": null,
+            "message": null
+          }
+        ],
+        "afterRetry": "PASS",
+        "shotA": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:a701d0260f8282d4b93e0cca2180091c36959f53e767ac08264dcbf98a8b4402",
+          "versionXmin": "1726",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1,
+          "publishKey": "asset-lifecycle:publish:asset.item111.conc.a@1.0.0:sha256:a701d0260f8282d4b93e0cca2180091c36959f53e767ac08264dcbf98a8b4402"
+        },
+        "shotB": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:5efb6734f54ba9624b0b8cd1e638e9cb7f71e613e608d9a87e119bf163ca1b4f",
+          "versionXmin": "1727",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1,
+          "publishKey": "asset-lifecycle:publish:asset.item111.conc.b@1.0.0:sha256:5efb6734f54ba9624b0b8cd1e638e9cb7f71e613e608d9a87e119bf163ca1b4f"
+        }
+      },
+      "samePointerKey": {
+        "status": "PASS",
+        "overlap": [
+          {
+            "pid": 48640,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          },
+          {
+            "pid": 28648,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          }
+        ],
+        "id": "arp.8f95a68284a2479fc4aad67377c8a1e9",
+        "rows": 1
+      },
+      "differentPointerKeys": {
+        "status": "PASS",
+        "ids": [
+          "arp.aeafe57a31363004ddfd88efba01788e",
+          "arp.a02eab397745d502381511c74f3a471e"
+        ]
+      }
+    }
+  },
+  "dockerUnavailable": "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.",
+  "pg16": {
+    "status": "NOT RUN",
+    "reason": "Docker postgres:16.16 was not started: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+  },
+  "database": "mfg_item111",
+  "container": null
+}
