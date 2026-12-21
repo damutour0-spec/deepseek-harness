@@ -1,0 +1,141 @@
+{
+  "kind": "item165-concurrent-publish-audit",
+  "admission": false,
+  "os": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64"
+  },
+  "node": "v24.19.0",
+  "pgMode": "embedded",
+  "pgServerVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+  "scenarios": {
+    "concurrentDifferentKeys": {
+      "status": "FAIL",
+      "error": "AssertionError [ERR_ASSERTION]: [{\"status\":200,\"code\":null,\"message\":null},{\"status\":500,\"code\":\"25P02\",\"message\":\"current transaction is aborted, commands ignored until end of transaction block\"},{\"status\":500,\"code\":\"25P02\",\"message\":\"current transaction is aborted, commands ignored until end of transaction block\"}]\n+ actual - expected\n\n  [\n    200,\n+   500,\n+   500\n-   200,\n-   200\n  ]\n\n    at <anonymous> (F:\\orca-workspaces\\deepseek harness\\deepseek harness\\tilefish\\governance\\test\\item165-concurrent-publish-audit.test.mjs:425:12)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async record (F:\\orca-workspaces\\deepseek harness\\deepseek harness\\tilefish\\governance\\test\\item165-concurrent-publish-audit.test.mjs:381:34)\n    at async TestContext.<anonymous> (F:\\orca-workspaces\\deepseek harness\\deepseek harness\\tilefish\\governance\\test\\item165-concurrent-publish-audit.test.mjs:397:3)\n    at async Test.run (node:internal/test_runner/test:1389:7)\n    at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)"
+    },
+    "concurrentSameKey": {
+      "status": "PASS",
+      "overlap": [
+        {
+          "pid": 49044,
+          "state": "active",
+          "wait": "PgSleep",
+          "xid": "1704"
+        },
+        {
+          "pid": 46656,
+          "state": "active",
+          "wait": "transactionid",
+          "xid": null
+        }
+      ],
+      "firstAttemptHttp": [
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        },
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        }
+      ],
+      "replayHttp": {
+        "status": 200,
+        "code": null,
+        "message": null
+      },
+      "shot": {
+        "lifecycleState": "PUBLISHED",
+        "contentDigest": "sha256:25fcd7062423bd662fc78a42cd7bac19ecaf4df4adc1c884388bccaf96461e57",
+        "versionXmin": "1704",
+        "publishedEvents": 1,
+        "publishAudits": 1,
+        "publishedOutbox": 1
+      },
+      "xmin": {
+        "event_xmin": "1704",
+        "audit_xmin": "1704",
+        "outbox_xmin": "1704",
+        "version_xmin": "1704"
+      }
+    },
+    "auditFailureRollsBackPublish": {
+      "status": "PASS",
+      "http": {
+        "status": 500,
+        "code": "P0001",
+        "message": "item165 injected audit failure"
+      },
+      "shot": {
+        "lifecycleState": "EVALUATED",
+        "contentDigest": "sha256:d11321007bfb6fcc396439c50f21cc17b7d5e5315385b54adf948505087732ad",
+        "versionXmin": "1696",
+        "publishedEvents": 0,
+        "publishAudits": 0,
+        "publishedOutbox": 0
+      }
+    },
+    "artifactReleasePointers": {
+      "status": "PASS",
+      "sameKey": {
+        "overlap": [
+          {
+            "pid": 49044,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          },
+          {
+            "pid": 46656,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          }
+        ],
+        "rows": [
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "idempotency_key": "item165.same.1",
+            "release_state": "release.CONSUMABLE"
+          }
+        ],
+        "results": [
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "replayed": false
+          },
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "replayed": true
+          }
+        ]
+      },
+      "differentKeys": [
+        {
+          "id": "arp.52ca53fa1497293964a538bb75f0aa86",
+          "idempotency_key": "item165.other.a",
+          "release_state": "release.CONSUMABLE"
+        },
+        {
+          "id": "arp.e2048765c572117cc8350cf34d6f1c39",
+          "idempotency_key": "item165.other.b",
+          "release_state": "release.CONSUMABLE"
+        }
+      ]
+    },
+    "autocommitAuditAppend": {
+      "status": "PASS",
+      "chain": {
+        "chainId": "tenant-a:item165-autocommit:a",
+        "rows": 2,
+        "firstSequence": 1,
+        "lastSequence": 2,
+        "headEventHash": "sha256:e5964ad087ed9bc49585f30d20ecac34afd390d63c278da3e8458c9551594b37"
+      }
+    }
+  },
+  "database": "mfg_item165"
+}
