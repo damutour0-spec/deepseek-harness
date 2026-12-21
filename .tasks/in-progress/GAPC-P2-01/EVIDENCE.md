@@ -14,7 +14,7 @@
 
 `GET http://127.0.0.1:7175/auth/wecom/login` 返回 HTTP 503，正文 `{"error":"wecom_not_configured"}`（`http-prelude.json` 的 `wecomLogin`）。这是当前代码里唯一的人类登录入口，本 LAB 没有企业微信配置，不能走浏览器 OAuth。
 
-替代：同一 `issueToken`（回调成功后签发的 HMAC）写入 Cookie `mfg_token`。网关校验该令牌，角色来自 `role_assignment`（`tenant_id=tenant-lab`）。不是 `AUTH_DISABLED`，也不是 `x-principal` / `x-actions`。
+替代：本地脚本调用与企业微信回调相同的 `issueToken`，把 HMAC 写入 Cookie `mfg_token`。这是绕过企业微信 OAuth 的实验室合成令牌。网关只读 `mfg_token`（`global-runtime-auth.ts`、`auth.ts`），不读 `mkt_token`。不是 `AUTH_DISABLED`，也不是 `x-principal` / `x-actions`。无动作的 `u.lab.member` 仍得到 403。
 
 账号：`u.lab.admin`（admin）、`u.lab.approver1` 与 `u.lab.approver2`（`mkt-listing-reviewer`、`mkt-grant-approver`）、`u.lab.member`（租户成员，无动作）。
 
@@ -57,6 +57,32 @@ Console 改动：`MarketLifecyclePages` 与 `UsageGrantPages` 用 `useApiResourc
 申请列表对无 read 动作的成员返回本人申请（空列表 HTTP 200），403 发生在创建。Grant 列表本身要求 `mkt.grant.read`。申请创建返回的动作名是 `mkt.grant.request`（写路径与 Grant 门同一动作），界面原样显示，没有改服务端。
 
 UsageGrant 页面不投两票。四眼在 SEC 审批 API 上由 `u.lab.approver1` 与 `u.lab.approver2` 完成，然后界面消费审批事实并激活。Listing 发布同样是两位审批人 HTTP decide 后 `POST .../publish`（`http-prelude.json`）。
+
+## 复核补证（同一次完整 UI 运行）
+
+这次没有设置 `ONLY_403` 或 `ONLY_CAP`。`ui-drive.mjs` 在一次浏览器会话里走完申请提交、Grant 激活、409 和 403，并在响应结束时保存原始正文。`ui-evidence.json` 的 `network` 有 28 条，全部带正文，没有 `bodyError`。环境仍是 `DEPLOYMENT_ENV=lab`，非生产。本文件不称 M3 或准入通过。
+
+正向对象（本次）：
+
+- 申请 `appl.mxwqbpi2da5873c54274`，`POST /api/v1/market/applications` 201，正文 status `DRAFT`；`POST .../submit` 202，正文含 `applicationId` 与 `SUBMITTED`，Grant `agr.mxwqbpzqbb3d1ce485dc`。截图 `02-application-submitted.png`。
+- Grant `agr.mxwqbrs357f9cb269120`，`POST /api/v1/market/agent-grants` 201 `DRAFT`；`POST .../submit` 202 `PENDING_APPROVAL`；两位审批人 `POST /decide` 均为 200；`POST .../activate` 200，正文 status `ACTIVE`。截图 `06-grant-activated.png`。
+
+409 原文（`keyResponses`）：
+
+- `APPLICATION_CAPABILITY_INVALID`，`POST /api/v1/market/applications` 409。截图 `03-application-409.png`，DOM `data-server-code` 同码。
+- `APPLICATION_ALREADY_GRANTED`，同一路径 409。截图 `03b-application-already-granted.png`。
+- `GRANT_CAPABILITY_NOT_IN_REVISION`，`POST /api/v1/market/agent-grants` 409。截图 `07-grant-409.png`。
+
+403 原文：
+
+- `POST /api/v1/market/applications` 403，正文 `{"error":{"code":"AUTHZ_DENIED","message":"missing action mkt.grant.request",...}}`。截图 `08-application-403.png`。
+- `GET /api/v1/market/agent-grants?limit=100` 403，正文 code `AUTHZ_DENIED`，message `missing action mkt.grant.read`。截图 `09-grant-403.png`。
+
+只读 SQL 在 `db-rows.txt`。复核点名的 `appl.mxwp7xkn93c0e4d2609b` 为 `SUBMITTED`，Grant `agr.mxwp7xv33dd2eb6bb6d0` 为 `PENDING_APPROVAL`，岗位 `pos.lab.e`，revision `lrev_002`。`agr.mxwp7z6pf23b0886abd3` 为 `ACTIVE`，岗位 `pos.lab.c`，同一 listing 与 revision。`lrr_986a3ecd27f54bd7` / `lrev_002` 的 `authority_reconciled` 为 true；`lrev_001` 为 false。审批 `apr.mxwp7zh5.398bfea4d424474d` 为 `APPROVED`，`approvals_received=2`，决策行是 `u.lab.approver1` 与 `u.lab.approver2` 的 `APPROVE`。本次新 Grant `agr.mxwqbrs357f9cb269120` 同样是 `ACTIVE`，审批 `apr.mxwqbsa1.75789e43912543cf` 为 `APPROVED` 且两票。这两条审批行的 `activation_state` 仍是 `ACTIVATION_PENDING`，`consumed` 为 false。Grant 行与界面的 `ACTIVE` 一致。未改服务端。
+
+A 侧 release 仍是 SQL fixture。RolePackage 钉扎、Listing `authority_reconciled`、Grant 回读、申请与激活都经 HTTP，由 P0-02/P0-03/P0-04 的读模型决定。
+
+补证后重跑：`tsc --noEmit`、`tsc -p tsconfig.test.json`、`vitest run`（25 files，290 tests）、`npm run build` 均通过。产品页面逻辑未改。
 
 ## 未跑 / 不作为验收
 

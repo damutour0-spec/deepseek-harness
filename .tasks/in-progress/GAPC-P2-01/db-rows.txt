@@ -1,0 +1,40 @@
+      application_id       |  status   |        purpose        |      listing_id      |         grant_id         |          approval_id          
+---------------------------+-----------+-----------------------+----------------------+--------------------------+-------------------------------
+ appl.mxwp7xkn93c0e4d2609b | SUBMITTED | LAB 能力申请 mxwp7ssj | lst_0b69c047bc64497e | agr.mxwp7xv33dd2eb6bb6d0 | apr.mxwp7xvm.eb673defbea14e09
+ appl.mxwqbpi2da5873c54274 | SUBMITTED | LAB 能力申请 mxwqbk71 | lst_0b69c047bc64497e | agr.mxwqbpzqbb3d1ce485dc | apr.mxwqbq04.0a3339326f714d15
+(2 rows)
+
+         grant_id         |      status      |         purpose         |      listing_id      | revision_no |     release_id      |   release_digest    |          approval_id          |      application_id       |   positions   
+--------------------------+------------------+-------------------------+----------------------+-------------+---------------------+---------------------+-------------------------------+---------------------------+---------------
+ agr.mxwp7xv33dd2eb6bb6d0 | PENDING_APPROVAL | LAB 能力申请 mxwp7ssj   | lst_0b69c047bc64497e | lrev_002    | skill.gapc.p2@1.0.0 | sha256:d379901bc383 | apr.mxwp7xvm.eb673defbea14e09 | appl.mxwp7xkn93c0e4d2609b | ["pos.lab.e"]
+ agr.mxwp7z6pf23b0886abd3 | ACTIVE           | LAB Grant 草稿 mxwp7ssj | lst_0b69c047bc64497e | lrev_002    | skill.gapc.p2@1.0.0 | sha256:d379901bc383 | apr.mxwp7zh5.398bfea4d424474d |                           | ["pos.lab.c"]
+ agr.mxwqbrs357f9cb269120 | ACTIVE           | LAB Grant 草稿 mxwqbk71 | lst_0b69c047bc64497e | lrev_002    | skill.gapc.p2@1.0.0 | sha256:d379901bc383 | apr.mxwqbsa1.75789e43912543cf |                           | ["pos.lab.g"]
+(3 rows)
+
+          id          |      listing_id      | revision_no |   status   | authority_reconciled |     release_id      |       digest        
+----------------------+----------------------+-------------+------------+----------------------+---------------------+---------------------
+ lrr_b69e4324ac54463b | lst_0b69c047bc64497e | lrev_001    | SUPERSEDED | f                    | skill.gapc.p2@1.0.0 | 
+ lrr_986a3ecd27f54bd7 | lst_0b69c047bc64497e | lrev_002    | SUBMITTED  | t                    | skill.gapc.p2@1.0.0 | sha256:d379901bc383
+(2 rows)
+
+          id          |  status   | current_revision_no 
+----------------------+-----------+---------------------
+ lst_0b69c047bc64497e | PUBLISHED | lrev_002
+(1 row)
+
+              id               |   approval_type    | subject_type |       subject_ref        |  status  |  activation_state  | required_approver_count | approvals_received |    payload_hash     | consumed 
+-------------------------------+--------------------+--------------+--------------------------+----------+--------------------+-------------------------+--------------------+---------------------+----------
+ apr.mxwp7xvm.eb673defbea14e09 | market-agent-grant | USAGE_GRANT  | agr.mxwp7xv33dd2eb6bb6d0 | PENDING  | N/A                |                       2 |                  0 | sha256:375799b814c4 | f
+ apr.mxwp7zh5.398bfea4d424474d | market-agent-grant | USAGE_GRANT  | agr.mxwp7z6pf23b0886abd3 | APPROVED | ACTIVATION_PENDING |                       2 |                  2 | sha256:9915ec6ed8f8 | f
+ apr.mxwqbq04.0a3339326f714d15 | market-agent-grant | USAGE_GRANT  | agr.mxwqbpzqbb3d1ce485dc | PENDING  | N/A                |                       2 |                  0 | sha256:b9fbdd3d4295 | f
+ apr.mxwqbsa1.75789e43912543cf | market-agent-grant | USAGE_GRANT  | agr.mxwqbrs357f9cb269120 | APPROVED | ACTIVATION_PENDING |                       2 |                  2 | sha256:572196671792 | f
+(4 rows)
+
+          approval_id          |   approver_id   | decision | decision_round |         decided_at         
+-------------------------------+-----------------+----------+----------------+----------------------------
+ apr.mxwp7zh5.398bfea4d424474d | u.lab.approver1 | APPROVE  |              1 | 2026-12-21 03:11:48.261+00
+ apr.mxwp7zh5.398bfea4d424474d | u.lab.approver2 | APPROVE  |              1 | 2026-12-21 03:11:48.328+00
+ apr.mxwqbsa1.75789e43912543cf | u.lab.approver1 | APPROVE  |              1 | 2026-12-21 03:42:45.4+00
+ apr.mxwqbsa1.75789e43912543cf | u.lab.approver2 | APPROVE  |              1 | 2026-12-21 03:42:45.462+00
+(4 rows)
+

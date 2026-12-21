@@ -12,9 +12,9 @@ const API = 'http://127.0.0.1:7175'
 const LISTING = 'lst_0b69c047bc64497e'
 const REVISION = 'lrev_002'
 const POSITION = 'pos.lab.analyst'
-const POSITION_B = 'pos.lab.e'
-const POSITION_C = 'pos.lab.c'
-const POSITION_D = 'pos.lab.d'
+const POSITION_B = 'pos.lab.f'
+const POSITION_C = 'pos.lab.g'
+const POSITION_D = 'pos.lab.h'
 const SKILL = 'skill.gapc.p2@1.0.0'
 const STAMP = Date.now().toString(36)
 const APP_PURPOSE = `LAB 能力申请 ${STAMP}`
@@ -55,6 +55,11 @@ async function connect() {
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   let sequence = 0
   const pending = new Map()
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++sequence
+    pending.set(id, { resolve, reject })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
   ws.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (message.id && pending.has(message.id)) {
@@ -64,18 +69,24 @@ async function connect() {
       else resolve(message.result)
       return
     }
-    if (message.method === 'Network.responseReceived') {
-      const response = message.params.response
-      if (String(response.url).includes('/api/v1/market') || String(response.url).includes('/auth/wecom')) {
-        captured.push({ requestId: message.params.requestId, url: response.url, status: response.status })
+    if (message.method === 'Network.requestWillBeSent') {
+      const url = String(message.params.request?.url ?? '')
+      if (url.includes('/api/v1/market') || url.includes('/auth/wecom')) {
+        captured.push({ requestId: message.params.requestId, url, method: message.params.request.method, status: null })
       }
     }
+    if (message.method === 'Network.responseReceived') {
+      const item = captured.find((entry) => entry.requestId === message.params.requestId)
+      if (item) item.status = message.params.response.status
+    }
+    if (message.method === 'Network.loadingFinished') {
+      const item = captured.find((entry) => entry.requestId === message.params.requestId && !entry.bodyPromise)
+      if (!item) return
+      item.bodyPromise = send('Network.getResponseBody', { requestId: item.requestId })
+        .then((result) => { item.body = String(result.body ?? '').slice(0, 4000) })
+        .catch((error) => { item.bodyError = String(error.message || error) })
+    }
   }
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence
-    pending.set(id, { resolve, reject })
-    ws.send(JSON.stringify({ id, method, params }))
-  })
   return send
 }
 
@@ -274,16 +285,15 @@ async function main() {
   await waitText('AUTHZ_DENIED')
   await remember('09-grant-403')
 
-  const bodies = []
-  for (const item of captured) {
-    try {
-      const result = await send('Network.getResponseBody', { requestId: item.requestId })
-      bodies.push({ ...item, body: result.body?.slice(0, 500) })
-    } catch (error) {
-      bodies.push({ ...item, bodyError: String(error.message || error) })
-    }
+  await Promise.all(captured.map((item) => item.bodyPromise ?? Promise.resolve()))
+  evidence.network = captured.map(({ bodyPromise, ...item }) => item)
+  evidence.keyResponses = {
+    application409: captured.filter((item) => item.url.endsWith('/api/v1/market/applications') && item.status === 409).map(({ url, status, body, bodyError }) => ({ url, status, body, bodyError })),
+    applicationWrite: captured.filter((item) => item.method === 'POST' && item.url.includes('/api/v1/market/applications') && item.status !== 409).map(({ url, status, body, bodyError }) => ({ url, status, body, bodyError })),
+    grant409: captured.filter((item) => item.method === 'POST' && item.url.endsWith('/api/v1/market/agent-grants') && item.status === 409).map(({ url, status, body, bodyError }) => ({ url, status, body, bodyError })),
+    grantWrite: captured.filter((item) => item.method === 'POST' && item.url.includes('/api/v1/market/agent-grants') && item.status !== 409).map(({ url, status, body, bodyError }) => ({ url, status, body, bodyError })),
+    denied: captured.filter((item) => item.status === 403).map(({ method, url, status, body, bodyError }) => ({ method, url, status, body, bodyError })),
   }
-  evidence.network = bodies
   await writeFile(path.join(HERE, 'ui-evidence.json'), JSON.stringify(evidence, null, 2))
   console.log(JSON.stringify({
     applicationId: evidence.applicationId,
