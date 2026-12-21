@@ -1,0 +1,402 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-acx-run-td-02-50508-3a45d977 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ...
+ windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-acx^-run^-td^-02^-50508^-3a45d977^" -l logfile start
+
+
+2026-12-21 13:12:13.188 CST [35368] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:12:13.196 CST [35368] LOG:  listening on IPv6 address "::1", port 52576
+
+2026-12-21 13:12:13.196 CST [35368] LOG:  listening on IPv4 address "127.0.0.1", port 52576
+
+2026-12-21 13:12:13.639 CST [48360] LOG:  database system was shut down at 2026-12-21 13:12:00 CST
+
+2026-12-21 13:12:13.671 CST [35368] LOG:  database system is ready to accept connections
+
+✔ 迁移 v80：Task Definition 表/状态枚举/TaskRun 固定列，不回填，不改 v72–v79；顺序 v78→v79→v80 (20152.5017ms)
+✔ 负向：未装配/缺 Task Definition → create 失败关闭 TASK_DEFINITION_NOT_ASSEMBLED，0 新行 (12.2192ms)
+✔ 正向：装配成功冻结 Release/Digest、资源绑定、授权与策略快照（P0-01/P0-02 回读） (34.8797ms)
+ℹ ACX-RUN-TD-02-EVIDENCE {"taskDefinitionId":"td.acx.td02","taskDefinitionVersionId":"td.acx.td02@v1","status":"ASSEMBLED","assemblyDigest":"sha256:cd59e8f5d6885888569eac30c16fae16572aca4727f0651843dbee1d04824b6a","rolePackageReleaseId":"rel.acx.td02","rolePackageReleaseDigest":"sha256:b05fba826026cdaa2053132cf1cd8d79be41a708e811ccddef57215bfff326d5","rolePackageDigest":"sha256:40d2fb90df1ee0f5d7ec7efa2acfc98ee64395ad1a79aba662bf57b2f5b2cf78","artifactId":"ba.acx.td02","artifactDigest":"sha256:b05fba826026cdaa2053132cf1cd8d79be41a708e811ccddef57215bfff326d5","policySnapshotDigest":"sha256:acc96775b0a312a5eacda66c1b1614610ae65c7b9db20ed1290ea26589026562","authorizationSnapshotDigest":"sha256:2ff71c486e1f51da52b40910cfae12ae080048e662b3c3161b92812d7769c0d0","skillReleaseId":"skill.acx.td02@1.0.0","skillDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ontologyReleaseId":"assetv_acx_td02_ontology_1","ontologyDigest":"sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5"}
+✔ 正向：装配后 TaskRun 创建成功，PENDING 并固定 Assignment/Release/Artifact/Digest/Lease (21.9351ms)
+ℹ ACX-RUN-TD-02-TASKRUN {"taskRunId":"run.acx.td02.ok","statusAfterCreate":"PENDING","statusAfterStart":"RUNNING","task_definition_version_id":"td.acx.td02@v1","assignment_id":"asg.acx.td02","package_release_id":"rel.acx.td02","role_package_id":"role.acx.td02@1.0.0","artifact_id":"ba.acx.td02","assembly_digest":"sha256:cd59e8f5d6885888569eac30c16fae16572aca4727f0651843dbee1d04824b6a","lease_binding":{"lease_id":"lease.acx.td02","session_id":"ses.acx.td02","lease_generation":3,"status":"ACTIVE"}}
+✔ 负向：装配失败（缺 Release / 缺 Digest / 非可部署 / 未就绪）不产生可调度对象 (42.1067ms)
+✔ 负向：RolePackage 未按 P0-02 钉住 / 权威 Digest 失配 → 装配失败，不产生可调度对象 (29.0415ms)
+✔ 负向：装配后与 Assignment 不一致 / 摘要被篡改 → 创建失败关闭；派发也失败关闭 (30.5832ms)
+ℹ ACX-RUN-TD-02-NEGATIVE {"assignmentMismatch":"TASK_DEFINITION_ASSIGNMENT_MISMATCH","tampered":"TASK_DEFINITION_NOT_ASSEMBLED","legacyBoundDispatch":"TASK_DEFINITION_NOT_ASSEMBLED","legacyUnboundDispatch":"TASK_LEASE_BINDING_REQUIRED","runningTaskRunsFromFailedCases":0}
+✔ 既有 Lease 门禁仍生效：无 Lease/过期 Lease 均拒绝，不产生无 Task Definition 的调度 (9.5991ms)
+✔ 边界：不改 A 资产表、不写 release.CONSUMABLE、不重造 B 的 Policy/Decision (1.416ms)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-gapc-p0-02-38948-ec5e971b ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-gapc^-p0^-02^-38948^-ec5e971b^" -l logfile start
+
+
+2026-12-21 13:12:35.128 CST [31520] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:12:35.135 CST [31520] LOG:  listening on IPv6 address "::1", port 52627
+
+2026-12-21 13:12:35.135 CST [31520] LOG:  listening on IPv4 address "127.0.0.1", port 52627
+
+2026-12-21 13:12:35.543 CST [50144] LOG:  database system was shut down at 2026-12-21 13:12:21 CST
+
+2026-12-21 13:12:35.581 CST [31520] LOG:  database system is ready to accept connections
+
+✔ 迁移只加可空列，不回填，不重算 content_digest (19931.974ms)
+✔ 无本体的旧组包路径仍可插入，manifest 为空，digest 公式不变 (49.3139ms)
+GAPC-P0-02-EVIDENCE {"packageId":"role.gapc.p002@1.0.0","packageDigest":"sha256:14b6a4d006691fa7b3738852f5c6d22070629f2842cb712fc5b056ffd22b3458","manifestSchema":"eaagp.role-package-authority/v1","skillReleaseId":"skill.gapc.p002@1.0.0","skillDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","authoritySkillDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ontologyReleaseId":"assetv_gapc_p002_ontology_1","ontologyDigest":"sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5","authorityOntologyDigest":"sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5","artifactId":"ba.gapc.p002"}
+✔ 新包的每一项含 Ontology 都对上 A Release ID 与读模型 Digest (38.6819ms)
+✔ @latest、digest 不符、缺本体闭包、废弃版本都不插入新包 (17.0715ms)
+✔ 请求里的 digest 即使与库一致，manifest 仍只保存读模型返回值 (8.6645ms)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-gapc-p0-03-50680-8ec56160 ...
+ok
+
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+
+ok
+running bootstrap script ...
+ok
+
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-gapc^-p0^-03^-50680^-8ec56160^" -l logfile start
+
+
+2026-12-21 13:12:53.373 CST [6560] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:12:53.380 CST [6560] LOG:  listening on IPv6 address "::1", port 63028
+
+2026-12-21 13:12:53.381 CST [6560] LOG:  listening on IPv4 address "127.0.0.1", port 63028
+
+2026-12-21 13:12:53.859 CST [47408] LOG:  database system was shut down at 2026-12-21 13:12:44 CST
+
+2026-12-21 13:12:53.891 CST [6560] LOG:  database system is ready to accept connections
+
+✔ v79 默认 false，旧行保持 false，跳过 v72–v78 仍可重放 (17416.3709ms)
+✔ 提交后的 revision 采用服务器回读，自报标志被忽略 (64.7346ms)
+✔ 自报 frozen=true 但服务器未冻结：无新提交，拒绝体不采纳自报 digest，审计追加 (6.6315ms)
+✔ 同一 listing 连续两次自报 digest 对不上：两次都拒绝，审计追加第二行且第一行不改 (14.6474ms)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-gapc-p0-04-40060-5ab018c5 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-gapc^-p0^-04^-40060^-5ab018c5^" -l logfile start
+
+
+2026-12-21 13:13:15.406 CST [23040] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:13:15.412 CST [23040] LOG:  listening on IPv6 address "::1", port 52776
+
+2026-12-21 13:13:15.412 CST [23040] LOG:  listening on IPv4 address "127.0.0.1", port 52776
+
+2026-12-21 13:13:15.764 CST [46024] LOG:  database system was shut down at 2026-12-21 13:13:03 CST
+
+2026-12-21 13:13:15.832 CST [23040] LOG:  database system is ready to accept connections
+
+▶ GAPC-P0-04 grant pin
+  ✔ no new migration, and the grant module does not write consumable or call this admission (3.0068ms)
+  ✔ four eyes then ACTIVE, and the grant columns equal the server read (241.7638ms)
+  ✔ an unreconciled revision is not pinned and does not become ACTIVE (2.29ms)
+  ✔ a changed digest is rejected and the request digest is not stored (3.1027ms)
+  ✔ clearing authority_reconciled before submit leaves the grant DRAFT (13.6162ms)
+  ✔ one approver does not activate, even if the approval row is marked APPROVED (54.8023ms)
+  ✔ the requester cannot approve the grant into ACTIVE (38.8717ms)
+  ✔ changing the authoritative digest after approval does not activate or rewrite the grant (72.2753ms)
+  ✔ a historical ACTIVE grant keeps its digest, and a revoked grant is not put back to ACTIVE (8.3996ms)
+✔ GAPC-P0-04 grant pin (19058.8646ms)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-gapa-r2-01-50772-3e549986 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+
+ok
+
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-gapa^-r2^-01^-50772^-3e549986^" -l logfile start
+
+
+2026-12-21 13:13:50.584 CST [23264] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:13:50.591 CST [23264] LOG:  listening on IPv6 address "::1", port 52823
+
+2026-12-21 13:13:50.591 CST [23264] LOG:  listening on IPv4 address "127.0.0.1", port 52823
+
+2026-12-21 13:13:51.059 CST [30912] LOG:  database system was shut down at 2026-12-21 13:13:24 CST
+
+2026-12-21 13:13:51.133 CST [23264] LOG:  database system is ready to accept connections
+
+✔ v70 已登记，且只新增 append-only 表与最新 revision 视图 (41035.2811ms)
+✔ v70 是 expand-only：不改写旧 asset 行与权威 asset_version 行 (1.8834ms)
+2026-12-21 13:14:03.290 CST [44892] ERROR:  new row for relation "legacy_asset_version_map" violates check constraint "legacy_asset_version_map_target_check"
+2026-12-21 13:14:03.290 CST [44892] DETAIL:  Failing row contains (x, 1.0.0, null, x, x@1.0.0, , MAPPED, 1, 2026-12-21 13:14:03.29055+08, system:legacy-asset-map, null).
+2026-12-21 13:14:03.290 CST [44892] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision)
+	     VALUES ('x','1.0.0','MAPPED','x','x@1.0.0','',1)
+
+2026-12-21 13:14:03.292 CST [44892] ERROR:  new row for relation "legacy_asset_version_map" violates check constraint "legacy_asset_version_map_target_check"
+2026-12-21 13:14:03.292 CST [44892] DETAIL:  Failing row contains (y, 1.0.0, null, y, y@1.0.0, sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..., UNMAPPED, 1, 2026-12-21 13:14:03.292087+08, system:legacy-asset-map, null).
+2026-12-21 13:14:03.292 CST [44892] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision)
+	     VALUES ('y','1.0.0','UNMAPPED','y','y@1.0.0',$1,1)
+
+2026-12-21 13:14:03.294 CST [44892] ERROR:  duplicate key value violates unique constraint "legacy_asset_version_map_pkey"
+2026-12-21 13:14:03.294 CST [44892] DETAIL:  Key (legacy_asset_id, legacy_version, mapping_revision)=(z, 1.0.0, 1) already exists.
+2026-12-21 13:14:03.294 CST [44892] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision, mapped_by)
+	     VALUES ('z','1.0.0','MAPPED','z','z@1.0.0',$1,1,'system:test')
+
+✔ 对照表约束：MAPPED 必须带权威目标与 Digest，UNMAPPED 必须为空，revision 不能重复 (5.6194ms)
+✔ backfill：已对照样本可从旧 ID 找到权威版本，Digest 与对照时一致；未映射单独列出 (8.0584ms)
+✔ 只追加且幂等：重复 backfill 不新增/不改写；旧 asset 与权威行仍原样 (3.8425ms)
+✔ 读取失败关闭：未对照 / 未映射 / 未知旧 ID 都拒绝解析 (2.5644ms)
+✔ 后来出现的权威版本追加 revision 2，旧 revision 1 保留（append-only remap） (39.9966ms)
+✔ 对账：干净对照返回 valid=true；Digest 漂移被拒绝并计入问题清单 (17.1061ms)
+✔ 反向：迁移与实现没有全表重写旧 asset（无 UPDATE/DELETE/DROP） (1.559ms)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-p17-rit-4176-3060bf59 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-p17^-rit^-4176^-3060bf59^" -l logfile start
+
+
+2026-12-21 13:14:21.162 CST [50568] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:14:21.165 CST [50568] LOG:  listening on IPv6 address "::1", port 57195
+
+2026-12-21 13:14:21.166 CST [50568] LOG:  listening on IPv4 address "127.0.0.1", port 57195
+
+2026-12-21 13:14:21.543 CST [23276] LOG:  database system was shut down at 2026-12-21 13:14:08 CST
+
+2026-12-21 13:14:21.576 CST [50568] LOG:  database system is ready to accept connections
+
+✔ v59 is registered after v57 and before nothing else (P1-2 v58 stays free) (20760.1456ms)
+2026-12-21 13:14:26.584 CST [38352] ERROR:  duplicate key value violates unique constraint "runtime_identity_revocation_pkey"
+2026-12-21 13:14:26.584 CST [38352] DETAIL:  Key (jti)=(rit_dup00000000000001) already exists.
+2026-12-21 13:14:26.584 CST [38352] STATEMENT:  INSERT INTO runtime_identity_revocation (jti, tenant_id, subject, reason, revoked_by, expires_at)
+	       VALUES ('rit_dup00000000000001','tenant-a','runtime:node:node-legacy','test','tester', now() + interval '5 minutes')
+
+2026-12-21 13:14:26.598 CST [38352] ERROR:  new row for relation "runtime_audit_event" violates check constraint "runtime_audit_event_outcome_check"
+2026-12-21 13:14:26.598 CST [38352] DETAIL:  Failing row contains (ra_test_bad, tenant-a, runtime:node:node-legacy, null, null, null, null, x, y, null, null, null, null, ALLOW, null, null, null, null, {}, 2026-12-21 13:14:26.598742+08, 2026-12-21 13:14:26.598742+08).
+2026-12-21 13:14:26.598 CST [38352] STATEMENT:  INSERT INTO runtime_audit_event (event_id, tenant_id, runtime_identity, action, resource, outcome)
+	       VALUES ('ra_test_bad','tenant-a','runtime:node:node-legacy','x','y','ALLOW')
+
+✔ v59 expands node, revocation, runtime audit and erp audit columns (re-runnable) (70.3802ms)
+✔ node revocation epoch is monotonic (+1) and independent per node (2.0112ms)
+ℹ tests 39
+ℹ suites 1
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 150589.2685

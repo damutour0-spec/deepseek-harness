@@ -1,0 +1,87 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/mandarin/governance/.pgdata-test-gapa-r2-01-48748-dc28e22e ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ...
+ windows
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\greenling^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\mandarin^\governance^\^.pgdata^-test^-gapa^-r2^-01^-48748^-dc28e22e^" -l logfile start
+
+
+2026-12-21 13:11:18.691 CST [48668] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:11:18.699 CST [48668] LOG:  listening on IPv6 address "::1", port 60951
+
+2026-12-21 13:11:18.699 CST [48668] LOG:  listening on IPv4 address "127.0.0.1", port 60951
+
+2026-12-21 13:11:19.092 CST [38420] LOG:  database system was shut down at 2026-12-21 13:11:06 CST
+
+2026-12-21 13:11:19.119 CST [48668] LOG:  database system is ready to accept connections
+
+✔ v70 已登记，且只新增 append-only 表与最新 revision 视图 (18183.3984ms)
+✔ v70 是 expand-only：不改写旧 asset 行与权威 asset_version 行 (0.7598ms)
+2026-12-21 13:11:22.617 CST [20184] ERROR:  new row for relation "legacy_asset_version_map" violates check constraint "legacy_asset_version_map_target_check"
+2026-12-21 13:11:22.617 CST [20184] DETAIL:  Failing row contains (x, 1.0.0, null, x, x@1.0.0, , MAPPED, 1, 2026-12-21 13:11:22.617431+08, system:legacy-asset-map, null).
+2026-12-21 13:11:22.617 CST [20184] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision)
+	     VALUES ('x','1.0.0','MAPPED','x','x@1.0.0','',1)
+
+2026-12-21 13:11:22.618 CST [20184] ERROR:  new row for relation "legacy_asset_version_map" violates check constraint "legacy_asset_version_map_target_check"
+2026-12-21 13:11:22.618 CST [20184] DETAIL:  Failing row contains (y, 1.0.0, null, y, y@1.0.0, sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..., UNMAPPED, 1, 2026-12-21 13:11:22.618053+08, system:legacy-asset-map, null).
+2026-12-21 13:11:22.618 CST [20184] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision)
+	     VALUES ('y','1.0.0','UNMAPPED','y','y@1.0.0',$1,1)
+
+2026-12-21 13:11:22.619 CST [20184] ERROR:  duplicate key value violates unique constraint "legacy_asset_version_map_pkey"
+2026-12-21 13:11:22.619 CST [20184] DETAIL:  Key (legacy_asset_id, legacy_version, mapping_revision)=(z, 1.0.0, 1) already exists.
+2026-12-21 13:11:22.619 CST [20184] STATEMENT:  INSERT INTO legacy_asset_version_map
+	       (legacy_asset_id, legacy_version, mapping_status, authoritative_asset_id, authoritative_version_id, content_digest, mapping_revision, mapped_by)
+	     VALUES ('z','1.0.0','MAPPED','z','z@1.0.0',$1,1,'system:test')
+
+✔ 对照表约束：MAPPED 必须带权威目标与 Digest，UNMAPPED 必须为空，revision 不能重复 (3.431ms)
+✔ backfill：已对照样本可从旧 ID 找到权威版本，Digest 与对照时一致；未映射单独列出 (4.4762ms)
+✔ 只追加且幂等：重复 backfill 不新增/不改写；旧 asset 与权威行仍原样 (1.4167ms)
+✔ 读取失败关闭：未对照 / 未映射 / 未知旧 ID 都拒绝解析 (0.94ms)
+✔ 后来出现的权威版本追加 revision 2，旧 revision 1 保留（append-only remap） (2.7203ms)
+✔ 对账：干净对照返回 valid=true；Digest 漂移被拒绝并计入问题清单 (2.0771ms)
+✔ 反向：迁移与实现没有全表重写旧 asset（无 UPDATE/DELETE/DROP） (0.7081ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19544.543
