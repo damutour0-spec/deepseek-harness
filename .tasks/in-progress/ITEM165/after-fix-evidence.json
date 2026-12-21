@@ -1,0 +1,210 @@
+{
+  "kind": "item165-concurrent-publish-audit",
+  "admission": false,
+  "os": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64"
+  },
+  "node": "v24.19.0",
+  "pgMode": "embedded",
+  "pgServerVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+  "scenarios": {
+    "concurrentDifferentKeys": {
+      "status": "PASS",
+      "overlap": [
+        {
+          "pid": 43392,
+          "state": "active",
+          "wait": "PgSleep",
+          "xid": "1698"
+        },
+        {
+          "pid": 41580,
+          "state": "active",
+          "wait": "PgSleep",
+          "xid": "1699"
+        },
+        {
+          "pid": 49728,
+          "state": "active",
+          "wait": "PgSleep",
+          "xid": "1700"
+        }
+      ],
+      "firstAttemptHttp": [
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        },
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        },
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        }
+      ],
+      "shots": {
+        "asset.item165.a": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:27b19e3fed79f1bb2558c73145a53cd5fe4b35aca20a6c6c51339f2adaae5f5b",
+          "versionXmin": "1699",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1
+        },
+        "asset.item165.b": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:c478ec2458fa30fa1d1480a9bdad8de826ef773dfa8c467b051cbb575823b8ae",
+          "versionXmin": "1700",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1
+        },
+        "asset.item165.c": {
+          "lifecycleState": "PUBLISHED",
+          "contentDigest": "sha256:07511402ed6745b3246307d3f4a8a8fb0caa50e0812554dec5b711a1b4bdf2a4",
+          "versionXmin": "1698",
+          "publishedEvents": 1,
+          "publishAudits": 1,
+          "publishedOutbox": 1
+        }
+      },
+      "auditChain": {
+        "chainId": "tenant-a:2026-12-21:a",
+        "rows": 13,
+        "firstSequence": 1,
+        "lastSequence": 13,
+        "headEventHash": "sha256:2a27a39258b576d352db1ca75ce54277378ca20af498516e82262e9c0df2570a"
+      }
+    },
+    "concurrentSameKey": {
+      "status": "PASS",
+      "overlap": [
+        {
+          "pid": 43392,
+          "state": "active",
+          "wait": "PgSleep",
+          "xid": "1704"
+        },
+        {
+          "pid": 41580,
+          "state": "active",
+          "wait": "transactionid",
+          "xid": null
+        }
+      ],
+      "firstAttemptHttp": [
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        },
+        {
+          "status": 200,
+          "code": null,
+          "message": null
+        }
+      ],
+      "replayHttp": {
+        "status": 200,
+        "code": null,
+        "message": null
+      },
+      "shot": {
+        "lifecycleState": "PUBLISHED",
+        "contentDigest": "sha256:25fcd7062423bd662fc78a42cd7bac19ecaf4df4adc1c884388bccaf96461e57",
+        "versionXmin": "1704",
+        "publishedEvents": 1,
+        "publishAudits": 1,
+        "publishedOutbox": 1
+      },
+      "xmin": {
+        "event_xmin": "1704",
+        "audit_xmin": "1704",
+        "outbox_xmin": "1704",
+        "version_xmin": "1704"
+      }
+    },
+    "auditFailureRollsBackPublish": {
+      "status": "PASS",
+      "http": {
+        "status": 500,
+        "code": "P0001",
+        "message": "item165 injected audit failure"
+      },
+      "shot": {
+        "lifecycleState": "EVALUATED",
+        "contentDigest": "sha256:d11321007bfb6fcc396439c50f21cc17b7d5e5315385b54adf948505087732ad",
+        "versionXmin": "1696",
+        "publishedEvents": 0,
+        "publishAudits": 0,
+        "publishedOutbox": 0
+      }
+    },
+    "artifactReleasePointers": {
+      "status": "PASS",
+      "sameKey": {
+        "overlap": [
+          {
+            "pid": 43392,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          },
+          {
+            "pid": 41580,
+            "state": "active",
+            "wait": "PgSleep",
+            "xid": null
+          }
+        ],
+        "rows": [
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "idempotency_key": "item165.same.1",
+            "release_state": "release.CONSUMABLE"
+          }
+        ],
+        "results": [
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "replayed": true
+          },
+          {
+            "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
+            "replayed": false
+          }
+        ]
+      },
+      "differentKeys": [
+        {
+          "id": "arp.52ca53fa1497293964a538bb75f0aa86",
+          "idempotency_key": "item165.other.a",
+          "release_state": "release.CONSUMABLE"
+        },
+        {
+          "id": "arp.e2048765c572117cc8350cf34d6f1c39",
+          "idempotency_key": "item165.other.b",
+          "release_state": "release.CONSUMABLE"
+        }
+      ]
+    },
+    "autocommitAuditAppend": {
+      "status": "PASS",
+      "chain": {
+        "chainId": "tenant-a:item165-autocommit:a",
+        "rows": 2,
+        "firstSequence": 1,
+        "lastSequence": 2,
+        "headEventHash": "sha256:fd0d2d10d49521c859a284b0e3b914aa4ca9fc1d6d0b2abaada7f444ccda7112"
+      }
+    }
+  },
+  "database": "mfg_item165"
+}

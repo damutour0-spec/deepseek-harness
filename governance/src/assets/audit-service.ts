@@ -9,7 +9,10 @@
  *   - `decisionId` 来自本地 scope 守卫（`asset-local-scope-guard-v1`），用于“拒绝有证据”；
  *     它不是 EAAGP-003 PDP 的 Decision，PEP/PDP 接线属 003 S2 波次（本卡 NOT RUN）。
  *   - 审计链按 `tenantId:yyyy-mm-dd:a` 追加，`prevEventHash`/`eventHash` 做防篡改校验；
- *     并发写用唯一约束 + 重试一次兜底，不引入表锁。
+ *     并发写用唯一约束 + 重试兜底，不引入表锁。重试靠 INSERT ... ON CONFLICT
+ *     (chain_id, sequence) DO NOTHING：并发冲突时 PostgreSQL 不抛错、不中止调用方事务，
+ *     返回 0 行后重读链尾再试；因此不需要 SAVEPOINT 子事务，审计行与同一事务内其它
+ *     事实的 xmin 保持一致（保存点会给子事务分配 subxid，破坏既有的同事务 xmin 证据）。
  */
 import { randomUUID } from 'node:crypto';
 import { digestContent } from '../compiler.js';
@@ -82,12 +85,14 @@ function chainIdFor(tenantId: string, occurredAt: Date): string {
   return `${tenantId}:${occurredAt.toISOString().slice(0, 10)}:a`;
 }
 
+const AUDIT_APPEND_MAX_ATTEMPTS = 8;
+
 /** 追加一条审计事件；返回落库后的完整事件（含 eventHash）。 */
 export async function appendAssetAuditEvent(db: AssetAuditDb, input: AssetAuditInput): Promise<AssetAuditEvent> {
   const occurredAt = input.occurredAt ?? new Date();
   const chainId = input.chainId ?? chainIdFor(input.tenantId, occurredAt);
   const actor = input.actorType && input.actorId ? { actorType: input.actorType, actorId: input.actorId } : null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < AUDIT_APPEND_MAX_ATTEMPTS; attempt += 1) {
     const state = (await db.query(
       `SELECT COALESCE(MAX(sequence), 0)::int AS last_sequence,
               (SELECT event_hash FROM asset_audit_event WHERE chain_id=$1 ORDER BY sequence DESC LIMIT 1) AS previous_hash
@@ -124,28 +129,26 @@ export async function appendAssetAuditEvent(db: AssetAuditDb, input: AssetAuditI
       correctsEventId: input.correctsEventId ?? null,
     };
     const eventHash = digestContent(body);
-    try {
-      await db.query(
-        `INSERT INTO asset_audit_event
-           (event_id, schema_version, chain_id, sequence, tenant_id, occurred_at, actor_type, actor_id, action,
-            resource_type, resource_id, outcome, safe_reason_code, request_id, trace_id, decision_id,
-            policy_version, policy_digest, payload_hash, execution_id, classification, prev_event_hash,
-            event_hash, checkpoint_id, corrects_event_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
-        [
-          body.eventId, body.schemaVersion, body.chainId, body.sequence, body.tenantId, body.occurredAt,
-          body.actorType, body.actorId, body.action, body.resourceType, body.resourceId, body.outcome,
-          body.safeReasonCode, body.requestId, body.traceId, body.decisionId, body.policyVersion,
-          body.policyDigest, body.payloadHash, body.executionId, body.classification, body.prevEventHash,
-          eventHash, body.checkpointId, body.correctsEventId,
-        ],
-      );
-      return { ...body, eventHash };
-    } catch (error: any) {
-      // 并发追加撞到 (chain_id, sequence) 唯一键时重算一次；其他错误直接抛出。
-      if (error?.code === '23505' && attempt === 0) continue;
-      throw error;
-    }
+    const inserted = await db.query(
+      `INSERT INTO asset_audit_event
+         (event_id, schema_version, chain_id, sequence, tenant_id, occurred_at, actor_type, actor_id, action,
+          resource_type, resource_id, outcome, safe_reason_code, request_id, trace_id, decision_id,
+          policy_version, policy_digest, payload_hash, execution_id, classification, prev_event_hash,
+          event_hash, checkpoint_id, corrects_event_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+       ON CONFLICT (chain_id, sequence) DO NOTHING
+       RETURNING event_id`,
+      [
+        body.eventId, body.schemaVersion, body.chainId, body.sequence, body.tenantId, body.occurredAt,
+        body.actorType, body.actorId, body.action, body.resourceType, body.resourceId, body.outcome,
+        body.safeReasonCode, body.requestId, body.traceId, body.decisionId, body.policyVersion,
+        body.policyDigest, body.payloadHash, body.executionId, body.classification, body.prevEventHash,
+        eventHash, body.checkpointId, body.correctsEventId,
+      ],
+    );
+    // 并发追加撞到 (chain_id, sequence) 唯一键时 DO NOTHING 返回 0 行且不中止事务；
+    // 重新读取链尾（含刚提交的赢家）再试。其他唯一键冲突/错误仍按原样抛出。
+    if (inserted.rows.length > 0) return { ...body, eventHash };
   }
   throw assetError(500, 'ASSET_AUDIT_CHAIN_CONFLICT', 'asset audit chain sequence conflict');
 }
