@@ -14,19 +14,19 @@
       "status": "PASS",
       "overlap": [
         {
-          "pid": 43392,
+          "pid": 47152,
           "state": "active",
           "wait": "PgSleep",
           "xid": "1698"
         },
         {
-          "pid": 41580,
+          "pid": 18464,
           "state": "active",
           "wait": "PgSleep",
           "xid": "1699"
         },
         {
-          "pid": 49728,
+          "pid": 42944,
           "state": "active",
           "wait": "PgSleep",
           "xid": "1700"
@@ -53,7 +53,7 @@
         "asset.item165.a": {
           "lifecycleState": "PUBLISHED",
           "contentDigest": "sha256:27b19e3fed79f1bb2558c73145a53cd5fe4b35aca20a6c6c51339f2adaae5f5b",
-          "versionXmin": "1699",
+          "versionXmin": "1698",
           "publishedEvents": 1,
           "publishAudits": 1,
           "publishedOutbox": 1
@@ -61,7 +61,7 @@
         "asset.item165.b": {
           "lifecycleState": "PUBLISHED",
           "contentDigest": "sha256:c478ec2458fa30fa1d1480a9bdad8de826ef773dfa8c467b051cbb575823b8ae",
-          "versionXmin": "1700",
+          "versionXmin": "1699",
           "publishedEvents": 1,
           "publishAudits": 1,
           "publishedOutbox": 1
@@ -69,10 +69,30 @@
         "asset.item165.c": {
           "lifecycleState": "PUBLISHED",
           "contentDigest": "sha256:07511402ed6745b3246307d3f4a8a8fb0caa50e0812554dec5b711a1b4bdf2a4",
-          "versionXmin": "1698",
+          "versionXmin": "1700",
           "publishedEvents": 1,
           "publishAudits": 1,
           "publishedOutbox": 1
+        }
+      },
+      "xmins": {
+        "asset.item165.a": {
+          "event_xmin": "1698",
+          "audit_xmin": "1698",
+          "outbox_xmin": "1698",
+          "version_xmin": "1698"
+        },
+        "asset.item165.b": {
+          "event_xmin": "1699",
+          "audit_xmin": "1699",
+          "outbox_xmin": "1699",
+          "version_xmin": "1699"
+        },
+        "asset.item165.c": {
+          "event_xmin": "1700",
+          "audit_xmin": "1700",
+          "outbox_xmin": "1700",
+          "version_xmin": "1700"
         }
       },
       "auditChain": {
@@ -80,20 +100,20 @@
         "rows": 13,
         "firstSequence": 1,
         "lastSequence": 13,
-        "headEventHash": "sha256:2a27a39258b576d352db1ca75ce54277378ca20af498516e82262e9c0df2570a"
+        "headEventHash": "sha256:df4bf9ddbeabda23535bbd0f9dcbb6421beef91d2393d1410d6bc194ffd46c1a"
       }
     },
     "concurrentSameKey": {
       "status": "PASS",
       "overlap": [
         {
-          "pid": 43392,
+          "pid": 18464,
           "state": "active",
           "wait": "PgSleep",
           "xid": "1704"
         },
         {
-          "pid": 41580,
+          "pid": 42944,
           "state": "active",
           "wait": "transactionid",
           "xid": null
@@ -152,13 +172,13 @@
       "sameKey": {
         "overlap": [
           {
-            "pid": 43392,
+            "pid": 18464,
             "state": "active",
             "wait": "PgSleep",
             "xid": null
           },
           {
-            "pid": 41580,
+            "pid": 42944,
             "state": "active",
             "wait": "PgSleep",
             "xid": null
@@ -174,11 +194,11 @@
         "results": [
           {
             "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
-            "replayed": true
+            "replayed": false
           },
           {
             "id": "arp.0dd8cc51b7bab7200d614d3767f46067",
-            "replayed": false
+            "replayed": true
           }
         ]
       },
@@ -202,7 +222,7 @@
         "rows": 2,
         "firstSequence": 1,
         "lastSequence": 2,
-        "headEventHash": "sha256:fd0d2d10d49521c859a284b0e3b914aa4ca9fc1d6d0b2abaada7f444ccda7112"
+        "headEventHash": "sha256:6530cb86b3347af2c0f5361e788f2b40917587774f466b0031b1625a95be8957"
       }
     }
   },

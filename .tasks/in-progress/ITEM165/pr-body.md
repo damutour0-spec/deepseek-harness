@@ -4,12 +4,13 @@
 
 - Task item: item 165（item 111 / PR #138 复现确认的独立产品缺陷）
 - Requirement ID: REQ-SEC-008（发布/资产审计只追加且完整）、REQ-NFR-001（业务状态与 Outbox 同事务）、REQ-NFR-002（幂等/并发键）
-- 基线: `feat/eaagp001-ontology-skill` @ `0d5b6a2`（开发起点 `9b9593f` 含 PR #138；已 fetch 并 rebase 到最新主线，含 PR #137）
+- 基线: `feat/eaagp001-ontology-skill` @ `33bf8d5`（开发起点 `9b9593f` 含 PR #138；已 fetch 并 rebase 到最新主线）
 
 ## 负责目录
 
 - `governance/src/assets/audit-service.ts`
 - `governance/test/item165-concurrent-publish-audit.test.mjs`
+- `governance/test/skill-manifest.test.mjs`（仅 fake DB 的审计 INSERT 桩对齐真实 PG `RETURNING` 语义）
 - `.tasks/in-progress/ITEM165/`
 
 未改迁移/v72–v80、B 文件、node-agent、生产配置；未改错误码/契约语义；未弱化审计只追加/幂等/原子性。
@@ -30,13 +31,16 @@
 隔离 embedded PostgreSQL 18.4（Windows x64，Node v24.19.0），`--test-concurrency=1`：
 
 - 修复前复现：`item165-concurrent-publish-audit.test.mjs` 失败，3 键并发返回 `[200, 500(25P02), 500(25P02)]`。
-- 修复后新测试：1 pass / 0 fail（3 键并发全 200、审计链连续、同键四类事实 xmin 一致、审计失败整笔回滚、Consumable 指针同/异键、自动提交追加）。
-- 回归：
+- 修复后新测试：1 pass / 0 fail（3 键并发全 200、不同键与同键四类事实 xmin 一致、审计链连续、审计失败整笔回滚、Consumable 指针同/异键、自动提交追加）。
+- PR #139 CI 修复：`skill-manifest.test.mjs` 的 fake DB 对 `INSERT INTO asset_audit_event` 返回 `{ rows: [], rowCount: 1 }`，新代码以 `ON CONFLICT ... RETURNING event_id` 的 `rows.length > 0` 判成功而误判冲突；已改为返回 `{ rows: [{ event_id: params[0] }], rowCount: 1 }`，全库 grep 无其它同类测试桩。
+- 回归（rebase 到 `33bf8d5` 后重跑，全部 0 fail）：
+  - `skill-manifest.test.mjs`：32 pass / 0 fail（含 P2-2）。
+  - `acx-b-m2-consistency.test.mjs`：7 pass / 0 fail（M2-1 四类事实 txid 全部一致）。
   - item 111 `item111-outbox-interrupt.test.mjs`：2 pass / 0 fail（并发不同键首试 PASS，已归档更新证据）。
   - `gapa-r3-01-txn` + `gapa-r3-01-interrupt` + `gapa-r3-01-deliver` + `acx-a-rel-03-artifact-release`：21 pass / 0 fail。
-  - `acx-a-rel-02-five-failures` + `gapa-r2-02-audit-revoke` + `acx-b-m2-consistency`：15 pass / 0 fail（M2-1 txid 全部一致）。
+  - `acx-a-rel-02-five-failures` + `gapa-r2-02-audit-revoke` + `acx-b-m2-consistency`：15 pass / 0 fail。
   - `asset-v2-lifecycle` + `asset-routes-s1` + `asset-v2-permission` + `gapa-r3-04-retirement`：26 pass / 0 fail。
-- `tsc --noEmit -p tsconfig.json` 退出码 0；`git diff --check` 干净。
+- `tsc --noEmit -p tsconfig.json` 退出码 0；`git diff --check origin/feat/eaagp001-ontology-skill HEAD` 干净。
 
 ## 证据路径
 

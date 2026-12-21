@@ -408,7 +408,11 @@ test('并发不同键发布、并发同键、审计原子性与 Consumable 指�
     }
     const briefs = responses.map(httpBrief);
     const shots = {};
-    for (const assetId of CONC_KEYS) shots[assetId] = await snapshot(`${assetId}@1.0.0`);
+    const xmins = {};
+    for (const assetId of CONC_KEYS) {
+      shots[assetId] = await snapshot(`${assetId}@1.0.0`);
+      xmins[assetId] = await xminOf(`${assetId}@1.0.0`);
+    }
     const chainId = (await admin.query(
       "SELECT chain_id FROM asset_audit_event WHERE action='ast.version.publish' AND resource_id=$1",
       [`${CONC_KEYS[0]}@1.0.0`],
@@ -419,6 +423,7 @@ test('并发不同键发布、并发同键、审计原子性与 Consumable 指�
       overlap: overlap.map((row) => ({ pid: row.pid, state: row.state, wait: row.wait_event, xid: row.xid })),
       firstAttemptHttp: briefs,
       shots,
+      xmins,
       auditChain: chain,
     };
     assert.ok(overlap.length >= CONC_KEYS.length, `expected >=${CONC_KEYS.length} overlapping publishers, saw ${overlap.length}`);
@@ -428,6 +433,11 @@ test('并发不同键发布、并发同键、审计原子性与 Consumable 指�
       assert.equal(shots[assetId].publishedEvents, 1, assetId);
       assert.equal(shots[assetId].publishAudits, 1, assetId);
       assert.equal(shots[assetId].publishedOutbox, 1, assetId);
+      // 冲突重试仍使用顶层事务：投影/事件/审计/Outbox 四类事实 xmin 一致。
+      const xmin = xmins[assetId];
+      assert.equal(xmin.event_xmin, xmin.audit_xmin, `${assetId} ${JSON.stringify(xmin)}`);
+      assert.equal(xmin.event_xmin, xmin.outbox_xmin, `${assetId} ${JSON.stringify(xmin)}`);
+      assert.equal(xmin.event_xmin, xmin.version_xmin, `${assetId} ${JSON.stringify(xmin)}`);
     }
     const duplicateAudits = await count(
       "SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.version.publish' AND resource_id = ANY($1::text[])",

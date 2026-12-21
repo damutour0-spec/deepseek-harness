@@ -14,13 +14,13 @@
     "sigkillPublish": {
       "status": "PASS",
       "kill": {
-        "pid": 42964,
+        "pid": 42872,
         "exitCodeBefore": null,
         "method": "child.kill('SIGKILL')",
         "exitCode": null,
         "signalCode": "SIGKILL",
         "timedOut": false,
-        "backendPid": 50952,
+        "backendPid": 46960,
         "backendXid": "1690",
         "cleared": {
           "gone": true,
@@ -75,13 +75,13 @@
       "status": "PASS",
       "crash": {
         "kill": {
-          "pid": 44128,
+          "pid": 6404,
           "exitCodeBefore": null,
           "method": "child.kill('SIGKILL')",
           "exitCode": null,
           "signalCode": "SIGKILL",
           "timedOut": false,
-          "backendPid": 46948,
+          "backendPid": 48528,
           "backendXid": "1696",
           "cleared": {
             "gone": true,
@@ -128,7 +128,7 @@
       "notifyWindow": {
         "status": "PASS",
         "kill": {
-          "pid": 20620,
+          "pid": 36308,
           "exitCodeBefore": null,
           "method": "child.kill('SIGKILL')",
           "exitCode": null,
@@ -148,13 +148,13 @@
       "sameLifecycleKey": {
         "overlap": [
           {
-            "pid": 44712,
+            "pid": 23688,
             "state": "active",
             "wait": "PgSleep",
             "xid": "1717"
           },
           {
-            "pid": 51076,
+            "pid": 39268,
             "state": "active",
             "wait": "transactionid",
             "xid": null
@@ -194,12 +194,12 @@
       "differentLifecycleKeys": {
         "overlap": [
           {
-            "pid": 44712,
+            "pid": 23688,
             "state": "active",
             "xid": "1727"
           },
           {
-            "pid": 51076,
+            "pid": 39268,
             "state": "active",
             "xid": "1726"
           }
@@ -241,13 +241,13 @@
         "status": "PASS",
         "overlap": [
           {
-            "pid": 9620,
+            "pid": 48640,
             "state": "active",
             "wait": "PgSleep",
             "xid": null
           },
           {
-            "pid": 10204,
+            "pid": 28648,
             "state": "active",
             "wait": "PgSleep",
             "xid": null
