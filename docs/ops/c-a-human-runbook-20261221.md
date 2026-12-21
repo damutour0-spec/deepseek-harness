@@ -24,6 +24,9 @@
 > 四眼：审批人不能是申请人/发布人；同一审批不能同人重复。
 
 ## 2. 步骤 A：发布测试 Listing（推荐固定夹具页）
+> **2026-12-21 14:40 现场注意**：刘已创建 `lst_f2dccae28a12430c`（IN_REVIEW，approval `apr.mxww9l1y.424c8e3f1b1a4c03` 已 2/2 APPROVED），但离开夹具页后丢失 listingId，页面无法按 ID 恢复；**该 listing 暂不发布**。需重新创建并保持页面不离开；旧 listing 后续 unlist/清理。
+> 操作要点：刘保持夹具页；黄/郑用各自设备/会话在 SEC 双票审批；刘只点页面「刷新」不要点左侧导航/重置；审批 2/2 后按钮才可用。
+
 1. 刘登录控制台 → 左侧「任务、岗位与发布」→ **「Listing 固定夹具」**
 2. 点 **创建夹具 Listing** → 生成 `TEST_FIXTURE_FOUR_EYE_20261201`（含 `tool.qms.search_quality_records`）
 3. 点 **提交审核** → 生成 approval（记录 listingId / revisionNo / approvalId）
