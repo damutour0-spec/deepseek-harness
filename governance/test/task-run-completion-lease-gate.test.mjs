@@ -30,6 +30,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { assertCompletionLeaseGate, registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerTaskRunReview } from '../src/task-run-review.ts';
 import { sweepLeaseExpiry } from '../src/lease-sweep.ts';
 
@@ -149,6 +150,7 @@ async function seed(client) {
   ]) {
     await insertSessionAndLease(client, binding);
   }
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
 }
 
 function makeApp(instancePool) {
@@ -187,7 +189,8 @@ async function createRun(id, binding, options = {}) {
   const response = await app.inject({
     method: 'POST', url: '/api/v1/task-runs', headers: owner,
     payload: {
-      id, assignmentId: 'asg.a', marketSessionId: binding.sessionId, leaseId: binding.leaseId,
+      id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID,
+      marketSessionId: binding.sessionId, leaseId: binding.leaseId,
       input: { prompt: id }, ...options,
     },
   });

@@ -11,6 +11,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerLeaseV1 } from '../src/lease-v1.ts';
 import { registerTaskRunReview, requestTermination } from '../src/task-run-review.ts';
 
@@ -133,6 +134,7 @@ before(async () => {
   );
   // C2（task-19）：合法的会话 + 租约夹具，供 runAwaitingReview / run.resume 创建任务时绑定。
   await insertSessionAndLease(client);
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
   await client.end();
 
   pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
@@ -150,7 +152,7 @@ const HIGH_RISK_TARGET = { type: 'WEBHOOK', uri: 'https://example.test/hook', da
 
 async function runAwaitingReview(id) {
   // 夹具：绑定同一个合法 market_session/market_lease（默认 enforce），断言语义不变。
-  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id, assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: id }, outputTarget: HIGH_RISK_TARGET } });
+  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: id }, outputTarget: HIGH_RISK_TARGET } });
   assert.equal(created.statusCode, 200, created.body);
   const dispatched = await inject({ method: 'POST', url: `/api/v1/task-runs/${id}/dispatch`, headers: ownerA });
   assert.equal(dispatched.statusCode, 200, dispatched.body);
@@ -347,7 +349,7 @@ test('S9: node certificate cannot call termination-request or terminate', async 
 });
 
 test('plan §6 RUN: /resume returns 409 PAUSE_NOT_SUPPORTED for anonymous, same-tenant, cross-tenant and unknown ids', async () => {
-  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id: 'run.resume', assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: 'resume' } } });
+  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id: 'run.resume', assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: 'resume' } } });
   assert.equal(created.statusCode, 200, created.body);
   const before = await loadStatus('run.resume');
   const results = [];

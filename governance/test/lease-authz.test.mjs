@@ -32,6 +32,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerTaskRunReview } from '../src/task-run-review.ts';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
 import { denialFromPep, evaluateRoutePep, recordRouteDecision } from '../src/pep.ts';
@@ -214,6 +215,7 @@ async function seed(client) {
     expiresAt: new Date(Date.now() - 5 * minute),
   });
   await insertSessionAndLease(client, { ...N7_REVOKED, leaseStatus: 'REVOKED' });
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
 }
 
 function makeApp(instancePool) {
@@ -258,7 +260,7 @@ function errorDetailsOf(response) {
 async function createRun(id, binding) {
   const response = await app.inject({
     method: 'POST', url: '/api/v1/task-runs', headers: owner,
-    payload: { id, assignmentId: 'asg.a', marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id } },
+    payload: { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id } },
   });
   assert.equal(response.statusCode, 200, response.body);
   return response.json();
