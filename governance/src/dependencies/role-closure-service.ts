@@ -49,6 +49,7 @@ import {
   authorizeClosureConsume,
   deriveClosureConsumePrincipal,
   rejectCallerSuppliedAuthorizationInput,
+  type ClosureConsumeDecisionProjection,
 } from './role-closure-pep.js';
 
 export const ROLE_CLOSURE_HTTP_PATH = '/api/v1/asset-versions/batch-consume-check';
@@ -493,7 +494,7 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
     const template = (req as any)?.routeOptions?.url ?? (req as any)?.routerPath;
     return typeof template === 'string' && template.startsWith('/') ? template : ROLE_CLOSURE_HTTP_PATH;
   })();
-  let consumeDecisions: Array<Record<string, unknown>> = [];
+  let consumeDecisions: ClosureConsumeDecisionProjection[] = [];
   let aclDecisions: Array<Record<string, unknown>> = [];
   if (!authDisabled && principal) {
     const targets = input.versionIds.map((versionId) => ({
@@ -515,7 +516,7 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
       },
     });
     const pep = await authorizeClosureConsume(pool, req, { principal, targets, requestHash, scopeTenants: scope });
-    consumeDecisions = pep.consumeDecisions as unknown as Array<Record<string, unknown>>;
+    consumeDecisions = pep.consumeDecisions;
     aclDecisions = pep.aclDecisions as unknown as Array<Record<string, unknown>>;
   }
 
@@ -608,6 +609,13 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
         resourceType: 'role_closure',
         resourceId: closureSnapshotId,
         reasonCode: 'ROLE_CLOSURE_RESOLVED',
+        ...(consumeDecisions[0]
+          ? {
+              decisionId: consumeDecisions[0].decisionId,
+              policyVersion: consumeDecisions[0].policyVersion,
+              policyDigest: consumeDecisions[0].policyDigest,
+            }
+          : {}),
         payload: {
           requestId: input.requestId,
           rolePackageId: input.consumerContext.rolePackageId,

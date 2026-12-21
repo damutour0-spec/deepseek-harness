@@ -264,6 +264,20 @@ test('成功：精确根版本返回契约字段、digest 可复算、快照可�
   assert.ok(consumeDecisionRow.obligations, 'Decision obligations must be stored');
   assert.equal(consumeDecisionRow.environment?.routeId, 'asset.closure.consume');
   assert.match(consumeDecisionRow.request_hash, /^sha256:[0-9a-f]{64}$/);
+  // 成功审计与真实 Decision 配对，不再落 dec_local_none／本地 guard policyVersion。
+  const successAudit = (await rawPool.query(
+    `SELECT * FROM asset_audit_event
+      WHERE resource_type='role_closure' AND resource_id=$1 AND outcome='SUCCEEDED'
+      ORDER BY sequence DESC LIMIT 1`,
+    [snapshot.closureSnapshotId],
+  )).rows[0];
+  assert.ok(successAudit, 'role closure success audit must exist');
+  assert.equal(successAudit.action, 'ast.version.consume');
+  assert.equal(successAudit.safe_reason_code, 'ROLE_CLOSURE_RESOLVED');
+  assert.equal(successAudit.decision_id, body.consumeDecisions[0].decisionId);
+  assert.equal(successAudit.policy_version, body.consumeDecisions[0].policyVersion);
+  assert.equal(successAudit.policy_digest, body.consumeDecisions[0].policyDigest);
+  assert.notEqual(successAudit.policy_version, 'asset-local-scope-guard-v1');
   // aclDecisions 是真实 Decision 的 5 字段投影，不是本地守卫许可。
   assert.deepEqual(snapshot.aclDecisions, [{
     versionId: A,
@@ -511,6 +525,18 @@ test('RS-4 负向：伪造 decisionId／完整 Decision 403，aclDecision/decisi
   assert.equal(aclAsDecision.body.error.details.field, 'aclDecision');
   assert.ok(aclAsDecision.body.error.details.missingFields.includes('schemaVersion'));
   assert.ok(aclAsDecision.body.error.details.missingFields.includes('obligations'));
+
+  // 2b) 把同一个 5 字段 aclDecision 投影直接当完整 Decision 提交：缺必填 → 400，不进入 PEP。
+  const aclAsFullDecision = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ requestId: 'req_rc_acl_as_full_decision', decision: aclProjection }),
+  });
+  assert.equal(aclAsFullDecision.status, 400, JSON.stringify(aclAsFullDecision.body));
+  assert.equal(aclAsFullDecision.body.error.code, 'DECISION_INPUT_INCOMPLETE');
+  assert.equal(aclAsFullDecision.body.error.details.field, 'decision');
+  assert.ok(aclAsFullDecision.body.error.details.missingFields.includes('schemaVersion'));
+  assert.ok(aclAsFullDecision.body.error.details.missingFields.includes('obligations'));
+  assert.ok(aclAsFullDecision.body.error.details.missingFields.includes('obligations.approvalRequired'));
 
   // 3) decisionSummary 5 字段投影
   const summary = await call('POST', ROLE_CLOSURE_HTTP_PATH, {

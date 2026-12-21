@@ -146,6 +146,10 @@ export interface SliceAuditInput {
   payload?: unknown;
   classification?: 'public' | 'internal' | 'confidential' | 'restricted';
   executionId?: string | null;
+  /** RS-4：可选的已落库 PDP Decision 证据，与 authorization_decisions 行一一对应。 */
+  decisionId?: string;
+  policyVersion?: string;
+  policyDigest?: string;
 }
 
 /** 成功动作审计（同一事务内调用；失败回滚业务写入）。 */
@@ -160,6 +164,9 @@ export async function auditSuccess(db: Db, req: any, input: SliceAuditInput): Pr
     actorType: actor.actorType,
     actorId: actor.actorId,
     requestId: requestIdOf(req),
+    ...(input.decisionId !== undefined ? { decisionId: input.decisionId } : {}),
+    ...(input.policyVersion !== undefined ? { policyVersion: input.policyVersion } : {}),
+    ...(input.policyDigest !== undefined ? { policyDigest: input.policyDigest } : {}),
     payload: input.payload ?? {},
     payloadHash: digestContent(input.payload ?? {}),
     classification: input.classification ?? 'internal',
