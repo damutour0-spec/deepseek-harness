@@ -1,0 +1,336 @@
+{
+  "base": "http://127.0.0.1:7175",
+  "steps": [
+    {
+      "name": "create role",
+      "status": 200,
+      "body": {
+        "id": "role.gapc.p2",
+        "name": "GAPC P2 LAB",
+        "description": null,
+        "owner": null,
+        "tenant_id": "tenant-lab",
+        "status": "draft",
+        "created_at": "2026-12-21T03:02:19.149Z",
+        "definition_json": {},
+        "revision": 1,
+        "definition_digest": null,
+        "role_key": null,
+        "created_by": null,
+        "updated_by": null,
+        "updated_at": "2026-12-21T03:02:19.149Z"
+      }
+    },
+    {
+      "name": "create package",
+      "status": 200,
+      "body": {
+        "id": "role.gapc.p2@1.0.0",
+        "role_id": "role.gapc.p2",
+        "version_label": "1.0.0",
+        "runtime_requirements": {},
+        "assets": {
+          "tools": [],
+          "skills": [
+            {
+              "assetId": "skill.gapc.p2",
+              "versionId": "skill.gapc.p2@1.0.0"
+            }
+          ],
+          "contexts": [],
+          "knowledge": [],
+          "ontologies": [
+            {
+              "assetId": "ontology.gapc.p2",
+              "versionId": "assetv_gapc_p2_ontology_1",
+              "schemaVersion": "eaagp.ontology/v1",
+              "compiledDigest": "sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5"
+            }
+          ]
+        },
+        "policies": {},
+        "evaluation": {},
+        "content_digest": "sha256:3647e86f54b168a4af184ba58a6a930c35647171ce084a812da2bc1f8ef7563a",
+        "created_at": "2026-12-21T03:02:19.167Z",
+        "dependency_manifest": {
+          "entries": [
+            {
+              "digest": "sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5",
+              "assetId": "ontology.gapc.p2",
+              "version": "0.1.0",
+              "releaseId": "assetv_gapc_p2_ontology_1",
+              "usageType": "ontologies",
+              "freezeStatus": "PUBLISHED"
+            },
+            {
+              "digest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c",
+              "assetId": "skill.gapc.p2",
+              "version": "1.0.0",
+              "releaseId": "skill.gapc.p2@1.0.0",
+              "usageType": "skills",
+              "freezeStatus": "PUBLISHED"
+            }
+          ],
+          "schemaVersion": "eaagp.role-package-authority/v1",
+          "ontologyClosure": [
+            {
+              "digest": "sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5",
+              "assetId": "ontology.gapc.p2",
+              "version": "0.1.0",
+              "releaseId": "assetv_gapc_p2_ontology_1",
+              "dependencyClosure": {
+                "note": "gapc-p2-lab",
+                "tools": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create listing",
+      "status": 201,
+      "body": {
+        "listingId": "lst_0b69c047bc64497e",
+        "tenantId": "tenant-lab",
+        "status": "DRAFT",
+        "currentRevisionNo": "lrev_001",
+        "currentRevisionDigest": "sha256:1af728fa3ec090bfa432e7d5663e60f67fc9c7996486b2a4cad94f92c8b14bd7",
+        "publisherId": "u.lab.admin",
+        "title": "GAPC P2 LAB",
+        "edition": null,
+        "summary": "lab reconciled listing",
+        "domain": null,
+        "casVersion": 1,
+        "unlistedAt": null,
+        "unlistReason": null,
+        "createdAt": "2026-12-21T03:02:19.207Z",
+        "updatedAt": "2026-12-21T03:02:19.207Z",
+        "currentRevision": {
+          "revisionNo": "lrev_001",
+          "revisionDigest": "sha256:1af728fa3ec090bfa432e7d5663e60f67fc9c7996486b2a4cad94f92c8b14bd7",
+          "casVersion": 1,
+          "status": "DRAFT",
+          "authorityReconciled": false,
+          "title": "GAPC P2 LAB",
+          "edition": null,
+          "summary": "lab reconciled listing",
+          "domain": null,
+          "tags": [],
+          "scenarios": [],
+          "ownerDisplay": null,
+          "supportInfo": null,
+          "licenseSource": null,
+          "source": {
+            "rolePackageId": "role.gapc.p2@1.0.0",
+            "packageDigest": null,
+            "releaseId": "skill.gapc.p2@1.0.0",
+            "releaseContentDigest": null,
+            "evaluationRunId": null,
+            "evaluationDigest": null,
+            "screenshotRefs": [],
+            "frozen": null,
+            "dependenciesClosed": null,
+            "evaluationStatus": null
+          },
+          "executionModes": null,
+          "capabilityManifest": {
+            "tools": [],
+            "skills": [
+              {
+                "skillId": "skill.gapc.p2",
+                "version": "1.0.0",
+                "contentDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c"
+              }
+            ],
+            "contexts": [],
+            "dataScopes": [
+              "QMS-READ"
+            ]
+          },
+          "runtimeRequirements": null,
+          "automationSpec": null,
+          "riskProfile": null,
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "submittedAt": null,
+          "submittedBy": null,
+          "approvalId": null,
+          "payloadHash": null,
+          "createdAt": "2026-12-21T03:02:19.211Z",
+          "updatedAt": "2026-12-21T03:02:19.211Z"
+        }
+      }
+    },
+    {
+      "name": "submit listing",
+      "status": 202,
+      "body": {
+        "listingId": "lst_0b69c047bc64497e",
+        "tenantId": "tenant-lab",
+        "status": "IN_REVIEW",
+        "currentRevisionNo": "lrev_002",
+        "currentRevisionDigest": "sha256:b92a7dda2c6df5ca424760fa9de1a5bc036f12e2434e1392147e914867affefe",
+        "publisherId": "u.lab.admin",
+        "title": "GAPC P2 LAB",
+        "edition": null,
+        "summary": "lab reconciled listing",
+        "domain": null,
+        "casVersion": 2,
+        "unlistedAt": null,
+        "unlistReason": null,
+        "createdAt": "2026-12-21T03:02:19.207Z",
+        "updatedAt": "2026-12-21T03:02:19.230Z",
+        "currentRevision": {
+          "revisionNo": "lrev_002",
+          "revisionDigest": "sha256:b92a7dda2c6df5ca424760fa9de1a5bc036f12e2434e1392147e914867affefe",
+          "casVersion": 1,
+          "status": "SUBMITTED",
+          "authorityReconciled": true,
+          "title": "GAPC P2 LAB",
+          "edition": null,
+          "summary": "lab reconciled listing",
+          "domain": null,
+          "tags": [],
+          "scenarios": [],
+          "ownerDisplay": null,
+          "supportInfo": null,
+          "licenseSource": null,
+          "source": {
+            "rolePackageId": "role.gapc.p2@1.0.0",
+            "packageDigest": "sha256:3647e86f54b168a4af184ba58a6a930c35647171ce084a812da2bc1f8ef7563a",
+            "releaseId": "skill.gapc.p2@1.0.0",
+            "releaseContentDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c",
+            "evaluationRunId": null,
+            "evaluationDigest": null,
+            "screenshotRefs": [],
+            "frozen": true,
+            "dependenciesClosed": true,
+            "evaluationStatus": "PASSED"
+          },
+          "executionModes": null,
+          "capabilityManifest": {
+            "tools": [],
+            "skills": [
+              {
+                "skillId": "skill.gapc.p2",
+                "version": "1.0.0",
+                "contentDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c"
+              }
+            ],
+            "contexts": [],
+            "dataScopes": [
+              "QMS-READ"
+            ]
+          },
+          "runtimeRequirements": null,
+          "automationSpec": null,
+          "riskProfile": null,
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "submittedAt": "2026-12-21T03:02:19.235Z",
+          "submittedBy": "u.lab.admin",
+          "approvalId": "apr.mxwovsro.0036eb27981e4cca",
+          "payloadHash": "sha256:81a702a1199d03052ecdcc2f1c07da45613b5e61df8a57d2f5ee45e8e2b62487",
+          "createdAt": "2026-12-21T03:02:19.230Z",
+          "updatedAt": "2026-12-21T03:02:19.230Z"
+        }
+      }
+    },
+    {
+      "name": "publish listing",
+      "status": 200,
+      "body": {
+        "listingId": "lst_0b69c047bc64497e",
+        "tenantId": "tenant-lab",
+        "status": "PUBLISHED",
+        "currentRevisionNo": "lrev_002",
+        "currentRevisionDigest": "sha256:b92a7dda2c6df5ca424760fa9de1a5bc036f12e2434e1392147e914867affefe",
+        "publisherId": "u.lab.admin",
+        "title": "GAPC P2 LAB",
+        "edition": null,
+        "summary": "lab reconciled listing",
+        "domain": null,
+        "casVersion": 3,
+        "unlistedAt": null,
+        "unlistReason": null,
+        "createdAt": "2026-12-21T03:02:19.207Z",
+        "updatedAt": "2026-12-21T03:02:19.364Z",
+        "currentRevision": {
+          "revisionNo": "lrev_002",
+          "revisionDigest": "sha256:b92a7dda2c6df5ca424760fa9de1a5bc036f12e2434e1392147e914867affefe",
+          "casVersion": 1,
+          "status": "SUBMITTED",
+          "authorityReconciled": true,
+          "title": "GAPC P2 LAB",
+          "edition": null,
+          "summary": "lab reconciled listing",
+          "domain": null,
+          "tags": [],
+          "scenarios": [],
+          "ownerDisplay": null,
+          "supportInfo": null,
+          "licenseSource": null,
+          "source": {
+            "rolePackageId": "role.gapc.p2@1.0.0",
+            "packageDigest": "sha256:3647e86f54b168a4af184ba58a6a930c35647171ce084a812da2bc1f8ef7563a",
+            "releaseId": "skill.gapc.p2@1.0.0",
+            "releaseContentDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c",
+            "evaluationRunId": null,
+            "evaluationDigest": null,
+            "screenshotRefs": [],
+            "frozen": true,
+            "dependenciesClosed": true,
+            "evaluationStatus": "PASSED"
+          },
+          "executionModes": null,
+          "capabilityManifest": {
+            "tools": [],
+            "skills": [
+              {
+                "skillId": "skill.gapc.p2",
+                "version": "1.0.0",
+                "contentDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c"
+              }
+            ],
+            "contexts": [],
+            "dataScopes": [
+              "QMS-READ"
+            ]
+          },
+          "runtimeRequirements": null,
+          "automationSpec": null,
+          "riskProfile": null,
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "submittedAt": "2026-12-21T03:02:19.235Z",
+          "submittedBy": "u.lab.admin",
+          "approvalId": "apr.mxwovsro.0036eb27981e4cca",
+          "payloadHash": "sha256:81a702a1199d03052ecdcc2f1c07da45613b5e61df8a57d2f5ee45e8e2b62487",
+          "createdAt": "2026-12-21T03:02:19.230Z",
+          "updatedAt": "2026-12-21T03:02:19.230Z"
+        }
+      }
+    }
+  ],
+  "wecomLogin": {
+    "status": 503,
+    "body": "{\"error\":\"wecom_not_configured\"}"
+  },
+  "listingApproval": {
+    "listingApproval": "apr.mxwovsro.0036eb27981e4cca",
+    "listingHash": "sha256:81a702a1199d03052ecdcc2f1c07da45613b5e61df8a57d2f5ee45e8e2b62487",
+    "authorityReconciled": true
+  },
+  "published": {
+    "listingId": "lst_0b69c047bc64497e",
+    "status": "PUBLISHED",
+    "revisionNo": "lrev_002",
+    "packageId": "role.gapc.p2@1.0.0",
+    "packageDigest": "sha256:3647e86f54b168a4af184ba58a6a930c35647171ce084a812da2bc1f8ef7563a",
+    "releaseId": "skill.gapc.p2@1.0.0"
+  }
+}
