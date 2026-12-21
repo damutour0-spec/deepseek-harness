@@ -13,14 +13,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
 import { generateKeyPairSync } from 'node:crypto';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { issueReleaseManifest, registerAssetProduction, verifyReleaseManifest } from '../src/asset-production.ts';
@@ -69,17 +68,7 @@ let contentDigest = '';
 let verificationDigest = '';
 let artifactId = '';
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function bodyOf(response) {
   const text = response.body;
@@ -130,7 +119,7 @@ async function waitForPostgres(port) {
 
 async function startDatabase() {
   if (process.platform !== 'win32') {
-    const port = await freePort();
+    let port = await freePort();
     const pgDir = join(tmpdir(), `acx-kn-verify-${process.pid}`);
     epg = new EmbeddedPostgres({
       databaseDir: pgDir, user: USER, password: PASS, port, persistent: false,
@@ -138,6 +127,7 @@ async function startDatabase() {
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     return { port, pgDir };
   }

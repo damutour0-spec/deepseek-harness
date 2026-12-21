@@ -8,13 +8,12 @@
 import assert from 'node:assert/strict';
 import { describe, test, after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { digestContent } from '../src/compiler.ts';
 import { readAuthoritativeAssetRelease } from '../src/release-authority-read.ts';
 import { registerSecApprovals } from '../src/sec-approvals.ts';
@@ -52,16 +51,7 @@ let pool;
 let app;
 let seq = 0;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

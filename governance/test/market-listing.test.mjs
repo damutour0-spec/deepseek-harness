@@ -12,11 +12,10 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort as allocateFreePort } from './embedded-pg-lifecycle.mjs';
 import { digestContent } from '../src/compiler.ts';
 import { Client, Pool } from 'pg';
 import { registerListingApi } from '../src/market/listing-api.ts';
@@ -24,17 +23,6 @@ import { MockSecApprovalClient } from '../src/market/listing-review-client.ts';
 import { isMarketListingEnabled, listRevisions } from '../src/market/listing.ts';
 
 let PORT;
-
-async function allocateFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
 
 const DB = 'mfg_market_listing_test';
 const USER = 'mfg';
@@ -211,6 +199,7 @@ before(async () => {
     });
     await epg.initialise();
     await epg.start();
+    PORT = epg.options.port;
     await epg.createDatabase(DB);
 
     const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });

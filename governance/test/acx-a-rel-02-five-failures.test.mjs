@@ -11,13 +11,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USER = 'mfg';
@@ -72,16 +72,7 @@ function emptyStates() {
   return Object.fromEntries(RELEASE_STATES.map((state) => [state, 0]));
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(dbClient) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -253,14 +244,14 @@ before(async () => {
     target.pathname = `/${databaseName}`;
     connection = { connectionString: target.toString() };
   } else {
-    const port = await freePort();
-    const { default: EmbeddedPostgres } = await import('./embedded-pg-lifecycle.mjs');
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
       initdbFlags: ['--locale=C', '--encoding=UTF8'],
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     databaseName = `mfg_rel02_${process.pid}`;
     await epg.createDatabase(databaseName);
     connection = { host: '127.0.0.1', port, user: USER, password: PASS, database: databaseName };

@@ -9,12 +9,11 @@
 // Windows 用户名不是合法 UTF-8 时，initdb 改用 SQL_ASCII 再启动一次，断言不变。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerSchemaGovernanceRoutes } from '../src/schemas/routes.ts';
 
@@ -34,16 +33,7 @@ const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const encode = (value) => encodeURIComponent(value);
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

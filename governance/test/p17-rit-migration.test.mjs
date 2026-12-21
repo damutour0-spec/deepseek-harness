@@ -12,11 +12,10 @@
 // Windows 用户名不是合法 UTF-8 时，UTF8 initdb 失败后改用 SQL_ASCII。不读已有 DATABASE_URL，不连生产。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 
@@ -30,16 +29,7 @@ let epg;
 let client;
 let legacyNodeBeforeV59;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

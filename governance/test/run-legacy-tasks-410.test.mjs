@@ -2,9 +2,8 @@
 // 匿名返回 401；已认证返回 410 DEPRECATED_ENDPOINT；SQL 预置任务调用后状态不变。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerTasks } from '../src/tasks.ts';
 import { issueToken, verifyToken } from '../src/auth-tokens.ts';
@@ -101,14 +100,7 @@ before(async () => {
 
   PORT = process.env.TEST_PG_PORT_RUN_LEGACY_TASKS_410
     ? Number(process.env.TEST_PG_PORT_RUN_LEGACY_TASKS_410)
-    : await new Promise((resolve, reject) => {
-        const server = createServer();
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-          const port = server.address().port;
-          server.close(() => resolve(port));
-        });
-      });
+    : await freePort();
   epg = new EmbeddedPostgres({
     databaseDir: `.pgdata-test-run-legacy-tasks-410-${process.pid}`,
     user: USER,
@@ -118,6 +110,7 @@ before(async () => {
   });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });

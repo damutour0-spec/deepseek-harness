@@ -7,14 +7,14 @@ import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 
 const governanceDir = fileURLToPath(new URL('..', import.meta.url));
 const rootDir = resolve(governanceDir, '..');
 const consoleDir = resolve(rootDir, 'console');
-const pgPort = Number(process.env.TEST_UI_PG_PORT ?? 55434);
+let pgPort = Number(process.env.TEST_UI_PG_PORT ?? 0);
 const governancePort = Number(process.env.TEST_UI_GOV_PORT ?? 3000);
 const uiPort = Number(process.env.UI_TEST_PORT ?? 7173);
 const databaseDir = resolve(governanceDir, `.pgdata-test-ui-${process.pid}`);
@@ -60,10 +60,12 @@ async function main() {
   const occupied = await fetch(`${apiOrigin}/healthz`, { signal: AbortSignal.timeout(1500) }).catch(() => null);
   if (occupied) throw new Error(`TEST_UI_GOV_PORT ${governancePort} is already serving HTTP; choose a free port for isolated UI tests`);
 
+  if (!pgPort) pgPort = await freePort();
   epg = new EmbeddedPostgres({ databaseDir, user: db.user, password: db.password, port: pgPort, persistent: false });
   console.log(`[UI 1/5] Starting isolated PostgreSQL on ${pgPort}...`);
   await epg.initialise();
   await epg.start();
+  pgPort = epg.options.port;
   await epg.createDatabase(db.database);
 
   console.log('[UI 2/5] Applying all migrations...');

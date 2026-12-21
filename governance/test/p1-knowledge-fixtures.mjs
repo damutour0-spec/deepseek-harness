@@ -2,11 +2,11 @@
 // 真实性边界：Document Manifest 与检索内容均为合成数据；RAGFlow 为进程内 mock，真实引擎 NOT RUN（O-02）。
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
+export { freePort };
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 
@@ -179,16 +179,7 @@ export function buildSpecDigestOf({ assetVersionId, contentDigest, documentManif
   return digestContent({ assetVersionId, contentDigest, documentManifestDigest, providerRef, engineConfigDigest: configDigest });
 }
 
-export async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 export async function applyFile(client, file) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -207,11 +198,12 @@ export async function applyAllMigrations(client) {
 export async function startKnowledgeTestEnv({ database, pgPrefix }) {
   process.env.AUTH_DISABLED = 'true';
   process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'p1-knowledge-test-'));
-  const port = await freePort();
+  let port = await freePort();
   const pgDir = join(HERE, `../.pgdata-test-${pgPrefix}-${process.pid}`);
   const epg = new EmbeddedPostgres({ databaseDir: pgDir, user: 'mfg', password: 'mfg', port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(database);
   const client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database });
   await client.connect();
@@ -227,7 +219,7 @@ export async function startKnowledgeTestEnv({ database, pgPrefix }) {
     await client.end().catch(() => {});
     await epg.stop().catch(() => {});
   };
-  return { epg, pool, client, app, port, pgDir, migrations, shutdown };
+  return { epg, pool, client, app, port, pgDir: epg.options.databaseDir, migrations, shutdown };
 }
 
 export function callJson(app, method, url, payload, headers = {}) {

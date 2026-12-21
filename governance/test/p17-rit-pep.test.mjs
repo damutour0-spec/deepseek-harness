@@ -9,12 +9,11 @@
 // 测试密钥为进程内 Ed25519 测试密钥（**非**生产密钥）；ERP 使用 mock 适配器（非真机）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 import { migrations } from '../db/migrations.mjs';
@@ -58,16 +57,7 @@ let epg;
 let client;
 let pool;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

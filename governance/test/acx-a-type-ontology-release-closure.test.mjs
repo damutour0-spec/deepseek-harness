@@ -15,13 +15,12 @@ import { execFile } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { digestContent } from '../src/compiler.ts';
@@ -70,17 +69,7 @@ let frozenDigest;
 let artifactId;
 let positiveManifest;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function bodyOf(response) {
   const text = response.body;
@@ -196,13 +185,14 @@ async function waitForPostgres(port) {
 
 async function startDatabase() {
   if (process.platform !== 'win32') {
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
       initdbFlags: ['--locale=C', '--encoding=UTF8'],
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     return port;
   }

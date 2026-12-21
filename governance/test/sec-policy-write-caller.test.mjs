@@ -5,11 +5,10 @@
 // 全量运行请加 --test-concurrency=1。
 import assert from 'node:assert/strict';
 import test, { after, before, beforeEach } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Pool } from 'pg';
 import { registerPolicy } from '../src/policy.ts';
 
@@ -26,13 +25,7 @@ let baseUrl;
 const faults = { allowAudit: false, connect: false };
 const POLICY_WRITE_ACTION = 'sec.policy.write';
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close((e) => (e ? reject(e) : resolve(port))); });
-  });
-}
+
 
 const wrap = (target) => async (sql, args) => {
   if (faults.allowAudit && /^INSERT INTO authz_log/.test(sql) && Array.isArray(args) && args[4] === true) throw new Error('audit down');
@@ -43,13 +36,14 @@ const wrap = (target) => async (sql, args) => {
 before(async () => {
   try {
     process.env.AUTH_DISABLED = 'false';
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: join(HERE, `../.pgdata-test-sec-policy-write-caller-${process.pid}`),
       user: USER, password: PASS, port, persistent: false,
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 4 });
     await rawPool.query(`CREATE TABLE policy (

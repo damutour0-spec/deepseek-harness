@@ -17,9 +17,8 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'node:net';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
 
@@ -48,17 +47,11 @@ before(async () => {
   delete process.env.AUTH_DISABLED;
   PORT = process.env.TEST_PG_PORT_FLEET_ENROLL
     ? Number(process.env.TEST_PG_PORT_FLEET_ENROLL)
-    : await new Promise((resolve, reject) => {
-        const server = createServer();
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-          const port = server.address().port;
-          server.close(() => resolve(port));
-        });
-      });
+    : await freePort();
   epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-fleet-enroll-${process.pid}`, user: USER, password: PASS, port: PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });

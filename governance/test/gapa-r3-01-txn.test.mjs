@@ -10,12 +10,11 @@
 // 证据为一次性 embedded-postgres 隔离库，不代表生产验收。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
@@ -48,16 +47,7 @@ const freezeRollbackVersionId = `${FREEZE_ROLLBACK_ASSET}@1.0.0`;
 const evalRollbackVersionId = `${EVAL_ROLLBACK_ASSET}@1.0.0`;
 const explicitVersionId = `${EXPLICIT_ASSET}@1.0.0`;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(dbClient) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -119,7 +109,7 @@ async function auditRows(action, versionId) {
 before(async () => {
   // 隔离库使用开发身份；本卡只验证事务边界，不验证生产身份/权限。
   process.env.AUTH_DISABLED = 'true';
-  const port = await freePort();
+  let port = await freePort();
   // 显式 C locale + UTF8：Windows 中文系统默认 locale（936/GBK）会让 initdb 在 bootstrap 阶段
   // 把本地编码字节写进 UTF8 集群，隔离库直接起不来。
   epg = new EmbeddedPostgres({
@@ -128,6 +118,7 @@ before(async () => {
   });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();

@@ -15,12 +15,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,16 +37,7 @@ let epg;
 let pool;
 let admin;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(dbClient) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -106,6 +96,7 @@ before(async () => {
     });
     await epg.initialise();
     await epg.start();
+    embeddedPort = epg.options.port;
     await epg.createDatabase(DB);
     admin = new Client({ host: '127.0.0.1', port: embeddedPort, user: USER, password: PASS, database: DB });
   }

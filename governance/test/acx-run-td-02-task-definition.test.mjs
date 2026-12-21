@@ -12,13 +12,12 @@
 // - 不写 A 资产表，不写 release.CONSUMABLE，不重造 B 的 Policy/Decision。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { digestContent } from '../src/compiler.ts';
 import { ACTION_REGISTRY_DATA } from '../src/action-registry.data.ts';
 import { computeTaskDefinitionAssemblyDigest, TASK_DEFINITION_NOT_ASSEMBLED } from '../src/task-definition.ts';
@@ -66,16 +65,7 @@ let mainArtifact;
 let mainReleaseDigest;
 let mainAssignment;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

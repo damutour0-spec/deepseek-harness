@@ -16,12 +16,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import { Client, Pool } from 'pg';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { appendAssetAuditEvent } from '../src/assets/audit-service.ts';
 import { recordLifecycleEvent } from '../src/asset-lifecycle.ts';
 import { relayOutboxOnce } from '../src/outbox.ts';
@@ -66,16 +65,7 @@ const REVOKED_TABLES = [
 
 const hash = (ch) => `sha256:${ch.repeat(64)}`;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function bindAppRole(pool) {
   const connect = pool.connect.bind(pool);
@@ -224,7 +214,7 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
       record(`docker_unavailable=${(dockerProbe.stderr || 'unknown').slice(0, 160)} fallback=embedded`);
     }
     if (!config) {
-      const port = await freePort();
+      let port = await freePort();
       epg = new EmbeddedPostgres({
         databaseDir: PG_DIR,
         user: USER,
@@ -237,6 +227,7 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
       try {
         await epg.initialise();
         await epg.start();
+        port = epg.options.port;
         await epg.createDatabase(DB);
       } catch (error) {
         await epg.stop().catch(() => {});

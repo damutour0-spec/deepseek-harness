@@ -10,11 +10,10 @@
 // 不依赖并行切片的其它迁移；不写 `.tasks/`、不 commit。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,16 +42,7 @@ const PREREQUISITES = [
 let epg;
 let pool;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyMigrations(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

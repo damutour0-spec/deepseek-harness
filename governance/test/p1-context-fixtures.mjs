@@ -2,11 +2,11 @@
 // 真实性边界：Embedded Postgres + Fastify inject；Provider 后端为 P1-3 进程内确定性 mock（真实 RAGFlow NOT RUN，待 O-02）。
 // 本文件只准备 P1-4 需要的表/行，不注册 P1-3 Knowledge 路由（避免跨卡耦合）。
 import { readFileSync, mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, freePort } from './embedded-pg-lifecycle.mjs';
+export { freePort };
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 
@@ -16,16 +16,7 @@ export const HERE = dirname(fileURLToPath(import.meta.url));
 export const TENANT = 'tenant-a';
 export const OTHER_TENANT = 'tenant-b';
 
-export function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 export async function applyFile(client, file) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -80,7 +71,7 @@ export async function startContextTestEnv({ database = 'p1_context_test', pgPref
     await client.end().catch(() => {});
     await epg.stop().catch(() => {});
   };
-  return { epg, pool, client, app, port: activePort, pgDir, migrations, shutdown };
+  return { epg, pool, client, app, port: activePort, pgDir: epg.options.databaseDir, migrations, shutdown };
 }
 
 export function callJson(app, method, url, payload, headers = {}) {
