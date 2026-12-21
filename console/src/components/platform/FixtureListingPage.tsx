@@ -39,6 +39,7 @@ export function FixtureListingPage({ onNotify, onNavigate }: {
   onNavigate?: (view: PlatformView) => void
 }) {
   const [listingId, setListingId] = useState<string | null>(null)
+  const [resumeId, setResumeId] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<CommandFeedback | null>(null)
 
@@ -115,8 +116,20 @@ export function FixtureListingPage({ onNotify, onNavigate }: {
     onNotify(`Listing ${view.listingId} → ${view.status}（已消费 SEC 审批事实）`)
   })
 
+  const loadExisting = () => {
+    const id = resumeId.trim()
+    if (!id) {
+      onNotify('请填写已有 listingId')
+      return
+    }
+    setListingId(id)
+    setFeedback(null)
+    onNotify(`已载入 Listing ${id}（只读取服务端事实，不创建/不修改）`)
+  }
+
   const resetLocal = () => {
     setListingId(null)
+    setResumeId('')
     setFeedback(null)
     onNotify('已重置页面局部状态（服务端 Listing/审批未被删除或修改）')
   }
@@ -205,6 +218,19 @@ export function FixtureListingPage({ onNotify, onNavigate }: {
         <button className="button button--secondary button--small" disabled={busy !== null} onClick={resetLocal}>
           <RotateCcw size={13} />重置页面状态
         </button>
+      </div>
+      <div className="release-action-row">
+        <input
+          className="field-input"
+          value={resumeId}
+          onChange={(event) => setResumeId(event.target.value)}
+          placeholder="已有 listingId（如 lst_...）"
+          aria-label="已有 listingId"
+        />
+        <button className="button button--secondary button--small" disabled={!resumeId.trim() || busy !== null} onClick={loadExisting}>
+          <PackageSearch size={14} />载入已有 Listing
+        </button>
+        <span className="hint">用于丢失页面状态后按 listingId 恢复；不创建、不修改 Listing。</span>
       </div>
       <p className="hint">
         发布前置：SEC 审批 <code>APPROVED</code> 且 Listing 仍为 <code>IN_REVIEW</code>；后端会重算 payloadHash 并核对审批 payload 的 listing/revision。
