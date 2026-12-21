@@ -8,15 +8,29 @@
  * 2026-11-19 li 裁定（Manager 转达）：
  *   - 多根实现 `rootVersionIds[]`，禁止把 `ownerVersionId` 静默写成 `versionIds[0]`；
  *   - 没有验证证据保持 422 `CLOSURE_INCOMPATIBLE`，失败关闭、不写快照；
- *   - 下列 6 项按现封装接受为残余，不在本轮补齐：S7 本地授权（不接 003 PDP）、
- *     复用 `dependency_closures`（不新建表／migration）、weak 只记录不递归、
- *     知识 `aclDigest` 由内容派生、预算 500/5000 且不进 digest、
- *     `closureDigest` 用 C-06 `{nodes, edges}` 形状。
+ *   - 下列 5 项按现封装接受为残余，不在本轮补齐：复用 `dependency_closures`
+ *     （不新建表／migration）、weak 只记录不递归、知识 `aclDigest` 由内容派生、
+ *     预算 500/5000 且不进 digest、`closureDigest` 用 C-06 `{nodes, edges}` 形状。
  * C-06 仍为 CHANGES_REQUIRED；本模块不写 002 C。
+ *
+ * RS-4（2026-12-21）闭包与许可分离（U-08、C-9、C-10）：
+ *   - 本模块只解析闭包、计算摘要并持久化不可变快照，**不签发任何本地授权决定**
+ *     （旧的本地 guard 消费许可分支已移除）；
+ *   - `ast.version.consume` 的许可只由 SEC PEP/PDP 逐根版本决定：PEP 见
+ *     `role-closure-pep.ts`，Principal 由服务端从认证上下文派生 12 字段，
+ *     真实 Decision 写入 `authorization_decisions`；PDP DENY → 403 `CONSUME_DENIED`，
+ *     PDP 不可用 → 503 `AUTHORIZATION_UNAVAILABLE`，均不写快照；
+ *   - 请求体里的 5 字段 Principal 摘要（`principalSummary`）、`aclDecision`／
+ *     `decisionSummary` 投影与 `decisionId` 等一律在 PEP 之前拒绝；它们只是证据投影，
+ *     不能作为授权请求，也不会提交给 PEP；
+ *   - `consumeDecisions`／`aclDecisions` 只投影真实 PDP Decision（五字段摘要）；
+ *   - 002 仍只调用现有 `POST /api/v1/asset-versions/batch-consume-check`；
+ *   - 不新建闭包表、不改 `share_grant` 写入点、不做 U-09 主键切换、不重做 B-1 路由。
  */
 import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import { canonicalJson, digestContent } from '../compiler.js';
+import { canonicalRequestHash } from '../canonical-request.js';
 import {
   ASSET_ACTIONS,
   AssetRouteContext,
@@ -31,6 +45,12 @@ import { loadEdgeRows, normalizeRelationType, visibleVersionIds } from './depend
 import { detectCycles } from './cycle-detector.js';
 import { aggregateCompatibility } from './compatibility-aggregator.js';
 import { DEFAULT_MAX_EDGES, DEFAULT_MAX_NODES } from './closure-service.js';
+import {
+  authorizeClosureConsume,
+  deriveClosureConsumePrincipal,
+  rejectCallerSuppliedAuthorizationInput,
+  type ClosureConsumeDecisionProjection,
+} from './role-closure-pep.js';
 
 export const ROLE_CLOSURE_HTTP_PATH = '/api/v1/asset-versions/batch-consume-check';
 export const ROLE_CLOSURE_SNAPSHOT_PATH = '/api/v1/asset-closure-snapshots';
@@ -168,10 +188,6 @@ function isExactVersionId(value: string): boolean {
   return true;
 }
 
-function decisionIdOf(seed: unknown): string {
-  return `dec_${digestContent(seed).slice('sha256:'.length, 'sha256:'.length + 16)}`;
-}
-
 function requireAuthentication(req: any): void {
   if (process.env.AUTH_DISABLED === 'true') return;
   const auth = authOf(req);
@@ -246,6 +262,8 @@ function parseRequest(req: any): {
   if (!body || typeof body !== 'object') {
     throw assetError(422, 'CLOSURE_REQUEST_INVALID', 'a JSON object body is required');
   }
+  // RS-4：自报身份／5 字段 Principal 投影与 Decision 投影在 PEP 之前拒绝。
+  rejectCallerSuppliedAuthorizationInput(body);
   const schemaVersion = typeof body.schemaVersion === 'string' ? body.schemaVersion.trim() : '';
   if (!schemaVersion) throw assetError(422, 'CLOSURE_REQUEST_INVALID', 'schemaVersion is required');
   if (schemaVersion !== ROLE_CLOSURE_REQUEST_SCHEMA_VERSION) {
@@ -408,19 +426,10 @@ async function walkClosure(
   };
 }
 
-function localDecision(versionId: string, action: string, effect: 'PERMIT' | 'DENY', reasonCode: string, requestId: string) {
-  return {
-    versionId,
-    action,
-    effect,
-    reasonCode,
-    decisionId: decisionIdOf({ requestId, versionId, action, effect, reasonCode }),
-  };
-}
-
 /**
  * 生产函数：从认证上下文解析授权依赖闭包并持久化不可变快照。
  * HTTP 入口为 `POST /api/v1/asset-versions/batch-consume-check`。
+ * 闭包解析不签发许可；`ast.version.consume` 由 `role-closure-pep.ts` 里的 SEC PEP/PDP 逐根决定。
  */
 export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<string, unknown>> {
   requireAuthentication(req);
@@ -434,6 +443,12 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
   const scope = assetTenantScope(req, bodyOf(req).tenantId, ctx);
   const selectedTenantId = selectedTenantOf(req, scope);
   const principalId = principalIdOf(req);
+  const authDisabled = process.env.AUTH_DISABLED === 'true';
+  // 服务端从认证上下文派生 12 字段 Principal；请求体自报身份已在 parseRequest 拒绝。
+  const principal = deriveClosureConsumePrincipal(req, selectedTenantId);
+  if (!authDisabled && !principal) {
+    throw assetError(401, 'AUTHENTICATION_REQUIRED', 'authentication is required to resolve a role closure');
+  }
 
   const { nodes, edges } = await walkClosure(pool, input.versionIds, scope, principalId);
   const nodeRows = await loadVersionRows(pool, nodes.map((node) => node.versionId));
@@ -473,43 +488,37 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
 
   const knowledgeSnapshots = await loadKnowledgeSnapshots(pool, input.knowledgeSnapshotIds);
 
-  const consumeDecisions = input.versionIds.map((versionId) => {
-    const row = nodeRows.get(versionId)!;
-    const sameTenant = scope === null || scope.includes(row.tenant_id);
-    const effect: 'PERMIT' | 'DENY' = sameTenant ? 'PERMIT' : 'DENY';
-    const reasonCode = sameTenant ? 'OWNER_SAME_TENANT' : 'CROSS_TENANT_CONSUME_NOT_SHAREABLE';
-    const decision = localDecision(versionId, ASSET_ACTIONS.versionConsume, effect, reasonCode, input.requestId);
-    return {
+  // RS-4：消费许可只由 SEC PEP/PDP 对 ast.version.consume 逐根决定；
+  // 解析器不再生成本地许可。AUTH_DISABLED 仅本地开发放行（生产配置禁止），不伪造 PDP Decision。
+  const routeTemplate = (() => {
+    const template = (req as any)?.routeOptions?.url ?? (req as any)?.routerPath;
+    return typeof template === 'string' && template.startsWith('/') ? template : ROLE_CLOSURE_HTTP_PATH;
+  })();
+  let consumeDecisions: ClosureConsumeDecisionProjection[] = [];
+  let aclDecisions: Array<Record<string, unknown>> = [];
+  if (!authDisabled && principal) {
+    const targets = input.versionIds.map((versionId) => ({
       versionId,
-      effect,
-      decisionId: decision.decisionId,
-      policyVersion: 'asset-local-scope-guard-v1',
-      policyDigest: digestContent({ policyVersion: 'asset-local-scope-guard-v1', reasonCode }),
-      reasonCode,
-    };
-  });
-  const denied = consumeDecisions.filter((item) => item.effect !== 'PERMIT');
-  if (denied.length) {
-    throw assetError(403, 'CONSUME_DENIED', 'consume is denied for one or more root versions', {
-      versionIds: denied.map((item) => item.versionId),
+      ownerTenantId: String(nodeRows.get(versionId)?.tenant_id ?? ''),
+    }));
+    const requestHash = canonicalRequestHash({
+      method: 'POST',
+      routeTemplate,
+      pathParameters: (req?.params as Record<string, unknown>) ?? {},
+      query: (req?.query as Record<string, unknown>) ?? {},
+      body: {
+        schemaVersion: input.schemaVersion,
+        versionIds: input.versionIds,
+        knowledgeSnapshotIds: input.knowledgeSnapshotIds,
+        consumerContext: input.consumerContext,
+        requestId: input.requestId,
+        selectedTenantId,
+      },
     });
+    const pep = await authorizeClosureConsume(pool, req, { principal, targets, requestHash, scopeTenants: scope });
+    consumeDecisions = pep.consumeDecisions;
+    aclDecisions = pep.aclDecisions as unknown as Array<Record<string, unknown>>;
   }
-
-  const aclDecisions = [
-    ...nodes.map((node) => {
-      const sameTenant = scope === null || scope.includes(node.ownerTenantId);
-      const reasonCode = sameTenant ? 'OWNER_SAME_TENANT' : 'EXPLICIT_SHARE_GRANT_READ';
-      return localDecision(node.versionId, ASSET_ACTIONS.versionRead, 'PERMIT', reasonCode, input.requestId);
-    }),
-    ...nodes.map((node) => localDecision(node.versionId, ASSET_ACTIONS.dependencyReadGraph, 'PERMIT', 'OWNER_SAME_TENANT', input.requestId)),
-    ...consumeDecisions.map((item) => ({
-      versionId: item.versionId,
-      action: ASSET_ACTIONS.versionConsume,
-      effect: item.effect,
-      reasonCode: item.reasonCode,
-      decisionId: item.decisionId,
-    })),
-  ];
 
   const evaluationEvidence = nodes.map((node) => {
     const row = nodeRows.get(node.versionId)!;
@@ -600,6 +609,13 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
         resourceType: 'role_closure',
         resourceId: closureSnapshotId,
         reasonCode: 'ROLE_CLOSURE_RESOLVED',
+        ...(consumeDecisions[0]
+          ? {
+              decisionId: consumeDecisions[0].decisionId,
+              policyVersion: consumeDecisions[0].policyVersion,
+              policyDigest: consumeDecisions[0].policyDigest,
+            }
+          : {}),
         payload: {
           requestId: input.requestId,
           rolePackageId: input.consumerContext.rolePackageId,
@@ -609,6 +625,7 @@ export async function resolveRoleClosure(pool: Pool, req: any): Promise<Record<s
           closureSnapshotId,
           nodeCount: nodes.length,
           edgeCount: edges.length,
+          consumeDecisionIds: consumeDecisions.map((item) => item.decisionId),
         },
       });
     });
