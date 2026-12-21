@@ -4,6 +4,7 @@
 
 - 基线：`origin/feat/eaagp001-ontology-skill` @ `96bed86`（先 `git fetch --prune`；fetch 后远端 tip 为 `96bed86`）。
 - 分支：`damutour0-spec/item-100-migration-tail-robustness`（从 `96bed86` 新建）。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/136 （未合并；等待 CI 绿与独立 QA）。
 - 只新增本目录证据，未改产品源码、迁移、契约或测试断言；未碰生产；不称准入（**NOT ADMITTED**）。
 
 ## 核查结论：断言在基线上已满足本项要求
