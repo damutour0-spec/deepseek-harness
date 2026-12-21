@@ -2,7 +2,7 @@
 
 ## 范围与基线
 
-- 基线：`origin/feat/eaagp001-ontology-skill` @ `28ba0bd`（初始基于 `f90bddb`；PR #137 与主线冲突后已 rebase 到 `28ba0bd`，见下）。
+- 基线：本卡 rebase 到 `origin/feat/eaagp001-ontology-skill` @ `28ba0bd`（初始基于 `f90bddb`；PR #137 与主线冲突后已 rebase 到 `28ba0bd`，见下）；复核时 PR #137 的 base 已到 `9b9593f`（其后主线继续推进，本次更新 fetch 到 `6df2f50`）。
 - 分支：`damutour0-spec/item-105-rel03-staging-gc`。
 - PR：https://github.com/damutour0-spec/deepseek-harness/pull/137 （未合并；等待 CI 绿与独立 QA）。
 
@@ -12,6 +12,11 @@
 - 唯一冲突 `docs/ops/README.md`：同日 `2026-12-21` 索引表，保留主线 `rs-4-evidence-20261221.md` 条目与本次 `release-consumable-production-consumption.md` 条目（两边内容均保留，无删除主线条目）。
 - rebase 后确认：新增 staging GC 源码/CLI/测试/docs/证据均在；相对 `28ba0bd` 仅本卡文件（`git diff --name-status 28ba0bd..HEAD`）；无产品发布语义变化、无新迁移、未改 v72–v80/B 文件/node-agent/生产。
 - rebase 后重跑：staging-gc **7/7**、REL-03+REL-02 **9/9**、`tsc --noEmit` exit 0、`git diff --check 28ba0bd..HEAD` exit 0（输出见同目录文件与 checks.txt）。
+
+### 复核修正（2026-12-21，Grok CONDITIONAL PASS 后续）
+
+- 复核意见：docs/ops 条目与任务 report 的基线仍写 `f90bddb`，而本卡已 rebase 到 `28ba0bd`、PR #137 base 已到 `9b9593f`。本次只修正两处基线表述（说明本卡 rebase 到 `28ba0bd`、复核时 PR base 为 `9b9593f`、本次更新 fetch 到 `6df2f50`），不改 GC 代码/测试/docs 结论。
+- 本次只重跑 `git diff --check`（文档改动，无需重跑测试）；结果 exit 0，无输出。
 - 负责目录：`governance/src/staging-gc.ts`、`governance/scripts/staging-gc.mjs`、`governance/test/staging-gc.test.mjs`、`governance/src/storage.ts`（仅导出既有存储根/前缀常量，不改语义）、`docs/ops/release-consumable-production-consumption.md`、`docs/ops/README.md`、`.tasks/in-progress/ITEM105/`。
 - 未改产品发布语义、指针、`release.CONSUMABLE`、`package_release`、Outbox、生命周期事实；无新增迁移（v74 指针表与 v31 `skill_bundle` 沿用）；未改 v72–v80 迁移文本；未改 B 文件、`node-agent`、console 或生产配置。不称准入，生产仍 **NOT ADMITTED**。
 

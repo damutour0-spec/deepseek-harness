@@ -1,7 +1,7 @@
 # `release.CONSUMABLE` 生产消费归属（ACX-A-REL-02）与 REL-03 暂存清理边界
 
 - 文档性质：归属澄清与运维边界说明（docs/ops，ITEM 105）。不新增产品语义，不改既有验收结论，不称准入。
-- 基线：`feat/eaagp001-ontology-skill` @ `f90bddb`（PR #90 已含 `ACX-A-REL-03`）。
+- 基线：本卡 rebase 到 `origin/feat/eaagp001-ontology-skill` @ `28ba0bd`（初始基于 `f90bddb`，PR #90 已含 `ACX-A-REL-03`）；复核时 PR #137 的 base 已到 `9b9593f`（其后主线继续推进，本次更新 fetch 到 `6df2f50`）。
 - 生产状态：未部署、未连接生产对象存储，生产仍 **NOT ADMITTED**。
 
 ## 1. 归属划分
