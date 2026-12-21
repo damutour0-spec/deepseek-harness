@@ -447,7 +447,7 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
 | `ONT_ROLE_PACKAGE_DIGEST_MISMATCH` | 422 | 声明 digest ≠ 冻结 compiledDigest |
 | `ONT_BUILD_CLOSURE_INVALID` | 422 | BuildArtifact 依赖闭包校验失败 |
 | `ONT_BUILD_DEPENDENCY_UNRESOLVED` | 422 | 引用的版本未冻结/无 `ontology_spec`/不可解析 |
-| `ONT_MANIFEST_ENTRY_INVALID` | 422 | ONTOLOGY Entry 形状不可用（现由 delivery 的 `MF_INVALID_ENTRY` 表达） |
+| `ONT_MANIFEST_ENTRY_INVALID` | 422 | ReleaseManifest 的 ONTOLOGY Entry 不能进入可消费 Release：精确版本未 PUBLISHED（在组包 409 之前拒绝，不落 `release_manifest` 行、不改旧 Digest），或 Entry 身份不完整/非法（缺 `assetVersionId`、`version` 非不可变 `x.y.z` 或为 `latest`/`stable`、`digest` 非 `sha256:<64hex>`）；SessionManifest 的 Entry 形状校验仍用 `MF_INVALID_ENTRY` |
 | `ONT_ARTIFACT_CONTENT_MISMATCH` | 422 | ARTIFACT 字节与冻结 digest 不一致（现由 `ENTRY_CONTENT_UNRESOLVED` 表达） |
 | `ONT_LOAD_REPORT_INVALID` | 422 | loadReport 结构/未知条目 |
 | `ONT_LOAD_VERSION_MISMATCH` | 422 | loadReport version ≠ Manifest Entry |
