@@ -112,6 +112,8 @@ describe('MarketApplyPage', () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: { code: 'AUTHZ_DENIED', message: 'tenant is not in membership' } }, 403))
     render(<MarketApplyPage onNotify={() => {}} />)
     await waitFor(() => expect(screen.getByText('真实 API 读取失败')).toBeInTheDocument())
+    expect(screen.getByText('AUTHZ_DENIED: tenant is not in membership')).toBeInTheDocument()
+    expect(document.querySelector('[data-server-code="AUTHZ_DENIED"]')).toBeTruthy()
   })
 })
 

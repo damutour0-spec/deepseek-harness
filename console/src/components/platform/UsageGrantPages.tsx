@@ -7,7 +7,7 @@ import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
 import { capabilityManifestRefs, formatDateTime, newIdempotencyKey, shortDigest, splitList } from './market-utils'
 import { ApiError, post } from '@/api'
-import { useFetch } from '@/hooks'
+import { useApiResource } from './use-api-resource'
 
 const GRANT_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'REJECTED', 'REVOKED', 'EXPIRED', 'SUPERSEDED'] as const
 const EXECUTION_MODES = ['GATEWAY', 'LOCAL', 'CONNECTOR'] as const
@@ -60,8 +60,17 @@ type Listing = {
 }
 
 const grantPath = (grantId: string) => `/api/v1/market/agent-grants/${encodeURIComponent(grantId)}`
-const describe = (error: unknown) => error instanceof Error ? error.message : String(error)
 const detailsOf = (error: unknown) => (error instanceof ApiError && error.details ? JSON.stringify(error.details, null, 2) : null)
+/** 写失败时把响应体里的 error.code 原样带上；本地校验没有服务端码。 */
+const failureOf = (error: unknown): { code: string | null; message: string; details: string | null } => {
+  if (error instanceof ApiError) return { code: error.code, message: error.message, details: detailsOf(error) }
+  return { code: null, message: error instanceof Error ? error.message : String(error), details: null }
+}
+const describe = (error: unknown) => {
+  const failure = failureOf(error)
+  return failure.code ? `${failure.code}: ${failure.message}` : failure.message
+}
+const resourceErrorText = (error: { code: string; message: string } | null) => (error ? `${error.code}: ${error.message}` : null)
 
 export function UsageGrantsPage({ onNotify }: { onNotify: (message: string) => void }) {
   const [status, setStatus] = useState('ALL')
@@ -71,6 +80,7 @@ export function UsageGrantsPage({ onNotify }: { onNotify: (message: string) => v
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [revokeReason, setRevokeReason] = useState('')
+  const [actionError, setActionError] = useState<{ code: string | null; message: string } | null>(null)
 
   const listPath = useMemo(() => {
     const query = new URLSearchParams({ limit: '100' })
@@ -80,17 +90,22 @@ export function UsageGrantsPage({ onNotify }: { onNotify: (message: string) => v
     return `/api/v1/market/agent-grants?${query.toString()}`
   }, [status, subject, listingQuery])
 
-  const grants = useFetch<{ items: Grant[]; nextCursor: string | null }>(listPath)
+  const grants = useApiResource<{ items: Grant[]; nextCursor: string | null }>(listPath)
   const items = useMemo(() => grants.data?.items ?? [], [grants.data])
   const activeId = selectedId ?? items[0]?.grantId ?? null
-  const detail = useFetch<Grant>(activeId ? grantPath(activeId) : null)
+  const detail = useApiResource<Grant>(activeId ? grantPath(activeId) : null)
   const active = detail.data && detail.data.grantId === activeId
     ? detail.data
     : items.find((grant) => grant.grantId === activeId) ?? null
 
   const run = async (label: string, action: () => Promise<void>) => {
     setBusy(true)
-    try { await action() } catch (error) { onNotify(`${label}失败：${describe(error)}`) } finally { setBusy(false) }
+    setActionError(null)
+    try { await action() } catch (error) {
+      const failure = failureOf(error)
+      setActionError({ code: failure.code, message: failure.message })
+      onNotify(`${label}失败：${describe(error)}`)
+    } finally { setBusy(false) }
   }
 
   const submit = (grant: Grant) => run('提交审批', async () => {
@@ -158,8 +173,10 @@ export function UsageGrantsPage({ onNotify }: { onNotify: (message: string) => v
 
     {creating && <GrantCreateForm onNotify={onNotify} onCreated={(grant) => { setSelectedId(grant.grantId); setCreating(false); grants.reload() }} />}
 
+    {actionError && <div className="platform-notice" data-server-code={actionError.code ?? ''}><XCircle size={15} /><span>{actionError.code ? `${actionError.code}: ${actionError.message}` : actionError.message}</span></div>}
+
     {grants.loading && !grants.data && <LoadingBlock label="正在读取 UsageGrant 列表…" />}
-    {grants.error && <ErrorBlock message={grants.error} onRetry={grants.reload} />}
+    {grants.error && <div data-server-code={grants.error.code}><ErrorBlock message={resourceErrorText(grants.error) ?? ''} onRetry={grants.reload} /></div>}
 
     {!grants.loading && !grants.error && !items.length && <EmptyBlock title="没有匹配的 UsageGrant" description="调整筛选条件，或用上方「新建 UsageGrant」创建草稿（DRAFT）。草稿创建不构成授权，必须经 SEC 审批后才能 ACTIVE。" />}
 
@@ -186,14 +203,15 @@ export function UsageGrantsPage({ onNotify }: { onNotify: (message: string) => v
           onActivate={activate}
           onRefresh={() => { grants.reload(); detail.reload() }}
           detailLoading={detail.loading}
-          detailError={detail.error}
+          detailError={resourceErrorText(detail.error)}
+          detailErrorCode={detail.error?.code ?? null}
         /> : <p className="hint">选择左侧 Grant 查看主体、版本固定、能力裁剪与审批证据。</p>}
       </section>
     </div>}
   </section>
 }
 
-function GrantDetail({ grant, busy, revokeReason, onRevokeReason, onSubmit, onRevoke, onActivate, onRefresh, detailLoading, detailError }: {
+function GrantDetail({ grant, busy, revokeReason, onRevokeReason, onSubmit, onRevoke, onActivate, onRefresh, detailLoading, detailError, detailErrorCode }: {
   grant: Grant
   busy: boolean
   revokeReason: string
@@ -204,6 +222,7 @@ function GrantDetail({ grant, busy, revokeReason, onRevokeReason, onSubmit, onRe
   onRefresh: () => void
   detailLoading: boolean
   detailError: string | null
+  detailErrorCode: string | null
 }) {
   const constraints = grant.environmentConstraints
   const capabilities = grant.allowedCapabilities
@@ -217,7 +236,7 @@ function GrantDetail({ grant, busy, revokeReason, onRevokeReason, onSubmit, onRe
       <button className="button button--secondary button--small" onClick={onRefresh}><RefreshCw size={13} />刷新详情</button>
     </div>
     <p className="hint">{grant.purpose || '未填写用途'} · 创建 {formatDateTime(grant.createdAt)} · 更新 {formatDateTime(grant.updatedAt)}</p>
-    {detailError && <ErrorBlock message={detailError} onRetry={onRefresh} />}
+    {detailError && <div data-server-code={detailErrorCode ?? ''}><ErrorBlock message={detailError} onRetry={onRefresh} /></div>}
     {detailLoading && <LoadingBlock label="正在读取 Grant 详情…" />}
 
     {grant.revokedAt && <div className="platform-notice"><XCircle size={15} /><span>已撤销：{formatDateTime(grant.revokedAt)} / {grant.revokedBy ?? '—'} / {grant.revokeReason || '未填写理由'}</span></div>}
@@ -294,7 +313,7 @@ function GrantCreateForm({ onNotify, onCreated }: {
   onCreated: (grant: Grant) => void
 }) {
   const [wantCatalog, setWantCatalog] = useState(false)
-  const catalog = useFetch<{ items: Listing[] }>(wantCatalog ? '/api/v1/market/listings?limit=100' : null)
+  const catalog = useApiResource<{ items: Listing[] }>(wantCatalog ? '/api/v1/market/listings?limit=100' : null)
   const listings = catalog.data?.items ?? []
   const [listingId, setListingId] = useState('')
   const [revisionNo, setRevisionNo] = useState('')
@@ -312,7 +331,7 @@ function GrantCreateForm({ onNotify, onCreated }: {
   const [requesterPositions, setRequesterPositions] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey('grant'))
   const [busy, setBusy] = useState(false)
-  const [formError, setFormError] = useState<{ message: string; details: string | null } | null>(null)
+  const [formError, setFormError] = useState<{ code: string | null; message: string; details: string | null } | null>(null)
 
   const selectedListing = listings.find((item) => item.listingId === listingId.trim()) ?? null
   const manifestRefs = capabilityManifestRefs(selectedListing?.currentRevision?.capabilityManifest)
@@ -363,8 +382,8 @@ function GrantCreateForm({ onNotify, onCreated }: {
       setIdempotencyKey(newIdempotencyKey('grant'))
       onCreated(grant)
     } catch (error) {
-      const details = detailsOf(error)
-      setFormError({ message: describe(error), details })
+      const failure = failureOf(error)
+      setFormError(failure)
       onNotify(`创建失败：${describe(error)}`)
     } finally {
       setBusy(false)
@@ -377,7 +396,7 @@ function GrantCreateForm({ onNotify, onCreated }: {
       <button type="button" className="button button--secondary button--small" disabled={catalog.loading} onClick={() => setWantCatalog(true)}>{wantCatalog ? '重新读取 Listing 目录' : '读取 Listing 目录（可选）'}</button>
       <span className="hint">{catalog.loading ? '正在读取…' : wantCatalog && listings.length ? `已读取 ${listings.length} 个 PUBLISHED Listing` : '目录用于预填 revisionNo 与能力候选；不读取也可直接手动填写，合法性由治理面校验。'}</span>
     </div>
-    {catalog.error && <p className="hint">Listing 目录不可用（{catalog.error}）：需要 mkt.catalog.read 与租户成员资格；请手动填写 listingId / revisionNo 与能力引用。</p>}
+    {catalog.error && <p className="hint" data-server-code={catalog.error.code}>Listing 目录不可用（{catalog.error.code}: {catalog.error.message}）：需要 mkt.catalog.read 与租户成员资格；请手动填写 listingId / revisionNo 与能力引用。</p>}
     <div className="form-grid">
       {!!listings.length && <label>来源 Listing（PUBLISHED）
         <select value={listingId} onChange={(event) => pickListing(event.target.value)} aria-label="来源 Listing">
@@ -441,7 +460,7 @@ function GrantCreateForm({ onNotify, onCreated }: {
       </label>
     </div>
 
-    {formError && <div className="platform-notice"><XCircle size={15} /><span>{formError.message}{formError.details && <pre className="json-view">{formError.details}</pre>}</span></div>}
+    {formError && <div className="platform-notice" data-server-code={formError.code ?? ''}><XCircle size={15} /><span>{formError.code ? `${formError.code}: ${formError.message}` : formError.message}{formError.details && <pre className="json-view">{formError.details}</pre>}</span></div>}
 
     <div className="inline-form">
       <code className="hint mono">Idempotency-Key: {idempotencyKey}</code>

@@ -1,0 +1,57 @@
+{
+  "shots": [
+    "08-application-403",
+    "09-grant-403"
+  ],
+  "api": [],
+  "08-application-403": {
+    "codes": [
+      {
+        "code": "AUTHZ_DENIED",
+        "text": "AUTHZ_DENIED: missing action mkt.grant.request"
+      }
+    ],
+    "excerpt": "A/\nAgent 平台\nASSET & GOVERNANCE\n治理控制面\n真实 API · 未接入功能禁用\n总览\n资产中心\n知识与上下文\n任务、岗位与发布\n运行中心\n使用帮助\nU\n当前用户\n身份由治理服务验证\n企业资产与治理控制面\n方案 v3.1\nCtrl K\n治理 API\n进入工作区\n任务、岗位与发布\nTASK, ROLE & RELEASE\nRoleDefinition\n岗位包工作台\nBuildArtifact\nPackageRelease\n发布审批\nSEC 双票审批\nUsageGrant 使用权\n能力申请\nListing 固定夹具\n我的订阅\n统一部署中心\n数据原则\n真实来源\n\n无后端能力的动作保持禁用\n\n返回平台总览\n岗位与发布\n能力申请\nMARKET APPLICATION / P1-6\n能力申请\n\n选择已发布（PUBLISHED）的 Listing 与精确 revision，提交能力申请；申请不授予任何能力，审批通过后仍需 UsageGrant 激活才产生使用权。\n\n收起申请表单\n我的申请\n0\nGET /api/v1/market/applications\n草稿\n0\nDRAFT：尚未创建 Grant/审批\n待审批\n0\nSUBMITTED：Grant=PENDING_APPROVAL\n已批准/已转订阅\n0\nAPPROVED / CONVERTED\n终态\n0\nWITHDRAWN / REJECTED / EXPIRED\n申请只固定「主体 + revision + 能力子集 + 用途」；能力越界会被治理面以 409 APPLICATION_CAPABILITY_INVALID 拒绝。\n刷新\nCREATE APPLICATION\n新建能力申请\nIdempotency-Key appl-87fd4627-eae7-4f50-…\n读取 Listing 目录（可选）\n目录用于预填 revisionNo 与能力候选；不读取也可手动填写，合法性由治理面校验。\nlistingId\nrevisionNo（精确版本）\n申请岗位 id（逗号分隔）\n用途 purpose（必填）\nexpiresAt（可选，留空跟随 Grant）\nREQUESTED CAPABILITIES\n申请能力（ref@version，必须是 revision 清单子集）\nskills\ntools\ncontexts\ndataScopes\nAUTHZ_DENIED: missing action mkt.grant.request\nIdempotency-Key: appl-87fd4627-eae7-4f50-880e-28b03d22e753\n重新生成 key\n创建申请草稿\n\n草稿不创建 Grant、不产生任何授权；提交后才同事务创建 Grant(DRAFT→PENDING_APPROVAL) 与 SE"
+  },
+  "09-grant-403": {
+    "codes": [
+      {
+        "code": "AUTHZ_DENIED",
+        "text": "真实 API 读取失败\n\nAUTHZ_DENIED: missing action mkt.grant.read\n\n重试"
+      }
+    ],
+    "excerpt": "A/\nAgent 平台\nASSET & GOVERNANCE\n治理控制面\n真实 API · 未接入功能禁用\n总览\n资产中心\n知识与上下文\n任务、岗位与发布\n运行中心\n使用帮助\nU\n当前用户\n身份由治理服务验证\n企业资产与治理控制面\n方案 v3.1\nCtrl K\n治理 API\n进入工作区\n任务、岗位与发布\nTASK, ROLE & RELEASE\nRoleDefinition\n岗位包工作台\nBuildArtifact\nPackageRelease\n发布审批\nSEC 双票审批\nUsageGrant 使用权\n能力申请\nListing 固定夹具\n我的订阅\n统一部署中心\n数据原则\n真实来源\n\n无后端能力的动作保持禁用\n\n返回平台总览\n岗位与发布\nUsageGrant 使用权\nUSAGE GRANT / MKT\nUsageGrant 使用权\n\n授权主体只能是组织岗位；版本固定到 ListingRevision 与 Release digest；能力四维只减不增，激活必须消费 SEC 审批事实。\n\n新建 UsageGrant\n本页 Grant\n0\nG-02 列表\nACTIVE\n0\n审批通过并已激活\nPENDING_APPROVAL\n0\n等待 SEC 决策\n已终止\n0\nREVOKED / EXPIRED / SUPERSEDED\n状态\n全部\nDRAFT\nPENDING_APPROVAL\nACTIVE\nREJECTED\nREVOKED\nEXPIRED\nSUPERSEDED\n组织岗位 id\nListing id\n刷新\n真实 API 读取失败\n\nAUTHZ_DENIED: missing action mkt.grant.read\n\n重试\n✓\n创建申请失败：AUTHZ_DENIED: missing action mkt.grant.request"
+  },
+  "network": [
+    {
+      "requestId": "13560.214",
+      "url": "http://127.0.0.1:5173/api/v1/market/applications?limit=100",
+      "status": 200,
+      "body": "{\"items\":[],\"nextCursor\":null}"
+    },
+    {
+      "requestId": "13560.215",
+      "url": "http://127.0.0.1:5173/api/v1/market/applications?limit=100",
+      "status": 200,
+      "body": "{\"items\":[],\"nextCursor\":null}"
+    },
+    {
+      "requestId": "13560.217",
+      "url": "http://127.0.0.1:5173/api/v1/market/applications",
+      "status": 403,
+      "body": "{\"error\":{\"code\":\"AUTHZ_DENIED\",\"message\":\"missing action mkt.grant.request\",\"requestId\":\"f533d019-d9d9-4272-a49a-4767b02e6ad6\"}}"
+    },
+    {
+      "requestId": "13560.220",
+      "url": "http://127.0.0.1:5173/api/v1/market/agent-grants?limit=100",
+      "status": 403,
+      "body": "{\"error\":{\"code\":\"AUTHZ_DENIED\",\"message\":\"missing action mkt.grant.read\",\"requestId\":\"892c996c-bfb6-4c03-8793-a05796e51a0b\"}}"
+    },
+    {
+      "requestId": "13560.221",
+      "url": "http://127.0.0.1:5173/api/v1/market/agent-grants?limit=100",
+      "status": 403,
+      "body": "{\"error\":{\"code\":\"AUTHZ_DENIED\",\"message\":\"missing action mkt.grant.read\",\"requestId\":\"0915403a-01b6-448f-933f-f7aaea164ead\"}}"
+    }
+  ]
+}
