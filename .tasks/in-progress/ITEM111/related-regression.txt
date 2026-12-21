@@ -1,0 +1,293 @@
+node.exe : (node:40576) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+所在位置 C:\Users\刘国良\AppData\Local\Temp\ps-script-1a704a32-f32c-4b24-aca2-8bdf956451d7.ps1:705 字符: 1
++ & "C:\Program Files\nodejs\node.exe" --import tsx --test --test-concu ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:40576) Wa... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:48120) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/dovekie/governance/.pgdata-test-rel03-48120 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ...
+ windows
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\^.pgdata^-test^-rel03^-48120^" -l logfile start
+
+
+2026-12-21 13:42:59.734 CST [26556] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:42:59.741 CST [26556] LOG:  listening on IPv6 address "::1", port 55882
+
+2026-12-21 13:42:59.741 CST [26556] LOG:  listening on IPv4 address "127.0.0.1", port 55882
+
+2026-12-21 13:43:00.085 CST [46232] LOG:  database system was shut down at 2026-12-21 13:42:47 CST
+
+2026-12-21 13:43:00.116 CST [26556] LOG:  database system is ready to accept connections
+
+[32m✔ publisher source stays outside the lifecycle transaction [90m(18040.7775ms)[39m[39m
+REL03_PG_VERSION PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+2026-12-21 13:43:04.248 CST [48880] ERROR:  rel03 forced insert failure
+2026-12-21 13:43:04.248 CST [48880] CONTEXT:  PL/pgSQL function rel03_reject_pointer() line 4 at RAISE
+2026-12-21 13:43:04.248 CST [48880] STATEMENT:  INSERT INTO artifact_release_pointer
+	         (id, idempotency_key, version_ids, version_set_digest, content_digest, size_bytes, object_uri, payload_digest, release_state)
+	       VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9)
+	       RETURNING *
+
+[32m✔ verify failure, storage failure, and commit failure leave no consumable pointer; retry does not create a second release [90m(209.7551ms)[39m[39m
+(node:5188) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/dovekie/governance/.pgdata-test-r301-deliver-5188 ...
+ok
+
+creating subdirectories ...
+ok
+
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\^.pgdata^-test^-r301^-deliver^-5188^" -l logfile start
+
+
+2026-12-21 13:43:21.089 CST [48900] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:43:21.096 CST [48900] LOG:  listening on IPv6 address "::1", port 65456
+
+2026-12-21 13:43:21.096 CST [48900] LOG:  listening on IPv4 address "127.0.0.1", port 65456
+
+2026-12-21 13:43:21.433 CST [15608] LOG:  database system was shut down at 2026-12-21 13:43:08 CST
+
+2026-12-21 13:43:21.481 CST [48900] LOG:  database system is ready to accept connections
+
+[32m✔ NATS 流覆盖资产事件主题，relay 不会因无匹配 stream 永远 pending [90m(18536.0436ms)[39m[39m
+[32m✔ 幂等键优先取业务键，不把同一 Release 的后续事件合并 [90m(1.1685ms)[39m[39m
+[32m✔ 消费者关闭：冻结/评估/发布提交的四类事实仍在，且没有投递回执 [90m(198.1624ms)[39m[39m
+[32m✔ relay 接入资产事件：ack 后才 sent，失败保留 pending 并退避 [90m(1112.7983ms)[39m[39m
+[32m✔ 投递进程幂等：同一事实再次投递不产生第二份 Release 副作用 [90m(22.8735ms)[39m[39m
+[32m✔ 投递失败不写回执、不算送达、不回滚已提交事实；重试成功后只产生一份 [90m(60.9575ms)[39m[39m
+[32m✔ 同一幂等键的两条 Outbox 行不会产生第二份 Release [90m(4.8278ms)[39m[39m
+[32m✔ v73 迁移可重跑：重复应用不改变回执表结构与已有回执 [90m(4.0073ms)[39m[39m
+(node:37576) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/dovekie/governance/.pgdata-test-r301-interrupt-37576 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\^.pgdata^-test^-r301^-interrupt^-37576^" -l logfile start
+
+
+2026-12-21 13:43:41.587 CST [28012] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:43:41.596 CST [28012] LOG:  listening on IPv6 address "::1", port 57605
+
+2026-12-21 13:43:41.596 CST [28012] LOG:  listening on IPv4 address "127.0.0.1", port 57605
+
+2026-12-21 13:43:41.955 CST [12388] LOG:  database system was shut down at 2026-12-21 13:43:29 CST
+
+2026-12-21 13:43:41.979 CST [28012] LOG:  database system is ready to accept connections
+
+R301_INTERRUPT engine {"serverVersion":"PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit","databaseName":"mfg_r301_interrupt_37576","external":false}
+[32m✔ 静态：生命周期与发布路径没有 onSend 补写 [90m(17352.6775ms)[39m[39m
+R301_INTERRUPT kill_before {"versionId":"asset.r301int.kill@1.0.0","lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":0,"legacyIdempotency":0}
+R301_INTERRUPT kill_holding {"pid":22500,"txid":"1681","during":{"lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":0,"legacyIdempotency":0}}
+2026-12-21 13:43:45.433 CST [22500] FATAL:  terminating connection due to administrator command
+2026-12-21 13:43:45.433 CST [22500] CONTEXT:  SQL statement "SELECT pg_terminate_backend(pg_backend_pid())"
+	PL/pgSQL function r301_interrupt_publish() line 17 at PERFORM
+2026-12-21 13:43:45.433 CST [22500] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+R301_INTERRUPT kill_after {"httpStatus":500,"txid":"1681","afterKill":{"lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":0,"legacyIdempotency":0}}
+R301_INTERRUPT kill_after_onsend {"txid":"1681","scope":{"tenantId":"tenant-a","actorKind":"human","actorId":"dev","method":"POST","routeTemplate":"/api/v1/assets/:id/versions/:version/publish","idempotencyKey":"r301-interrupt-onsend-probe","requestHash":"sha256:d1b64eda91850cda840536bdf1bd553ef2e5d587acaf769d46856bf099e39473"},"idempotencyState":"SUCCEEDED","afterHook":{"lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+R301_INTERRUPT kill_retry {"txid":"1681","expectedKey":"asset-lifecycle:publish:asset.r301int.kill@1.0.0:sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","committed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.kill@1.0.0:sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+R301_INTERRUPT kill_replay {"txid":"1681","replayed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.kill@1.0.0:sha256:02fb90ef513bfb9ac81006924fb11c9c463897cb6f4522752360ac3681eb89be","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+[32m✔ 提交前终止后端：无 Release、无可消费半成品，同键重试只有一份 [90m(788.5456ms)[39m[39m
+R301_INTERRUPT drop_before {"versionId":"asset.r301int.drop@1.0.0","lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}
+R301_INTERRUPT drop_open {"txid":"1691","inside":1,"outside":{"lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+2026-12-21 13:43:46.140 CST [49892] LOG:  unexpected EOF on client connection with an open transaction
+
+R301_INTERRUPT drop_after {"txid":"1691","afterDrop":{"lifecycleState":"EVALUATED","versionStatus":"ACTIVE","contentDigest":"sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","definitionStatus":"draft","publishedEvents":0,"publishKey":null,"publishAudits":0,"publishedOutbox":0,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+R301_INTERRUPT drop_retry {"txid":"1691","expectedKey":"asset-lifecycle:publish:asset.r301int.drop@1.0.0:sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","committed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.drop@1.0.0:sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+R301_INTERRUPT drop_replay {"txid":"1691","replayed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.drop@1.0.0:sha256:b87e758785537cdd7ddf39b8207bfeab49061bd6cf65e749120f5c06de8a962f","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+[32m✔ 提交前断开连接：事务内可见的发布事实对外不可见，同键重试只有一份 [90m(407.8258ms)[39m[39m
+R301_INTERRUPT success_control {"versionId":"asset.r301int.ok@1.0.0","expectedKey":"asset-lifecycle:publish:asset.r301int.ok@1.0.0:sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","committed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.ok@1.0.0:sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+R301_INTERRUPT success_replay {"expectedKey":"asset-lifecycle:publish:asset.r301int.ok@1.0.0:sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","replayed":{"lifecycleState":"PUBLISHED","versionStatus":"ACTIVE","contentDigest":"sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","definitionStatus":"active","publishedEvents":1,"publishKey":"asset-lifecycle:publish:asset.r301int.ok@1.0.0:sha256:276672e7d6bf71977f86ade55e36b60a96225db260ff02917e14cc94331f80f2","publishAudits":1,"publishedOutbox":1,"packageRelease":0,"consumablePointers":0,"idempotencyRecords":1,"legacyIdempotency":0}}
+[32m✔ 成功发布对照：生命周期发布不写 package_release 或 release.CONSUMABLE [90m(83.6531ms)[39m[39m
+(node:50384) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/dovekie/governance/.pgdata-test-r301-txn-50384 ... ok
+creating subdirectories ...
+ok
+
+
+selecting dynamic shared memory implementation ...
+ windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\dovekie^\governance^\^.pgdata^-test^-r301^-txn^-50384^" -l logfile start
+
+
+2026-12-21 13:44:00.792 CST [42396] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-21 13:44:00.799 CST [42396] LOG:  listening on IPv6 address "::1", port 57645
+
+2026-12-21 13:44:00.799 CST [42396] LOG:  listening on IPv4 address "127.0.0.1", port 57645
+
+2026-12-21 13:44:01.273 CST [10068] LOG:  database system was shut down at 2026-12-21 13:43:50 CST
+
+2026-12-21 13:44:01.289 CST [42396] LOG:  database system is ready to accept connections
+
+[32m✔ 静态：onSend 观察器退役，不再在响应之后补写生命周期事实 [90m(16159.0058ms)[39m[39m
+[32m✔ 冻结成功：投影 + 生命周期事件 + 业务审计 + Outbox 四类事实都在，且同一次提交 [90m(176.7918ms)[39m[39m
+[32m✔ 评估成功：EVALUATED 投影 + 事件 + 审计 + Outbox 都在 [90m(18.8455ms)[39m[39m
+[32m✔ 发布成功：PUBLISHED 投影 + 事件 + 审计 + Outbox 都在，definition 兼容投影同步 [90m(25.1135ms)[39m[39m
+2026-12-21 13:44:04.560 CST [37436] ERROR:  r301 injected outbox failure
+2026-12-21 13:44:04.560 CST [37436] CONTEXT:  PL/pgSQL function r301_fail_outbox() line 4 at RAISE
+2026-12-21 13:44:04.560 CST [37436] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[32m✔ 冻结中途回滚：Outbox 写入失败 → 版本/事件/审计/Outbox 都不存在（无半成品） [90m(20.1201ms)[39m[39m
+2026-12-21 13:44:04.611 CST [37436] ERROR:  r301 injected outbox failure
+2026-12-21 13:44:04.611 CST [37436] CONTEXT:  PL/pgSQL function r301_fail_outbox() line 4 at RAISE
+2026-12-21 13:44:04.611 CST [37436] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[32m✔ 评估中途回滚：Outbox 写入失败 → 评估行/eval_status/事件/审计/Outbox 都回滚 [90m(50.4962ms)[39m[39m
+[32m✔ 既有显式生命周期事务不变：事件/投影/审计/Outbox 同笔写入，幂等回放不重复记账 [90m(59.1544ms)[39m[39m
+[34mℹ tests 21[39m
+[34mℹ suites 0[39m
+[34mℹ pass 21[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 79872.1506[39m
