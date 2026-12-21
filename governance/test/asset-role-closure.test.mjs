@@ -1,6 +1,11 @@
 // EAAGP-001 resolveRoleClosure 生产端（POST /api/v1/asset-versions/batch-consume-check）E0 测试。
-// 不覆盖 002 C 冻结 / RolePackage 写入；只验证 001 生产函数与 HTTP 契约字段、失败码，
+// 不覆盖 002 C 冻结 / RolePackage 写入；只验证 001 生产函数与 HTTP 契约字段、失败码、
 // 以及既有 POST /api/v1/dependency-graph 形状不被改坏。
+//
+// RS-4：闭包只解析依赖与持久化快照；ast.version.consume 许可由 SEC PEP/PDP 逐根决定。
+// 本文件在真实 PostgreSQL 上验证：真实 Decision 落 authorization_decisions、PDP DENY 来自
+// PEP 而非解析器本地过滤、5 字段 Principal 投影／伪造 decisionId／aclDecision 投影／
+// 缺 obligations 的 Decision 不进入 PEP、跨租户与租户绑定失败。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -34,6 +39,8 @@ let app;
 let baseUrl;
 const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+// 有租户成员资格但没有任何 ast.version.consume policy 的主体：PDP 必须拒绝。
+const noConsumeA = { userId: 'u.no-consume-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 
 const A = 'asset.rc.a@1.0.0';
 const B = 'asset.rc.b@1.0.0';
@@ -90,6 +97,33 @@ function closureBody(overrides = {}) {
   };
 }
 
+const count = async (sql, params = []) => (await rawPool.query(sql, params)).rows[0].n;
+
+function fullDecision(overrides = {}) {
+  return {
+    schemaVersion: 'decision-v1',
+    effect: 'PERMIT',
+    reasonCode: 'EXPLICIT_ALLOW',
+    decisionId: 'dec_forged_caller_001',
+    policyVersion: 'pol_forged_0000000000000000',
+    policyDigest: 'sha256:' + '9'.repeat(64),
+    evaluatedAt: new Date().toISOString(),
+    resourceDigest: 'sha256:' + '8'.repeat(64),
+    requestHash: 'sha256:' + '7'.repeat(64),
+    cacheKey: null,
+    cacheExpiresAt: null,
+    obligations: {
+      approvalRequired: false,
+      onlineRequired: false,
+      leaseRequired: false,
+      mfaRequired: false,
+      auditProfile: 'metadata',
+      redactionProfile: 'none',
+    },
+    ...overrides,
+  };
+}
+
 before(async () => {
   process.env.AUTH_DISABLED = 'false';
   const port = await freePort();
@@ -100,6 +134,9 @@ before(async () => {
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();
   await runMigrations(client);
+  // RS-4 夹具：只给 operator 同租户 consume 许可；observer 无许可（PDP 默认拒绝）。
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-version:*','ast.version.consume',NULL,'allow')`);
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
     VALUES
       ('asset.rc.a','Schema','RC A','u.owner-a','tenant-a','active','schema'),
@@ -210,6 +247,31 @@ test('成功：精确根版本返回契约字段、digest 可复算、快照可�
   assert.equal(body.consumeDecisions.length, 1);
   assert.equal(body.consumeDecisions[0].versionId, A);
   assert.equal(body.consumeDecisions[0].effect, 'PERMIT');
+  // RS-4：许可来自真实 SEC PDP Decision，而不是本地 guard。
+  assert.match(body.consumeDecisions[0].decisionId, /^dec_[0-9a-f-]{36}$/);
+  assert.match(body.consumeDecisions[0].policyVersion, /^pol_[0-9a-f]{16}$/);
+  assert.notEqual(body.consumeDecisions[0].policyVersion, 'asset-local-scope-guard-v1');
+  assert.match(body.consumeDecisions[0].policyDigest, /^sha256:[0-9a-f]{64}$/);
+  const consumeDecisionRow = (await rawPool.query('SELECT * FROM authorization_decisions WHERE id=$1', [body.consumeDecisions[0].decisionId])).rows[0];
+  assert.ok(consumeDecisionRow, 'consume decision must be persisted in authorization_decisions');
+  assert.equal(consumeDecisionRow.action, 'ast.version.consume');
+  assert.equal(consumeDecisionRow.resource, `asset-version:${A}`);
+  assert.equal(consumeDecisionRow.decision, 'PERMIT');
+  assert.equal(consumeDecisionRow.subject, 'u.owner-a');
+  assert.equal(consumeDecisionRow.tenant_id, 'tenant-a');
+  assert.equal(consumeDecisionRow.policy_version, body.consumeDecisions[0].policyVersion);
+  assert.equal(consumeDecisionRow.reason, body.consumeDecisions[0].reasonCode);
+  assert.ok(consumeDecisionRow.obligations, 'Decision obligations must be stored');
+  assert.equal(consumeDecisionRow.environment?.routeId, 'asset.closure.consume');
+  assert.match(consumeDecisionRow.request_hash, /^sha256:[0-9a-f]{64}$/);
+  // aclDecisions 是真实 Decision 的 5 字段投影，不是本地守卫许可。
+  assert.deepEqual(snapshot.aclDecisions, [{
+    versionId: A,
+    action: 'ast.version.consume',
+    effect: 'PERMIT',
+    reasonCode: body.consumeDecisions[0].reasonCode,
+    decisionId: body.consumeDecisions[0].decisionId,
+  }]);
 
   const stored = await call('GET', `/api/v1/asset-closure-snapshots/${snapshot.closureSnapshotId}`);
   assert.equal(stored.status, 200, JSON.stringify(stored.body));
@@ -259,13 +321,35 @@ test('失败：跨租户根版本 consume 返回 403 CONSUME_DENIED；未知 sch
   });
   assert.equal(sameTenant.status, 200, JSON.stringify(sameTenant.body));
   assert.equal(sameTenant.body.consumeDecisions[0].effect, 'PERMIT');
+  const sameTenantDecision = (await rawPool.query('SELECT * FROM authorization_decisions WHERE id=$1', [sameTenant.body.consumeDecisions[0].decisionId])).rows[0];
+  assert.equal(sameTenantDecision.decision, 'PERMIT');
+  assert.equal(sameTenantDecision.tenant_id, 'tenant-b');
 
+  const beforeDecisions = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  const beforeClosures = await count('SELECT count(*)::int AS n FROM dependency_closures');
   const cross = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
     auth: ownerA,
     body: closureBody({ versionIds: [X], requestId: 'req_rc_cross', consumerContext: { rolePackageId: 'rp.rc.cross', purpose: 'role_package_create' } }),
   });
   assert.equal(cross.status, 403, JSON.stringify(cross.body));
   assert.equal(cross.body.error.code, 'CONSUME_DENIED');
+  // RS-4：跨租户 consume 由 PEP 租户绑定拒绝（H-SEC-02），不把跨租户 root 送进 PDP。
+  assert.equal(cross.body.error.details.failedVersionId, X);
+  assert.equal(cross.body.error.details.reasonCode, 'CROSS_TENANT_CONSUME_NOT_SHAREABLE');
+  assert.equal(cross.body.error.details.source, 'pep-tenant-binding');
+  assert.equal(cross.body.error.details.effect, 'DENY');
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions);
+  assert.equal(await count('SELECT count(*)::int AS n FROM dependency_closures'), beforeClosures);
+
+  // 租户绑定失败：自报 tenantId 不属于认证上下文成员集合。
+  const tenantBinding = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ versionIds: [A], tenantId: 'tenant-b', requestId: 'req_rc_tenant_binding' }),
+  });
+  assert.equal(tenantBinding.status, 403, JSON.stringify(tenantBinding.body));
+  assert.equal(tenantBinding.body.error.code, 'TENANT_ACCESS_DENIED');
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions);
+  assert.equal(await count('SELECT count(*)::int AS n FROM dependency_closures'), beforeClosures);
 
   const schema = await call('POST', ROLE_CLOSURE_HTTP_PATH, { body: closureBody({ schemaVersion: 'role-closure-request-v0', requestId: 'req_rc_schema' }) });
   assert.equal(schema.status, 422, JSON.stringify(schema.body));
@@ -321,4 +405,155 @@ test('失败：无验证证据返回 422 CLOSURE_INCOMPATIBLE，且不写快照'
   assert.equal(after.rows[0].n, before.rows[0].n);
   const owned = await rawPool.query('SELECT id FROM dependency_closures WHERE owner_version_id=$1', [F]);
   assert.equal(owned.rows.length, 0);
+});
+
+test('RS-4 负向：无 ast.version.consume 许可时失败来自 PEP/PDP，不是解析器本地过滤', async () => {
+  const decisionsBefore = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  const closuresBefore = await count('SELECT count(*)::int AS n FROM dependency_closures');
+  const response = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: noConsumeA,
+    body: closureBody({ versionIds: [A], requestId: 'req_rc_pep_deny' }),
+  });
+  assert.equal(response.status, 403, JSON.stringify(response.body));
+  assert.equal(response.body.error.code, 'CONSUME_DENIED');
+  assert.equal(response.body.error.details.failedVersionId, A);
+  assert.equal(response.body.error.details.effect, 'DENY');
+  assert.equal(response.body.error.details.source, 'pdp');
+  assert.ok(['NO_MATCHING_POLICY', 'NO_ROLE_ASSIGNMENT'].includes(response.body.error.details.reasonCode), response.body.error.details.reasonCode);
+  assert.match(response.body.error.decisionId, /^dec_[0-9a-f-]{36}$/);
+  assert.equal(response.body.error.details.decisionId, response.body.error.decisionId);
+
+  const row = (await rawPool.query('SELECT * FROM authorization_decisions WHERE id=$1', [response.body.error.decisionId])).rows[0];
+  assert.ok(row, 'PDP DENY decision must be persisted for PEP evidence');
+  assert.equal(row.action, 'ast.version.consume');
+  assert.equal(row.resource, `asset-version:${A}`);
+  assert.equal(row.decision, 'DENY');
+  assert.equal(row.subject, 'u.no-consume-a');
+  assert.equal(row.tenant_id, 'tenant-a');
+  assert.equal(row.reason, response.body.error.details.reasonCode);
+  assert.match(row.policy_version, /^pol_[0-9a-f]{16}$/);
+  assert.notEqual(row.policy_version, 'asset-local-scope-guard-v1');
+  assert.ok(row.obligations, 'Decision obligations must be stored');
+  assert.equal(row.environment?.routeId, 'asset.closure.consume');
+
+  // 失败关闭：不写闭包快照；只新增一条真实 DENY Decision，不是本地 guard 许可。
+  assert.equal(await count('SELECT count(*)::int AS n FROM dependency_closures'), closuresBefore);
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), decisionsBefore + 1);
+  assert.equal(await count("SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.version.consume' AND policy_version='asset-local-scope-guard-v1'"), 0);
+  assert.equal(await count("SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.version.consume' AND decision='PERMIT' AND subject='u.no-consume-a'"), 0);
+});
+
+test('RS-4 负向：自报 5 字段 Principal 投影一律 403，不进入 PEP', async () => {
+  const decisionsBefore = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  const closuresBefore = await count('SELECT count(*)::int AS n FROM dependency_closures');
+
+  const fiveFieldPrincipal = {
+    schemaVersion: 'principal-v1',
+    kind: 'service',
+    subjectId: 'rbr-rolesvc',
+    tenantIds: ['tenant-a'],
+    selectedTenantId: 'tenant-a',
+  };
+  const cases = [
+    { label: 'principal', body: closureBody({ requestId: 'req_rc_self_principal', principal: fiveFieldPrincipal }), field: 'principal', projection: true },
+    { label: 'principalSummary', body: closureBody({ requestId: 'req_rc_self_summary', principalSummary: fiveFieldPrincipal }), field: 'principalSummary', projection: true },
+    {
+      label: 'flattened',
+      body: closureBody({ requestId: 'req_rc_self_flat', kind: 'service', subjectId: 'rbr-rolesvc', tenantIds: ['tenant-a'], selectedTenantId: 'tenant-a' }),
+      field: 'kind',
+      projection: false,
+    },
+  ];
+  for (const item of cases) {
+    const response = await call('POST', ROLE_CLOSURE_HTTP_PATH, { auth: ownerA, body: item.body });
+    assert.equal(response.status, 403, `${item.label}: ${JSON.stringify(response.body)}`);
+    assert.equal(response.body.error.code, 'PRINCIPAL_OVERRIDE_FORBIDDEN', item.label);
+    assert.equal(response.body.error.details.field, item.field, item.label);
+    assert.equal(response.body.error.details.projection, item.projection, item.label);
+  }
+  // principal 5 字段投影缺 7 个全量字段；不得被补齐成 12 字段后送进 PEP。
+  const first = await call('POST', ROLE_CLOSURE_HTTP_PATH, { auth: ownerA, body: cases[0].body });
+  assert.equal(first.body.error.details.missingFields.length, 7);
+  assert.ok(first.body.error.details.missingFields.includes('roles'));
+  assert.ok(first.body.error.details.missingFields.includes('authn'));
+
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), decisionsBefore);
+  assert.equal(await count('SELECT count(*)::int AS n FROM dependency_closures'), closuresBefore);
+});
+
+test('RS-4 负向：伪造 decisionId／完整 Decision 403，aclDecision/decisionSummary 投影 403，缺 obligations 400 且都不进入 PEP', async () => {
+  const decisionsBefore = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  const closuresBefore = await count('SELECT count(*)::int AS n FROM dependency_closures');
+
+  // 1) 伪造 decisionId
+  const forged = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ requestId: 'req_rc_forged_decision_id', decisionId: 'dec_forged_123' }),
+  });
+  assert.equal(forged.status, 403, JSON.stringify(forged.body));
+  assert.equal(forged.body.error.code, 'DECISION_OVERRIDE_FORBIDDEN');
+  assert.equal(forged.body.error.details.field, 'decisionId');
+
+  // 2) 把 5 字段 aclDecision 当完整 Decision 提交
+  const aclProjection = {
+    versionId: A,
+    action: 'ast.version.consume',
+    effect: 'PERMIT',
+    reasonCode: 'OWNER_SAME_TENANT',
+    decisionId: 'dec_acl_fake_001',
+  };
+  const aclAsDecision = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ requestId: 'req_rc_acl_decision', aclDecision: aclProjection }),
+  });
+  assert.equal(aclAsDecision.status, 403, JSON.stringify(aclAsDecision.body));
+  assert.equal(aclAsDecision.body.error.code, 'DECISION_PROJECTION_FORBIDDEN');
+  assert.equal(aclAsDecision.body.error.details.field, 'aclDecision');
+  assert.ok(aclAsDecision.body.error.details.missingFields.includes('schemaVersion'));
+  assert.ok(aclAsDecision.body.error.details.missingFields.includes('obligations'));
+
+  // 3) decisionSummary 5 字段投影
+  const summary = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({
+      requestId: 'req_rc_decision_summary',
+      decisionSummary: {
+        effect: 'PERMIT',
+        decisionId: 'dec_summary_fake_001',
+        reasonCode: 'OWNER_SAME_TENANT',
+        policyVersion: 'pol_fake',
+        policyDigest: 'sha256:' + '6'.repeat(64),
+      },
+    }),
+  });
+  assert.equal(summary.status, 403, JSON.stringify(summary.body));
+  assert.equal(summary.body.error.code, 'DECISION_PROJECTION_FORBIDDEN');
+  assert.equal(summary.body.error.details.field, 'decisionSummary');
+
+  // 4) 调用方提交完整 12 字段 Decision：仍不能授权
+  const complete = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ requestId: 'req_rc_complete_decision', decision: fullDecision() }),
+  });
+  assert.equal(complete.status, 403, JSON.stringify(complete.body));
+  assert.equal(complete.body.error.code, 'DECISION_OVERRIDE_FORBIDDEN');
+  assert.equal(complete.body.error.details.field, 'decision');
+
+  // 5) 缺 obligations 等必填字段的 Decision 400，且不调用 PEP/PDP、不写任何 Decision 或快照
+  const incompleteDecision = fullDecision({ decisionId: 'dec_incomplete_001' });
+  delete incompleteDecision.obligations;
+  const incomplete = await call('POST', ROLE_CLOSURE_HTTP_PATH, {
+    auth: ownerA,
+    body: closureBody({ requestId: 'req_rc_incomplete_decision', decision: incompleteDecision }),
+  });
+  assert.equal(incomplete.status, 400, JSON.stringify(incomplete.body));
+  assert.equal(incomplete.body.error.code, 'DECISION_INPUT_INCOMPLETE');
+  assert.equal(incomplete.body.error.details.field, 'decision');
+  assert.ok(incomplete.body.error.details.missingFields.includes('obligations'));
+  assert.ok(incomplete.body.error.details.missingFields.includes('obligations.approvalRequired'));
+
+  // 以上请求全部在任何 PDP 求值之前被拒收：没有新增 authorization_decisions／快照。
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), decisionsBefore);
+  assert.equal(await count('SELECT count(*)::int AS n FROM dependency_closures'), closuresBefore);
+  assert.equal(await count("SELECT count(*)::int AS n FROM authorization_decisions WHERE id IN ('dec_forged_123','dec_acl_fake_001','dec_summary_fake_001','dec_forged_caller_001','dec_incomplete_001')"), 0);
 });
