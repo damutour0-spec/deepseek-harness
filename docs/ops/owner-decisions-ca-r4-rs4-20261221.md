@@ -28,6 +28,15 @@
 
 **未执行任何生产 Listing/Grant 写入**；C-A 保持 BLOCKED，不满足约束不强行开展。
 
+### 2026-12-21 按推荐启动后的阻塞
+Owner 回复“按推荐”，候选为 `tenant-a` + `lst_3e73aa65652b469e` + `pos.e37.quality` + 刘/黄/郑 + `node.win.1`。执行仍阻塞：
+1. **无人类 admin/审批会话**：发布 Listing、创建/审批 Grant 需刘/黄/郑企业微信登录；Agent 无合法会话，不得用 SQL/AUTH_DISABLED 绕过；与 PN-11 同一 OAuth 入口限制
+2. **跨租户负向无第二租户**：仅 tenant-a；不能假称已验证，需 Owner 豁免或指定第二测试租户
+3. **QMS 真实工具/QMS 环境未确认**：`node.win.1` capabilities 仅 knowledge/ontology；QMS E2E 为历史受控窗口
+4. **测试节点离线**：`node-ui-verify-01` last_seen NULL；推荐使用 `node.win.1`（生产节点）需显式确认
+
+**C-A 仍 BLOCKED**；未创建 Listing/Grant。需要刘/黄/郑执行人工审批，或 Owner 提供受支持的管理员会话/审批通道。
+
 ### 需 Owner 指定
 1. 测试租户：是否指定 `tenant-a`（明确其为测试范围）？还是另有测试租户？
 2. 测试身份：用哪个现有用户/角色，或明确批准创建测试用户（当前无）
