@@ -7,7 +7,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort as allocateFreePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import {
   SEC_BREAK_GLASS_WINDOW_MS,
@@ -30,15 +30,7 @@ let app;
 /** 动态端口：先 listen(0) 取系统分配的空闲端口，再交给嵌入式 Postgres（可用 TEST_PG_PORT_SEC_REVOCATION 覆盖）。 */
 async function freePort() {
   if (process.env.TEST_PG_PORT_SEC_REVOCATION) return Number(process.env.TEST_PG_PORT_SEC_REVOCATION);
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
+  return allocateFreePort();
 }
 
 const list = (value, fallback) => String(value ?? fallback).split(',').map((item) => item.trim()).filter(Boolean);
@@ -65,6 +57,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: DATA_DIR, user: USER, password: PASS, port: PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });

@@ -7,11 +7,10 @@
 // 全量运行请加 --test-concurrency=1。
 import assert from 'node:assert/strict';
 import test, { after, before, beforeEach } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Pool } from 'pg';
 import { registerPolicy, SINGLE_TENANT_GRANT_CODE } from '../src/policy.ts';
 import { registerAuth } from '../src/auth.ts';
@@ -30,13 +29,7 @@ const faults = { allowAudit: false, denyAudit: false, membershipRead: false, del
 const serverLogs = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close((e) => (e ? reject(e) : resolve(port))); });
-  });
-}
+
 
 const MEMBERSHIP_READ = /FROM user_tenants ut\s+JOIN tenants t/;
 const wrap = (target) => async (sql, args) => {
@@ -51,13 +44,14 @@ const wrap = (target) => async (sql, args) => {
 before(async () => {
   try {
     process.env.AUTH_DISABLED = 'false';
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: join(HERE, `../.pgdata-test-sec-role-grant-caller-${process.pid}`),
       user: USER, password: PASS, port, persistent: false,
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
     await rawPool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, status TEXT NOT NULL DEFAULT 'active')`);

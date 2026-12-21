@@ -6,12 +6,11 @@
 // 未设置时使用 embedded-postgres，供 Linux CI。不连接生产库。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
@@ -39,16 +38,7 @@ const ownerA = { userId: 'u.rs2.owner', roles: ['operator'], tenantIds: ['tenant
 const DAY = 24 * 60 * 60 * 1000;
 const SHARE_EXPIRY = new Date(Date.now() + 7 * DAY).toISOString();
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -102,11 +92,12 @@ before(async () => {
     const client = await rawPool.connect();
     try { await runMigrations(client); } finally { client.release(); }
   } else {
-    const port = await freePort();
+    let port = await freePort();
     const dataDir = join(HERE, `../.pgdata-test-rs2-${process.pid}`);
     epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
     await client.connect();

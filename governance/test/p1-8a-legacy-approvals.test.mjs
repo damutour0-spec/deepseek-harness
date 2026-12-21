@@ -16,10 +16,9 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerApprovals } from '../src/approvals.ts';
 import { registerSecApprovals } from '../src/sec-approvals.ts';
@@ -50,17 +49,7 @@ function restoreEnv() {
   }
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -138,12 +127,13 @@ before(async () => {
   process.env.LEGACY_APPROVAL_TENANT_ID = TENANT;
   delete process.env.LEGACY_WRITE_GUARD_MODE;
 
-  const port = await freePort();
+  let port = await freePort();
   dataDir = `.pgdata-test-p1-8a-legacy-approvals-${process.pid}-${randomUUID().slice(0, 8)}`;
   const db = `mfg_p1_8a_${process.pid}`;
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(db);
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: db });
   await client.connect();

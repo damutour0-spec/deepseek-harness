@@ -4,22 +4,15 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAutomationDispatch, applyPoolState, classifyRetry, syncToolStateForTaskRun } from '../src/automation/dispatch.ts';
 import { registerFltToolEvents } from '../src/flt-tool-events.ts';
 
-// 动态端口：并行跑多个测试/多个 agent 时固定 55471 会撞端口；显式设置环境变量时仍以其为准。
+// 动态端口：并行跑多个测试/多个 agent 时固定 55471 会撞端口；显式设置环境变量时首选该端口，占用时回退动态分配。
 let PORT = Number(process.env.TEST_PG_PORT_AUTO_DISPATCH ?? 0);
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = createServer();
-  srv.unref();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 const DB = 'mfg_auto_dispatch_test';
 const USER = 'mfg';
 const PASS = 'mfg';
@@ -55,6 +48,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-auto-dispatch-${process.pid}`, user: USER, password: PASS, port: PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });
   await client.connect();

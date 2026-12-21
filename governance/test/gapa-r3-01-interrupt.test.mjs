@@ -14,12 +14,12 @@
 // 本文件不是生产准入。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
@@ -64,16 +64,7 @@ function refuseProductionUrl(raw) {
   return url;
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(dbClient) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -243,14 +234,14 @@ before(async () => {
     target.pathname = `/${databaseName}`;
     connection = { connectionString: target.toString() };
   } else {
-    const port = await freePort();
-    const { default: EmbeddedPostgres } = await import('./embedded-pg-lifecycle.mjs');
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
       initdbFlags: ['--locale=C', '--encoding=UTF8'],
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     databaseName = `mfg_r301_interrupt_${process.pid}`;
     await epg.createDatabase(databaseName);
     connection = { host: '127.0.0.1', port, user: USER, password: PASS, database: databaseName };

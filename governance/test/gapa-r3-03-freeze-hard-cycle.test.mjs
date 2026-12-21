@@ -11,12 +11,11 @@
 // 证据为一次性隔离库，不代表生产验收。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
@@ -87,16 +86,7 @@ let baseUrl;
 const encode = (value) => encodeURIComponent(value);
 const versionId = (assetId, version = '1.0.0') => `${assetId}@${version}`;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(dbClient) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -161,13 +151,14 @@ async function outboxRows(assetVersionId) {
 before(async () => {
   // 隔离库只验证事务边界，不验证生产身份/权限。
   process.env.AUTH_DISABLED = 'true';
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({
     databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
     initdbFlags: ['--locale=C', '--encoding=UTF8'],
   });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();

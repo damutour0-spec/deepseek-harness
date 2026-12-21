@@ -4,13 +4,12 @@
 // 自报 digest 只参与比对。空租户在读库前拒绝。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { countConsumableAuthoritativeReleases, registerReleaseAuthorityRoutes } from '../src/release-authority-read.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,16 +37,7 @@ let pool;
 let app;
 let baseUrl;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

@@ -5,11 +5,10 @@
 // 全量运行请加 --test-concurrency=1（见 governance/README.md 测试说明）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Pool } from 'pg';
 import { registerGateway, parseRuleResource } from '../src/gateway.ts';
 import { normalizePolicy } from '../src/gateway-policy.ts';
@@ -34,24 +33,19 @@ let app;
 let baseUrl;
 const sqlRows = [];
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close((e) => (e ? reject(e) : resolve(port))); });
-  });
-}
+
 
 before(async () => {
   try {
     process.env.AUTH_DISABLED = 'false';
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: join(HERE, `../.pgdata-test-gateway-round2-${process.pid}`),
       user: USER, password: PASS, port, persistent: false,
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 4 });
     await rawPool.query(`CREATE TABLE gateway_rule (

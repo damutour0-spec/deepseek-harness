@@ -13,11 +13,10 @@
 // 环境：embedded-postgres（非持久、临时端口），不写 `.tasks/`、不 commit、不连生产。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 import {
@@ -45,16 +44,7 @@ let epg;
 let client;
 let snapshotBeforeV70;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

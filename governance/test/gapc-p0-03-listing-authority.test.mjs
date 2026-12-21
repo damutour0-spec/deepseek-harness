@@ -5,13 +5,12 @@
 // 不写 release.CONSUMABLE，不称准入。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { digestContent } from '../src/compiler.ts';
 import { readAuthoritativeAssetRelease } from '../src/release-authority-read.ts';
 import { registerListingApi } from '../src/market/listing-api.ts';
@@ -53,16 +52,7 @@ let app;
 let reviewClient;
 let connect;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(client, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

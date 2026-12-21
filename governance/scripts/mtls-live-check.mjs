@@ -8,13 +8,13 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } f
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { issueToken } from '../src/auth-tokens.ts';
 import { migrations } from '../db/migrations.mjs';
 import { transportRequest } from '../../node-agent/transport.mjs';
 
-const PG_PORT = Number(process.env.TEST_MTLS_PG_PORT ?? 55433);
+let PG_PORT = Number(process.env.TEST_MTLS_PG_PORT ?? 0);
 const GOV_PORT = Number(process.env.TEST_MTLS_GOV_PORT ?? 34443);
 const DB = 'mfg_governance_mtls_test';
 const DB_USER = 'mfg';
@@ -80,9 +80,11 @@ try {
   openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'rogue.key', '-out', 'rogue.crt', '-subj', '/CN=untrusted-node', '-days', '1']);
   report.checks.certificateMaterialGenerated = true;
 
+  if (!PG_PORT) PG_PORT = await freePort();
   epg = new EmbeddedPostgres({ databaseDir: resolve(`.pgdata-test-mtls-${process.pid}`), user: DB_USER, password: DB_PASS, port: PG_PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PG_PORT = epg.options.port;
   await epg.createDatabase(DB);
   const client = epg.track(new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB }));
   await client.connect();

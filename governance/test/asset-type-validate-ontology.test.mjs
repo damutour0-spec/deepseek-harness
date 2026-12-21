@@ -11,12 +11,11 @@
 //   5) P0-2 响应形状兼容：code/schemaVersion/valid/diagnostics/contentDigest 仍在。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssetTypeRegistry } from '../src/asset-type-registry.ts';
 
@@ -58,16 +57,7 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -98,10 +88,11 @@ async function validateOntology(body) {
 
 before(async () => {
   process.env.AUTH_DISABLED = 'false';
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();

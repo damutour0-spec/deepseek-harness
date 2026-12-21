@@ -11,11 +11,10 @@
 // 只应用 v53 之前登记的全量迁移 → 插入旧数据夹具 → 应用 v53 → 再重复应用 v53；不写 `.tasks/`、不 commit。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import {
   assertAssetTypeRegistered, getAssetType, listAssetTypes, resolveTypeSchemaVersion,
@@ -32,16 +31,7 @@ const V53 = 'migration-v53-phase2-asset-v2.sql';
 let epg;
 let client;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -74,10 +64,11 @@ async function rejectsWith(db, sql, values, pattern) {
 }
 
 before(async () => {
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();

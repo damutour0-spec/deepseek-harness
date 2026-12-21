@@ -32,12 +32,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test, { after, before, describe } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
@@ -92,16 +91,7 @@ const evidence = {
   note: 'LAB evidence from a disposable embedded PostgreSQL; NOT production admission.',
 };
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function docker(args, { allowFailure = false, timeout = 180_000 } = {}) {
   const result = spawnSync('docker', args, { encoding: 'utf8', timeout });
@@ -190,7 +180,7 @@ async function startDockerPostgres() {
 }
 
 async function startEmbeddedPostgres() {
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({
     databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
     // Windows 中文系统默认 locale（936/GBK）会让 initdb 在 bootstrap 阶段写入 GBK 字节。
@@ -198,6 +188,7 @@ async function startEmbeddedPostgres() {
   });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   return { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
 }

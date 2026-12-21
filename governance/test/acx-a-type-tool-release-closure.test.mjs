@@ -17,10 +17,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'node:net';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { registerV1 } from '../src/v1.ts';
@@ -69,16 +68,7 @@ function sha(seed) {
   return `sha256:${createHash('sha256').update(seed).digest('hex')}`;
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyAllMigrations() {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -122,7 +112,7 @@ before(async () => {
   process.env.RELEASE_SIGNING_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.RELEASE_SIGNING_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({
     databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
     // Windows 中文系统默认 locale（936/GBK）会让 initdb 在 bootstrap 阶段写入 GBK 字节。
@@ -130,6 +120,7 @@ before(async () => {
   });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
   await client.connect();

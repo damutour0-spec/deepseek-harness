@@ -27,10 +27,9 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerV1 } from '../src/v1.ts';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
@@ -59,17 +58,7 @@ let seq = 0;
 
 const nextId = (prefix) => `${prefix}-${process.pid}-${seq++}`;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port: allocated } = server.address();
-      server.close(() => resolve(allocated));
-    });
-  });
-}
+
 
 function headers(overrides = {}) {
   return {
@@ -264,6 +253,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: DB_USER, password: DB_PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   await seedAuthority();
 

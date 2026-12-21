@@ -6,27 +6,16 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerRoleDefinitions } from '../src/role-definitions.ts';
 
 const USER = 'mfg';
 const PASS = 'mfg';
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
+
 
 async function applyMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -61,12 +50,13 @@ let authDisabledBefore;
 before(async () => {
   authDisabledBefore = process.env.AUTH_DISABLED;
   process.env.AUTH_DISABLED = 'true';
-  const port = await freePort();
+  let port = await freePort();
   dataDir = `.pgdata-test-rbr-role-def-${process.pid}-${randomUUID().slice(0, 8)}`;
   const database = `mfg_rbr_role_def_${process.pid}`;
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(database);
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database });
   await client.connect();

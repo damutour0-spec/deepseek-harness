@@ -5,12 +5,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import test, { after, before, describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { actionEntry } from '../src/action-registry.ts';
 import { registerCandidateGovernanceRoutes } from '../src/candidates/routes.ts';
@@ -47,16 +46,7 @@ function restoreProcessEnv(savedUrl, savedAuth) {
   else process.env.AUTH_DISABLED = savedAuth;
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function isAddrInUse(error) {
   return /EADDRINUSE|already in use/i.test(`${error?.code ?? ''} ${error?.message ?? ''}`);

@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateKeyPairSync } from 'node:crypto';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
-const PG_PORT = Number(process.env.TEST_PG_PORT_MANIFEST ?? 55441);
+let PG_PORT = Number(process.env.TEST_PG_PORT_MANIFEST ?? 0);
 const DB = 'mfg_manifest_test';
 const DB_USER = 'mfg';
 const DB_PASS = 'mfg';
@@ -34,9 +34,11 @@ before(async () => {
     client = new Client({ connectionString: externalUrl });
     await client.connect();
   } else {
+    if (!PG_PORT) PG_PORT = await freePort();
     epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-manifest-${process.pid}`, user: DB_USER, password: DB_PASS, port: PG_PORT, persistent: false });
     await epg.initialise();
     await epg.start();
+    PG_PORT = epg.options.port;
     await epg.createDatabase(DB);
     client = new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB });
     await client.connect();

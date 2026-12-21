@@ -13,12 +13,11 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
 import { verifySessionLease } from '../src/delivery/session-lease.ts';
@@ -92,17 +91,7 @@ function nodeHeaders(extra = {}) {
   return { 'x-node': NODE_ID, 'x-tenant': TENANT, 'x-fingerprint': 'fp-node-1', 'content-type': 'application/json', ...extra };
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port: allocated } = server.address();
-      server.close(() => resolve(allocated));
-    });
-  });
-}
+
 
 async function http(method, path, { headers = {}, body } = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -328,6 +317,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   await seedAuthority();
 

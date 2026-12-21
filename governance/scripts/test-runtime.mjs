@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 
-const PG_PORT = Number(process.env.TEST_PG_PORT ?? 55432);
+let PG_PORT = Number(process.env.TEST_PG_PORT ?? 0);
 const GOV_PORT = Number(process.env.TEST_GOV_PORT ?? 3100);
 const DB = 'mfg_governance_test';
 const DB_USER = 'mfg';
@@ -50,6 +50,7 @@ function runScript(path) {
 }
 
 async function main() {
+  if (!PG_PORT) PG_PORT = await freePort();
   const epg = new EmbeddedPostgres({
     databaseDir: `./.pgdata-test-runtime-${process.pid}`,
     user: DB_USER,
@@ -63,6 +64,7 @@ async function main() {
     console.log('[1/4] Starting isolated PostgreSQL...');
     await epg.initialise();
     await epg.start();
+    PG_PORT = epg.options.port;
     await epg.createDatabase(DB);
 
     console.log('[2/4] Applying all database migrations...');

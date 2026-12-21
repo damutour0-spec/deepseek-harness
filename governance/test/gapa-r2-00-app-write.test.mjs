@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test, { after, before, describe } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +24,7 @@ import {
 } from '../src/integrations/qms-tool-adapter.ts';
 import { boundProviderBody, callJson as callContextJson } from './p1-context-fixtures.mjs';
 import { buildKnowledgeFixture, callJson as callKnowledgeJson } from './p1-knowledge-fixtures.mjs';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, '../src');
@@ -69,16 +68,7 @@ describe('governance/src 冻结事务扫描', () => {
   });
 });
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function docker(args) {
   const result = spawnSync('docker', args, { encoding: 'utf8' });

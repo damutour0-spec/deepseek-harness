@@ -13,10 +13,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'node:net';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { registerV1 } from '../src/v1.ts';
@@ -61,16 +60,7 @@ function sha(seed) {
   return `sha256:${createHash('sha256').update(seed).digest('hex')}`;
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyAllMigrations() {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -111,13 +101,14 @@ before(async () => {
     client = new Client({ connectionString: externalUrl });
     pool = new Pool({ connectionString: externalUrl, max: 4 });
   } else {
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({
       databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
       initdbFlags: ['--locale=C', '--encoding=UTF8'],
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
     pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 4 });

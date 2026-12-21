@@ -4,13 +4,12 @@
 // 未设置时使用 embedded-postgres，供 Linux CI。不连接生产库。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
@@ -40,16 +39,7 @@ const ownerB = { userId: 'u.rs1.other', roles: ['operator'], tenantIds: ['tenant
 const noTenant = { userId: 'u.rs1.none', roles: ['operator'], tenantIds: [], defaultTenantId: null };
 const auditorA = { userId: 'u.rs1.auditor', roles: ['auditor'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function runMigrations(client) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
@@ -106,11 +96,12 @@ before(async () => {
     const client = await rawPool.connect();
     try { await runMigrations(client); } finally { client.release(); }
   } else {
-    const port = await freePort();
+    let port = await freePort();
     const dataDir = join(HERE, `../.pgdata-test-rs1-${process.pid}`);
     epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
     await client.connect();
