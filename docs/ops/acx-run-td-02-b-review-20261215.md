@@ -26,7 +26,7 @@
 **可接受**：
 - diff 仅增加 `task-definition-fixture` 预置 + `taskDefinitionVersionId` 等；**未删除/跳过/放宽断言**（已查无 `skip`/`only`/删除 assert）
 - C2 断言与错误码顺序保持；同意以 fixture 预置已装配版本的方式适配
-- 条件：合并前 CI/Linux 回归须全绿；PG16 仍未覆盖（与 M2 同类），记为 NOT RUN/后续
+- 条件：合并前 CI/Linux 回归须全绿；TD-02 的 PG16 覆盖仍为 NOT RUN/后续（ACX-B-M2 不在此列：其 PG16 已由 item 109 CI Docker 16.16 复跑，item 137 固定镜像 tag 为 `postgres:16.16`）
 
 ## 4) 迁移号/顺序（**必须修正**）
 - 当前 PR 在 `migrations.mjs` 中把 `v80-task-definition` 紧接 `v78`，**v79 缺口**；v79 由 P0-03/PR #125 预留

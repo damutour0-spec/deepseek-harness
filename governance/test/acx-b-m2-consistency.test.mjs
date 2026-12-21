@@ -21,11 +21,11 @@
 //
 // 本次只覆盖“提交前/提交后（连接/后端）”两种中断；治理进程 SIGKILL、投递中、并发同键仍未覆盖，
 // 见证据 JSON 的 notRun。
-// 环境：优先使用一次性 Docker `postgres:16` 容器（检测 `docker info` 可用时自动启用），
+// 环境：优先使用一次性 Docker `postgres:16.16` 容器（检测 `docker info` 可用时自动启用），
 // 不可用时回退 embedded-postgres 并如实打印实际 server_version；也可用环境变量强制指定：
 //   ACX_B_M2_DATABASE_URL / ACX_B_M2_PG_URL  外部一次性 PostgreSQL URL（优先级最高）
-//   ACX_B_M2_PG_MODE=auto|docker|embedded     默认 auto：有 Docker 用 postgres:16，否则 embedded
-//   ACX_B_M2_PG_IMAGE=postgres:16             Docker 镜像 tag
+//   ACX_B_M2_PG_MODE=auto|docker|embedded     默认 auto：有 Docker 用 postgres:16.16，否则 embedded
+//   ACX_B_M2_PG_IMAGE=postgres:16.16          Docker 镜像 tag（可传 tag@sha256:... 固定 digest）
 // 测试断言在三种路径下完全相同，不放宽；不是生产验收。
 // 证据是一次性 lab 隔离库结果，不代表生产准入。
 import assert from 'node:assert/strict';
@@ -58,7 +58,7 @@ const PASS = 'mfg';
 const PG_DIR = process.env.ACX_B_M2_PGDATA || join(HERE, `../.pgdata-test-acx-b-m2-${process.pid}`);
 const EVIDENCE_PATH = process.env.ACX_B_M2_EVIDENCE_PATH || '';
 const PG_MODE = (process.env.ACX_B_M2_PG_MODE || 'auto').toLowerCase();
-const PG_IMAGE = process.env.ACX_B_M2_PG_IMAGE || 'postgres:16';
+const PG_IMAGE = process.env.ACX_B_M2_PG_IMAGE || 'postgres:16.16';
 const EXTERNAL_PG_URL = process.env.ACX_B_M2_DATABASE_URL || process.env.ACX_B_M2_PG_URL || '';
 const DOCKER_CONTAINER = `acx-b-m2-pg16-${process.pid}-${randomUUID().slice(0, 8)}`;
 const previousAuthDisabled = process.env.AUTH_DISABLED;
