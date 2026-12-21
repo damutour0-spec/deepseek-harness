@@ -1,12 +1,12 @@
 # C-A 人工审批/会话到位后的执行 Runbook（2026-12-21）
 
 > 依据：Owner 2026-12-21 批准 C-A（tenant-a + 测试资产/身份 + 真实 Listing/Grant/撤销/访问验证）。
-> 本文件是执行步骤；**当前尚未开市场写窗口、尚未创建 Listing/Grant**。
+> **2026-12-21 14:16 CST 市场写窗口已开**：`MARKET_LISTING_ENABLED=true`、`MARKET_GRANT_ENABLED=true`（见 `docs/ops/c-a-market-window-20261221.md`）；尚未创建 Listing/Grant（需刘/黄/郑人工操作）。
 
 ## 0. 当前前置（必须先满足）
 | 前置 | 现状 | 需要 |
 |---|---|---|
-| 市场写开关 | `MARKET_LISTING_ENABLED` / `MARKET_GRANT_ENABLED` **均未设置** → 写 API 返回 `403 FEATURE_DISABLED` | **Owner 明确批准**受控窗口开启这两个开关（生产 env 变更+重启），用完关闭；不自行改 |
+| 市场写开关 | ✅ **已开**（2026-12-21 14:16 CST）；`MARKET_LISTING_ENABLED=true`、`MARKET_GRANT_ENABLED=true` | 用完按 `c-a-market-window-20261221.md` 关闭；不长期开着 |
 | 人类会话 | Agent 无 admin/审批会话；需企业微信 OAuth | 刘/黄/郑用**企业微信客户端**登录 `https://eaagp.lcetron.com:4433/console/` |
 | 测试租户 | `tenant-a`（唯一） | Owner 已按推荐确认 |
 | 测试资产 | 见步骤 A；建议使用固定夹具 `TEST_FIXTURE_FOUR_EYE_20261201`（含 QMS 工具） | 发布/审批 |
