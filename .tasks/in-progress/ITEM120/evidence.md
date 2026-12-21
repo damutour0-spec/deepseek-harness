@@ -16,7 +16,8 @@
 
 - `ONT_MANIFEST_ENTRY_INVALID` = **422**，ReleaseManifest 的 ONTOLOGY Entry 不能进入可消费 Release：
   1. 精确 Ontology 版本未 `PUBLISHED`：`governance/src/ontology-delivery.ts` `collectOntologyManifestEntries` 在精确版本预览时即抛 422（在组包 409 门禁之前拒绝），`details` 含 `assetVersionId` 与 `lifecycleState`；失败不落 `release_manifest` 行，不改旧 Digest。
-  2. Entry 身份不完整/非法：`governance/src/ontology-release-closure.ts` `bindOntologyReleaseEntry` 在缺 `assetVersionId`、`version` 非不可变 `x.y.z`（或为 `latest`/`stable`）、`digest` 非 `sha256:<64hex>` 时抛 422；以及 `lifecycleState !== 'PUBLISHED'` 时抛 422。
+  2. 已解析 Entry 身份不完整/非法：`governance/src/ontology-release-closure.ts` `bindOntologyReleaseEntry` 在缺 `assetVersionId`、已解析 `version` 非不可变 `x.y.z`（或为 `latest`/`stable`）、`digest` 非 `sha256:<64hex>` 时抛 422；以及 `lifecycleState !== 'PUBLISHED'` 时抛 422。
+     - Grok 复核澄清（已同步文档行）：这是 binder 对已解析版本字符串/摘要的防御性校验；HTTP/RolePackage 请求中的 `@latest` 等非精确引用在更早的 `loadOntologyVersionForPackage` 精确依赖门即返回 422 `ONT_EXACT_DEPENDENCY_REQUIRED`（见 `acx-a-type-ontology-verify.test.mjs` 的 `reverseRows.latest`），不会走到本码。
 - 同时注明：SessionManifest 的 Entry 形状校验仍用 `MF_INVALID_ENTRY`（`governance/src/delivery/session-manifest.ts`），与 ReleaseManifest 签发路径的 `ONT_MANIFEST_ENTRY_INVALID` 区分。
 - 测试依据：`governance/test/acx-a-type-ontology-release-closure.test.mjs`（反向：未 PUBLISHED 精确版本 → 422 `ONT_MANIFEST_ENTRY_INVALID`、`details.lifecycleState` 非 `PUBLISHED`、`release_manifest` 行数为 0）、`governance/test/acx-a-type-ontology-verify.test.mjs`（反向矩阵 `unpublished` 行断言 422/`ONT_MANIFEST_ENTRY_INVALID`）。
 
@@ -66,9 +67,10 @@ node --import tsx --test --test-reporter=spec --test-timeout=300000 test/acx-a-t
 ### 3.3 静态检查
 
 - `governance> node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`：退出码 0。
-- `git diff --check`：无输出（干净）。
+- `git diff --check`：无输出（干净）；分支级 `git diff --check origin/feat/eaagp001-ontology-skill...HEAD` 亦干净（退出码 0）。
+  - 披露（Grok 复核 PR #129 发现并已修复）：`0ea3465` 当时 `git diff --check` 只查了未跟踪证据目录之外的工作树 diff，是干净的；后续提交的三份证据日志原样保留了 initdb / npm 输出的行尾空格，使针对分支的 `git diff --check origin/...HEAD` 退出 2。已在后续修复中清掉 `linux-embedded-test.txt`、`win-ontology-verify.txt`、`npm-ci-windows.txt` 的尾部空白，重跑工作树与分支级 diff --check 均为退出码 0（无输出）。
 - 修复后全库 grep `C:[\\/]+tmp`：0 处。
-- Windows `npm ci` 安装记录：[npm-ci-windows.txt](./npm-ci-windows.txt)。
+- Windows `npm ci` 安装记录：[npm-ci-windows.txt](./npm-ci-windows.txt)（已清尾部空白）。
 
 ### 3.4 未运行 / 未覆盖（NOT RUN）
 

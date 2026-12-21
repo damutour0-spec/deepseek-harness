@@ -6,7 +6,7 @@ At line:1 char:1
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (npm warn allow-...y allowScripts::String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
- 
+
 npm warn allow-scripts   @embedded-postgres/windows-x64@18.4.0-beta.17 (postinstall: node scripts/hydrate-symlinks.js)
 npm warn allow-scripts   esbuild@0.28.2 (postinstall: node install.js)
 npm warn allow-scripts   oracledb@6.9.0 (install: node package/install.js)
