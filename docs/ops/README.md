@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-21
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-21 | [rs-4-evidence-20261221.md](rs-4-evidence-20261221.md) | **RS-4 闭包与许可分离（U-08、C-9、C-10；IMPLEMENTED，不部署/不改生产）**：`resolveRoleClosure` 只解析闭包；`ast.version.consume` 由 SEC PEP/PDP 逐根求值并落 `authorization_decisions`（PDP DENY→403、PDP 不可用→503，均不写快照）；请求体 5 字段 Principal 投影/`decisionId`/`aclDecision`/`decisionSummary`/缺 `obligations` Decision 在进入 PEP 前拒绝；跨租户 consume 由 PEP 租户绑定拒绝（H-SEC-02）。未改 `pdp.ts`/`route-security.ts`，不新建表、不改 `share_grant`、不做 U-09、不重做 B-1 路由。测试与未覆盖项见文 |
+
 ## Post-P1：2026-12-16
 
 | 日期 | 文档 | 内容 |
