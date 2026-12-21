@@ -12,9 +12,8 @@ import test, { after, before } from 'node:test';
 import { generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'node:net';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import {
   deriveResourceId,
@@ -71,17 +70,7 @@ function authFrom(req) {
   };
 }
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
+
 
 async function makeApp(pool) {
   const instance = Fastify({ logger: false });
@@ -112,6 +101,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: DATA_DIR, user: USER, password: PASS, port: PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });

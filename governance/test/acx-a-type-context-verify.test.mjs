@@ -15,7 +15,6 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +37,7 @@ import { registerDependencyGovernanceRoutes } from '../src/dependencies/routes.t
 import { buildSessionManifest, verifySessionManifest } from '../src/delivery/session-manifest.ts';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from '../src/release-signing.ts';
 import { registerV1 } from '../src/v1.ts';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { loadSessionEntries } from '../../node-agent/session-loader.mjs';
 
 const exec = promisify(execFile);
@@ -74,17 +73,7 @@ let artifactId = '';
 let positiveManifest = null;
 let sessionBuilt = null;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function bodyOf(response) {
   const text = response.body;

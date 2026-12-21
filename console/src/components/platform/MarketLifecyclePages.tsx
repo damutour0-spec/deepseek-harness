@@ -10,7 +10,7 @@ import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
 import { capabilityManifestRefs, formatDateTime, newIdempotencyKey, shortDigest, splitList, applicationCommands } from './market-utils'
 import { ApiError, post } from '@/api'
-import { useFetch } from '@/hooks'
+import { useApiResource } from './use-api-resource'
 
 type CapabilityRefs = { skills: string[]; tools: string[]; contexts: string[]; dataScopes: string[] }
 
@@ -71,8 +71,17 @@ type ListingOption = {
 const APPLICATIONS_PATH = '/api/v1/market/applications?limit=100'
 const SUBSCRIPTIONS_PATH = (status: string) => `/api/v1/market/subscriptions?limit=100${status === 'ALL' ? '' : `&status=${encodeURIComponent(status)}`}`
 
-const describe = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const detailsOf = (error: unknown) => (error instanceof ApiError && error.details ? JSON.stringify(error.details, null, 2) : null)
+/** 写失败时把响应体里的 error.code 原样带上；本地校验没有服务端码。 */
+const failureOf = (error: unknown): { code: string | null; message: string; details: string | null } => {
+  if (error instanceof ApiError) return { code: error.code, message: error.message, details: detailsOf(error) }
+  return { code: null, message: error instanceof Error ? error.message : String(error), details: null }
+}
+const describe = (error: unknown) => {
+  const failure = failureOf(error)
+  return failure.code ? `${failure.code}: ${failure.message}` : failure.message
+}
+const resourceErrorText = (error: { code: string; message: string } | null) => (error ? `${error.code}: ${error.message}` : null)
 
 function capabilityRefs(capabilities: Application['requestedCapabilities']): CapabilityRefs {
   return {
@@ -88,17 +97,23 @@ function capabilityRefs(capabilities: Application['requestedCapabilities']): Cap
 // ============================ 能力申请页 ============================
 
 export function MarketApplyPage({ onNotify }: { onNotify: (message: string) => void }) {
-  const applications = useFetch<{ items: Application[]; nextCursor: string | null }>(APPLICATIONS_PATH)
+  const applications = useApiResource<{ items: Application[]; nextCursor: string | null }>(APPLICATIONS_PATH)
   const items = useMemo(() => applications.data?.items ?? [], [applications.data])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<{ code: string | null; message: string } | null>(null)
   const [withdrawReason, setWithdrawReason] = useState('')
   const active = items.find((item) => item.applicationId === (selectedId ?? items[0]?.applicationId)) ?? null
 
   const run = async (label: string, action: () => Promise<void>) => {
     setBusy(true)
-    try { await action() } catch (error) { onNotify(`${label}失败：${describe(error)}`) } finally { setBusy(false) }
+    setActionError(null)
+    try { await action() } catch (error) {
+      const failure = failureOf(error)
+      setActionError({ code: failure.code, message: failure.message })
+      onNotify(`${label}失败：${describe(error)}`)
+    } finally { setBusy(false) }
   }
 
   const submit = (app: Application) => run('提交申请', async () => {
@@ -150,8 +165,10 @@ export function MarketApplyPage({ onNotify }: { onNotify: (message: string) => v
 
     {creating && <ApplicationCreateForm onNotify={onNotify} onCreated={() => { setCreating(false); applications.reload() }} />}
 
+    {actionError && <div className="platform-notice" data-server-code={actionError.code ?? ''}><XCircle size={15} /><span>{actionError.code ? `${actionError.code}: ${actionError.message}` : actionError.message}</span></div>}
+
     {applications.loading && !applications.data && <LoadingBlock label="正在读取申请列表…" />}
-    {applications.error && <ErrorBlock message={applications.error} onRetry={applications.reload} />}
+    {applications.error && <div data-server-code={applications.error.code}><ErrorBlock message={resourceErrorText(applications.error) ?? ''} onRetry={applications.reload} /></div>}
     {!applications.loading && !applications.error && !items.length && <EmptyBlock title="还没有申请记录" description="用上方「新建申请」选择 PUBLISHED Listing；草稿阶段不会创建 Grant，也不会产生任何使用权。" />}
 
     {!!items.length && <div className="task-workspace">
@@ -259,7 +276,7 @@ function ApplicationCreateForm({ onNotify, onCreated }: {
   onCreated: () => void
 }) {
   const [wantCatalog, setWantCatalog] = useState(false)
-  const catalog = useFetch<{ items: ListingOption[] }>(wantCatalog ? '/api/v1/market/listings?limit=100' : null)
+  const catalog = useApiResource<{ items: ListingOption[] }>(wantCatalog ? '/api/v1/market/listings?limit=100' : null)
   const listings = catalog.data?.items ?? []
   const [listingId, setListingId] = useState('')
   const [revisionNo, setRevisionNo] = useState('')
@@ -272,7 +289,7 @@ function ApplicationCreateForm({ onNotify, onCreated }: {
   const [dataScopes, setDataScopes] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey('appl'))
   const [busy, setBusy] = useState(false)
-  const [formError, setFormError] = useState<{ message: string; details: string | null } | null>(null)
+  const [formError, setFormError] = useState<{ code: string | null; message: string; details: string | null } | null>(null)
 
   const selectedListing = listings.find((item) => item.listingId === listingId.trim()) ?? null
   const manifestRefs = capabilityManifestRefs(selectedListing?.currentRevision?.capabilityManifest)
@@ -312,7 +329,8 @@ function ApplicationCreateForm({ onNotify, onCreated }: {
       setIdempotencyKey(newIdempotencyKey('appl'))
       onCreated()
     } catch (error) {
-      setFormError({ message: describe(error), details: detailsOf(error) })
+      const failure = failureOf(error)
+      setFormError(failure)
       onNotify(`创建申请失败：${describe(error)}`)
     } finally {
       setBusy(false)
@@ -325,7 +343,7 @@ function ApplicationCreateForm({ onNotify, onCreated }: {
       <button type="button" className="button button--secondary button--small" disabled={catalog.loading} onClick={() => setWantCatalog(true)}>{wantCatalog ? '重新读取 Listing 目录' : '读取 Listing 目录（可选）'}</button>
       <span className="hint">{catalog.loading ? '正在读取…' : wantCatalog && listings.length ? `已读取 ${listings.length} 个 Listing` : '目录用于预填 revisionNo 与能力候选；不读取也可手动填写，合法性由治理面校验。'}</span>
     </div>
-    {catalog.error && <p className="hint">Listing 目录不可用（{catalog.error}）：需要 mkt.catalog.read 与租户成员资格；可直接手动填写 listingId / revisionNo。</p>}
+    {catalog.error && <p className="hint" data-server-code={catalog.error.code}>Listing 目录不可用（{catalog.error.code}: {catalog.error.message}）：需要 mkt.catalog.read 与租户成员资格；可直接手动填写 listingId / revisionNo。</p>}
     <div className="form-grid">
       {!!listings.length && <label>来源 Listing（PUBLISHED）
         <select value={listingId} onChange={(event) => pickListing(event.target.value)} aria-label="来源 Listing">
@@ -370,7 +388,7 @@ function ApplicationCreateForm({ onNotify, onCreated }: {
       </label>
     </div>
 
-    {formError && <div className="platform-notice"><XCircle size={15} /><span>{formError.message}{formError.details && <pre className="json-view">{formError.details}</pre>}</span></div>}
+    {formError && <div className="platform-notice" data-server-code={formError.code ?? ''}><XCircle size={15} /><span>{formError.code ? `${formError.code}: ${formError.message}` : formError.message}{formError.details && <pre className="json-view">{formError.details}</pre>}</span></div>}
 
     <div className="inline-form">
       <code className="hint mono">Idempotency-Key: {idempotencyKey}</code>
@@ -387,7 +405,7 @@ const SUBSCRIPTION_STATUSES = ['ALL', 'ACTIVE', 'PENDING', 'SUSPENDED', 'EXPIRED
 
 export function MySubscriptionsPage({ onNotify }: { onNotify: (message: string) => void }) {
   const [status, setStatus] = useState<string>('ALL')
-  const subscriptions = useFetch<{ items: Subscription[]; nextCursor: string | null }>(SUBSCRIPTIONS_PATH(status))
+  const subscriptions = useApiResource<{ items: Subscription[]; nextCursor: string | null }>(SUBSCRIPTIONS_PATH(status))
   const items = useMemo(() => subscriptions.data?.items ?? [], [subscriptions.data])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -444,7 +462,7 @@ export function MySubscriptionsPage({ onNotify }: { onNotify: (message: string) 
     </div>
 
     {subscriptions.loading && !subscriptions.data && <LoadingBlock label="正在读取订阅列表…" />}
-    {subscriptions.error && <ErrorBlock message={subscriptions.error} onRetry={subscriptions.reload} />}
+    {subscriptions.error && <div data-server-code={subscriptions.error.code}><ErrorBlock message={resourceErrorText(subscriptions.error) ?? ''} onRetry={subscriptions.reload} /></div>}
     {!subscriptions.loading && !subscriptions.error && !items.length && <EmptyBlock title="没有符合条件的订阅" description="订阅由管理员基于 ACTIVE Grant 创建（POST /api/v1/market/subscriptions）；没有 Grant 就不会有订阅。" />}
 
     {!!items.length && <div className="task-workspace">

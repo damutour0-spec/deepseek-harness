@@ -1,0 +1,34 @@
+{
+  "tenant": "tenant-lab",
+  "position": "pos.lab.analyst",
+  "skillRelease": "skill.gapc.p2@1.0.0",
+  "skillDigest": "sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c",
+  "ontologyRelease": "assetv_gapc_p2_ontology_1",
+  "ontologyDigest": "sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5",
+  "users": [
+    {
+      "id": "u.lab.admin",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "u.lab.approver1",
+      "roles": [
+        "mkt-listing-reviewer",
+        "mkt-grant-approver"
+      ]
+    },
+    {
+      "id": "u.lab.approver2",
+      "roles": [
+        "mkt-listing-reviewer",
+        "mkt-grant-approver"
+      ]
+    },
+    {
+      "id": "u.lab.member",
+      "roles": []
+    }
+  ]
+}

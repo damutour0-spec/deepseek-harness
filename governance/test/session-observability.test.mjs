@@ -11,10 +11,9 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerSessionObservability, SESSION_OBSERVABILITY_PATHS } from '../src/delivery/session-observability.ts';
 import { findRouteSecurity } from '../src/route-security.ts';
@@ -86,17 +85,7 @@ let dataDir;
 let database;
 let port;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port: free } = server.address();
-      server.close(() => resolve(free));
-    });
-  });
-}
+
 
 const userA = { 'x-principal': 'u.admin.a', 'x-tenants': TENANT_A, 'x-roles': 'admin' };
 const userB = { 'x-principal': 'u.admin.b', 'x-tenants': TENANT_B, 'x-roles': 'admin' };
@@ -690,6 +679,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: DB_USER, password: DB_PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(database);
   const client = new Client({ host: 'localhost', port, user: DB_USER, password: DB_PASS, database });
   await client.connect();

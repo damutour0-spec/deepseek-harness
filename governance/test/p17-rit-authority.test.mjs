@@ -7,12 +7,11 @@
 // 密钥为进程内生成的 Ed25519 测试密钥（**非**生产密钥，不得作为生产验收结论）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
-import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 import {
@@ -55,16 +54,7 @@ const previousJwtSecret = process.env.JWT_SECRET;
 let epg;
 let client;
 
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 async function applyFiles(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));

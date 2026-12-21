@@ -11,10 +11,9 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { canonicalJson } from '../src/compiler.ts';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
@@ -62,25 +61,16 @@ let sessionId;
 let skillEntry;
 let toolEntry;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
+
 
 async function startDb() {
-  const port = await freePort();
+  let port = await freePort();
   dataDir = `.pgdata-test-e37-content-${process.pid}-${randomUUID().slice(0, 8)}`;
   database = `mfg_e37_content_${randomUUID().slice(0, 8)}`;
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: DB_USER, password: DB_PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(database);
   const client = new Client({ host: 'localhost', port, user: DB_USER, password: DB_PASS, database });
   await client.connect();

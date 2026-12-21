@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort as allocateFreePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { approvalPayloadHash, registerSecApprovals } from '../src/sec-approvals.ts';
 
@@ -15,15 +15,7 @@ const D = (c) => `sha256:${c.repeat(64)}`;
 
 async function freePort() {
   if (process.env.TEST_PG_PORT_SEC_APPROVALS) return Number(process.env.TEST_PG_PORT_SEC_APPROVALS);
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
+  return allocateFreePort();
 }
 
 export async function runMigrations(client) {
@@ -39,12 +31,13 @@ export async function runMigrations(client) {
 }
 
 export async function startDb(tag) {
-  const port = await freePort();
+  let port = await freePort();
   const dataDir = `.pgdata-test-sec-approvals-${tag}-${process.pid}-${randomUUID().slice(0, 8)}`;
   const db = `mfg_sec_approvals_${tag.replace(/[^a-z0-9]/g, '_')}`;
   const epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(db);
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: db });
   await client.connect();

@@ -1,0 +1,16 @@
+startup-resilience.test.mjs x10
+node v24.19.0
+started 2026-12-21T12:38:32.0101210+08:00
+quick_pattern_runs=40 failed=0
+
+run 1 exit=0 duration_ms=33616
+run 2 exit=0 duration_ms=33532
+run 3 exit=0 duration_ms=33484
+run 4 exit=0 duration_ms=33548
+run 5 exit=0 duration_ms=33479
+run 6 exit=0 duration_ms=33501
+run 7 exit=0 duration_ms=33423
+run 8 exit=0 duration_ms=33540
+run 9 exit=0 duration_ms=33630
+run 10 exit=0 duration_ms=33501
+passed=10 failed=0 total=10

@@ -94,7 +94,7 @@ buildSpecDigest         = digestContent({ assetVersionId, contentDigest, documen
 | `contentIntegrity` | `asset_version.content_digest` | `missingField=contentIntegrity` |
 | `verificationResult` | `knowledge_index_build.verification_digest` | `missingField=verificationResult` |
 
-另外三个 422：`KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY`（外部 ACL 被当作 PDP 跳过）、`KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET`（引擎表结构被当作 Asset Model）、`KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN`（引用或 BuildArtifact 投影带了外部正文）。`knowledge.*` 资产的 provider 与两枚 digest 走契约正则；历史 `kb.*` 短摘要只要求五项非空且身份形状正确。不改 `knowledge-version.ts` 的 INSERT 顺序。
+另外三个 422：`KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY`（外部 ACL 被当作 PDP 跳过）、`KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET`（引擎表结构被当作 Asset Model）、`KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN`（引用或 BuildArtifact 投影带了外部正文）。`knowledge.*` 资产的 provider 与两枚 digest 走契约正则；历史 `kb.*` 短摘要只要求五项非空且身份形状正确。不改 `knowledge-version.ts` 的 INSERT 顺序。`KNOWLEDGE_REFERENCE_INCOMPLETE` 的 HTTP 错误信封同时以 `error.details.missingField` 返回缺失字段（仅该错误码投影 details；其它错误码错误信封不变）。
 
 ## 4. API 与权限（契约 §8）
 

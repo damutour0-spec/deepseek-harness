@@ -375,10 +375,11 @@ before(async () => {
   process.env.RUNTIME_IDENTITY_LEGACY_JWT = 'deny';
   process.env.RAGFLOW_ADAPTER_MODE = 'mock';
 
-  const port = await freePort();
+  let port = await freePort();
   epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: 'mfg', password: 'mfg', port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
   client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB });
   await client.connect();

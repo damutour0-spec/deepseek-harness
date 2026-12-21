@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort as allocateFreePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerSecApprovals } from '../src/sec-approvals.ts';
 import { registerGrantApi } from '../src/market/grant-api.ts';
@@ -211,15 +211,7 @@ async function seedListing() {
 
 async function freePort() {
   if (process.env.TEST_PG_PORT_P1_MKT_SUBSCRIPTION) return Number(process.env.TEST_PG_PORT_P1_MKT_SUBSCRIPTION);
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port: allocated } = server.address();
-      server.close(() => resolve(allocated));
-    });
-  });
+  return allocateFreePort();
 }
 
 before(async () => {
@@ -230,6 +222,7 @@ before(async () => {
   epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
   await epg.initialise();
   await epg.start();
+  port = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });

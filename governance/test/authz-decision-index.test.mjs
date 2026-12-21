@@ -15,11 +15,10 @@
 //   4) 索引前后同一查询返回同一 E-01 决策行（结果不变）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -59,17 +58,7 @@ const QUERIES = [
 let epg;
 let pool;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 /** 与 scripts/migrate-up.mjs 相同的拆句规则：去行注释后按 ';' 拆分。 */
 async function applyMigrations(db, files) {
@@ -148,10 +137,11 @@ function indexedNames(measurement) {
 
 before(async () => {
   try {
-    const port = await freePort();
+    let port = await freePort();
     epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
     await client.connect();

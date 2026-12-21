@@ -13,14 +13,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
 import { generateKeyPairSync } from 'node:crypto';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { issueReleaseManifest, registerAssetProduction, verifyReleaseManifest } from '../src/asset-production.ts';
@@ -69,17 +68,7 @@ let contentDigest = '';
 let verificationDigest = '';
 let artifactId = '';
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
+
 
 function bodyOf(response) {
   const text = response.body;
@@ -130,7 +119,7 @@ async function waitForPostgres(port) {
 
 async function startDatabase() {
   if (process.platform !== 'win32') {
-    const port = await freePort();
+    let port = await freePort();
     const pgDir = join(tmpdir(), `acx-kn-verify-${process.pid}`);
     epg = new EmbeddedPostgres({
       databaseDir: pgDir, user: USER, password: PASS, port, persistent: false,
@@ -138,6 +127,7 @@ async function startDatabase() {
     });
     await epg.initialise();
     await epg.start();
+    port = epg.options.port;
     await epg.createDatabase(DB);
     return { port, pgDir };
   }
@@ -492,7 +482,8 @@ test('反向：缺任一引用字段则不能进入 Release', async () => {
         [NEGATIVE_RELEASE_ID],
       )).rows[0].n);
       assert.equal(rows, 0, item.field);
-      // 路由 fail() 只回 code/message，不转发 details。missingField 在签发函数抛出的错误上。
+      // ITEM-126：HTTP 错误信封也带 details.missingField，值为实际缺失的引用字段。
+      assert.equal(issued.body.error.details?.missingField, item.field, JSON.stringify(issued.body));
       let missingField = null;
       await assert.rejects(
         () => issueReleaseManifest(pool, { releaseId: NEGATIVE_RELEASE_ID, createdBy: 'dev' }),
@@ -534,6 +525,8 @@ test('反向：外部 ACL 当作 PDP 跳过时拒绝，复制正文的请求也�
     });
     assert.equal(issued.status, 422, JSON.stringify(issued.body));
     assert.equal(issued.body.error.code, KNOWLEDGE_ERROR_CODES.EXTERNAL_ACL_NOT_AUTHORITY);
+    // ITEM-126 范围守卫：其它错误码不因本次改动新增 details 字段。
+    assert.equal(issued.body.error.details, undefined);
     const rows = Number((await pool.query(
       'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
       [NEGATIVE_RELEASE_ID],
@@ -561,6 +554,7 @@ test('反向：外部 ACL 当作 PDP 跳过时拒绝，复制正文的请求也�
     });
     assert.equal(issued.status, 422, JSON.stringify(issued.body));
     assert.equal(issued.body.error.code, KNOWLEDGE_ERROR_CODES.EXTERNAL_BODY_FORBIDDEN);
+    assert.equal(issued.body.error.details, undefined);
     const rows = Number((await pool.query(
       'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
       [NEGATIVE_RELEASE_ID],

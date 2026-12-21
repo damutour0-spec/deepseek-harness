@@ -6,7 +6,7 @@ import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
 import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
@@ -15,7 +15,7 @@ import { registerTaskRunReview } from '../src/task-run-review.ts';
 import { evaluateResultDelivery } from '../src/result-delivery-pdp.ts';
 import { canTransition } from '../src/task-run-state.ts';
 
-const PORT = Number(process.env.TEST_PG_PORT_RUN_REVIEW ?? 55461);
+let PORT = Number(process.env.TEST_PG_PORT_RUN_REVIEW ?? 0);
 const DB = 'mfg_run_review_test';
 const USER = 'mfg';
 const PASS = 'mfg';
@@ -80,9 +80,11 @@ async function makeApp(pool) {
 }
 
 before(async () => {
+  if (!PORT) PORT = await freePort();
   epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-run-review-${process.pid}`, user: USER, password: PASS, port: PORT, persistent: false });
   await epg.initialise();
   await epg.start();
+  PORT = epg.options.port;
   await epg.createDatabase(DB);
 
   const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });
