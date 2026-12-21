@@ -8,6 +8,7 @@
   - 备份：`/opt/eaagp/console/dist.bak-fixture-resume-20261221T1451Z.tgz`
   - 旧目录：`/opt/eaagp/console/dist.bak-fixture-resume-dir`
 - 验证：`https://eaagp.lcetron.com:4433/console/` → 200；`/console/assets/index-TDzATNgT.js` → 200
+- **2026-12-21 15:10 修复**：Caddy 的 `/srv/console` bind mount 绑定的是旧目录 inode；`mv dist -> dist.bak...` 后 Caddy 仍服务旧 dist（旧 index 引用 `index-DVqt9GDl.js`）→ 用户打开空白/旧页。已 `docker restart deploy-caddy-1` 重新挂载；现 `/console/` 返回 index 引用 `assets/index-TDzATNgT.js`（200）。
 - 未改后端/治理面/PDP/节点；市场写窗口仍 OPEN（18:00 复核）
 
 ## 使用（刘）
