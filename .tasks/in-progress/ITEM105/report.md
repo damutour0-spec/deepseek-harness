@@ -2,9 +2,16 @@
 
 ## 范围与基线
 
-- 基线：`origin/feat/eaagp001-ontology-skill` @ `f90bddb`（先 `git fetch origin --prune`；fetch 后远端 tip 为 `f90bddb`，已含 PR #90 / `ACX-A-REL-03`）。
-- 分支：`damutour0-spec/item-105-rel03-staging-gc`（从 `f90bddb` 新建）。
+- 基线：`origin/feat/eaagp001-ontology-skill` @ `28ba0bd`（初始基于 `f90bddb`；PR #137 与主线冲突后已 rebase 到 `28ba0bd`，见下）。
+- 分支：`damutour0-spec/item-105-rel03-staging-gc`。
 - PR：https://github.com/damutour0-spec/deepseek-harness/pull/137 （未合并；等待 CI 绿与独立 QA）。
+
+### Rebase（2026-12-21）
+
+- 主线 `origin/feat/eaagp001-ontology-skill` 已推进到 `28ba0bd`（含 RS-4 PR #132 等）；`git fetch origin --prune` 后将本分支 rebase 到 `28ba0bd`。
+- 唯一冲突 `docs/ops/README.md`：同日 `2026-12-21` 索引表，保留主线 `rs-4-evidence-20261221.md` 条目与本次 `release-consumable-production-consumption.md` 条目（两边内容均保留，无删除主线条目）。
+- rebase 后确认：新增 staging GC 源码/CLI/测试/docs/证据均在；相对 `28ba0bd` 仅本卡文件（`git diff --name-status 28ba0bd..HEAD`）；无产品发布语义变化、无新迁移、未改 v72–v80/B 文件/node-agent/生产。
+- rebase 后重跑：staging-gc **7/7**、REL-03+REL-02 **9/9**、`tsc --noEmit` exit 0、`git diff --check 28ba0bd..HEAD` exit 0（输出见同目录文件与 checks.txt）。
 - 负责目录：`governance/src/staging-gc.ts`、`governance/scripts/staging-gc.mjs`、`governance/test/staging-gc.test.mjs`、`governance/src/storage.ts`（仅导出既有存储根/前缀常量，不改语义）、`docs/ops/release-consumable-production-consumption.md`、`docs/ops/README.md`、`.tasks/in-progress/ITEM105/`。
 - 未改产品发布语义、指针、`release.CONSUMABLE`、`package_release`、Outbox、生命周期事实；无新增迁移（v74 指针表与 v31 `skill_bundle` 沿用）；未改 v72–v80 迁移文本；未改 B 文件、`node-agent`、console 或生产配置。不称准入，生产仍 **NOT ADMITTED**。
 
@@ -51,7 +58,7 @@
 | `node --import tsx --test --test-concurrency=1 --test-reporter=spec test/acx-a-rel-03-artifact-release.test.mjs test/acx-a-rel-02-five-failures.test.mjs`（相关既有测试，embedded PG） | **9 pass / 0 fail**（2 + 7），exit 0 | [related-tests.out.txt](./related-tests.out.txt) |
 | `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`（governance） | exit 0，无输出 | [tsc.out.txt](./tsc.out.txt) |
 | `node --check test/staging-gc.test.mjs`、`node --check scripts/staging-gc.mjs` | 均 exit 0 | [checks.txt](./checks.txt) |
-| `git diff --cached --check`（新文件暂存后）、`git diff --check f90bddb..HEAD` | exit 0，无输出 | [checks.txt](./checks.txt) |
+| `git diff --cached --check`（新文件暂存后）、`git diff --check 28ba0bd..HEAD`（rebase 后） | exit 0，无输出 | [checks.txt](./checks.txt) |
 
 新增测试覆盖（断言真实，不用 mock 代替文件/库状态）：
 

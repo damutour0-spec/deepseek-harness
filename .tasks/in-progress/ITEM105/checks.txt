@@ -1,4 +1,5 @@
 ITEM 105 static checks (Windows, Node v24.19.0, governance/)
+Base after rebase: origin/feat/eaagp001-ontology-skill @ 28ba0bd
 
 $ node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
 (no stdout/stderr)
@@ -10,10 +11,27 @@ exit 0
 $ node --check scripts/staging-gc.mjs
 exit 0
 
-$ git add <ITEM-105 files>; git diff --cached --check
+$ git diff --cached --check
 (no output)
 exit 0
 
-$ git diff --check f90bddb..HEAD
+$ git diff --check 28ba0bd..HEAD
 (no output)
 exit 0
+
+$ git diff --name-status 28ba0bd..HEAD
+A	.tasks/in-progress/ITEM105/checks.txt
+A	.tasks/in-progress/ITEM105/pr-body.md
+A	.tasks/in-progress/ITEM105/related-tests.out.txt
+A	.tasks/in-progress/ITEM105/report.md
+A	.tasks/in-progress/ITEM105/staging-gc.test.out.txt
+A	.tasks/in-progress/ITEM105/tsc.out.txt
+M	docs/ops/README.md
+A	docs/ops/release-consumable-production-consumption.md
+A	governance/scripts/staging-gc.mjs
+A	governance/src/staging-gc.ts
+M	governance/src/storage.ts
+A	governance/test/staging-gc.test.mjs
+
+Conflict resolution: docs/ops/README.md keeps both 2026-12-21 rows
+(mainline rs-4-evidence-20261221.md + item-105 release-consumable-production-consumption.md).
