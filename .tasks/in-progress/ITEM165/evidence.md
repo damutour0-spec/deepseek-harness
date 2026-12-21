@@ -6,6 +6,7 @@
 
 - 基线：开发起点 `feat/eaagp001-ontology-skill` @ `9b9593f`（已包含 PR #138 / item 111，且晚于 `f90bddb`）；提交前 fetch 并 rebase 到最新主线 `0d5b6a2`（含 PR #137，无冲突）。
 - 分支：`damutour0-spec/item-165-concurrent-publish-audit`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/139 （未合并，等待 CI 绿与独立 QA）。
 - 改动：
   - `governance/src/assets/audit-service.ts`：修复 `appendAssetAuditEvent` 并发重试路径。
   - `governance/test/item165-concurrent-publish-audit.test.mjs`：新增并发不同键/同键、触发器扩窗、审计链、原子性、Consumable 指针与自动提交用例。
