@@ -4,6 +4,7 @@
 
 - 基线：`origin/feat/eaagp001-ontology-skill` @ `f90bddb`（先 `git fetch origin --prune`；fetch 后远端 tip 为 `f90bddb`，已含 PR #90 / `ACX-A-REL-03`）。
 - 分支：`damutour0-spec/item-105-rel03-staging-gc`（从 `f90bddb` 新建）。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/137 （未合并；等待 CI 绿与独立 QA）。
 - 负责目录：`governance/src/staging-gc.ts`、`governance/scripts/staging-gc.mjs`、`governance/test/staging-gc.test.mjs`、`governance/src/storage.ts`（仅导出既有存储根/前缀常量，不改语义）、`docs/ops/release-consumable-production-consumption.md`、`docs/ops/README.md`、`.tasks/in-progress/ITEM105/`。
 - 未改产品发布语义、指针、`release.CONSUMABLE`、`package_release`、Outbox、生命周期事实；无新增迁移（v74 指针表与 v31 `skill_bundle` 沿用）；未改 v72–v80 迁移文本；未改 B 文件、`node-agent`、console 或生产配置。不称准入，生产仍 **NOT ADMITTED**。
 
@@ -49,8 +50,8 @@
 | `node --import tsx --test --test-concurrency=1 --test-reporter=spec test/staging-gc.test.mjs`（新增，embedded PG，含 CLI 入口） | **7 pass / 0 fail**，exit 0 | [staging-gc.test.out.txt](./staging-gc.test.out.txt) |
 | `node --import tsx --test --test-concurrency=1 --test-reporter=spec test/acx-a-rel-03-artifact-release.test.mjs test/acx-a-rel-02-five-failures.test.mjs`（相关既有测试，embedded PG） | **9 pass / 0 fail**（2 + 7），exit 0 | [related-tests.out.txt](./related-tests.out.txt) |
 | `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`（governance） | exit 0，无输出 | [tsc.out.txt](./tsc.out.txt) |
-| `node --check test/staging-gc.test.mjs`、`node --check scripts/staging-gc.mjs` | 均 exit 0 | 本文件 |
-| `git diff --check`（含新文件暂存后） | exit 0，无输出 | 本文件；提交前已跑 |
+| `node --check test/staging-gc.test.mjs`、`node --check scripts/staging-gc.mjs` | 均 exit 0 | [checks.txt](./checks.txt) |
+| `git diff --cached --check`（新文件暂存后）、`git diff --check f90bddb..HEAD` | exit 0，无输出 | [checks.txt](./checks.txt) |
 
 新增测试覆盖（断言真实，不用 mock 代替文件/库状态）：
 

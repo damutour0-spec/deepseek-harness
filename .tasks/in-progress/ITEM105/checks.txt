@@ -1,0 +1,19 @@
+ITEM 105 static checks (Windows, Node v24.19.0, governance/)
+
+$ node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+(no stdout/stderr)
+exit 0
+
+$ node --check test/staging-gc.test.mjs
+exit 0
+
+$ node --check scripts/staging-gc.mjs
+exit 0
+
+$ git add <ITEM-105 files>; git diff --cached --check
+(no output)
+exit 0
+
+$ git diff --check f90bddb..HEAD
+(no output)
+exit 0
