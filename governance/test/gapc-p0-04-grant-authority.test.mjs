@@ -316,8 +316,13 @@ after(async () => {
 describe('GAPC-P0-04 grant pin', { concurrency: 1 }, () => {
   test('no new migration, and the grant module does not write consumable or call this admission', async () => {
     const { migrations } = await import('../db/migrations.mjs');
-    assert.equal(migrations.at(-1), 'migration-v79-market-listing-authority-reconciled.sql');
+    // P0-04 没有自己的迁移：v79 属于 P0-03；不得把「最后一条迁移」写死为 v79（后续 v80+ 追加合法）。
+    assert.ok(migrations.includes('migration-v79-market-listing-authority-reconciled.sql'));
     assert.equal(migrations.includes('migration-v81-market-grant-authority.sql'), false);
+    // 既有 v31 Grant 迁移除外；不得出现 P0-04 / grant-authority / grant-pin 专属新迁移。
+    assert.ok(migrations.includes('migration-v31-market-grant.sql'));
+    const p004Migrations = migrations.filter((file) => /p0[-_]?04|grant[-_]?authority|grant[-_]?pin/i.test(file));
+    assert.deepEqual(p004Migrations, [], `P0-04 must not add a migration of its own: ${p004Migrations.join(', ')}`);
     const source = readFileSync(new URL('../src/market/grant.ts', import.meta.url), 'utf8');
     assert.equal(source.includes('准入'), false);
     assert.equal(/consumable\s*:/.test(source), false);

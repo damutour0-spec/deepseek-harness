@@ -20,6 +20,12 @@ import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './run
 import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
 import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from './runtime-identity/claims.js';
 import { declareEndpointAudience } from './runtime-identity/audience-registry.js';
+// ACX-RUN-TD-02：RUN 域 Task Definition 聚合与装配门禁（v80）。
+import {
+  assertTaskDefinitionAssembledForTask,
+  registerTaskDefinitionRoutes,
+  requireAssembledTaskDefinitionForTaskRun,
+} from './task-definition.js';
 
 /** P1-7 心跳端点（G1-B 端点受众注册表键；两个心跳均要求 gateway 受众）。 */
 export const NODE_HEARTBEAT_PATH = '/api/v1/nodes/:id/heartbeat';
@@ -512,6 +518,24 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
         else if (action === 'cancel' && (req as any).auth?.serviceId) await authorizeTask(pool, req, id);
         else { requireUser(req); await authorizeTask(pool, req, id); }
+      } else if (path === '/api/v1/task-definitions' && req.method === 'POST') {
+        requireUser(req);
+        if (b.assignmentId) await authorizeAssignment(pool, req, b.assignmentId);
+      } else if (/^\/api\/v1\/task-definitions\/[^/]+\/versions$/.test(path) && req.method === 'POST') {
+        requireUser(req);
+        if (b.assignmentId) await authorizeAssignment(pool, req, b.assignmentId);
+      } else if (/^\/api\/v1\/task-definitions\/[^/]+\/versions\/[^/]+\/assemble$/.test(path) && req.method === 'POST') {
+        requireUser(req);
+        const parts = path.split('/');
+        const tdId = decodeURIComponent(parts[4] ?? '');
+        const versionLabel = decodeURIComponent(parts[6] ?? '');
+        const versionRow = await pool.query(
+          'SELECT assignment_id FROM task_definition_version WHERE task_definition_id=$1 AND version_label=$2',
+          [tdId, versionLabel],
+        );
+        if (versionRow.rows[0]?.assignment_id) await authorizeAssignment(pool, req, versionRow.rows[0].assignment_id);
+      } else if (path.startsWith('/api/v1/task-definitions') && req.method === 'GET') {
+        (req as any).tenantScope = tenantScope(req, (req.query as any)?.tenantId);
       } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
         requireUser(req);
         if (b.runtimeInstanceId) await authorizeInstance(pool, req, b.runtimeInstanceId);
@@ -522,6 +546,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'authorization failed');
     }
   });
+
+  // ==================== Task Definition（ACX-RUN-TD-02）====================
+  registerTaskDefinitionRoutes(app, pool);
 
   // ==================== Node ====================
   // 签发 enrollment token（一次性、带有效期）
@@ -771,7 +798,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
          ri.context_public_key, ri.context_key_id,
          pr.status AS release_status, pr.artifact_id, pr.content_digest,
          ba.role_package_id, ba.runtime_type AS artifact_runtime_type, ba.runtime_version AS artifact_runtime_version,
-         rp.assets, rp.policies, n.tenant_id
+         ba.content_digest AS artifact_content_digest,
+         rp.assets, rp.policies, rp.content_digest AS role_package_content_digest, n.tenant_id
        FROM runtime_assignments a
        JOIN runtime_instance ri ON ri.id=a.runtime_instance_id
        JOIN node n ON n.id=ri.node_id
@@ -834,6 +862,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (!assignmentId) return fail(reply, 400, 'ASSIGNMENT_REQUIRED', 'assignmentId is required');
 
     const client = await pool.connect();
+    let inTx = false;
     try {
       const a = await loadAssignment(assignmentId, client);
       if (!a) return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
@@ -844,6 +873,15 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       if (b.rolePackageId && b.rolePackageId !== a.role_package_id) {
         return fail(reply, 409, 'TASK_ROLE_PACKAGE_MISMATCH', 'TaskRun RolePackage must be derived from the Assignment Artifact');
       }
+      // ACX-RUN-TD-02：未装配/缺 Task Definition Version → 失败关闭；装配后 TaskRun 固定当次事实。
+      const taskDefinitionVersionId = typeof b.taskDefinitionVersionId === 'string' && b.taskDefinitionVersionId.trim()
+        ? b.taskDefinitionVersionId.trim()
+        : null;
+      const taskDefinition = await requireAssembledTaskDefinitionForTaskRun(client, {
+        taskDefinitionVersionId,
+        assignmentId,
+        assignment: a,
+      });
 
       const id = typeof b.id === 'string' && b.id.startsWith('run.') ? b.id : `run.${Date.now()}`;
       const snapshotId = `ctx.${id}`;
@@ -892,6 +930,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         schemaVersion: 1, ...binding, contexts: composed.injected,
       }, a.context_public_key, a.context_key_id, binding) : null;
       await client.query('BEGIN');
+      inTx = true;
       // C2-1：绑定校验与 binding 写入必须与 task_run 创建同一事务（lease 行加共享锁，防并发撤销/重签）。
       let leaseBinding: LeaseBindingTarget | null = null;
       if (bindingEnforced && requestedLeaseId && requestedSessionId) {
@@ -900,11 +939,16 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       await client.query(
         `INSERT INTO task_run
          (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,
-          runtime_type,runtime_version,input,status,context_delivery_required,output_target,session_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11,$12)`,
+          runtime_type,runtime_version,input,status,context_delivery_required,output_target,session_id,
+          task_definition_version_id,role_package_release_digest,role_package_digest,artifact_digest,
+          policy_snapshot_digest,authorization_snapshot_digest,assembly_digest)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [id, a.runtime_instance_id, assignmentId, a.desired_release_id, a.role_package_id, a.artifact_id,
           a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired,
-          outputTarget ? JSON.stringify(outputTarget) : null, leaseBinding?.sessionId ?? null],
+          outputTarget ? JSON.stringify(outputTarget) : null, leaseBinding?.sessionId ?? null,
+          taskDefinition.id, taskDefinition.role_package_release_digest, taskDefinition.role_package_digest,
+          taskDefinition.artifact_digest, taskDefinition.policy_snapshot_digest,
+          taskDefinition.authorization_snapshot_digest, taskDefinition.assembly_digest],
       );
       if (leaseBinding) {
         // 占用关系权威：binding 的 lease_generation 是创建时的快照，不随续租变化（契约 §3.1/§4.2）。
@@ -934,10 +978,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       }
       const { rows } = await client.query('UPDATE task_run SET context_snapshot_id=$2 WHERE id=$1 RETURNING *', [id, snapshotId]);
       await client.query('COMMIT');
+      inTx = false;
       return rows[0];
     } catch (e: any) {
-      await client.query('ROLLBACK').catch(() => {});
-      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error');
+      if (inTx) await client.query('ROLLBACK').catch(() => {});
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.details);
     } finally {
       client.release();
     }
@@ -1114,6 +1159,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     // 历史无绑定任务保持既有行为（门禁内部记录 warn 后返回 SKIPPED_NO_BINDING）。
     if (options.completionLeaseGate && to === 'COMPLETED') {
       await assertCompletionLeaseGate(db, task, options.logger);
+    }
+    // ACX-RUN-TD-02：调度/启动前必须固定 ASSEMBLED 的 Task Definition Version；无 Task Definition 的历史行失败关闭。
+    // 放在既有 Lease 门禁之后，保持 C2 的 TASK_LEASE_BINDING_REQUIRED / LEASE_* 语义不被改写。
+    if (to === 'DISPATCHING' || to === 'RUNNING') {
+      await assertTaskDefinitionAssembledForTask(db, task);
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);

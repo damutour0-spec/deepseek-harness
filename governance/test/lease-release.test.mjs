@@ -29,6 +29,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { sweepLeaseExpiry } from '../src/lease-sweep.ts';
 import {
   LEASE_RELEASE_AUDIT_ACTION,
@@ -143,6 +144,7 @@ async function seed(client) {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
 }
 
 function makeApp(instancePool) {
@@ -175,7 +177,7 @@ async function addFixture(binding, options = {}) {
 async function createRun(id, binding) {
   return app.inject({
     method: 'POST', url: '/api/v1/task-runs', headers: owner,
-    payload: { id, assignmentId: 'asg.a', marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id } },
+    payload: { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id } },
   });
 }
 
