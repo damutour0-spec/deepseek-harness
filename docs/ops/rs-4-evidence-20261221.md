@@ -6,6 +6,7 @@
 - 实施分支：`feat/rs-4-closure-permission-20261221`（独立 worktree `.tmp/worktrees/rs-4-closure-permission-20261221`）
 - 实现提交：`4d11f815dc5b59f8c660f9461993f07017fbef24`
 - 文档提交：本文件所在提交（见 PR / `git log`；不 force）
+- PR：[#132](https://github.com/damutour0-spec/deepseek-harness/pull/132)（base `feat/eaagp001-ontology-skill`）
 - 状态：**IMPLEMENTED，本地相关测试 PASS；不是 VERIFIED，不是 ACCEPTED，不是生产准入。未部署、未改生产、未改任何开关。**
 - Requirement / 设计输入：RS-4（U-08、C-9、C-10）。依据 `.tasks/in-progress/REBASE-SLICES-PLAN/slices-plan.md` §RS-4、`.tasks/review/EAAGP-001/implementation-slices.md` §15.3（U-08／C-9／C-10）、`.tasks/review/EAAGP-002/s0-c06-ast-closure.md` §2.2／§2.3／§2.4。
 
