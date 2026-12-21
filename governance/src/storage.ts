@@ -31,6 +31,8 @@ export function getObject(uri: string): Buffer | null {
   return existsSync(path) ? readFileSync(path) : null;
 }
 
+export const STAGING_PREFIX = 'staging.';
+
 export interface StagingClaim {
   uri: string;
   size: number;
@@ -44,7 +46,7 @@ export interface ObjectStore {
   remove(uri: string): void;
 }
 
-function storageRoot(): string {
+export function storageRoot(): string {
   return process.env.STORAGE_DIR ?? ROOT;
 }
 
@@ -63,7 +65,7 @@ export function createFileObjectStore(root = storageRoot()): ObjectStore {
     putStaging(bytes: Buffer): StagingClaim {
       const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
       mkdirSync(rootResolved, { recursive: true });
-      const path = join(rootResolved, `staging.${randomBytes(16).toString('hex')}`);
+      const path = join(rootResolved, `${STAGING_PREFIX}${randomBytes(16).toString('hex')}`);
       writeFileSync(path, bytes);
       return { uri: `file://${path}`, size: bytes.length, digest };
     },

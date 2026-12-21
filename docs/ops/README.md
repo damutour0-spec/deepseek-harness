@@ -11,6 +11,7 @@
 | 日期 | 文档 | 内容 |
 |---|---|---|
 | 2026-12-21 | [rs-4-evidence-20261221.md](rs-4-evidence-20261221.md) | **RS-4 闭包与许可分离（U-08、C-9、C-10；IMPLEMENTED，不部署/不改生产；PR [#132](https://github.com/damutour0-spec/deepseek-harness/pull/132)）**：`resolveRoleClosure` 只解析闭包；`ast.version.consume` 由 SEC PEP/PDP 逐根求值并落 `authorization_decisions`（PDP DENY→403、PDP 不可用→503，均不写快照）；请求体 5 字段 Principal 投影/`decisionId`/`aclDecision`/`decisionSummary`/缺 `obligations` Decision 在进入 PEP 前拒绝；跨租户 consume 由 PEP 租户绑定拒绝（H-SEC-02）。未改 `pdp.ts`/`route-security.ts`，不新建表、不改 `share_grant`、不做 U-09、不重做 B-1 路由。测试与未覆盖项见文 |
+| 2026-12-21 | [release-consumable-production-consumption.md](release-consumable-production-consumption.md) | **`release.CONSUMABLE` 生产消费归 `ACX-A-REL-02`；与 REL-03 staging GC 区分（ITEM 105，docs/ops）** — REL-03 只做暂存回读校验与可消费指针提交，不接线生产消费；REL-02 实验室五类失败记录不代表生产接线（仍 NOT ADMITTED）。staging GC 只清理未被 `artifact_release_pointer`/`skill_bundle` 引用的过期本地 `staging.*` 对象：默认 dry-run、窗口 3600 秒、单次上限 100、advisory lock、`authz_log` 只 INSERT 审计；不消费 Release、不改指针/语义，无新增迁移；生产/对象存储 NOT RUN |
 
 ## Post-P1：2026-12-16
 
