@@ -6,21 +6,21 @@
 | 任务 | ACX-B-M2 一致性验证（B 线最终验收；只加测试/证据，不改产品） |
 | 结论 | M2-1 ~ M2-7 在一次性隔离库实跑 **7 passed / 0 failed**；`tsc --noEmit` 通过 |
 | 性质 | **LAB 证据**。不是生产准入，不代表 M2 门通过，不启动后续 Release |
-| 数据库版本 | **embedded PostgreSQL 18.4**（`embedded-postgres@18.4.0-beta.17`，本文件原取证）。**PG16 复跑另见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md)：CI Docker `postgres:16` 实际 server_version 16.16，M2-1~7 全通过。** |
+| 数据库版本 | **本地 embedded PostgreSQL 18.4**（`embedded-postgres@18.4.0-beta.17`，本文件原取证，未跑 PG16）。**PG16 已由 CI Docker 复跑通过（实际 `server_version=16.16`）：item 109 使用当时默认 tag `postgres:16`（实际解析到 16.16），item 137 起测试默认镜像固定为 `postgres:16.16`。详见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md) 与 [`../ITEM137/evidence.md`](../ITEM137/evidence.md)。** |
 | 基线 | `origin/feat/eaagp001-ontology-skill` @ `f2f64ec93d7f4ceb9532010afa478f3e3fb30081`（含 PR #91 `GAPA-R3-01.INTERRUPT`、`R3-01.TXN/DELIVER`、`ACX-A-REL-03`、`GAPA-R2-04`） |
 | 分支 / PR | `lab/acx-b-m2-consistency` / PR #92（base `feat/eaagp001-ontology-skill`） |
 | 取证时间 | 2026-12-14 18:14 +08:00 |
-| 测试文件 | `governance/test/acx-b-m2-consistency.test.mjs`（SHA256 `3398A7A4DCD0859006F8AFF8ADDB5E66A48DEF7D83107171AB9655CF9A2B00E1`） |
+| 测试文件 | `governance/test/acx-b-m2-consistency.test.mjs`（item 137 后 SHA256 `1E4EC503BF2E8274EACAEA0743E083D1F5898B5D57070FAB48DFCC953FF36CBE`，Git blob LF；原 item 109 取证时 SHA256 `3398A7A4DCD0859006F8AFF8ADDB5E66A48DEF7D83107171AB9655CF9A2B00E1`） |
 | 原始证据 | 同目录 `acx-b-m2-evidence.json`、`acx-b-m2-branch-rerun.txt` |
 
 > 本记录只证明：在隔离 lab 库中，一次发布提交里「投影 + 生命周期事件 + 业务审计 + 审批消费引用」的原子性、可追溯性、审计只追加、引用完整性，以及提交前/后中断不产生半成品或第二次消费。它**不是生产准入**，也不把任何 `NOT RUN` 项改写成通过。
 
 ## 1. 环境与复现
 
-任务建议一次性 `postgres:16`。本机 Docker daemon 不可用，按任务允许的故障替代方案使用 **embedded-postgres**：
+任务建议一次性 PostgreSQL 16。本文件原取证时本机 Docker daemon 不可用，按任务允许的故障替代方案使用 **embedded-postgres**；PG16 后续已由 CI Docker 复跑（item 109，实际 `16.16`），item 137 起测试默认 Docker 镜像固定为 `postgres:16.16`：
 
 - Node `v24.19.0`；`governance/package.json` 的 `embedded-postgres@18.4.0-beta.17`；
-- 实际服务端版本：**PostgreSQL 18.4**（`postgres (PostgreSQL) 18.4`，Windows x64）。**这是与建议 `postgres:16` 的已披露差异；PG16 仍未覆盖，不能把本记录当作 PG16 结论。**
+- 本地实际服务端版本：**PostgreSQL 18.4**（`postgres (PostgreSQL) 18.4`，Windows x64）。**本地 embedded 18.4 未跑 PG16；PG16 已由 CI Docker 复跑 PG16.16（见 §4.1），本文件原取证不能当作 PG16 结论；全量 `npm test` 未在本单执行（NOT RUN），本记录只覆盖 `acx-b-m2-consistency.test.mjs`。**
 - 数据目录是一次性临时目录，测试结束即删除；不连生产、不连共享库；
 - 非 ASCII 用户目录（`C:\Users\刘国良\...`）会让 `initdb` 把 GBK 路径字节写进 UTF8 bootstrap。按任务允许的「ASCII 路径」方案，用 `subst` 盘符 `Z:` 把 `governance/` 映射成 ASCII 路径，再通过 `Z:` 解析 `node_modules` 与 postgres 二进制；
 - `AUTH_DISABLED=false`；测试内用 `x-test-auth` / `x-principal` 头注入 SSO 身份，不是生产身份；
@@ -177,7 +177,7 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 
 ## 4. 残余与边界（不构成生产准入）
 
-1. **PG16 复跑（后续已完成）**：本文件原取证在 embedded **PostgreSQL 18.4** 上实跑，任务建议的 `postgres:16` 当时未执行，不能把本记录当作 PG16 结论。PG16 复跑已在 item 109 补齐：CI `regression` run [49454873039](https://github.com/damutour0-spec/deepseek-harness/actions/runs/49454873039) 在 Docker `postgres:16`（`server_version=16.16 (Debian 16.16-1.pgdg13+1)`）上实跑 M2-1~7 全通过（`ok 1`~`ok 7`、`ok 66 - acx-b-m2 consistency`）；本地仍为 Docker 不可用回退 embedded 18.4（PG16 NOT RUN locally）。详见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md)。
+1. **PG16 复跑（已完成；item 137 固定镜像 tag）**：本文件原取证在 embedded **PostgreSQL 18.4** 上实跑，任务建议的 PostgreSQL 16 当时未执行，不能把本记录当作 PG16 结论。PG16 复跑已在 item 109 补齐：CI `regression` run [49454873039](https://github.com/damutour0-spec/deepseek-harness/actions/runs/49454873039) 在 Docker `postgres:16`（当时默认浮动 tag，实际 `server_version=16.16 (Debian 16.16-1.pgdg13+1)`）上实跑 M2-1~7 全通过（`ok 1`~`ok 7`、`ok 66 - acx-b-m2 consistency`）。item 137 起测试默认 Docker 镜像固定为 `postgres:16.16`（Docker Hub tag；2026-12-21 查询该 tag 的 OCI image index digest 为 `sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea`，来源 `https://hub.docker.com/v2/repositories/library/postgres/tags/16.16`；代码固定 tag，需要时可用 `ACX_B_M2_PG_IMAGE=postgres:16.16@sha256:...` 进一步固定 digest）。本地仍为 Docker 不可用/启动超时回退 embedded 18.4（**本地未跑 PG16，PG16 NOT RUN locally**）；**`auto` 模式下 Docker 不可用或启动失败会回退 embedded 且用例仍通过，PG16 不是断言门禁**（要强制 PG16 需 `ACX_B_M2_PG_MODE=docker`，此时 Docker 不可用/启动失败即报错而不回退）。全量 `npm test` 为 **NOT RUN**（本单未执行）。详见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md) 与 [`../ITEM137/evidence.md`](../ITEM137/evidence.md)。
 2. **数据库级审计不可改写未发放（后续项）**：`migration-v72` 只对 `asset_version` 的内容列 REVOKE，`eaagp_app` 对 `asset_audit_event`（以及其它 append-only 表）仍有表级 UPDATE/DELETE。本单 M2-4 的 PASS 仅是**应用层 + 链式哈希 + `(chain_id, sequence)` 唯一约束**，不暗示数据库级已强制。后续应单独开权限迁移：对 `asset_audit_event` 等 append-only 表 REVOKE UPDATE/DELETE，并把运行时角色切到 `eaagp_app`；该迁移不在本单。
 3. **授权/拒绝审计在业务事务之外**：`ASSET_SUBRESOURCE_PERMIT` 与跨租户 `DENY` 审计由授权/拒绝路径在业务事务之外写入（如 M2-2 的 DENY `xmin=1664` 与业务 `1644` 不同），本单的「四类发布业务事实」不包含它们，已显式计数并写明排除原因。
 4. **中断注入是测试注入**：M2-6/M2-7 在隔离库里终止后端/销毁连接，不是治理进程崩溃复现；提交后/投递中/并发仍未覆盖（见 §3）。
@@ -198,7 +198,7 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 
 | 文件 | 说明 |
 |---|---|
-| `governance/test/acx-b-m2-consistency.test.mjs` | 独立测试文件，文件名含 `acx-b-m2`；M2-1 ~ M2-7；未覆盖项见证据 JSON 的 `notRun` |
+| `governance/test/acx-b-m2-consistency.test.mjs` | 独立测试文件，文件名含 `acx-b-m2`；M2-1 ~ M2-7；未覆盖项见证据 JSON 的 `notRun`；item 137 起默认 Docker 镜像 tag 固定为 `postgres:16.16`（断言未改） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json` | 本次实跑的结构化证据（tx id、四类记录、DENY 计数、悬空计数、审计前后哈希样本、APPROVED 子例、中断前后四类全无/全有、重试/重放一致性） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt` | 分支 `lab/acx-b-m2-consistency` 实跑的完整 stdout（UTF-8，入库） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-rerun.md` | item 109 PG16 复跑记录（本地 embedded 18.4；CI Docker `postgres:16` 16.16 通过） |
@@ -206,6 +206,9 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-evidence.json` | CI PG16 复跑的结构化证据（`pgMode=docker`、`pgImage=postgres:16`、`pgServerVersion=16.16...`、`pg16=true`） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-rerun-local.txt` | item 109 本地复跑完整 stdout（embedded 18.4，`PG16 NOT RUN`） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-rerun-local-evidence.json` | item 109 本地复跑结构化证据（`pgMode=embedded`、`pgServerVersion=18.4`、`pg16=false`） |
+| `.tasks/in-progress/ITEM137/evidence.md` | item 137 证据 PG16 口径更新 + Docker 镜像 tag 固定（本地 embedded 验证、Docker 分支 NOT RUN、全量 `npm test` NOT RUN） |
+| `.tasks/in-progress/ITEM137/acx-b-m2-item137-local.txt` | item 137 本地复跑完整 stdout（自动回退 embedded 18.4，`PG16 NOT RUN`） |
+| `.tasks/in-progress/ITEM137/acx-b-m2-item137-local-evidence.json` | item 137 本地复跑结构化证据（`pgMode=embedded`、`pgServerVersion=18.4`、`pg16=false`、`pgFallbackReason`） |
 
 校验和（**口径：Git blob（LF）内容哈希**）：
 
@@ -216,7 +219,7 @@ git show <ref>:<path> | sha256sum
 ```
 
 ```text
-sha256  3398A7A4DCD0859006F8AFF8ADDB5E66A48DEF7D83107171AB9655CF9A2B00E1  governance/test/acx-b-m2-consistency.test.mjs
+sha256  1E4EC503BF2E8274EACAEA0743E083D1F5898B5D57070FAB48DFCC953FF36CBE  governance/test/acx-b-m2-consistency.test.mjs
 sha256  806FB5BFD7636EF88374FCB09ADFEBD1190302812F5067679F0EAABE6649709B  .tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json
 sha256  A8910EC3CBCC25DB6F4963664361C1AA40618A24D59D168127E738DBA0C03B61  .tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt
 ```
@@ -224,9 +227,11 @@ sha256  A8910EC3CBCC25DB6F4963664361C1AA40618A24D59D168127E738DBA0C03B61  .tasks
 **Windows checkout（CRLF）的对应值**：在 `core.autocrlf=true` 的 Windows 工作树上，文件被检出为 CRLF；直接对工作树文件计算（如 `Get-FileHash` / `certutil -hashfile`）会得到另一组 SHA256。这不是错误，只是口径不同；**以 Git blob（LF）值为准**：
 
 ```text
-sha256  BDBC4C4C095B677A9CAEBF32C90395AAA4D4EC8EC7772B41261D26784AFFA86D  governance/test/acx-b-m2-consistency.test.mjs
+sha256  FD89B061014B21CB74D0CCF2B1740BCEC8A19DE1828FF288AD0B2750BFE30E62  governance/test/acx-b-m2-consistency.test.mjs
 sha256  DBA34C7E28A411CBCABB807DAB8096FCCA1B57F2C042589BDB30613C23ED4804  .tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json
 sha256  8A338A2DDB688D4A648268B99B2B580A374D7EC5E63B877DCABC34FC727D3938  .tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt
 ```
 
 > 本次只修正校验和的说明口径；测试与证据 JSON 内容未改，Git blob（LF）哈希保持不变。
+>
+> item 137 追加：仅把测试默认 Docker 镜像 tag 从 `postgres:16` 固定为 `postgres:16.16` 并同步注释（断言未改），因此测试文件 Git blob（LF）哈希更新为上面的 `1E4EC503...`；`acx-b-m2-evidence.json` 与 `acx-b-m2-branch-rerun.txt` 仍保留原 item 109 取证内容，哈希不变。

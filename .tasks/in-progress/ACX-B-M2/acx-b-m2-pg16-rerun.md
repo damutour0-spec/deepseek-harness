@@ -10,14 +10,16 @@
 | 测试文件 SHA256 | `3640436C2BDDB958663B5F192FD67CC932C9019D13DE446ED6B6267D72E33125`（Git blob LF，commit `70ae9a0`） |
 | 性质 | **LAB 证据**，不是生产准入，不写 `release.CONSUMABLE` |
 
+> **item 137 后续更新（2026-12-21）**：测试默认 Docker 镜像 tag 已从浮动 `postgres:16` 固定为 `postgres:16.16`（`governance/test/acx-b-m2-consistency.test.mjs`，断言未改）。本文第 1~3 节保留 item 109 当时的记录：CI 日志中的 `image=postgres:16` 是当时默认 tag，实际 `server_version=16.16`；本地仍为 embedded 18.4、PG16 NOT RUN。item 137 的镜像 tag/digest 来源、口径更新与本地验证见 [`../ITEM137/evidence.md`](../ITEM137/evidence.md)。
+
 ## 1. 测试改动（只改测试，不放宽断言）
 
 `governance/test/acx-b-m2-consistency.test.mjs` 新增运行路径选择，M2-1 ~ M2-7 的断言保持不变：
 
 - 默认 `ACX_B_M2_PG_MODE=auto`：先探测 `docker info --format '{{.ServerVersion}}'`。
-  - Docker 可用：启动一次性 `postgres:16` 容器（默认 `ACX_B_M2_PG_IMAGE=postgres:16`，动态映射
-    `127.0.0.1::5432`），跑完迁移后执行同一套断言；日志打印 `mode=docker`、镜像 tag、
-    `server_version` 与完整 `version()`；结束后 `docker rm -f`。
+  - Docker 可用：启动一次性 `postgres:16` 容器（item 109 当时默认 `ACX_B_M2_PG_IMAGE=postgres:16`；
+    item 137 起固定为 `postgres:16.16`；动态映射 `127.0.0.1::5432`），跑完迁移后执行同一套断言；
+    日志打印 `mode=docker`、镜像 tag、`server_version` 与完整 `version()`；结束后 `docker rm -f`。
   - Docker 不可用或启动失败：回退 embedded-postgres，日志如实打印实际 `server_version`、
     回退原因，并明确打印 `PG16 NOT RUN`。
 - 环境变量 `ACX_B_M2_DATABASE_URL` / `ACX_B_M2_PG_URL`：强制指定外部一次性 PostgreSQL URL。
@@ -76,7 +78,7 @@ subst Z: /D
   `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-evidence.json`
   （注：TAP 日志把 `duplicateError` 中的 `\"` 转义成了 `\\"`；提取时只还原该转义，其余字段原样。）
 - **CI 结论：regression 在 Docker `postgres:16`（实际 server_version `16.16`）上实跑 ACX-B-M2 全 7 例通过，PG16 复跑完成。**
-- 说明：测试日志打印的是镜像 tag（`postgres:16`），未记录镜像 digest；实际服务端版本以日志的 `server_version=16.16` 为准。
+- 说明：测试日志打印的是镜像 tag（`postgres:16`），未记录镜像 digest；实际服务端版本以日志的 `server_version=16.16` 为准。item 137 起默认 tag 固定为 `postgres:16.16`，并在 [`../ITEM137/evidence.md`](../ITEM137/evidence.md) 记录 Docker Hub tag/digest 与来源。
 
 ## 4. 边界
 
