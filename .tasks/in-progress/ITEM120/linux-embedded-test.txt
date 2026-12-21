@@ -1,0 +1,90 @@
+date_utc=2026-12-21T02:55:32Z
+uname=Linux DESKTOP-FM5A8SQ 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+os=SUSE Linux Enterprise Server 15 SP6
+node=v24.19.0
+cwd=/tmp/item120/gov
+PG_DIR_default=/tmp/acx-ont-rel-47
+command=node --import tsx --test --test-reporter=spec --test-timeout=300000 test/acx-a-type-ontology-release-closure.test.mjs
+-----
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  C
+  LC_CTYPE:    C
+  LC_MESSAGES: en_US.utf8
+  LC_MONETARY: C
+  LC_NUMERIC:  C
+  LC_TIME:     C
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory /tmp/acx-ont-rel-60 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    '/tmp/item120/gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/acx-ont-rel-60 -l logfile start
+
+
+2026-12-21 10:55:34.122 CST [90] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+2026-12-21 10:55:34.122 CST [90] LOG:  listening on IPv4 address "127.0.0.1", port 43725
+
+2026-12-21 10:55:34.126 CST [90] LOG:  listening on Unix socket "/tmp/.s.PGSQL.43725"
+
+2026-12-21 10:55:34.132 CST [96] LOG:  database system was shut down at 2026-12-21 10:55:33 CST
+
+2026-12-21 10:55:34.140 CST [90] LOG:  database system is ready to accept connections
+
+[evidence][env] PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit server_version=18.4 server_encoding=UTF8
+✔ 正向：可消费 Release 的 ONTOLOGY 条目解析到不可变版本与 Digest (2875.12843ms)
+✔ 反向：只有编译 JSON 或非 Release 引用不得记成 Release，且不改旧 Digest (59.226611ms)
+✔ 反向：未 PUBLISHED 的精确版本经 role_package.assets 签发被拒，且不落 Release (33.239887ms)
+2026-12-21 10:55:35.938 CST [90] LOG:  received fast shutdown request
+
+2026-12-21 10:55:35.940 CST [90] LOG:  aborting any active transactions
+
+2026-12-21 10:55:35.941 CST [90] LOG:  background worker "logical replication launcher" (PID 99) exited with exit code 1
+
+2026-12-21 10:55:35.941 CST [94] LOG:  shutting down
+
+2026-12-21 10:55:35.943 CST [94] LOG:  checkpoint starting: shutdown immediate
+
+2026-12-21 10:55:37.475 CST [94] LOG:  checkpoint complete: wrote 1660 buffers (10.1%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.018 s, sync=1.506 s, total=1.535 s; sync files=1336, longest=0.021 s, average=0.002 s; distance=12047 kB, estimate=12047 kB; lsn=0/234C560, redo lsn=0/234C560
+
+2026-12-21 10:55:37.482 CST [90] LOG:  database system is shut down
+
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5123.651371
+exit_code=0
