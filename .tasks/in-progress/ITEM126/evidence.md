@@ -4,7 +4,8 @@
 
 - 分支：`damutour0-spec/item-126-knowledge-missing-field`
 - 基线：`origin/feat/eaagp001-ontology-skill` @ `1aeb83f`
-- PR：（见文末，创建后回填）
+- 代码/文档/证据头：`08bd85a`（PR 链接回填之前）
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/133
 
 ## 1. 现有实现定位
 
