@@ -129,8 +129,8 @@ describe('FixtureListingPage：固定夹具事实与四步链', () => {
     expect(screen.getAllByText('TEST_FIXTURE_FOUR_EYE_20261201').length).toBeGreaterThan(0)
     expect(screen.getAllByText(/tool.qms.search_quality_records@1.0.1/).length).toBeGreaterThan(0)
     expect(screen.getByText(/E0（固定夹具；非生产准入）/)).toBeInTheDocument()
-    // 没有作者输入框：夹具字段全部只读
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    // 没有作者编辑输入框：只有“按 listingId 恢复”的恢复输入
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
     expect(screen.getByRole('button', { name: /创建夹具 Listing/ })).toBeEnabled()
     expect(screen.getByRole('button', { name: /提交审核/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /发布 Listing/ })).toBeDisabled()
@@ -178,6 +178,27 @@ describe('FixtureListingPage：固定夹具事实与四步链', () => {
     await waitFor(() => expect(stub.posts().some((call) => call.url.endsWith('/publish'))).toBe(true))
     await waitFor(() => expect(screen.getAllByText('PUBLISHED').length).toBeGreaterThan(0))
     expect(screen.getByRole('button', { name: /发布 Listing/ })).toBeDisabled()
+  })
+
+  it('按已有 listingId 恢复：不创建即可载入已 APPROVED 的 listing 并发布', async () => {
+    const stub = installFetch(listingRoutes({
+      detail: submittedListing(),
+      approval: approvalDetail({ approvalId: 'apr.fixture0001', subjectRef: 'lst_fixture0001', status: 'APPROVED', approvalsReceived: 2, approvalsRemaining: 0, distinctApproverCount: 2 }),
+      publish: { status: 200, body: listingView({ status: 'PUBLISHED' }) },
+    }))
+    render(<FixtureListingPage onNotify={notify} onNavigate={() => {}} />)
+
+    const input = screen.getByLabelText('已有 listingId')
+    fireEvent.change(input, { target: { value: 'lst_fixture0001' } })
+    fireEvent.click(screen.getByRole('button', { name: /载入已有 Listing/ }))
+
+    await waitFor(() => expect(stub.gets().filter((call) => call.url === '/api/v1/market/listings/lst_fixture0001').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getByRole('button', { name: /发布 Listing/ })).toBeEnabled())
+    expect(stub.posts().filter((call) => call.url === '/api/v1/market/listings')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: /发布 Listing/ }))
+    await waitFor(() => expect(stub.posts().some((call) => call.url === '/api/v1/market/listings/lst_fixture0001/publish')).toBe(true))
+    await waitFor(() => expect(screen.getAllByText('PUBLISHED').length).toBeGreaterThan(0))
   })
 
   it('审批未通过时发布按钮禁用并给出原因（前端只收窄）', async () => {
