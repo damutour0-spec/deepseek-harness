@@ -7,8 +7,9 @@
 //
 // 数据库证据：
 //   Windows 分支用一次性 Docker postgres:16（本机中文用户名会让 initdb 把 GBK 字节写进 UTF-8 bootstrap）。
-//   非 Windows / 嵌入分支用 embedded-postgres@18.4.0-beta.17，即 embedded PostgreSQL 18.4。
-//   Linux 上的 embedded PostgreSQL 路径本次未复跑。
+//   非 Windows / 嵌入分支用 embedded-postgres@18.4.0-beta.17，即 embedded PostgreSQL 18.4；
+//   数据目录取 os.tmpdir()/acx-ont-rel-<pid>（跨平台临时目录，不写死 Windows 路径）。
+//   Linux 上的 embedded PostgreSQL 路径由 CI ubuntu-latest 覆盖。
 // 不连接生产、不执行生产迁移、不改 node-agent。
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -40,7 +41,7 @@ const DB = 'mfg_acx_a_type_ontology_release_closure_test';
 const USER = 'mfg';
 const PASS = 'mfg';
 const PG_DIR = process.env.ACX_ONTOLOGY_RELEASE_PGDATA
-  || join('C:\\tmp', `acx-ont-rel-${process.pid}`);
+  || join(tmpdir(), `acx-ont-rel-${process.pid}`);
 const TENANT = 'tenant-a';
 const ONTOLOGY_ASSET = 'ontology.erp-kitting';
 const ONTOLOGY_VERSION = '0.1.0';
