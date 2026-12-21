@@ -1,0 +1,6 @@
+# 基线：origin/feat/eaagp001-ontology-skill @ 96bed86
+# 命令（governance 目录）：
+#   node --import tsx -e "<复刻测试内登记断言谓词，向 migrations 追加合成的 v81/v82 后重跑>"
+# 输出：
+{"baseline":true,"withFuture":true,"migrationCount":86,"lastCurrent":"migration-v80-task-definition.sql"}
+# 退出码：0
