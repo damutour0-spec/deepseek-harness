@@ -38,7 +38,7 @@
 
 `lrev_002` 的 `release_content_digest` 与 skill release `sha256:d379901bc38391c7a4bfb38e4b44fe0de5c58c466f6a9c4006b745f97ed9767c` 前缀一致。Grant 行的 `release_id` 同为 `skill.gapc.p2@1.0.0`。
 
-更早的界面运行还留下 `appl.mxwp0z1d599f0d09e87d` / `agr.mxwp0zb312d988630bf3`（`pos.lab.analyst`）和 `appl.mxwp64x827eb738b5eb9` / `agr.mxwp65aod51bc2e15695`（`pos.lab.b`），均为 `PENDING_APPROVAL`。正向路径以 `pos.lab.e` 与 `pos.lab.c` 为准。
+更早的界面运行还留下 `appl.mxwp0z1d599f0d09e87d` / `agr.mxwp0zb312d988630bf3`（`pos.lab.analyst`）和 `appl.mxwp64x827eb738b5eb9` / `agr.mxwp65aod51bc2e15695`（`pos.lab.b`）。这两条申请是 `SUBMITTED`，对应 Grant 是 `PENDING_APPROVAL`。正向路径以 `pos.lab.e` 与 `pos.lab.c` 为准。
 
 ## 界面与响应对照
 
@@ -60,7 +60,7 @@ UsageGrant 页面不投两票。四眼在 SEC 审批 API 上由 `u.lab.approver1
 
 ## 复核补证（同一次完整 UI 运行）
 
-这次没有设置 `ONLY_403` 或 `ONLY_CAP`。`ui-drive.mjs` 在一次浏览器会话里走完申请提交、Grant 激活、409 和 403，并在响应结束时保存原始正文。`ui-evidence.json` 的 `network` 有 28 条，全部带正文，没有 `bodyError`。环境仍是 `DEPLOYMENT_ENV=lab`，非生产。本文件不称 M3 或准入通过。
+这次没有设置 `ONLY_403` 或 `ONLY_CAP`。`ui-drive.mjs` 在一次浏览器会话里走完申请提交、Grant 激活、409 和 403，并在响应结束时保存正文。写入 `ui-evidence.json` 时每条正文只保留前 4000 个字符（`slice(0, 4000)`）。申请提交的 202 被截断，前缀里仍有 `applicationId`、`status` 和 `grantId`。`network` 有 28 条，全部带这段正文，没有 `bodyError`。环境仍是 `DEPLOYMENT_ENV=lab`，非生产。本文件不称 M3 或准入通过。
 
 正向对象（本次）：
 
@@ -78,7 +78,7 @@ UsageGrant 页面不投两票。四眼在 SEC 审批 API 上由 `u.lab.approver1
 - `POST /api/v1/market/applications` 403，正文 `{"error":{"code":"AUTHZ_DENIED","message":"missing action mkt.grant.request",...}}`。截图 `08-application-403.png`。
 - `GET /api/v1/market/agent-grants?limit=100` 403，正文 code `AUTHZ_DENIED`，message `missing action mkt.grant.read`。截图 `09-grant-403.png`。
 
-只读 SQL 在 `db-rows.txt`。复核点名的 `appl.mxwp7xkn93c0e4d2609b` 为 `SUBMITTED`，Grant `agr.mxwp7xv33dd2eb6bb6d0` 为 `PENDING_APPROVAL`，岗位 `pos.lab.e`，revision `lrev_002`。`agr.mxwp7z6pf23b0886abd3` 为 `ACTIVE`，岗位 `pos.lab.c`，同一 listing 与 revision。`lrr_986a3ecd27f54bd7` / `lrev_002` 的 `authority_reconciled` 为 true；`lrev_001` 为 false。审批 `apr.mxwp7zh5.398bfea4d424474d` 为 `APPROVED`，`approvals_received=2`，决策行是 `u.lab.approver1` 与 `u.lab.approver2` 的 `APPROVE`。本次新 Grant `agr.mxwqbrs357f9cb269120` 同样是 `ACTIVE`，审批 `apr.mxwqbsa1.75789e43912543cf` 为 `APPROVED` 且两票。这两条审批行的 `activation_state` 仍是 `ACTIVATION_PENDING`，`consumed` 为 false。Grant 行与界面的 `ACTIVE` 一致。未改服务端。
+只读 SQL 在 `db-rows.txt`。复核点名的 `appl.mxwp7xkn93c0e4d2609b` 为 `SUBMITTED`，Grant `agr.mxwp7xv33dd2eb6bb6d0` 为 `PENDING_APPROVAL`，岗位 `pos.lab.e`，revision `lrev_002`。`agr.mxwp7z6pf23b0886abd3` 为 `ACTIVE`，岗位 `pos.lab.c`，同一 listing 与 revision。`lrr_986a3ecd27f54bd7` / `lrev_002` 的 `authority_reconciled` 为 true；`lrev_001` 为 false。审批 `apr.mxwp7zh5.398bfea4d424474d` 为 `APPROVED`，`approvals_received=2`，决策行是 `u.lab.approver1` 与 `u.lab.approver2` 的 `APPROVE`。本次新 Grant `agr.mxwqbrs357f9cb269120` 同样是 `ACTIVE`，审批 `apr.mxwqbsa1.75789e43912543cf` 为 `APPROVED` 且两票。这两条审批行的 `activation_state` 仍是 `ACTIVATION_PENDING`，`consumed` 为 false。这是现有 `activateGrant` 的常态：它只把 `market_grant.status` 更新为 `ACTIVE`，不把审批行改成 `CONSUMED`。`governance/test/market-grant.test.mjs` 第 663 行断言激活后审批仍是 `APPROVED` 且 `activationState` 为 `ACTIVATION_PENDING`，注释写明 SEC 回执尚未实现（Q-10）。四眼证据也是两票 `APPROVE` 之后 Grant 才为 `ACTIVE`。这不是本 PR 的偏差。Grant 行与界面的 `ACTIVE` 一致。未改服务端。
 
 A 侧 release 仍是 SQL fixture。RolePackage 钉扎、Listing `authority_reconciled`、Grant 回读、申请与激活都经 HTTP，由 P0-02/P0-03/P0-04 的读模型决定。
 
