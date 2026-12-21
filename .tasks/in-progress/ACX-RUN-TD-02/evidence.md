@@ -164,3 +164,17 @@ TaskRun 创建新增 `TASK_DEFINITION_NOT_ASSEMBLED` 门禁后，除已适配的
   - `npm run build`（tsc）与 `git diff --check` → 通过
   - 外部 PG16 实跑：**NOT RUN**（本机无 PG16/可用 Docker daemon；CI Ubuntu 走 embedded；`ACX_RUN_TD_02_PG_URL` 入口保留）
   - CI 全绿：待本次 push 后 GitHub Actions regression 结果（不合并、不碰生产）。
+
+## 10. 第二次 rebase 到 aa757e6（含 P0-04 / contract v81/v82 / PR #127/#128，2026-12-16 追加）
+
+- 主线：`origin/feat/eaagp001-ontology-skill` @ `aa757e6`（PR #128 GAPC-P0-04、PR #127 contract v81/v82 已合入）。
+- 操作：`git fetch origin` 后 `git rebase origin/feat/eaagp001-ontology-skill`（无冲突）；4 个本卡提交全部重放到 aa757e6 之上。
+- **P0-04 过时断言修复**（`governance/test/gapc-p0-04-grant-authority.test.mjs`，CI 真实失败点）：
+  - 原因：原测试硬编码 `assert.equal(migrations.at(-1), 'migration-v79-market-listing-authority-reconciled.sql')`，在 v80（TD-02）追加后失败（expected v79, actual v80）。
+  - 修复：改为面向未来且保留原意——`migrations.includes(v79)` 为真；`migrations.includes('migration-v81-market-grant-authority.sql')` 为假；既有 `migration-v31-market-grant.sql` 仍在；新增断言 migrations 中不存在匹配 `/p0[-_]?04|grant[-_]?authority|grant[-_]?pin/i` 的 P0-04/grant-authority 专属新迁移（v31 既有除外）。其余断言（grant 模块无 `准入`、无 `consumable:` 等）未删除/未放宽。
+- 本轮验证结果：
+  - `gapc-p0-04-grant-authority` + `gapc-p0-03-listing-authority` + `market-grant` + `acx-run-td-02-task-definition` + `p17-rit-migration` + `gapc-p0-02-role-package-authority` + `p1-mkt-application` + `p1-mkt-subscription` → **73/73 pass, 0 fail**
+  - 11 个 TaskRun/Lease 测试 + `automation-dispatch` + 7 个 context 相关文件 → **204/204 pass, 0 fail**
+  - `npm run build`（tsc）与 `git diff --check` → 通过
+  - 外部 PG16 实跑：**NOT RUN**（本机无 PG16/可用 Docker daemon；CI Ubuntu 走 embedded；`ACX_RUN_TD_02_PG_URL` 入口保留）
+  - CI 全绿：待本次 push 后 GitHub Actions regression 结果（不合并、不碰生产）。
