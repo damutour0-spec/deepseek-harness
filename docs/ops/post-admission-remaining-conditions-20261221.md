@@ -5,6 +5,8 @@
 - 剩余：AC8 R4、C 类样本、QA/SEC 签字原件
 
 ## 1. AC8 R4（桌面推演 + dump 可读性）
+**2026-12-21 更新**：Owner 批准当前时点备份 + 隔离恢复；已完成，证据见 `docs/ops/r4-isolated-restore-20261221.md`（备份 sha `1c97134d…2911`、恢复 26s、exit 0、孤儿引用 0；3 条既有 digest 差异待评估）。状态：**证据已产出，待 Owner/QA 验收**，不自行宣称生产恢复通过。
+
 ### 已完成（只读）
 | 项 | 值 |
 |---|---|
@@ -29,6 +31,8 @@ R4 触发：数据库损坏/灾难；步骤：
 - 需刘国良 + 黄国庆 / QA 签；B 线未代签。
 
 ## 2. C 类端到端样本
+**2026-12-21 更新**：Owner 批准 C-A（附条件）；只读核查发现无指定测试租户/测试身份、0 PUBLISHED Listing/0 ACTIVE Grant → **C-A 保持 BLOCKED，已提交差距报告**（`docs/ops/owner-decisions-ca-r4-rs4-20261221.md`），未执行任何 Listing/Grant 写入。
+
 ### 生产现状（只读）
 ```
 published_listings = 0
