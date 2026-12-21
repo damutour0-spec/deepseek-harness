@@ -169,6 +169,21 @@ test('RS-4 请求体：5 字段主体／Decision 投影／伪造 decisionId／�
       && error.details.missingFields.includes('obligations')
       && error.details.missingFields.includes('obligations.approvalRequired'),
   );
+  // 把 5 字段 aclDecision 投影直接当作完整 Decision 提交 → 400，不进入 PEP。
+  const aclProjectionAsDecision = {
+    versionId: VERSION_A,
+    action: 'ast.version.consume',
+    effect: 'PERMIT',
+    reasonCode: 'OWNER_SAME_TENANT',
+    decisionId: 'dec_acl_fake_001',
+  };
+  assert.throws(
+    () => rejectCallerSuppliedAuthorizationInput({ decision: aclProjectionAsDecision }),
+    (error) => error.status === 400 && error.code === 'DECISION_INPUT_INCOMPLETE'
+      && error.details.field === 'decision'
+      && error.details.missingFields.includes('schemaVersion')
+      && error.details.missingFields.includes('obligations'),
+  );
 });
 
 test('RS-4 Decision 完整性：缺 obligations 的 caller/PDP Decision 都被拒绝', () => {
@@ -176,6 +191,14 @@ test('RS-4 Decision 完整性：缺 obligations 的 caller/PDP Decision 都被�
   delete withoutObligations.obligations;
   assert.throws(
     () => assertCompleteDecision(withoutObligations, { source: 'caller' }),
+    (error) => error.status === 400 && error.code === 'DECISION_INPUT_INCOMPLETE' && error.details.missingFields.includes('obligations'),
+  );
+  // 5 字段 aclDecision 投影也不能当完整 Decision 使用。
+  assert.throws(
+    () => assertCompleteDecision(
+      { versionId: VERSION_A, action: 'ast.version.consume', effect: 'PERMIT', reasonCode: 'OWNER_SAME_TENANT', decisionId: 'dec_acl_fake_001' },
+      { source: 'caller' },
+    ),
     (error) => error.status === 400 && error.code === 'DECISION_INPUT_INCOMPLETE' && error.details.missingFields.includes('obligations'),
   );
   assert.throws(
