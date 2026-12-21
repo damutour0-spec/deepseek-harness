@@ -492,7 +492,8 @@ test('反向：缺任一引用字段则不能进入 Release', async () => {
         [NEGATIVE_RELEASE_ID],
       )).rows[0].n);
       assert.equal(rows, 0, item.field);
-      // 路由 fail() 只回 code/message，不转发 details。missingField 在签发函数抛出的错误上。
+      // ITEM-126：HTTP 错误信封也带 details.missingField，值为实际缺失的引用字段。
+      assert.equal(issued.body.error.details?.missingField, item.field, JSON.stringify(issued.body));
       let missingField = null;
       await assert.rejects(
         () => issueReleaseManifest(pool, { releaseId: NEGATIVE_RELEASE_ID, createdBy: 'dev' }),
@@ -534,6 +535,8 @@ test('反向：外部 ACL 当作 PDP 跳过时拒绝，复制正文的请求也�
     });
     assert.equal(issued.status, 422, JSON.stringify(issued.body));
     assert.equal(issued.body.error.code, KNOWLEDGE_ERROR_CODES.EXTERNAL_ACL_NOT_AUTHORITY);
+    // ITEM-126 范围守卫：其它错误码不因本次改动新增 details 字段。
+    assert.equal(issued.body.error.details, undefined);
     const rows = Number((await pool.query(
       'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
       [NEGATIVE_RELEASE_ID],
@@ -561,6 +564,7 @@ test('反向：外部 ACL 当作 PDP 跳过时拒绝，复制正文的请求也�
     });
     assert.equal(issued.status, 422, JSON.stringify(issued.body));
     assert.equal(issued.body.error.code, KNOWLEDGE_ERROR_CODES.EXTERNAL_BODY_FORBIDDEN);
+    assert.equal(issued.body.error.details, undefined);
     const rows = Number((await pool.query(
       'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
       [NEGATIVE_RELEASE_ID],
