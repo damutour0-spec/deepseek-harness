@@ -426,7 +426,7 @@ Provider 返回的每一项必须满足：
 | `CONTEXT_RESOLVE_DENIED` | 403 | PDP DENY |
 | `KNOWLEDGE_PROVIDER_UNAVAILABLE` | 503 | Provider 不可用且 required |
 | `KNOWLEDGE_INDEX_BUILD_AMBIGUOUS` | 409 | 多 PUBLISHED build 且未显式指定 |
-| `KNOWLEDGE_REFERENCE_INCOMPLETE` | 422 | 可消费 Release 的 KNOWLEDGE 引用缺 Provider、精确版本、身份、内容完整性或验证结果之一。`details.missingField` 指出缺的那一项 |
+| `KNOWLEDGE_REFERENCE_INCOMPLETE` | 422 | 可消费 Release 的 KNOWLEDGE 引用缺 Provider、精确版本、身份、内容完整性或验证结果之一。HTTP 错误信封 `error.details.missingField` 指出缺的那一项 |
 | `KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY` | 422 | `resolved_config` 或版本 ACL 把外部 ACL 当成授权，或用来跳过 PDP |
 | `KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET` | 422 | 引擎表结构（如 `engineTable` / `tableSchema`）被当成 Asset Model |
 | `KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN` | 422 | Release 引用或 BuildArtifact 投影复制了外部正文 |

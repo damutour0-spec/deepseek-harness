@@ -1,0 +1,122 @@
+node:internal/modules/esm/resolve:271
+    throw new ERR_MODULE_NOT_FOUND(
+          ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/tmp/item126/node-agent/session-loader.mjs' imported from /tmp/item126/gov/test/acx-a-type-context-verify.test.mjs
+    at finalizeResolution (node:internal/modules/esm/resolve:271:11)
+    at moduleResolve (node:internal/modules/esm/resolve:865:10)
+    at defaultResolve (node:internal/modules/esm/resolve:992:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:701:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:721:38)
+    at nextStep (node:internal/modules/customization_hooks:189:26)
+    at resolveBaseSync (file:///tmp/item126/gov/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:11092)
+    at resolveDirectorySync (file:///tmp/item126/gov/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:12398)
+    at resolveTsPathsSync (file:///tmp/item126/gov/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:13605)
+    at resolve (file:///tmp/item126/gov/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:16832) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file:///tmp/item126/node-agent/session-loader.mjs'
+}
+
+Node.js v24.19.0
+✖ test/acx-a-type-context-verify.test.mjs (210.670987ms)
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  C
+  LC_CTYPE:    en_US.UTF-8
+  LC_MESSAGES: en_US.utf8
+  LC_MONETARY: C
+  LC_NUMERIC:  C
+  LC_TIME:     C
+The default database encoding has accordingly been set to "UTF8".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory /tmp/item126/gov/.pgdata-test-m1-manifest-lifecycle-608 ... ok
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    '/tmp/item126/gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/item126/gov/.pgdata-test-m1-manifest-lifecycle-608 -l logfile start
+
+
+2026-12-21 12:11:25.562 CST [661] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+2026-12-21 12:11:25.563 CST [661] LOG:  listening on IPv4 address "127.0.0.1", port 45215
+
+2026-12-21 12:11:25.567 CST [661] LOG:  listening on Unix socket "/tmp/.s.PGSQL.45215"
+
+2026-12-21 12:11:25.571 CST [667] LOG:  database system was shut down at 2026-12-21 12:11:24 CST
+
+2026-12-21 12:11:25.574 CST [661] LOG:  database system is ready to accept connections
+
+✔ 新增 Action 均为已登记 canonical/active，未登记名称仍在读取前失败关闭 (2411.653244ms)
+✔ ReleaseManifest 签发/读取/校验：允许与拒绝都有 Decision 与审计配对 (99.22801ms)
+✔ ReleaseManifest 跨租户 404 不泄露，且拒绝不产生 Manifest (33.333036ms)
+2026-12-21 12:11:27.152 CST [673] ERROR:  relation "policy" does not exist at character 63
+2026-12-21 12:11:27.152 CST [673] STATEMENT:  SELECT id, subject, resource, action, data_scope, effect FROM policy ORDER BY id
+
+2026-12-21 12:11:27.159 CST [674] ERROR:  relation "policy" does not exist at character 63
+2026-12-21 12:11:27.159 CST [674] STATEMENT:  SELECT id, subject, resource, action, data_scope, effect FROM policy ORDER BY id
+
+2026-12-21 12:11:27.166 CST [675] ERROR:  relation "policy" does not exist at character 63
+2026-12-21 12:11:27.166 CST [675] STATEMENT:  SELECT id, subject, resource, action, data_scope, effect FROM policy ORDER BY id
+
+✔ ReleaseManifest PDP 不可达返回 503 且不产生新 Decision 或业务副作用 (25.899624ms)
+✔ 生命周期迁移：允许与拒绝都有 Decision 与事件审计配对 (32.178862ms)
+2026-12-21 12:11:27.220 CST [676] ERROR:  relation "policy" does not exist at character 63
+2026-12-21 12:11:27.220 CST [676] STATEMENT:  SELECT id, subject, resource, action, data_scope, effect FROM policy ORDER BY id
+
+✔ 生命周期跨租户 404 不泄露，PDP 故障 503 且无状态副作用 (21.362802ms)
+✔ 多租户 Decision 归属：authorization_decisions.tenant_id 与审计同记对象租户（allow/deny） (15.916523ms)
+✔ admin tenantIds:[] 仍可读取 ReleaseManifest；非 admin 空租户与跨租户仍 404 (22.912594ms)
+2026-12-21 12:11:27.267 CST [661] LOG:  received fast shutdown request
+
+2026-12-21 12:11:27.274 CST [661] LOG:  aborting any active transactions
+
+2026-12-21 12:11:27.275 CST [661] LOG:  background worker "logical replication launcher" (PID 670) exited with exit code 1
+
+2026-12-21 12:11:27.275 CST [665] LOG:  shutting down
+
+2026-12-21 12:11:27.277 CST [665] LOG:  checkpoint starting: shutdown immediate
+
+2026-12-21 12:11:28.793 CST [665] LOG:  checkpoint complete: wrote 1631 buffers (10.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.015 s, sync=1.492 s, total=1.518 s; sync files=1348, longest=0.005 s, average=0.002 s; distance=12089 kB, estimate=12089 kB; lsn=0/2357038, redo lsn=0/2357038
+
+2026-12-21 12:11:28.799 CST [661] LOG:  database system is shut down
+
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4497.135194
+
+✖ failing tests:
+
+test at test/acx-a-type-context-verify.test.mjs:1:1
+✖ test/acx-a-type-context-verify.test.mjs (210.670987ms)
+  'test failed'

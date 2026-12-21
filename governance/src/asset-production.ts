@@ -34,9 +34,10 @@ type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; 
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
 type VersionContent = { schema: unknown; deps: DependencyInput[]; acl: Record<string, unknown>; source?: Record<string, unknown> };
 
-function fail(reply: any, status: number, code: string, message: string, decisionId?: string) {
+function fail(reply: any, status: number, code: string, message: string, decisionId?: string, details?: Record<string, unknown>) {
   const error: Record<string, unknown> = { code, message };
   if (decisionId) error.decisionId = decisionId;
+  if (details) error.details = details;
   return reply.code(status).send({ error });
 }
 function actor(req: any, body?: any) {
@@ -1175,7 +1176,10 @@ async function listReleaseEvaluations(pool: Pool, req: any) {
 export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
     try { return await handler(req, reply); } catch (error: any) {
-      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+      // ITEM-126：带 missingField 的域错误（目前仅 KNOWLEDGE_REFERENCE_INCOMPLETE）把内部 details 投影到
+      // HTTP 错误信封（{ error: { code, message, details: { missingField, ... } } }）；其余错误码信封不变。
+      const details = typeof error?.details?.missingField === 'string' ? error.details : undefined;
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId, details);
     }
   };
   app.get('/api/v1/assets/:id/drafts', wrap(async (req) => {

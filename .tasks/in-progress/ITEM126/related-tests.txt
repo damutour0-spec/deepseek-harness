@@ -1,0 +1,169 @@
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  C
+  LC_CTYPE:    C
+  LC_MESSAGES: en_US.utf8
+  LC_MONETARY: C
+  LC_NUMERIC:  C
+  LC_TIME:     C
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory /tmp/acx-a-knowledge-ref-474 ... ok
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    '/tmp/item126/gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/acx-a-knowledge-ref-474 -l logfile start
+
+
+2026-12-21 12:11:14.509 CST [547] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+2026-12-21 12:11:14.509 CST [547] LOG:  listening on IPv4 address "127.0.0.1", port 45621
+
+2026-12-21 12:11:14.515 CST [547] LOG:  listening on Unix socket "/tmp/.s.PGSQL.45621"
+
+2026-12-21 12:11:14.522 CST [560] LOG:  database system was shut down at 2026-12-21 12:11:13 CST
+
+2026-12-21 12:11:14.525 CST [547] LOG:  database system is ready to accept connections
+
+✔ 正向：五项齐全的 Knowledge 引用进入可消费 Release，外部正文不进 BuildArtifact (3254.749666ms)
+✔ 反向：缺验证结果不能进入可消费 Release，且不留下 ReleaseManifest 行 (29.876684ms)
+✔ 反向：缺 provider、精确版本、身份或内容完整性时采集拒绝 (15.728086ms)
+✔ 反向：外部 ACL 当作 PDP 跳过、或引擎表当作资产模型时拒绝 (7.736576ms)
+2026-12-21 12:11:16.374 CST [547] LOG:  received fast shutdown request
+
+2026-12-21 12:11:16.377 CST [547] LOG:  aborting any active transactions
+
+2026-12-21 12:11:16.377 CST [547] LOG:  background worker "logical replication launcher" (PID 567) exited with exit code 1
+
+2026-12-21 12:11:16.378 CST [558] LOG:  shutting down
+
+2026-12-21 12:11:16.380 CST [558] LOG:  checkpoint starting: shutdown immediate
+
+2026-12-21 12:11:19.088 CST [558] LOG:  checkpoint complete: wrote 1602 buffers (9.8%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.019 s, sync=2.672 s, total=2.710 s; sync files=1346, longest=0.007 s, average=0.002 s; distance=12026 kB, estimate=12026 kB; lsn=0/2347230, redo lsn=0/2347230
+
+2026-12-21 12:11:19.095 CST [547] LOG:  database system is shut down
+
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  C
+  LC_CTYPE:    en_US.UTF-8
+  LC_MESSAGES: en_US.utf8
+  LC_MONETARY: C
+  LC_NUMERIC:  C
+  LC_TIME:     C
+The default database encoding has accordingly been set to "UTF8".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory /tmp/item126/gov/.pgdata-test-p1-5-manifest-475 ... ok
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ...
+posix
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    '/tmp/item126/gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/item126/gov/.pgdata-test-p1-5-manifest-475 -l logfile start
+
+
+2026-12-21 12:11:14.509 CST [548] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+2026-12-21 12:11:14.509 CST [548] LOG:  listening on IPv4 address "127.0.0.1", port 36085
+
+2026-12-21 12:11:14.513 CST [548] LOG:  listening on Unix socket "/tmp/.s.PGSQL.36085"
+
+2026-12-21 12:11:14.521 CST [554] LOG:  database system was shut down at 2026-12-21 12:11:13 CST
+
+2026-12-21 12:11:14.524 CST [548] LOG:  database system is ready to accept connections
+
+✔ MF-01：KNOWLEDGE/CONTEXT Entry 全字段合法 → 签发成功、验签通过、字段被签名覆盖 (3169.845789ms)
+✔ MF-02：P0 超集等值约束 fail-closed（assetId/ref、assetVersionId 标签、required/mandatory） (0.46188ms)
+✔ MF-03：KNOWLEDGE/CONTEXT 只允许 delivery=REFERENCE (0.212715ms)
+✔ MF-04：indexBuildId 键必须存在（KNOWLEDGE 非空；CONTEXT 显式 null） (0.307928ms)
+✔ MF-05：providerRef / accessScope / metadata 结构校验（422） (0.364504ms)
+✔ MF-05b：accessScope 签发期校验（租户/数据范围/岗位/用户） (5.31625ms)
+✔ MF-06：节点未上报 knowledge.reference.v1 → 可选裁掉 + limitation；required 签发失败 (2.916643ms)
+✔ MF-06b：节点未上报 context.provider.v1 → 可选裁掉；required 签发失败（CONTEXT 默认 required=true） (1.694088ms)
+✔ MF-13：Grant 未声明 knowledge 能力 → required 失败 / 可选裁掉并记 limitation；越界 → SM_CAPABILITY_ESCALATION (2.186909ms)
+✔ MF-12：ONTOLOGY + KNOWLEDGE + CONTEXT 三类 Entry 共存，各自能力门独立生效 (1.379608ms)
+✔ MF-14：历史 Grant（无 knowledge）canonical 与 digest 逐字节不变（P0 兼容锁定） (11.169029ms)
+✔ Grant knowledge：historical capabilityDigest 兼容性断言（P0 存储行仍可复算） (0.678825ms)
+✔ MF-11：新产物禁止 KB/MEMORY；历史 KB Manifest 仍可验签 (1.873686ms)
+✔ 生产者映射：usage_type → EntryType（knowledge→KNOWLEDGE / contexts→CONTEXT），legacy/未知 fail-closed (0.158273ms)
+✔ 生产者 DB 采集：KNOWLEDGE/CONTEXT Entry 的 indexBuild/provider/required/accessScope/digest 冻结 (15.179671ms)
+2026-12-21 12:11:16.292 CST [569] ERROR:  insert or update on table "role_package_assets" violates foreign key constraint "role_package_assets_role_package_id_fkey"
+2026-12-21 12:11:16.292 CST [569] DETAIL:  Key (role_package_id)=(rp.legacy) is not present in table "role_package".
+2026-12-21 12:11:16.292 CST [569] STATEMENT:  INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type, resolved_config)
+	     VALUES ('rp.legacy', $1, 'KB', '{}'::jsonb)
+
+✔ 生产者 DB 采集：多 PUBLISHED build 且未显式指定 → KNOWLEDGE_INDEX_BUILD_AMBIGUOUS；版本未发布 → 拒绝 (15.592292ms)
+✔ 生产者重签：withKnowledgeContextEntries 追加 Entry 后 ReleaseManifest 验签仍通过 (3.834236ms)
+✔ Grant 第五维投影：attachGrantKnowledgeCapabilities 只从 market_grant 只读补齐 knowledge (4.453032ms)
+2026-12-21 12:11:16.306 CST [548] LOG:  received fast shutdown request
+
+2026-12-21 12:11:16.308 CST [548] LOG:  aborting any active transactions
+
+2026-12-21 12:11:16.308 CST [548] LOG:  background worker "logical replication launcher" (PID 563) exited with exit code 1
+
+2026-12-21 12:11:16.309 CST [552] LOG:  shutting down
+
+2026-12-21 12:11:16.310 CST [552] LOG:  checkpoint starting: shutdown immediate
+
+2026-12-21 12:11:19.072 CST [552] LOG:  checkpoint complete: wrote 1598 buffers (9.8%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.018 s, sync=2.727 s, total=2.764 s; sync files=1346, longest=0.009 s, average=0.003 s; distance=12017 kB, estimate=12017 kB; lsn=0/2344FD0, redo lsn=0/2344FD0
+
+2026-12-21 12:11:19.082 CST [548] LOG:  database system is shut down
+
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6347.389961
