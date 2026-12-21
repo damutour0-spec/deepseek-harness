@@ -4,7 +4,7 @@
 - 日期：2026-12-21（Asia/Shanghai）
 - 主线基线：`feat/eaagp001-ontology-skill` @ `f7a495375c1ef03bfb11efee254ee7cf2b36f371`（fetch 后与 `origin/feat/eaagp001-ontology-skill` 一致）
 - 实施分支：`feat/rs-4-closure-permission-20261221`（独立 worktree `.tmp/worktrees/rs-4-closure-permission-20261221`）
-- 实现提交：`4d11f815dc5b59f8c660f9461993f07017fbef24`
+- 实现提交：`4d11f815dc5b59f8c660f9461993f07017fbef24`（主实现）、`6e1f659d808dc777b3a893f099ba89099e557513`（成功审计与真实 consume Decision 配对）、`63c1bbc`（`aclDecision` 投影负向断言）
 - 文档提交：本文件所在提交（见 PR / `git log`；不 force）
 - PR：[#132](https://github.com/damutour0-spec/deepseek-harness/pull/132)（base `feat/eaagp001-ontology-skill`）
 - 状态：**IMPLEMENTED，本地相关测试 PASS；不是 VERIFIED，不是 ACCEPTED，不是生产准入。未部署、未改生产、未改任何开关。**
@@ -61,7 +61,7 @@
    - 同租户：`evaluateDecision`（`action=ast.version.consume`、`resource=asset-version:<versionId>`、`selectedTenantId=scope=ownerTenantId`、`requestHash` 覆盖服务端业务输入）→ 校验 12 字段 Decision（含 `obligations` 全部必填子字段）→ 通过 `recordRouteDecision` 写 `authorization_decisions`（`environment.routeId=asset.closure.consume`）。
    - PDP DENY：403 `CONSUME_DENIED`，带真实 `decisionId`／`reasonCode`／`policyVersion`／`policyDigest`；PDP 不可用或返回不完整 Decision：503 `AUTHORIZATION_UNAVAILABLE`；均不写快照、不返回部分许可。
 6. 用真实 Decision 投影 `consumeDecisions`（`versionId`、`effect`、`decisionId`、`policyVersion`、`policyDigest`、`reasonCode`）与 `aclDecisions`（`versionId`、`action`、`effect`、`reasonCode`、`decisionId`），再计算 `dependencyDigest`／`closureDigest`／`closureSnapshotId` 并持久化快照。
-7. 成功审计 payload 追加 `consumeDecisionIds`；响应仍为原 `role-closure-response-v1` 形状。
+7. 成功审计 payload 追加 `consumeDecisionIds`；`auditSuccess` 现在支持可选 `decisionId`/`policyVersion`/`policyDigest`，闭包成功审计取首条真实 consume Decision（不再落 `dec_local_none` 或本地 guard `policyVersion`）；响应仍为原 `role-closure-response-v1` 形状。
 
 **本地许可已彻底移除：** `localDecision`、`decisionIdOf`、`asset-local-scope-guard-v1`、`OWNER_SAME_TENANT`、`EXPLICIT_SHARE_GRANT_READ` 不再出现在 `role-closure-service.ts` 的非注释代码或响应中；`aclDecisions` 不再携带合成 read 许可。旧的本地 guard 许可只在历史 `dependency_closures` 行中保持可读，不重写。
 
@@ -95,19 +95,22 @@
 | 缺 `obligations` 等必填不得进 PEP | 同上第 5 段（`decision` 缺 `obligations`）；以及单测 `RS-4 请求体…`、`RS-4 Decision 完整性…` | HTTP：**400 `DECISION_INPUT_INCOMPLETE`**（`missingFields` 含 `obligations`、`obligations.approvalRequired`）；`authorization_decisions`／`dependency_closures` 均无新增。PDP 返回缺 `obligations` 的 Decision：**503 `AUTHORIZATION_UNAVAILABLE`**，`record` 未被调用（不落 Decision/快照）。5 字段 Principal 传入 PEP 函数：**403 `PRINCIPAL_PROJECTION_FORBIDDEN`**，`evaluate` 未被调用。 |
 | 跨租户 consume 失败 | `失败：跨租户根版本 consume 返回 403 CONSUME_DENIED…`、`RS-4 PEP：同租户…` | 他租户 root（持有 `ast.version.read` ShareGrant）：**403 `CONSUME_DENIED`**，`details.reasonCode=CROSS_TENANT_CONSUME_NOT_SHAREABLE`、`source=pep-tenant-binding`、`failedVersionId=asset.rc.x@1.0.0`；不调用 PDP、不写 Decision、不写快照。即使 `operator` 有宽 allow policy 也不放行。多租户成员显式选 `tenant-a` 时消费 `tenant-b` root 同样被 PEP 拒绝。 |
 | 租户绑定失败 | 同上（`tenantId: tenant-b` 但认证上下文仅 `tenant-a`） | **403 `TENANT_ACCESS_DENIED`**（`assetTenantScope` 权威成员校验）；无新 Decision／快照。 |
-| 同租户正向（真实 PDP Decision） | `成功：精确根版本…`、`成功：两个根…`、`失败：跨租户…` 中 `memberB` 消费自有 `X` | 200；`consumeDecisions[i].decisionId` 在 `authorization_decisions` 有对应 **PERMIT** 行（`subject=u.owner-a`／`u.member-b`、`tenant_id` 为对象租户、`policy_version=pol_*`、`obligations` 非空）；`aclDecisions` 与投影逐字段一致；`dependencyDigest` 可按 snapshot 复算；快照可回查。 |
+| 同租户正向（真实 PDP Decision） | `成功：精确根版本…`、`成功：两个根…`、`失败：跨租户…` 中 `memberB` 消费自有 `X` | 200；`consumeDecisions[i].decisionId` 在 `authorization_decisions` 有对应 **PERMIT** 行（`subject=u.owner-a`／`u.member-b`、`tenant_id` 为对象租户、`policy_version=pol_*`、`obligations` 非空）；`asset_audit_event` 的 `ROLE_CLOSURE_RESOLVED` 行 `decision_id`/`policy_version`/`policy_digest` 与该真实 Decision 一致；`aclDecisions` 与投影逐字段一致；`dependencyDigest` 可按 snapshot 复算；快照可回查。 |
 | 既有失败码不被改坏 | `失败：latest 被拒绝；缺根；自报 digest 不一致；deprecated；硬环；评估无效`、`失败：无验证证据…` | `EXACT_VERSION_REQUIRED`、`CLOSURE_MISSING_TARGET`、`CLOSURE_MISMATCH`、`DEPRECATED_VERSION`、`CLOSURE_CYCLE`、`EVALUATION_INVALID`、`CLOSURE_INCOMPATIBLE` 均保持 422/409/422…；无快照写入。 |
 
 ## 5. 代码 diff 与调用点
 
-实现提交：`4d11f815dc5b59f8c660f9461993f07017fbef24`（相对基线 `f7a4953`）
+实现提交：`4d11f81` + `6e1f659` + `63c1bbc`（相对基线 `f7a4953`）
 
 ```text
- governance/src/dependencies/role-closure-pep.ts    | 521 +++++++++++++++++++++
- governance/src/dependencies/role-closure-service.ts | 113 +++--
- governance/test/asset-role-closure.test.mjs        | 237 +++++++++-
- governance/test/rs4-closure-pep-guards.test.mjs    | 373 +++++++++++++++
- 4 files changed, 1191 insertions(+), 53 deletions(-)
+ governance/src/dependencies/role-closure-pep.ts     | 521 +++++++++++++++++++++
+ governance/src/dependencies/role-closure-service.ts | 121 +++--
+ governance/src/slices/shared.ts                     |   7 +
+ governance/test/asset-role-closure.test.mjs         | 263 +++++++++-
+ governance/test/rs4-closure-pep-guards.test.mjs     | 396 ++++++++++++++++
+ docs/ops/README.md                                  |   6 +
+ docs/ops/rs-4-evidence-20261221.md                  | 206 ++++++++
+ 7 files changed, 1467 insertions(+), 53 deletions(-)
 ```
 
 调用点核实（基线 `f7a4953`，`grep` 全仓 `batch-consume-check|resolveRoleClosure|role-closure`）：
@@ -116,6 +119,8 @@
 - `governance/src/idempotency.ts`：注释说明该路径走六段键（未改行为）。
 - `governance/src/role-definitions.ts`：注释明确不调用 `resolveRoleClosure`、不生成 RolePackage。
 - 002 B 阶段生产代码仍没有对 `batch-consume-check` 的调用；mock 夹具在 `governance/test/fixtures/rbr-mock-closure.mjs`，`rbr-closure-contract.test.mjs` 继续通过（未改 mock/契约）。
+
+`governance/src/slices/shared.ts` 仅追加可选 `decisionId`/`policyVersion`/`policyDigest` 透传（缺省行为不变），用于让闭包成功审计引用已落库的真实 consume Decision。
 
 未改 `pdp.ts`、`route-security.ts`、`pep.ts`、`runtime-identity/pep.ts`、`delivery/session-api.ts`、`node-agent/*`、`action-registry*`、数据库 migration。
 
@@ -151,24 +156,23 @@ node --import tsx --test \
 
 `node --import tsx --test test/*.test.mjs` 在 WSL 副本执行；结果见下。**如实记录，不把无关失败写成通过。**
 
-实测（WSL 副本，`full-test2.log` 本地保留，未入库）：
+实测（WSL 副本，最终代码，`full-test3.log` 本地保留，未入库）：
 
 ```text
 node --import tsx --test test/*.test.mjs
 ℹ tests 2012
-ℹ pass 1995
-ℹ fail 11
+ℹ pass 2005
+ℹ fail 1
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 178739.265426
+ℹ duration_ms 183760.101491
 ```
 
-11 个失败均不在本片改动面，且不引用 `role-closure` 模块：
+唯一失败不在本片改动面，且不引用 `role-closure` 模块：
 
-- `test/deliv-session-e2.test.mjs`：E2 node-agent 会话协议/装载链路在当前 WSL 环境失败（首个用例 `E2 session protocol flag is on and node-agent wiring loads` 报 `undefined`，后续 E2-* 依赖失败/取消）；本片未改 `node-agent/*`、`delivery/session-api.ts` 或会话协议。
-- `test/gapa-r2-00-app-write.test.mjs`、`test/gapa-r2-02-negative.test.mjs`：依赖 `docker run ... postgres:16`，当前 WSL 无可用 Docker daemon（`docker run ... failed: undefined`）；本片未改 `eaagp_app` 角色、迁移或 GAPA-R2-00/02。
+- `test/gapa-r2-00-app-write.test.mjs`：隔离库用例依赖 `docker run ... postgres:16`，当前 WSL 无可用 Docker daemon（`docker run ... failed: undefined`），父用例失败后子用例被取消；本片未改 `eaagp_app` 角色、迁移或 GAPA-R2-00，该项需在有 Docker 的环境重跑（NOT RUN）。
 
-其余 1995 个用例通过，包含全部闭包、PDP/PEP、幂等、路由安全与资产回归。**本片不把该全量结果写成“全量绿”或 CI 通过；全量入口的目标环境/基线对照未完成，列为 NOT RUN。**
+其余 2005 个用例通过，包含全部闭包、PDP/PEP、幂等、路由安全、资产回归与 `deliv-session-e2`。说明：同一副本的前一次尝试中 `deliv-session-e2` 曾因环境波动失败若干 E2-* 用例，最终重跑通过；以最终结果为准。**本片不把该全量结果写成“全量绿”或 CI 通过；`gapa-r2-00` 的 Docker 环境重跑与独立 QA 仍 NOT RUN。**
 
 ### 6.4 未执行 / 未覆盖（NOT RUN）
 
@@ -200,6 +204,7 @@ node --import tsx --test test/*.test.mjs
 
 - `governance/src/dependencies/role-closure-service.ts`
 - `governance/src/dependencies/role-closure-pep.ts`（新增）
+- `governance/src/slices/shared.ts`（`auditSuccess` 可选 Decision 证据透传）
 - `governance/test/asset-role-closure.test.mjs`
 - `governance/test/rs4-closure-pep-guards.test.mjs`（新增）
 - `docs/ops/rs-4-evidence-20261221.md`（本文件）
