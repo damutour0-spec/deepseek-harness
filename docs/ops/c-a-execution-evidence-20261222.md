@@ -53,6 +53,14 @@
 - 结论收窄：**不是 QMS env/网络/RIT 凭据问题；node-agent 的 MCP 端点 probe 成功，但 DSH 进程的 `qms` MCP client 连接失败**；需查 DSH MCP client/`cordis.patch.yml` 传输配置或 `QMS_MCP_TOKEN` 在 DSH 子进程中的实际注入（node-agent debug）
 - 当前 `task_run` 为 AWAITING_REVIEW；`mkt.session.ready` 仍 `NO_MATCHING_POLICY` DENY（次级）
 
+## 3.3 2026-12-22 11:15–11:20 CST：NODE_AGENT_DEBUG 定向调试
+- 已临时在 `resident.env` 加 `NODE_AGENT_DEBUG=1` 并重启 `MfgDshNodeAgentResident`；节点 QMS 注册/探针/RIT ready 均正常
+- 新 Session `ses.1797908814290.c58dbba1`、TaskRun `run.1797908824369` → AWAITING_REVIEW；仍 **`mcp-client(qms): server is disconnected`**，`tool_invocations=0`
+- 节点 debug 日志：`spawn DSH key=run.1797908824369 ...` 已发生、DSH 退出 code=0；但错误日志尾部仍反复出现 **`DSH gateway token not injected: RIT unavailable`**（是否属于本次 spawn 待确认，日志无时间戳）
+- DSH CLI 版本：`0.2.2-rc.3`；QMS patch `transport: streamable-http`、`Authorization: Bearer ${process.env.QMS_MCP_TOKEN}`
+- 结论：仍指向 **DSH MCP client / RIT spawn token 注入**；需进一步查 `QMS_MCP_TOKEN` 在 DSH 子进程的实际值（脱敏）或 DSH MCP client 日志。C-A 正向访问验证仍 NOT COMPLETE
+- **11:45 止损建议不变**：若仍未定位，撤销 Grant #2/订阅、unlist Listing、关闭窗口、C-A 记 BLOCKED；保留日志/证据
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
