@@ -314,6 +314,17 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
     fail(403, 'SHR_RESOURCE_NOT_REGISTERED', 'DSHResource is not registered for this tenant (or belongs to another tenant)');
   }
 
+  // C-A epoch hotfix：RIT 的 revocationEpoch 来自节点当前 revocation_epoch；
+  // SessionManifest/Lease/Session 必须使用同一节点 epoch，否则 QMS/工具门会以
+  // RUNTIME_IDENTITY_EPOCH_STALE 拒绝（B-1 轮换 epoch=2 后 manifest 仍默认 1）。
+  const epochRows = await pool.query(
+    `SELECT n.revocation_epoch FROM flt_dsh_resource r
+       JOIN node n ON n.id = r.node_id
+      WHERE r.resource_id=$1 AND r.tenant_id=$2`,
+    [input.resourceId, input.tenantId],
+  );
+  const revocationEpoch = Number(epochRows.rows[0]?.revocation_epoch ?? 1);
+
   // T2：用户身份只能「申请」，必须经服务端授权绑定后才签发 Manifest。
   await assertPrincipalMayUseResource(pool, {
     tenantId: input.tenantId,
@@ -340,6 +351,7 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
     now,
     signing,
     leaseSigning,
+    revocationEpoch,
   });
 
   const manifest = built.manifest;
