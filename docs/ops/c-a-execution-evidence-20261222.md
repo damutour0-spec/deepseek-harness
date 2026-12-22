@@ -32,6 +32,18 @@
 2. 节点侧 DSH/QMS MCP 状态（`QMS_MCP_ENABLED`、agent 日志）不可见；B 线无法 SSH 节点（22 未开）
 3. 需节点 owner 提供日志；需 RUN 决定是否把测试 assignment 指向新 release（或另建测试 assignment）
 
+## 3.1 2026-12-22 10:43–10:45 复测结果（assignment 已对齐）
+- 已按 Owner 批准：撤销 Grant #1 `agr.mxy1myro79d27adcfe7d`；Subscription #1 `sub.mxy2ta1ca50af7199cf6` 随 Grant 撤销为 REVOKED；旧 cancel 返回 409（已随 Grant 撤销）
+- assignment `asg.1795750681335` 已由旧 `rel.1795746714033` 对齐到 `rel.1796089372559`；节点心跳后 `state=ready`、observed artifact `ba.p1bakd.1796019003116.knowledgetool`
+- 新 Session：`ses.1797907387402.f2a3eb9a` **READY**；lease `lease.1797907387403.4bcd8262`
+- 新 TaskRun：`run.1797907394195`（package_release_id 新、role.qms-e2e@2.0.0）→ **AWAITING_REVIEW**
+- 节点 DSH agent 实际执行，尝试 `list_mcp_resources(server=qms)` 两次，均返回：
+  **`mcp-client(qms): server is disconnected`**
+- 因此 `qms.search_quality_records` 未被调用（`tool_invocations=0`），无 QMS 记录/Decision/审计；agent 如实回复无法查询
+- 次级观察：`mkt.session.ready` 被 `NO_MATCHING_POLICY` DENY（session 仍 READY）；与本轮 QMS 未调用无直接关系
+
+**结论**：C-A 正向工具调用的当前直接阻塞是 **节点侧 QMS MCP 服务 disconnected**（非 assignment/release 不一致）；需 node owner 重启/重连 QMS MCP（resident/node-agent），确认 `list_mcp_resources(qms)` 可用后重试。
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
