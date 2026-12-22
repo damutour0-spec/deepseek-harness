@@ -4,6 +4,12 @@
 - 目的：C-A 真实 Listing/Grant 创建、授权、撤销、访问验证（仅测试租户/资产/身份）
 - 窗口：**OPEN 2026-12-21 14:16 CST（06:16Z）**；建议 18:00 CST 前复核/关闭（如未执行完需 Owner 续窗）
 
+## 2026-12-22 09:35 CST 进展
+- `lst_f2dccae28a12430c`（TEST_FIXTURE_FOUR_EYE_20261201）已 **PUBLISHED**（2026-12-21 15:12 CST）；approval `apr.mxww9l1y…` **APPROVED 2/2**
+- **尚未创建 Grant/Application**（`market_grant` 最近行仍为 12-02 的 REVOKED）；`market_application` 查询列名待修（仅查询）
+- 市场写窗口**跨夜仍 OPEN**；为下一步 Grant 创建/撤销保留；已建 **12:00 CST** 复核提醒；C-A 完成后立即关闭
+- health 200、epoch=2、node age 5s；无异常
+
 ## 变更
 | 项 | 值 |
 |---|---|
