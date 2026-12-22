@@ -61,6 +61,14 @@
 - 结论：仍指向 **DSH MCP client / RIT spawn token 注入**；需进一步查 `QMS_MCP_TOKEN` 在 DSH 子进程的实际值（脱敏）或 DSH MCP client 日志。C-A 正向访问验证仍 NOT COMPLETE
 - **11:45 止损建议不变**：若仍未定位，撤销 Grant #2/订阅、unlist Listing、关闭窗口、C-A 记 BLOCKED；保留日志/证据
 
+## 3.4 2026-12-22 11:10–11:15 CST：最新一次调试任务
+- 新 Session `ses.1797908982405.2ddb616d`；新 TaskRun `run.1797908985479`
+- 节点日志：`RIT ready ... remaining=1799s`、`qms MCP registration enabled ... tools=1`、`QMS MCP endpoint probe ok`、`DSH gateway token ready (source=rit)` 均正常
+- 任务刚启动时两次 `409 LEASE_NOT_ACTIVE`（lease 初始 ISSUED）；随后 lease 变 ACTIVE，DSH 子进程已 spawn（pid 12924），任务进入 RUNNING
+- 但 `tool_invocations=0`、无 QMS 结果；取消（MANUAL）→ CANCEL_REQUESTED
+- 观察：`mkt.session.ready` 与 `mkt.session.heartbeat` 均 `DENY / NO_MATCHING_POLICY`（policy 表缺对应 action；导致 ready/lease 初始激活延迟，可能是启动重试的原因之一）
+- 结论：**RIT ready/网关 token 正常**，本次不再是“RIT 未获取”直接阻断；仍卡在 DSH MCP client / 工具调用路径（QMS 0 调用）。需 DSH/节点侧进一步定位，已在 11:45 前无法确认修复
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
