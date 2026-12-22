@@ -84,6 +84,18 @@
 - 结论：**不是 DSH MCP 插件缺陷，也不是 RIT 未获取**；是 **session manifest/session epoch 未跟随节点 epoch 2** 的代码缺口（B-1 轮换后暴露）。需 B 线 hotfix + 部署 + 回归后才能完成 C-A 正向调用
 - 修复方向：`session-store`/`buildSessionManifest` 取当前节点/资源 `revocationEpoch` 写入 manifest 与 `market_session.revocation_epoch`（并确保 lease/session 一致）；补 epoch 2 回归；测试后部署
 
+## 3.6 2026-12-22 11:40–11:48 CST：hotfix 代码与部署阻塞
+- 已实现 hotfix（PR **#141**，分支 `feat/session-epoch-hotfix-20261222` @ `33708bd`）：
+  - `session-store.ts` 创建会话时读取 `flt_dsh_resource → node.revocation_epoch`，传入 `buildSessionManifest`，使 manifest/lease/session 与 RIT token epoch 一致
+- 验证：`tsc --noEmit` exit 0；`deliv-session-manifest.test.mjs` **10/10 pass**；DB 集成/CI/部署 NOT RUN（Windows 本机 embedded PG 不可用）
+- **部署阻塞**：生产 `/opt/eaagp/governance` 源码为 12-03 旧基线、镜像 `a038a1f5…`（B-1，migrations 70）；当前 main 已含 v80/TD-02 等大量变更。直接在窗口部署 main 属**重大升级**而非热修复，需完整备份/迁移/回归/受控发布；本窗口（12:00 前）不做
+- 结论：epoch hotfix 代码已备好（PR #141）；C-A 正向验证需在受控治理面发布后重试。**12:00 按止损清理**：
+  - 撤销 Grant #2 `agr.mxy2tpid140d538cb7fc` / Subscription #2 `sub.mxy32lt5d58226ffb4a8`
+  - unlist Listing `lst_f2dccae28a12430c`
+  - 移除节点 `NODE_AGENT_DEBUG=1` 并重启 resident
+  - 关闭 `MARKET_LISTING_ENABLED` / `MARKET_GRANT_ENABLED`，恢复 `.env.prod`
+  - C-A 记 **BLOCKED / NOT COMPLETE**；保留证据/日志
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
