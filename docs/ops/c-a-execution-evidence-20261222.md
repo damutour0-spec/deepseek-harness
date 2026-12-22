@@ -96,6 +96,21 @@
   - 关闭 `MARKET_LISTING_ENABLED` / `MARKET_GRANT_ENABLED`，恢复 `.env.prod`
   - C-A 记 **BLOCKED / NOT COMPLETE**；保留证据/日志
 
+## 4. 2026-12-22 11:25–11:33 CST：止损清理完成（已核验）
+| 项 | 结果 |
+|---|---|
+| Grant #1/#2 | `agr.mxy1myro…`、`agr.mxy2tpid…` 均 **REVOKED** |
+| Subscription #1/#2 | `sub.mxy2ta1…`、`sub.mxy32lt…` 均 **REVOKED**（随 Grant 撤销） |
+| Listing | `lst_f2dccae28a12430c` **UNLISTED** |
+| 市场写开关 | `MARKET_LISTING_ENABLED`/`MARKET_GRANT_ENABLED` **已移除**（恢复 `.env.prod`；sha 回到原值） |
+| 治理面 | health 200；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`RUNTIME_IDENTITY_MODE=enforce`；5xx 10m=0 |
+| 节点 | `node.win.1` epoch=2、心跳 ~6s；`NODE_AGENT_DEBUG` 已移除并重启 resident；RIT ready / QMS probe ok |
+| policy | id20 `mkt.session.ready`、id21 `mkt.session.heartbeat`（allow）保留（已审计；正常节点动作） |
+| Task | `run.1797909241693` 等测试任务为 AWAITING_REVIEW；session 5min 过期；无 QMS 调用 |
+| 临时脚本 | 节点 `ca-direct-mcp.mjs` 已删；服务端 `/tmp` 与本地 TEMP 含口令脚本已清理（扫描 0 命中） |
+
+**C-A 最终状态：BLOCKED / NOT COMPLETE（不能记 PASS）**；原因：SessionManifest/session epoch=1 vs 节点 RIT epoch=2（`RUNTIME_IDENTITY_EPOCH_STALE`）；hotfix PR #141 已备，待受控治理面发布窗口。
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。

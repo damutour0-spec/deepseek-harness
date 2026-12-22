@@ -48,3 +48,8 @@ sudo docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-b
 - 尚未创建 Listing/Grant（需刘/黄/郑人工操作）
 - C-A 仍待人工步骤；窗口开着期间不做无关写操作
 - 生产准入不变：CONDITIONALLY ADMITTED
+
+## 关闭记录（2026-12-22 11:26 CST）
+- 已恢复 `.env.prod`（sha 回原值），`MARKET_LISTING_ENABLED`/`MARKET_GRANT_ENABLED` 已移除；governance 重建；health 200；AUTHZ unset；5xx 0
+- 测试 Grant/订阅已 REVOKED；Listing `lst_f2dccae28a12430c` UNLISTED
+- C-A 记 **BLOCKED / NOT COMPLETE**（epoch 不匹配；hotfix PR #141 待受控发布）
