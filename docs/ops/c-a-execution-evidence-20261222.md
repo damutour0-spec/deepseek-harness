@@ -69,6 +69,21 @@
 - 观察：`mkt.session.ready` 与 `mkt.session.heartbeat` 均 `DENY / NO_MATCHING_POLICY`（policy 表缺对应 action；导致 ready/lease 初始激活延迟，可能是启动重试的原因之一）
 - 结论：**RIT ready/网关 token 正常**，本次不再是“RIT 未获取”直接阻断；仍卡在 DSH MCP client / 工具调用路径（QMS 0 调用）。需 DSH/节点侧进一步定位，已在 11:45 前无法确认修复
 
+## 3.5 2026-12-22 11:20–11:27 CST：根因定位（epoch 不匹配）
+- 已补 policy（POST /policy，admin 00002018，审计落库）：
+  - id=20：`node.win.1 / market-session:* / mkt.session.ready / allow`
+  - id=21：`node.win.1 / market-session:* / mkt.session.heartbeat / allow`
+- 补 policy 后新 Session `ses.1797909238523.72ea2269` / TaskRun `run.1797909241693`：
+  - `mkt.session.ready` **PERMIT / EXPLICIT_ALLOW**；无 LEASE_NOT_ACTIVE；任务 AWAITING_REVIEW；QMS 仍 0
+- 节点直连 QMS MCP（用节点 RIT + session/task headers）返回：
+```json
+{"code":"RUNTIME_IDENTITY_EPOCH_STALE","message":"runtime identity epoch does not match the SessionManifest epoch",
+ "details":{"tokenEpoch":2,"manifestEpoch":1,"sessionEpoch":1,"sessionId":"ses.1797909238523.72ea2269"}}
+```
+- **根因**：节点 `revocation_epoch=2`（B-1 轮换后），RIT token epoch=2；但 `SessionManifest.revocationEpoch` 与 `market_session.revocation_epoch` 仍为默认 **1**（`session-store` 调 `buildSessionManifest` 未传入当前节点/资源 epoch）→ QMS MCP 的 RIT epoch 校验 401 `RUNTIME_IDENTITY_EPOCH_STALE`；DSH MCP client 侧表现为 `server is disconnected`/无工具
+- 结论：**不是 DSH MCP 插件缺陷，也不是 RIT 未获取**；是 **session manifest/session epoch 未跟随节点 epoch 2** 的代码缺口（B-1 轮换后暴露）。需 B 线 hotfix + 部署 + 回归后才能完成 C-A 正向调用
+- 修复方向：`session-store`/`buildSessionManifest` 取当前节点/资源 `revocationEpoch` 写入 manifest 与 `market_session.revocation_epoch`（并确保 lease/session 一致）；补 epoch 2 回归；测试后部署
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
