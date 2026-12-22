@@ -44,6 +44,15 @@
 
 **结论**：C-A 正向工具调用的当前直接阻塞是 **节点侧 QMS MCP 服务 disconnected**（非 assignment/release 不一致）；需 node owner 重启/重连 QMS MCP（resident/node-agent），确认 `list_mcp_resources(qms)` 可用后重试。
 
+## 3.2 2026-12-22 11:00–11:10 CST：SSH 上节点后的复核
+- SSH：`E:\key\id_ed25519_mfg` 修复 ACL（仅当前用户可读）后，以 `laptop-lj14m9sk\刘国良@192.168.23.4` 成功登录 `LAPTOP-LJ14M9SK`；节点 IP 为 WLAN `192.168.23.4`
+- 节点 `resident.env`：`QMS_MCP_ENABLED=true`、`QMS_MCP_URL=https://eaagp.lcetron.com:4433/api/v1/integrations/qms/mcp`、`QMS_TOOL_VERSION_ID=tool.qms.search_quality_records@1.0.1`、`RIT_SCOPES=qms.tool.invoke,mkt.session.read` 均正确
+- 节点日志：`qms MCP registration enabled ... tokenSource=rit tools=1`；`QMS MCP endpoint probe ok: tools=1 (whitelist match)`；`RIT ready ... remaining=1799s`
+- 已重启 `MfgDshNodeAgentResident` 计划任务（新进程 resident/node-agent）；节点端点 4433 可达、系统/用户无代理
+- 重启后新 Session `ses.1797908371111.1ac9c442`、TaskRun `run.1797908382992` → `AWAITING_REVIEW`；DSH agent 仍报 **`mcp-client(qms): server is disconnected`**，`tool_invocations=0`
+- 结论收窄：**不是 QMS env/网络/RIT 凭据问题；node-agent 的 MCP 端点 probe 成功，但 DSH 进程的 `qms` MCP client 连接失败**；需查 DSH MCP client/`cordis.patch.yml` 传输配置或 `QMS_MCP_TOKEN` 在 DSH 子进程中的实际注入（node-agent debug）
+- 当前 `task_run` 为 AWAITING_REVIEW；`mkt.session.ready` 仍 `NO_MATCHING_POLICY` DENY（次级）
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
