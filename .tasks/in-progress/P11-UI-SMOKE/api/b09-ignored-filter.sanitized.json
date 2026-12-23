@@ -1,0 +1,317 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "sessionId": "ses.lab.manifest-ready",
+        "tenantId": "tenant-a",
+        "status": "MANIFEST_READY",
+        "createdAt": "2026-12-23T02:42:22.482Z",
+        "updatedAt": "2026-12-23T02:42:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.manifestReady",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.ready",
+        "tenantId": "tenant-a",
+        "status": "READY",
+        "createdAt": "2026-12-23T02:32:22.482Z",
+        "updatedAt": "2026-12-23T02:32:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.ready",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.degraded",
+        "tenantId": "tenant-a",
+        "status": "DEGRADED_READY",
+        "createdAt": "2026-12-23T02:22:22.482Z",
+        "updatedAt": "2026-12-23T02:22:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.degraded",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.load-failed",
+        "tenantId": "tenant-a",
+        "status": "LOAD_FAILED",
+        "createdAt": "2026-12-23T02:12:22.482Z",
+        "updatedAt": "2026-12-23T02:12:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.loadFailed",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.no-report",
+        "tenantId": "tenant-a",
+        "status": "READY",
+        "createdAt": "2026-12-23T02:02:22.482Z",
+        "updatedAt": "2026-12-23T02:02:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.noReport",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.grant-revoked",
+        "tenantId": "tenant-a",
+        "status": "READY",
+        "createdAt": "2026-12-23T01:52:22.482Z",
+        "updatedAt": "2026-12-23T01:52:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.grantRevoked",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.grant-expired",
+        "tenantId": "tenant-a",
+        "status": "LOAD_FAILED",
+        "createdAt": "2026-12-23T01:42:22.482Z",
+        "updatedAt": "2026-12-23T01:42:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.grantExpired",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.no-digest",
+        "tenantId": "tenant-a",
+        "status": "READY",
+        "createdAt": "2026-12-23T01:32:22.482Z",
+        "updatedAt": "2026-12-23T01:32:22.482Z",
+        "role": {
+          "roleId": "role.lab.quality",
+          "roleName": "Lab quality role",
+          "versionLabel": "1.0"
+        },
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.no-attest",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.no-attest"
+        },
+        "taskCount": 0,
+        "lease": {
+          "leaseId": "lease.noDigest",
+          "status": "ACTIVE",
+          "expiresAt": "2026-12-24T02:52:22.473Z"
+        },
+        "missing": [
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      },
+      {
+        "sessionId": "ses.lab.legacy",
+        "tenantId": "tenant-a",
+        "status": "READY",
+        "createdAt": "2026-12-23T01:22:22.482Z",
+        "updatedAt": "2026-12-23T01:22:22.482Z",
+        "role": null,
+        "release": {
+          "releaseId": "rel.lab.1",
+          "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "status": "ACTIVE"
+        },
+        "node": {
+          "resourceId": "dshres.lab.main",
+          "nodeId": "node.win.1",
+          "runtimeInstanceId": "dsh.lab.main"
+        },
+        "taskCount": 0,
+        "lease": null,
+        "missing": [
+          {
+            "field": "role",
+            "reason": "ROLE_BASELINE_NOT_RECORDED"
+          },
+          {
+            "field": "lease",
+            "reason": "LEASE_NOT_RECORDED"
+          },
+          {
+            "field": "taskCount",
+            "reason": "LEGACY_TASK_WITHOUT_SESSION_BINDING"
+          }
+        ]
+      }
+    ],
+    "nextCursor": null,
+    "ignoredFilters": [
+      "status"
+    ]
+  }
+}

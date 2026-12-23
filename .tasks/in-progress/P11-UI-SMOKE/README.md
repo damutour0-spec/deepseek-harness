@@ -1,6 +1,6 @@
 # P11-UI-SMOKE（P11-139 联调证据目录模板）
 
-状态：**NOT RUN（等待 Owner/环境 owner 提供 lab/integration 环境与夹具）**。Owner 已选 A，联调本身尚未执行。
+状态：**本地 lab 已执行（2026-12-23）**。证据见 `evidence.md`。这是本机 disposable lab 和合成 human admin 会话，不是企业微信 SSO，不是生产验收，不改变 P11 准入状态。UI-A human 浏览器 E2E 仍是 BLOCKED。
 
 - 计划与用例清单：`docs/ops/p11-backend-smoke-plan-20261216.md`（身份修订以该文件为准）
 - 本目录只放 12-16 联调证据/模板/只读预检骨架；**不存放 cookie/token/nonce 真值/私钥/客户端证书/生产数据**。

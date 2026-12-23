@@ -1,0 +1,174 @@
+{
+  "status": 200,
+  "body": {
+    "sessionId": "ses.lab.no-digest",
+    "tenantId": "tenant-a",
+    "status": "READY",
+    "createdAt": "2026-12-23T01:32:22.482Z",
+    "updatedAt": "2026-12-23T01:32:22.482Z",
+    "role": {
+      "roleId": "role.lab.quality",
+      "roleName": "Lab quality role",
+      "rolePackageId": "rp.lab.quality@1",
+      "packageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "versionLabel": "1.0"
+    },
+    "release": {
+      "releaseId": "rel.lab.1",
+      "contentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "status": "ACTIVE",
+      "artifactId": "ba.lab.1",
+      "artifactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "compilerVersion": "lab-compiler",
+      "runtimeVersion": "lab"
+    },
+    "assets": null,
+    "manifest": {
+      "sessionManifestId": "sm.noDigest",
+      "digest": "sha256:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "schemaVersion": "eaagp.session-manifest/v1",
+      "status": "ACTIVE",
+      "signingKeyId": "key.lab",
+      "issuedAt": "2026-12-23T02:52:22.560Z",
+      "manifest": {
+        "lease": {
+          "nonce": "[REDACTED_NONCE]",
+          "leaseId": "lease.noDigest",
+          "sequence": 1
+        },
+        "fixture": true,
+        "tenantId": "tenant-a",
+        "sessionId": "ses.lab.no-digest",
+        "contentDigest": "sha256:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "schemaVersion": "eaagp.session-manifest/v1"
+      }
+    },
+    "authorization": {
+      "grantId": "grant.lab.active",
+      "grantStatus": "ACTIVE",
+      "orgPositionId": "pos.lab",
+      "allowedCapabilities": {
+        "skills": [],
+        "tools": [],
+        "contexts": [],
+        "dataScopes": []
+      },
+      "capabilityDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "environmentConstraints": {},
+      "policyVersion": null,
+      "toolExecutionModes": [],
+      "dataFlowPolicy": {},
+      "decision": {
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW",
+        "reasonCode": "EXPLICIT_ALLOW",
+        "policyVersion": "pol_9b4b303d0e2887cd",
+        "decidedAt": "2026-12-23T03:12:53.212Z",
+        "decisionId": "dec_4686a176-ccf0-451a-a848-dde4d66f3508"
+      },
+      "decisionMissingReason": null
+    },
+    "node": {
+      "resourceId": "dshres.lab.no-attest",
+      "nodeId": "node.win.1",
+      "runtimeInstanceId": "dsh.lab.no-attest",
+      "registrationStatus": "REGISTERED",
+      "attestationDigest": null,
+      "runtime": {
+        "runtimeVersion": "lab",
+        "observedArtifactId": "ba.lab.1",
+        "observedDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "status": "ready",
+        "acceptNewTasks": true,
+        "lastHeartbeat": "2026-12-23T02:52:22.445Z"
+      },
+      "assignment": null
+    },
+    "skillLoad": {
+      "status": "READY",
+      "errorCode": null,
+      "receivedAt": "2026-12-23T02:52:22.561Z",
+      "loaded": [
+        {
+          "type": "SKILL",
+          "ref": "skill.lab",
+          "version": "1.0.0",
+          "status": "LOADED",
+          "materialized": false,
+          "contentDigest": null,
+          "localPathNote": null
+        }
+      ],
+      "degraded": [],
+      "failures": [],
+      "missingReason": null
+    },
+    "runtimeSession": {
+      "taskRunId": null,
+      "runtimeSessionRef": null,
+      "status": null,
+      "startedAt": null,
+      "endedAt": null,
+      "missingReason": "RUNTIME_SESSION_NOT_RECORDED"
+    },
+    "tasks": [],
+    "truncated": false,
+    "lifecycle": [
+      {
+        "at": "2026-12-23T01:32:22.482Z",
+        "event": "SESSION_CREATED",
+        "source": "market_session.created_at"
+      },
+      {
+        "at": "2026-12-23T02:52:22.558Z",
+        "event": "LEASE_ISSUED",
+        "source": "market_lease.issued_at"
+      },
+      {
+        "at": "2026-12-23T02:52:22.560Z",
+        "event": "MANIFEST_ISSUED",
+        "source": "market_session_manifest.issued_at"
+      },
+      {
+        "at": "2026-12-23T02:52:22.561Z",
+        "event": "READY",
+        "source": "market_ready_evidence.received_at"
+      }
+    ],
+    "traceability": {
+      "taskRunId": null,
+      "sessionId": "ses.lab.no-digest",
+      "releaseManifestId": "rm.lab",
+      "releaseManifestDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+      "sessionManifestId": "sm.noDigest",
+      "manifestDigest": "sha256:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "releaseId": "rel.lab.1",
+      "releaseContentDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "artifactId": "ba.lab.1",
+      "artifactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "roleId": "role.lab.quality",
+      "rolePackageId": "rp.lab.quality@1",
+      "rolePackageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "assetVersionIds": [],
+      "assetIds": []
+    },
+    "missing": [
+      {
+        "field": "assets",
+        "reason": "ASSET_DEPENDENCIES_NOT_RECORDED"
+      },
+      {
+        "field": "node.assignment",
+        "reason": "ASSIGNMENT_NOT_RECORDED"
+      },
+      {
+        "field": "runtimeSession",
+        "reason": "RUNTIME_SESSION_NOT_RECORDED"
+      },
+      {
+        "field": "tasks",
+        "reason": "TASK_NOT_RECORDED"
+      }
+    ]
+  }
+}

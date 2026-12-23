@@ -1,0 +1,10 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "NODE_IDENTITY_REQUIRED",
+      "message": "listing sessions requires a resource identity",
+      "requestId": "0306bca4-eed2-4c16-939e-cdc403379e41"
+    }
+  }
+}

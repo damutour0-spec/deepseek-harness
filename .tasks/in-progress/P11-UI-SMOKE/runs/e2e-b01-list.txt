@@ -1,0 +1,195 @@
+A/
+Agent 平台
+ASSET & GOVERNANCE
+治理控制面
+真实 API · 未接入功能禁用
+总览
+资产中心
+知识与上下文
+任务、岗位与发布
+运行中心
+使用帮助
+U
+当前用户
+身份由治理服务验证
+企业资产与治理控制面
+方案 v3.1
+Ctrl K
+创建任务
+运行中心
+RUNTIME OPERATIONS
+Node 与实例
+岗位 Assignment
+Task / TaskRun
+运行台账
+DSH 注册资源
+交付会话
+会话可观测性
+派发与死信
+复核队列
+数据原则
+真实来源
+
+无后端能力的动作保持禁用
+
+返回平台总览
+运行中心
+会话可观测性
+SESSION OBSERVABILITY / READ-ONLY
+会话可观测性
+
+人类只读查看租户治理会话。Assigned（待装载）不等于 Loaded：绿色 Ready 只在详情的 loadReport（evidence.loaded，兼容历史 evidence.loadReport）支撑时出现。列表没有装载报告，不把 session.status=READY 计为已装载。缺失字段显示「未记录」+ reason。
+
+刷新会话
+本页会话
+9
+Loaded/Ready
+未记录
+待装载
+1
+加载失败
+2
+Task 总数
+0
+租户（当前登录态）
+Lab tenant A · tenant-a（默认）
+会话状态
+全部
+SESSION_CREATING
+MANIFEST_READY
+LOADING
+READY
+DEGRADED_READY
+LOAD_FAILED
+ACTIVE
+TERMINATION_REQUESTED
+TERMINATING
+TERMINATED
+OFFLINE_HALTED
+roleId
+resourceId
+清除筛选
+刷新
+
+当前租户 Lab tenant A（tenant-a）来自登录态成员关系；跨租户访问由后端返回 403。
+
+显示 9 条真实会话（created_at DESC）· marketSessionId = DTO sessionId
+只读 · 点击行查看 9 类信息
+状态	marketSessionId	Role	Release	Node	Task 数	创建时间	缺失
+
+待装载
+MANIFEST_READY
+	ses.lab.manifest-ready
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 10:42:22	1 项
+
+未记录
+READY
+	ses.lab.ready
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 10:32:22	1 项
+
+未记录
+DEGRADED_READY
+	ses.lab.degraded
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 10:22:22	1 项
+
+加载失败 LOAD_FAILED
+LOAD_FAILED
+	ses.lab.load-failed
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 10:12:22	1 项
+
+未记录
+READY
+	ses.lab.no-report
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 10:02:22	1 项
+
+未记录
+READY
+	ses.lab.grant-revoked
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 09:52:22	1 项
+
+加载失败 LOAD_FAILED
+LOAD_FAILED
+	ses.lab.grant-expired
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 09:42:22	1 项
+
+未记录
+READY
+	ses.lab.no-digest
+Lab quality role
+role.lab.quality · v1.0
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.no-attest
+	0	2026/12/23 09:32:22	1 项
+
+未记录
+READY
+	ses.lab.legacy	未记录
+ROLE_BASELINE_NOT_RECORDED
+
+rel.lab.1
+ACTIVE
+
+node.win.1
+dsh.lab.main
+	0	2026/12/23 09:22:22	3 项
+排序 created_at DESC, session_id DESC · limit 100（上限 100）

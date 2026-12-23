@@ -1,0 +1,28 @@
+{
+  "before": {
+    "ses.lab.manifest-ready": "MANIFEST_READY",
+    "ses.lab.ready": "READY",
+    "ses.lab.degraded": "DEGRADED_READY",
+    "ses.lab.load-failed": "LOAD_FAILED",
+    "ses.lab.no-report": "READY",
+    "ses.lab.legacy": "READY",
+    "ses.lab.grant-revoked": "READY",
+    "ses.lab.grant-expired": "LOAD_FAILED",
+    "ses.lab.no-digest": "READY",
+    "ses.lab.tenant-b": "READY"
+  },
+  "after": {
+    "ses.lab.manifest-ready": "MANIFEST_READY",
+    "ses.lab.ready": "READY",
+    "ses.lab.degraded": "DEGRADED_READY",
+    "ses.lab.load-failed": "LOAD_FAILED",
+    "ses.lab.no-report": "READY",
+    "ses.lab.legacy": "READY",
+    "ses.lab.grant-revoked": "READY",
+    "ses.lab.grant-expired": "LOAD_FAILED",
+    "ses.lab.no-digest": "READY",
+    "ses.lab.tenant-b": "READY"
+  },
+  "unchanged": true,
+  "manifestReadyStill": true
+}

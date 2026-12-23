@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "tenantId": "tenant-a",
+        "isDefault": true,
+        "code": "tenant-a",
+        "name": "Lab tenant A"
+      }
+    ]
+  }
+}
