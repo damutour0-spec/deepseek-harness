@@ -3,7 +3,7 @@
 - 任务：`GAPC-P0-07 B 侧（PR-B）— session-api 消费 Decision、终止会话与释放 Lease、提交 RUN 收尾`
 - 分支：`feat/gapc-p0-07-b-session-api-20261223`，基线主线 `af8459b`（P0-05 #143、P0-06 #146、P0-07 RUN #147、P11 #144/#145 已合）
 - 契约：`docs/contracts/gapc-p0-07-b-session-decision-consumption.md`（本 PR 增补；引用 `docs/contracts/gapc-p0-07-run-revocation.md`、`gapc-p0-05-decision-grant-authority.md`、`gapc-p0-06-assignment-grant-snapshot.md`）
-- PR：**待开**（本文件在 PR 开出后补链接；不合并；合并前需 Owner 批准 + 独立 QA + 联合 LAB 证明）
+- PR：**#151** — https://github.com/damutour0-spec/deepseek-harness/pull/151（不合并；合并前需 Owner 批准 + 独立 QA + 联合 LAB 证明）
 - 边界声明：只改 B 侧文件（`session-api.ts`/`session-grant-decision.ts`/`route-security.ts`/ERP、QMS 工具门接线/`erp-decisions.ts`）及测试/契约/证据/索引；**未改** C `market/grant.ts`、RUN `task-run-revocation.ts`/`fleet-v1.ts` 逻辑（只调用既有 helper）、`pdp.ts` 策略语义、`assignment-grant.ts`、v72–v82 迁移、`node-agent`、生产配置；不写 `release.CONSUMABLE`；不称 M3/准入；**不部署/不碰生产/不改开关/不占迁移**。
 - 运行环境：Windows；Node `v24.19.0`；npm `11.17.0`；隔离库 **embedded PostgreSQL 18.4 (Windows x64)**（动态端口/独立数据目录/全量真实迁移；`GAPC_P0_07_B_PGDATA_DIR` 可覆盖，默认在仓库根并在测试后清理）。本机无可用 Docker daemon / 外部 PG16（**外部 PG16 = NOT RUN**）。
 

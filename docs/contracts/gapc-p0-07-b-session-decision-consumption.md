@@ -1,6 +1,6 @@
 # GAPC-P0-07 B 侧：Session/Lease 消费 DENY Decision 与 RUN 收尾提交契约
 
-- 状态：**实现与契约同 PR 提交（独立 QA / Owner 批准前不合并）**；分支 `feat/gapc-p0-07-b-session-api-20261223`，基线主线 `af8459b`（P0-05 #143、P0-06 #146、P0-07 RUN #147、P11 #144/#145 已合）
+- 状态：**实现与契约同 PR 提交（独立 QA / Owner 批准前不合并）**；PR **#151** — https://github.com/damutour0-spec/deepseek-harness/pull/151；分支 `feat/gapc-p0-07-b-session-api-20261223`，基线主线 `af8459b`（P0-05 #143、P0-06 #146、P0-07 RUN #147、P11 #144/#145 已合）
 - 主责：B 线（`delivery/session-grant-decision.ts`、`delivery/session-api.ts`、`route-security.ts`、ERP/QMS 工具门接线、`erp-decisions.ts`）
 - 依据：`docs/contracts/gapc-p0-07-run-revocation.md` §4/§4.1/§4.2/§5；`docs/contracts/gapc-p0-05-decision-grant-authority.md` §2.2/§2.3/§3/§4；`docs/contracts/gapc-p0-06-assignment-grant-snapshot.md` §5；`.tasks/in-progress/AC-M3-CONTRACT/contract.md` §2.1/§2.2/§2.3/§4.1 B4/B6/B7/B8/B9/B11、§4.2 R6/R9/R13；`docs/contracts/lease-generation.md` §2.2/§4.2
 - 证据：`docs/ops/gapc-p0-07-b-evidence-20261223.md`
