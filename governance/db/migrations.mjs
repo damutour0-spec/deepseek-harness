@@ -238,6 +238,12 @@ export const migrations = [
   // 编号是 v80，紧跟 v79（GAPC-P0-03，已合入主线）：v78（P0-02）→ v79（P0-03）→ v80（TD-02），
   // 无空号/重复/乱序。不改 v72–v79 文本。旧 task_run 行保持 NULL，只读兼容；dispatch/start 失败关闭。
   'migration-v80-task-definition.sql',
+  // GAPC-P0-06：Assignment 保存 Grant 创建时快照 + 观察投影（expand-only，可空，不回填）。
+  // 编号 v81，紧跟 v80；不写回填、不改 v72–v80 文本。新写入路径要求快照列非空。
+  'migration-v81-runtime-assignment-grant-snapshot.sql',
+  // GAPC-P0-06：Assignment 唯一键替换（swap）：旧 (runtime_instance_id, role_id) 退役，
+  // 新 (runtime_instance_id, grant_id, subject_id)；与新写入/ON CONFLICT 目标同一发布。
+  'migration-v82-runtime-assignment-grant-unique.sql',
 ];
 
 // v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。

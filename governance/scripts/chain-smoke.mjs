@@ -6,6 +6,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { decryptContextDelivery } from '../../node-agent/context-delivery.mjs';
 import { seedActiveSessionLease } from './session-lease-fixture.mjs';
 import { seedAssembledTaskDefinitionVersion } from './task-definition-fixture.mjs';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 if (typeof globalThis.fetch !== 'function') {
   globalThis.fetch = (url, opts = {}) => {
@@ -42,7 +43,7 @@ const post = (url, body) => j(url, { method: 'POST', headers: { 'content-type': 
 const put = (url, body) => j(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 console.log('v3.1 生产治理全链路 smoke 开始');
-let pkgId, artId, artDigest, relId, assignmentId, runId, enrollmentToken, contextVersionId, contextProviderId, contextSnapshotId;
+let pkgId, artId, artDigest, relId, assignmentId, assignmentScopeDigest, runId, enrollmentToken, contextVersionId, contextProviderId, contextSnapshotId;
 let taskDefinitionVersionId;
 let contextIdentity, contextDelivery;
 const dynamicMarker = `动态下发标记-${RUN}`;
@@ -98,8 +99,10 @@ await check('下发部署目标（灰度批次）', async () => { await post('/r
 
 // 6. Assignment 是发布与调度权威；实例 Desired 仅验证旧版兼容字段。
 await check('配置 Assignment（实例×岗位→发布）', async () => {
-  const r = await post('/runtime-assignments', { runtimeInstanceId: INST, roleId: ROLE, desiredReleaseId: relId, acceptNewTasks: true });
+  const grant = await seedAssignmentGrantFixture({ tenantId: 'default', releaseId: relId });
+  const r = await post('/runtime-assignments', { runtimeInstanceId: INST, roleId: ROLE, desiredReleaseId: relId, grantId: grant.grantId, acceptNewTasks: true });
   assignmentId = r.id;
+  assignmentScopeDigest = r.scope_digest;
 });
 await check('设置实例兼容 DesiredState', () => put(`/runtime-instances/${INST}/desired`, { desiredReleaseId: relId, acceptNewTasks: true }));
 await check('准备可绑定的 SessionLease', () => seedActiveSessionLease({ tenantId: 'default', sessionId: marketSessionId, leaseId: sessionLeaseId }));
@@ -112,19 +115,19 @@ await check('Assignment 未收敛时不能创建 TaskRun', async () => {
 // 7. 节点 Desired/Observed：Assignment 心跳由真实状态派生 ready，不能直接伪造。
 await check('Release ID 误作 Artifact ID → drift=true', async () => {
   await post(`/runtime-instances/${INST}/heartbeat`, { observedArtifactId: relId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
-  await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: relId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
+  await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: relId, observedDigest: artDigest, scopeDigest: assignmentScopeDigest, status: 'ready', acceptNewTasks: true });
   const l = await j('/runtime-assignments'); const a = l.items.find((x) => x.id === assignmentId);
   if (!a.drift || a.state !== 'drift' || a.observed_accept_new_tasks) throw new Error('expected assignment drift=true');
 });
 await check('Artifact 正确但 digest 错误 → drift=true', async () => {
   await post(`/runtime-instances/${INST}/heartbeat`, { observedArtifactId: artId, observedDigest: 'sha256:wrong', status: 'ready', acceptNewTasks: true });
-  await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: artId, observedDigest: 'sha256:wrong', status: 'ready', acceptNewTasks: true });
+  await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: artId, observedDigest: 'sha256:wrong', scopeDigest: assignmentScopeDigest, status: 'ready', acceptNewTasks: true });
   const l = await j('/runtime-assignments'); const a = l.items.find((x) => x.id === assignmentId);
   if (!a.drift || a.state !== 'drift') throw new Error('expected assignment drift=true');
 });
 await check('Artifact ID + digest 正确 → Assignment 可接单', async () => {
   await post(`/runtime-instances/${INST}/heartbeat`, { observedArtifactId: artId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
-  const r = await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: artId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
+  const r = await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: artId, observedDigest: artDigest, scopeDigest: assignmentScopeDigest, status: 'ready', acceptNewTasks: true });
   if (r.drift || r.state !== 'ready' || !r.observed_accept_new_tasks) throw new Error('expected assignment ready');
 });
 await check('准备已装配 Task Definition Version 夹具（隔离库直写，非生产铸版）', async () => {

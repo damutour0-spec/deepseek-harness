@@ -108,12 +108,37 @@ async function insertNodeAndInstance(client, suffix, tenantId = TENANT, ids = {}
   return { nodeId, instanceId };
 }
 
-async function insertAssignment(client, { id, instanceId, roleId = ROLE_ID, releaseId, artifactId, digest, state = 'ready', acceptNewTasks = true, observedAccept = true }) {
+async function insertAssignment(client, options) {
+  const {
+    id, instanceId, roleId = ROLE_ID, releaseId, artifactId, digest,
+    state = 'ready', acceptNewTasks = true, observedAccept = true,
+  } = options;
+  const snapshot = {
+    grantId: options.grantId === undefined ? `grant.${id}` : options.grantId,
+    grantRevision: options.grantRevision === undefined ? 1 : options.grantRevision,
+    grantEpoch: options.grantEpoch === undefined ? 1 : options.grantEpoch,
+    snapshotReleaseId: options.snapshotReleaseId === undefined ? releaseId : options.snapshotReleaseId,
+    snapshotReleaseDigest: options.snapshotReleaseDigest === undefined ? digest : options.snapshotReleaseDigest,
+    tenantId: options.snapshotTenantId === undefined ? TENANT : options.snapshotTenantId,
+    subjectType: options.subjectType === undefined ? 'ORG_POSITION' : options.subjectType,
+    subjectId: options.subjectId === undefined ? 'pos.acx.td02' : options.subjectId,
+    subjectDigest: options.subjectDigest === undefined ? D('9') : options.subjectDigest,
+    scopeDigest: options.scopeDigest === undefined ? D('8') : options.scopeDigest,
+    observedGrantStatus: options.observedGrantStatus === undefined ? 'ACTIVE' : options.observedGrantStatus,
+    observedGrantEpoch: options.observedGrantEpoch === undefined ? 1 : options.observedGrantEpoch,
+  };
   await client.query(
     `INSERT INTO runtime_assignments
-       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [id, instanceId, roleId, releaseId, artifactId, digest, state, acceptNewTasks, observedAccept],
+       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks,
+        grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest, tenant_id,
+        subject_type, subject_id, subject_digest, scope_digest, observed_grant_status, observed_grant_epoch)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+    [
+      id, instanceId, roleId, releaseId, artifactId, digest, state, acceptNewTasks, observedAccept,
+      snapshot.grantId, snapshot.grantRevision, snapshot.grantEpoch, snapshot.snapshotReleaseId,
+      snapshot.snapshotReleaseDigest, snapshot.tenantId, snapshot.subjectType, snapshot.subjectId,
+      snapshot.subjectDigest, snapshot.scopeDigest, snapshot.observedGrantStatus, snapshot.observedGrantEpoch,
+    ],
   );
   return loadAssignment(id);
 }
@@ -293,9 +318,12 @@ before(async () => {
   );
   await pool.query(
     `INSERT INTO runtime_assignments
-       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
-     VALUES ($1,$2,$3,'rel.acx.td02',$4,$5,'ready',true,true)`,
-    [ASSIGNMENT_ID, INSTANCE_ID, ROLE_ID, mainArtifact.id, mainReleaseDigest],
+       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks,
+        grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest, tenant_id,
+        subject_type, subject_id, subject_digest, scope_digest, observed_grant_status, observed_grant_epoch)
+     VALUES ($1,$2,$3,'rel.acx.td02',$4,$5,'ready',true,true,
+        'grant.acx.td02',1,1,'rel.acx.td02',$6,$7,'ORG_POSITION','pos.acx.td02',$8,$9,'ACTIVE',1)`,
+    [ASSIGNMENT_ID, INSTANCE_ID, ROLE_ID, mainArtifact.id, mainReleaseDigest, mainReleaseDigest, TENANT, D('9'), D('8')],
   );
   mainAssignment = await loadAssignment(ASSIGNMENT_ID);
 }, { timeout: 180_000 });
@@ -480,7 +508,21 @@ test('正向：装配成功冻结 Release/Digest、资源绑定、授权与策�
   assert.equal(version.authorization_snapshot.tenantId, TENANT);
   assert.equal(version.authorization_snapshot.rolePackageReleaseId, 'rel.acx.td02');
   assert.equal(version.authorization_snapshot.releaseContentDigest, mainReleaseDigest);
-  assert.equal(version.authorization_snapshot.grantSnapshot, null, 'P0-06 snapshot columns absent on this baseline: no fabricated grant');
+  // P0-06：Assignment 有 grant_id 时 grantSnapshot 必须非空且完整，并与 Assignment 租户/Release/digest 一致。
+  const grantSnapshot = version.authorization_snapshot.grantSnapshot;
+  assert.ok(grantSnapshot, 'P0-06: authorization_snapshot.grantSnapshot must be non-null for a snapshot-bearing Assignment');
+  assert.equal(grantSnapshot.grantId, 'grant.acx.td02');
+  assert.equal(grantSnapshot.grantRevisionAtCreate, 1);
+  assert.equal(grantSnapshot.grantEpochAtCreate, 1);
+  assert.equal(grantSnapshot.revision, 1);
+  assert.equal(grantSnapshot.revocationEpoch, 1);
+  assert.equal(grantSnapshot.releaseId, 'rel.acx.td02');
+  assert.equal(grantSnapshot.releaseContentDigest, mainReleaseDigest);
+  assert.equal(grantSnapshot.tenantId, TENANT);
+  assert.equal(grantSnapshot.subjectType, 'ORG_POSITION');
+  assert.equal(grantSnapshot.subjectId, 'pos.acx.td02');
+  assert.equal(grantSnapshot.subjectDigest, D('9'));
+  assert.equal(grantSnapshot.scopeDigest, D('8'));
   assert.equal(version.authorization_snapshot_digest, digestContent(version.authorization_snapshot));
   assert.deepEqual(version.task_spec, { businessGoal: '核对工单', priority: 'P2', dataScope: ['QMS-READ'] });
   // A 只提供 Release ID+Digest 引用：快照里没有 consumable / release.CONSUMABLE。
@@ -875,6 +917,80 @@ test('既有 Lease 门禁仍生效：无 Lease/过期 Lease 均拒绝，不产�
   assert.equal(oldTd.assembly_digest, before.assembly_digest);
   const oldRunCount = await taskRunCountWhere("id='run.acx.td02.ok'");
   assert.equal(oldRunCount, 1);
+});
+
+test('P0-06 集成：既有 Assignment 有 grant_id 时 grantSnapshot 必须完整一致；旧无 grant_id 行拒绝装配', async (t) => {
+  // 上一用例末尾模拟了后续 Release 变化（改 rel.acx.td02 digest）；本用例专注 P0-06 快照校验，先恢复该夹具。
+  await pool.query('UPDATE package_release SET content_digest=$2 WHERE id=$1', ['rel.acx.td02', mainReleaseDigest]);
+  const cases = [];
+  // 旧无 grant_id 行：不得装配，错误码 ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED。
+  {
+    await insertNodeAndInstance(pool, 'nogr');
+    await insertAssignment(pool, {
+      id: 'asg.acx.td02.nogr', instanceId: `${INSTANCE_ID}.nogr`,
+      releaseId: 'rel.acx.td02', artifactId: mainArtifact.id, digest: mainReleaseDigest,
+      grantId: null,
+    });
+    const tdId = 'td.acx.td02.nogr';
+    assert.equal((await createTaskDefinition(tdId, 'asg.acx.td02.nogr')).status, 200);
+    const res = await assemble(tdId);
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(codeOf(res.body), 'ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED');
+    const row = (await pool.query('SELECT status, assembly_digest FROM task_definition_version WHERE id=$1', [`${tdId}@v1`])).rows[0];
+    assert.equal(row.status, 'FAILED');
+    assert.equal(row.assembly_digest, null);
+    const run = await createTaskRun({
+      id: 'run.acx.td02.nogr', assignmentId: 'asg.acx.td02.nogr', marketSessionId: SESSION_ID, leaseId: LEASE_ID,
+      taskDefinitionVersionId: `${tdId}@v1`, input: { prompt: 'legacy assignment' },
+    });
+    assert.equal(run.status, 409, JSON.stringify(run.body));
+    assert.equal(codeOf(run.body), 'ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED');
+    assert.equal(await taskRunCountWhere('id=$1', ['run.acx.td02.nogr']), 0);
+    cases.push(['no grant_id', 'ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED']);
+  }
+  // 有 grant_id 但缺字段：TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE。
+  {
+    await insertNodeAndInstance(pool, 'inc');
+    await insertAssignment(pool, {
+      id: 'asg.acx.td02.inc', instanceId: `${INSTANCE_ID}.inc`,
+      releaseId: 'rel.acx.td02', artifactId: mainArtifact.id, digest: mainReleaseDigest,
+      subjectDigest: null,
+    });
+    const tdId = 'td.acx.td02.inc';
+    assert.equal((await createTaskDefinition(tdId, 'asg.acx.td02.inc')).status, 200);
+    const res = await assemble(tdId);
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(codeOf(res.body), 'TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE');
+    assert.ok((res.body?.error?.details?.missing ?? []).includes('subject_digest'));
+    const row = (await pool.query('SELECT status, assembly_digest FROM task_definition_version WHERE id=$1', [`${tdId}@v1`])).rows[0];
+    assert.equal(row.status, 'FAILED');
+    assert.equal(row.assembly_digest, null);
+    cases.push(['incomplete snapshot', 'TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE']);
+  }
+  // 有 grant_id 但租户/Release/digest 与 Assignment 不一致：TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH。
+  for (const [label, options] of [
+    ['tenant', { snapshotTenantId: OTHER_TENANT }],
+    ['release-id', { snapshotReleaseId: 'rel.acx.td02.other' }],
+    ['release-digest', { snapshotReleaseDigest: OTHER_DIGEST }],
+  ]) {
+    const suffix = `mis${label.replace(/[^a-z]/g, '')}`;
+    await insertNodeAndInstance(pool, suffix);
+    await insertAssignment(pool, {
+      id: `asg.acx.td02.${suffix}`, instanceId: `${INSTANCE_ID}.${suffix}`,
+      releaseId: 'rel.acx.td02', artifactId: mainArtifact.id, digest: mainReleaseDigest,
+      ...options,
+    });
+    const tdId = `td.acx.td02.${suffix}`;
+    assert.equal((await createTaskDefinition(tdId, `asg.acx.td02.${suffix}`)).status, 200);
+    const res = await assemble(tdId);
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(codeOf(res.body), 'TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH', `${label}: ${JSON.stringify(res.body)}`);
+    const row = (await pool.query('SELECT status, assembly_digest FROM task_definition_version WHERE id=$1', [`${tdId}@v1`])).rows[0];
+    assert.equal(row.status, 'FAILED');
+    assert.equal(row.assembly_digest, null);
+    cases.push([`mismatch ${label}`, 'TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH']);
+  }
+  t.diagnostic(`ACX-RUN-TD-02-P006 ${JSON.stringify({ cases, assembledRows: 0 })}`);
 });
 
 test('边界：不改 A 资产表、不写 release.CONSUMABLE、不重造 B 的 Policy/Decision', async () => {

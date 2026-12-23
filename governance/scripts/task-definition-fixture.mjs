@@ -30,7 +30,7 @@ const ASSIGNMENT_QUERY = `
          ri.status AS instance_status,
          ri.accept_new_tasks AS instance_accept_new_tasks,
          n.id AS node_id,
-         n.tenant_id,
+         n.tenant_id AS node_tenant_id,
          pr.status AS release_status,
          pr.artifact_id,
          pr.content_digest,
@@ -68,7 +68,7 @@ export async function seedAssembledTaskDefinitionVersion(options = {}) {
   try {
     const assignment = (await client.query(ASSIGNMENT_QUERY, [assignmentId])).rows[0];
     if (!assignment) throw new Error(`task-definition fixture: assignment ${assignmentId} not found`);
-    if (!assignment.tenant_id) throw new Error(`task-definition fixture: assignment ${assignmentId} has no tenant`);
+    if (!(assignment.node_tenant_id ?? assignment.tenant_id)) throw new Error(`task-definition fixture: assignment ${assignmentId} has no tenant`);
     if (!assignment.desired_release_id || !assignment.artifact_id || !assignment.role_package_id) {
       throw new Error(`task-definition fixture: assignment ${assignmentId} has no release/artifact/role package`);
     }
@@ -86,7 +86,7 @@ export async function seedAssembledTaskDefinitionVersion(options = {}) {
     if (!releaseContentDigest || !artifactDigest) {
       throw new Error(`task-definition fixture: assignment ${assignmentId} release/artifact digest is missing`);
     }
-    const tenantId = assignment.tenant_id;
+    const tenantId = assignment.node_tenant_id ?? assignment.tenant_id;
     const taskDefinitionId = options.taskDefinitionId ?? `td.fixture.${randomUUID().slice(0, 8)}`;
     const versionLabel = options.versionLabel ?? 'v1';
     const versionId = `${taskDefinitionId}@${versionLabel}`;
@@ -108,6 +108,27 @@ export async function seedAssembledTaskDefinitionVersion(options = {}) {
       policies,
       policyDigest: digestContent(policies),
     };
+    const grantSnapshot = assignment.grant_id ? {
+      grantId: assignment.grant_id,
+      grantRevisionAtCreate: Number(assignment.grant_revision_at_create),
+      grantEpochAtCreate: Number(assignment.grant_epoch_at_create),
+      revision: Number(assignment.grant_revision_at_create),
+      revocationEpoch: Number(assignment.grant_epoch_at_create),
+      releaseId: assignment.release_id,
+      releaseContentDigest: assignment.release_content_digest,
+      tenantId: assignment.tenant_id,
+      subjectType: assignment.subject_type,
+      subjectId: assignment.subject_id,
+      subjectDigest: assignment.subject_digest,
+      scopeDigest: assignment.scope_digest,
+      observedGrantStatus: assignment.observed_grant_status ?? null,
+      observedGrantEpoch: assignment.observed_grant_epoch === undefined || assignment.observed_grant_epoch === null
+        ? null
+        : Number(assignment.observed_grant_epoch),
+    } : null;
+    if (!grantSnapshot) {
+      throw new Error(`task-definition fixture: assignment ${assignmentId} has no Grant snapshot (P0-06 requires a complete snapshot)`);
+    }
     const authorizationSnapshot = {
       schemaVersion: 'eaagp.task-definition.authorization/v1',
       assignmentId: assignment.id,
@@ -116,7 +137,7 @@ export async function seedAssembledTaskDefinitionVersion(options = {}) {
       runtimeInstanceId: assignment.runtime_instance_id,
       rolePackageReleaseId: assignment.desired_release_id,
       releaseContentDigest,
-      grantSnapshot: null,
+      grantSnapshot,
     };
     const releaseReference = {
       schemaVersion: 'eaagp.task-definition.release-reference/v1',

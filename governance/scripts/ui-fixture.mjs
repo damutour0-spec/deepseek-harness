@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { seedActiveSessionLease } from './session-lease-fixture.mjs';
 import { seedAssembledTaskDefinitionVersion } from './task-definition-fixture.mjs';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
 const suffix = Date.now().toString(36);
@@ -110,11 +111,12 @@ try {
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' });
   const contextKeyId = `sha256:${createHash('sha256').update(publicKey).digest('hex')}`;
   await api('/runtime-instances', 'POST', { id: instanceId, nodeId, runtimeType: 'dsh', runtimeVersion: 'ui-fixture', contextPublicKey: publicKey.toString('base64url'), contextKeyId });
-  const assignment = await api('/runtime-assignments', 'POST', { runtimeInstanceId: instanceId, roleId, desiredReleaseId: release.id, acceptNewTasks: true });
+  const grant = await seedAssignmentGrantFixture({ tenantId: 'default', releaseId: release.id });
+  const assignment = await api('/runtime-assignments', 'POST', { runtimeInstanceId: instanceId, roleId, desiredReleaseId: release.id, grantId: grant.grantId, acceptNewTasks: true });
   report.assignmentId = assignment.id;
   await api('/release-targets', 'POST', { packageReleaseId: release.id, runtimeInstanceId: instanceId, batchNo: 1 });
   await api(`/runtime-instances/${instanceId}/heartbeat`, 'POST', { observedArtifactId: artifact.id, observedDigest: artifact.content_digest, status: 'ready', acceptNewTasks: true });
-  await api(`/runtime-assignments/${assignment.id}/heartbeat`, 'POST', { observedArtifactId: artifact.id, observedDigest: artifact.content_digest, status: 'ready', acceptNewTasks: true });
+  await api(`/runtime-assignments/${assignment.id}/heartbeat`, 'POST', { observedArtifactId: artifact.id, observedDigest: artifact.content_digest, scopeDigest: assignment.scope_digest, status: 'ready', acceptNewTasks: true });
   const taskDefinitionVersionId = await seedAssembledTaskDefinitionVersion({ assignmentId: assignment.id });
   report.taskDefinitionVersionId = taskDefinitionVersionId;
 

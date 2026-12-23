@@ -13,7 +13,7 @@
 
 - 装配前 TaskRun 不能创建或调度；未装配/缺 Task Definition → 失败关闭 `TASK_DEFINITION_NOT_ASSEMBLED`。
 - A 只提供 Release ID + Digest 引用（经 GAPC-P0-01 权威读模型回读，P0-02 钉住的 RolePackage 经 `rereadPinnedRolePackageAuthority` 复核）。
-- B 的 Policy/Decision 不重造：策略快照为只读快照（复制 `role_package.policies` 现有形状，并引用 B PDP `loadPolicySnapshot` 的 Policy ID/版本/digest 与 Action Registry 快照，**不改 `pdp.ts`、不写 Policy/Decision 表**）；Grant 引用按 Assignment 现有形状（当前基线 P0-06 列未合入时 `grantSnapshot=null`，不虚构；P0-06 合入后 Assignment 有 `grant_id` 时必须非空且完整，缺失/不完整失败关闭，不得静默 `null`）。
+- B 的 Policy/Decision 不重造：策略快照为只读快照（复制 `role_package.policies` 现有形状，并引用 B PDP `loadPolicySnapshot` 的 Policy ID/版本/digest 与 Action Registry 快照，**不改 `pdp.ts`、不写 Policy/Decision 表**）；Grant 引用按 Assignment 的 P0-06 快照（`grantSnapshot` 与 P0-05 契约 §5 字段映射对齐）：Assignment 有 `grant_id` 时必须非空且完整，缺失/不完整/租户或 Release/digest 不一致失败关闭（`TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`/`_MISMATCH`），不得静默 `null`；旧无 `grant_id` 行拒绝 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`。
 - **策略/授权快照不是 Decision**：`policy_snapshot` / `authorization_snapshot` 只固定装配时点的事实；每次受保护调用仍必须由 B PDP/PEP 产生新的 Decision（obligations 由该 Decision 给出，快照不放行任何调用）。
 - 后续 Release 变化不改写旧 TaskRun；不回填历史 TaskRun；不写 `release.CONSUMABLE`；不把 Task Definition 做成 A 资产或第二份权威。
 
@@ -59,13 +59,13 @@ TaskRun：`POST /api/v1/task-runs` 新增必填 `taskDefinitionVersionId`；成�
   - `bPolicySnapshot`：B PDP `loadPolicySnapshot` 只读引用——`source='pdp.loadPolicySnapshot'`、`policyVersion`（`pol_<16hex>`）、`policyDigest`（sha256，覆盖内建基线行与 DB `policy` 行）、`policyIds`（`builtin:...` 合成 id + `policy:<id>`）、`builtinPolicyCount`、`databasePolicyCount`；
   - `actionRegistry`：B Action Registry 只读引用——`source='action-registry'`、`registryId`、`schemaVersion`、`status`、`aliasVersion`、`digest`（对 `ACTION_REGISTRY_DATA` 的 canonical digest）、`actions`（canonical 动作名排序数组）；
   - `snapshotRole='READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION'`：显式声明不是 Decision，不含 `decisionId`/`effect`；每次受保护调用仍需 B PDP/PEP 新 Decision。
-- `authorization_snapshot`：`assignmentId/roleId/tenantId/runtimeInstanceId/rolePackageReleaseId/releaseContentDigest/grantSnapshot`。当前基线（P0-06 未合入）`grantSnapshot=null` 允许；P0-06 合入后若 Assignment 有 `grant_id`，装配要求 `grantSnapshot` 非空且完整（`grant_id/grant_revision_at_create/grant_epoch_at_create/release_id/release_content_digest/tenant_id/subject_type/subject_id/subject_digest/scope_digest`）且租户/Release/digest 一致，否则 `TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`/`MISMATCH` 失败关闭、不得静默 `null`；旧无 `grant_id` 行由 P0-06 新路径拒绝。
+- `authorization_snapshot`：`assignmentId/roleId/tenantId/runtimeInstanceId/rolePackageReleaseId/releaseContentDigest/grantSnapshot`。P0-06 起 `grantSnapshot` 对 Assignment 必须非空且完整：`grantId/grantRevisionAtCreate/grantEpochAtCreate/revision/revocationEpoch/releaseId/releaseContentDigest/tenantId/subjectType/subjectId/subjectDigest/scopeDigest` 及冻结的 `observedGrantStatus`/`observedGrantEpoch`，且租户/Release/digest 与 Assignment 一致；缺字段 → `TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`，不一致 → `_MISMATCH`，失败关闭、不得静默 `null`；旧无 `grant_id` 行拒绝 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`。
 - `release_reference`：P0-01/P0-02 回读的 `entries`/`ontologyClosure` 与 Release/RolePackage/Artifact 引用/digest；不含 `consumable`/`release.CONSUMABLE`。
 - `assembly_digest`：canonical JSON（`canonicalJson`）+ SHA-256（`digestContent`），覆盖版本身份、租户、Assignment/资源、Release/RolePackage/Artifact ID+digest、三类快照/摘要、`release_reference`、`task_spec`。创建与调度前复算比对。
 
 ## 6. 迁移编号说明与回滚
 
-迁移顺序为 **v78（GAPC-P0-02）→ v79（GAPC-P0-03，已合入主线 e07f6ed）→ v80（ACX-RUN-TD-02）**，按序登记于 `migrations.mjs`，无空号/重复/乱序；不改 v72–v79 文本。按 B 线复核（`docs/ops/acx-run-td-02-b-review-20261215.md`），后续 P0-06 的迁移号改为 **v81 expand / v82 swap**（AC-M3 契约正文同步由对应任务/docs PR 处理）。
+迁移顺序为 **v78（GAPC-P0-02）→ v79（GAPC-P0-03）→ v80（ACX-RUN-TD-02）→ v81/v82（GAPC-P0-06，Assignment Grant 快照 expand + 唯一键 swap）**，按序登记于 `migrations.mjs`，无空号/重复/乱序；不改 v72–v80 文本。P0-06 实现见 `docs/contracts/gapc-p0-06-assignment-grant-snapshot.md`；v81/v82 合并前需 Owner 批准。
 
 回滚：停用路由/门禁或回退代码；v80 仅扩展表/可空列，不回填、不改写历史 TaskRun/Release/Digest；`FAILED`/`ASSEMBLED` 版本保留证据，不删除历史数据（必要时由运维流程另行处理 DROP，不在本卡执行）。
 

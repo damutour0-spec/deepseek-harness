@@ -15,7 +15,7 @@ export async function seedAssembledTaskDefinitionFixture(client, options = {}) {
 
   const assignment = await loadAssignmentForAssembly(client, assignmentId);
   if (!assignment) throw new Error(`task-definition fixture: assignment ${assignmentId} not found`);
-  const tenantId = options.tenantId ?? assignment.tenant_id;
+  const tenantId = options.tenantId ?? (assignment.node_tenant_id ?? assignment.tenant_id);
   if (!assignment.role_package_content_digest) {
     const digest = digestContent({
       assets: assignment.assets ?? {},

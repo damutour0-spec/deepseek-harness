@@ -3,8 +3,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
+const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://mfg:mfg@localhost:5432/mfg_governance';
 const suffix = Date.now().toString(36);
 const schemaId = `schema.asset-production.${suffix}`;
 const toolId = `tool.asset-production.${suffix}`;
@@ -191,7 +193,9 @@ try {
     throw new Error(`node did not register: ${nodeLog.slice(-3000)}`);
   });
   await step('Assignment 固定发布与接单意图', async () => {
-    const assignment = await api('/runtime-assignments', 'POST', { runtimeInstanceId: instanceId, roleId, desiredReleaseId: report.releaseId, acceptNewTasks: true });
+    const grant = await seedAssignmentGrantFixture({ databaseUrl: DATABASE_URL, tenantId: 'default', releaseId: report.releaseId });
+    report.grantId = grant.grantId;
+    const assignment = await api('/runtime-assignments', 'POST', { runtimeInstanceId: instanceId, roleId, desiredReleaseId: report.releaseId, grantId: grant.grantId, acceptNewTasks: true });
     report.assignmentId = assignment.id;
     await api('/release-targets', 'POST', { packageReleaseId: report.releaseId, runtimeInstanceId: instanceId, batchNo: 1 });
   });

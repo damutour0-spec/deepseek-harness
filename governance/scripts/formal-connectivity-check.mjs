@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 const GOV_PORT = Number(process.env.TEST_GOV_PORT ?? 3001);
 const BASE = `http://localhost:${GOV_PORT}/api/v1`;
@@ -93,7 +94,8 @@ try {
   const enrollment = await api('/enrollment-tokens', 'POST', { nodeId: NODE_ID, tenantId: 'default', ttlSeconds: 600 });
   await api(`/runtime-instances/${INSTANCE_ID}/desired`, 'PUT', { desiredReleaseId: release.id, acceptNewTasks: true });
   await api('/release-targets', 'POST', { packageReleaseId: release.id, runtimeInstanceId: INSTANCE_ID, batchNo: 1 });
-  await api('/runtime-assignments', 'POST', { runtimeInstanceId: INSTANCE_ID, roleId, desiredReleaseId: release.id, acceptNewTasks: true });
+  const grant = await seedAssignmentGrantFixture({ databaseUrl: DATABASE_URL, tenantId: 'default', releaseId: release.id });
+  await api('/runtime-assignments', 'POST', { runtimeInstanceId: INSTANCE_ID, roleId, desiredReleaseId: release.id, grantId: grant.grantId, acceptNewTasks: true });
 
   console.log('[4/6] Starting the real node agent and waiting for convergence...');
   agent = spawn(process.execPath, [AGENT_FILE], {
