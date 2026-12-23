@@ -2,6 +2,7 @@
 
 - 任务：`GAPC-P0-05.IMPL`（Decision 输入含 `grant_id` + 当前 `revocation_epoch`；撤权后新 DENY、旧 ALLOW 不重放；Decision 可查询/审计；Grant 权威读取；供 P0-06/P0-07/ACX-B-M3）
 - 分支：`feat/p0-05-impl-20261223`；基于主线 `feat/eaagp001-ontology-skill` @ `b5e3d52`
+- PR：**#143** — https://github.com/damutour0-spec/deepseek-harness/pull/143（commit `6c3b955`，rebase 到主线 `99c6147`；不 force、不推主线）
 - 工作树：`E:\work\deepseek harness\.wt-p0-05-impl`（独立 worktree；因 `.tmp` 继承 ACL 使 embedded-postgres `initdb` 无法创建数据目录，从 `.tmp/worktrees/p0-05-impl` 迁到仓库根下；分支与提交不变）
 - 契约：`docs/contracts/gapc-p0-05-decision-grant-authority.md`
 - 状态：**实现与定向/回归测试完成，待 PR 复核**；不部署、不碰生产；`AUTHZ_PEP_MODE`/`MARKET_*`/`RUNTIME_IDENTITY_MODE` 未改；不构成生产准入、不构成 M3 门禁 PASS

@@ -1,6 +1,6 @@
 # GAPC-P0-05 Decision 把 Grant 当前 epoch 当作输入：B 线接口契约
 
-- 状态：**实现与契约同 PR 提交（B 线待复核）**；不构成生产准入、不构成 M3 门禁 PASS
+- 状态：**实现与契约同 PR 提交（B 线待复核）**；PR **#143**（https://github.com/damutour0-spec/deepseek-harness/pull/143）；不构成生产准入、不构成 M3 门禁 PASS
 - 基线：主线 `feat/eaagp001-ontology-skill` @ `b5e3d52`；分支 `feat/p0-05-impl-20261223`
 - 主责：B 线（PDP/PEP/Decision 证据/Grant 只读读取/缓存/工具门接线）
 - 依据：`.tasks/in-progress/AC-M3-CONTRACT/contract.md` §1.3（T3）、§2.2（epoch 如何传到 Decision）、§4.1 B1–B12、§4.2 R6（`observed_grant_epoch` 仅投影）；`.tasks/in-progress/GAP-C/cross-domain-architecture-remediation-v1.md` §2.1/§2.2/§4.2、GAPC-P0-05；`docs/ops/p0-05-impl-plan-20261223.md`；`docs/ops/b-reply-ac-20261223.md` 六项接口承诺
