@@ -22,6 +22,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { evaluateRoutePep, routeTemplateOf, type RoutePepResult } from '../pep.js';
 import { findRouteSecurity, type RouteSecurityDb } from '../route-security.js';
+import { fltPolicy } from '../flt-dsh-resource.js';
+import { buildAttestationHealth, type AttestationHealthProjection } from './attestation-health.js';
 
 export const SESSION_OBSERVABILITY_ACTION = 'mkt.session.read';
 
@@ -48,6 +50,8 @@ export const OBSERVABILITY_REASONS = Object.freeze({
   LEGACY_TASK_WITHOUT_SESSION_BINDING: 'LEGACY_TASK_WITHOUT_SESSION_BINDING',
   TIMELINE_PARTIAL: 'TIMELINE_PARTIAL',
   NODE_LOCAL_PATH_NOT_SERVED: 'NODE_LOCAL_PATH_NOT_SERVED',
+  // P11-140/153：node 有绑定但 attestation 记录缺失/不完整（state=null）。
+  ATTESTATION_NOT_RECORDED: 'ATTESTATION_NOT_RECORDED',
 } as const);
 
 const DEFAULT_LIMIT = 20;
@@ -374,13 +378,20 @@ function releaseOf(row: Row) {
   };
 }
 
-function nodeOf(row: Row) {
+function nodeOf(row: Row, now: Date, policy: ReturnType<typeof fltPolicy>) {
   const resourceId = str(row.fdr_resource_id);
   if (!resourceId) return null;
   return {
     resourceId,
     nodeId: str(row.fdr_node_id),
     runtimeInstanceId: str(row.fdr_instance_id),
+    // P11-140/153：列表摘要也携带 attestation health（additive；既有三字段不变）。
+    attestation: buildAttestationHealth({
+      registration_status: row.fdr_registration_status,
+      attestation_digest: row.fdr_attestation_digest,
+      attestation_state: row.fdr_attestation_state,
+      attestation_expires_at: row.fdr_attestation_expires_at,
+    }, now, policy),
   };
 }
 
@@ -682,7 +693,7 @@ async function loadRelease(pool: Pool, releaseId: string | null) {
 async function loadNode(pool: Pool, resourceId: string, tenantId: string) {
   const { rows } = await pool.query(
     `SELECT f.resource_id, f.node_id, f.runtime_instance_id, f.registration_status,
-            f.attestation_digest, f.last_heartbeat_at,
+            f.attestation_digest, f.attestation_state, f.attestation_expires_at, f.last_heartbeat_at,
             ri.id AS instance_id, ri.runtime_version, ri.observed_artifact_id, ri.observed_digest,
             ri.status AS instance_status, ri.accept_new_tasks, ri.last_heartbeat
        FROM flt_dsh_resource f
@@ -884,19 +895,26 @@ function buildAuthorization(session: Row, manifest: Row | null, grant: Row | nul
   };
 }
 
-function buildNode(node: Row | null, assignment: Row | null, missing: Missing[]) {
+function buildNode(node: Row | null, assignment: Row | null, missing: Missing[], now: Date, policy: ReturnType<typeof fltPolicy>) {
   if (!node) {
     pushMissing(missing, 'node', OBSERVABILITY_REASONS.NODE_BINDING_NOT_RECORDED);
     pushMissing(missing, 'node.assignment', OBSERVABILITY_REASONS.ASSIGNMENT_NOT_RECORDED);
     return null;
   }
   if (!assignment) pushMissing(missing, 'node.assignment', OBSERVABILITY_REASONS.ASSIGNMENT_NOT_RECORDED);
+  // P11-140/153：attestation health 取自当前 flt_dsh_resource 行（与 node.attestationDigest 同源），
+  // 不改既有 attestationDigest/registrationStatus 字段语义；无记录时 state=null + missing reason。
+  const attestation: AttestationHealthProjection = buildAttestationHealth(node, now, policy);
+  if (attestation.state === null) {
+    pushMissing(missing, 'node.attestation', OBSERVABILITY_REASONS.ATTESTATION_NOT_RECORDED);
+  }
   return {
     resourceId: str(node.resource_id),
     nodeId: str(node.node_id),
     runtimeInstanceId: str(node.runtime_instance_id),
     registrationStatus: str(node.registration_status),
     attestationDigest: str(node.attestation_digest),
+    attestation,
     runtime: node.instance_id
       ? {
           runtimeVersion: str(node.runtime_version),
@@ -1068,7 +1086,8 @@ async function detailResponse(pool: Pool, tenantId: string, sessionId: string) {
   const assignmentRow = nodeRow && str(nodeRow.runtime_instance_id)
     ? await loadAssignment(pool, String(nodeRow.runtime_instance_id), roleId)
     : null;
-  const node = buildNode(nodeRow ?? null, assignmentRow ?? null, missing);
+  // P11-140/153：attestation health 在本次查询时刻求值（不是持久化的旧状态）。
+  const node = buildNode(nodeRow ?? null, assignmentRow ?? null, missing, new Date(), fltPolicy());
 
   const lease = await loadLease(pool, sessionId);
   if (!lease) pushMissing(missing, 'lease', OBSERVABILITY_REASONS.LEASE_NOT_RECORDED);
@@ -1208,6 +1227,10 @@ export function registerSessionObservability(app: FastifyInstance, pool: Pool): 
                 pr.id AS rel_id, pr.content_digest AS rel_content_digest, pr.status AS rel_status,
                 fdr.resource_id AS fdr_resource_id, fdr.node_id AS fdr_node_id,
                 fdr.runtime_instance_id AS fdr_instance_id,
+                fdr.registration_status AS fdr_registration_status,
+                fdr.attestation_digest AS fdr_attestation_digest,
+                fdr.attestation_state AS fdr_attestation_state,
+                fdr.attestation_expires_at AS fdr_attestation_expires_at,
                 l.lease_id AS l_lease_id, l.status AS l_status, l.expires_at AS l_expires_at,
                 (SELECT count(*)::int FROM task_run tr WHERE tr.session_id = s.session_id) AS task_count,
                 (m.manifest->>'roleId') AS manifest_role_id,
@@ -1237,11 +1260,14 @@ export function registerSessionObservability(app: FastifyInstance, pool: Pool): 
       );
 
       const pageRows = (rows as Row[]).slice(0, limit);
+      // P11-140/153：列表 attestation health 与详情同口径（同一 now/policy 求值）。
+      const listNow = new Date();
+      const listPolicy = fltPolicy();
       const items = pageRows.map((row) => {
         const missing: Missing[] = [];
         const role = roleOf(row, str(row.manifest_role_id), str(row.manifest_role_revision));
         const release = releaseOf(row);
-        const node = nodeOf(row);
+        const node = nodeOf(row, listNow, listPolicy);
         const lease = leaseOf(row);
         const taskCount = Number(row.task_count ?? 0);
         if (!role) pushMissing(missing, 'role', OBSERVABILITY_REASONS.ROLE_BASELINE_NOT_RECORDED);

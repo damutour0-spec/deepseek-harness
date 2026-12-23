@@ -412,8 +412,10 @@ async function seed(client) {
   await client.query(
     `INSERT INTO flt_dsh_resource
        (resource_id,tenant_id,node_id,runtime_instance_id,display_name,registration_status,tenant_binding,
-        node_public_key,attestation_digest,last_seen,last_heartbeat_at)
-     VALUES ($1,$2,$3,$4,'OBS node','REGISTERED',$2,'test-public-key',$5,now(),now())`,
+        node_public_key,attestation_digest,attestation_state,attested_at,attestation_expires_at,
+        last_seen,last_heartbeat_at)
+     VALUES ($1,$2,$3,$4,'OBS node','REGISTERED',$2,'test-public-key',$5,'VALID',
+        now() - interval '1 hour', now() + interval '10 hours', now(), now())`,
     [RES_A, TENANT_A, NODE_A, INST_A, D('f')],
   );
 
@@ -744,6 +746,10 @@ test('AC-1 列表：返回本租户会话且 status/createdAt/role/release/node/
   assert.equal(full.node.resourceId, RES_A);
   assert.equal(full.node.nodeId, NODE_A);
   assert.equal(full.node.runtimeInstanceId, INST_A);
+  // P11-140/153：列表摘要新增嵌套 attestation；既有 node 三字段保留。
+  assert.equal(full.node.attestation.state, 'VALID');
+  assert.equal(full.node.attestation.valid, true);
+  assert.equal(typeof full.node.attestation.expiresAt, 'string');
   assert.equal(full.taskCount, 1);
   assert.equal(full.lease.leaseId, LEASE_FULL);
   assert.equal(full.lease.status, 'ACTIVE');
@@ -807,6 +813,12 @@ test('AC-2 详情：9 类信息结构齐全且无 500', async (t) => {
   assert.ok(body.missing.some((item) => item.field === 'authorization.decision' && item.reason === 'PDP_DECISION_NOT_RECORDED'));
   // 5) 节点部署与激活
   assert.equal(body.node.registrationStatus, 'REGISTERED');
+  assert.equal(body.node.attestationDigest, D('f'), '既有 attestationDigest 保留');
+  // P11-140/153：attestation health 只含 state/expiresAt/valid（无敏感字段），VALID 时 valid=true。
+  assert.deepEqual(Object.keys(body.node.attestation).sort(), ['expiresAt', 'state', 'valid']);
+  assert.equal(body.node.attestation.state, 'VALID');
+  assert.equal(body.node.attestation.valid, true);
+  assert.ok(Date.parse(body.node.attestation.expiresAt) > Date.now());
   assert.equal(body.node.runtime.status, 'ready');
   assert.equal(body.node.runtime.acceptNewTasks, true);
   assert.equal(body.node.assignment.assignmentId, 'asg.obs.1');
