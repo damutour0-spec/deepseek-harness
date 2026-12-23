@@ -84,6 +84,11 @@ export interface ErpMcpCallContext {
   requestId: string;
   approvalId?: string | null;
   /**
+   * GAPC-P0-05：本次工具调用所依据的权威 Grant id（传输层从已验证 RIT/会话派生）。
+   * 缺省时回退 `runtimeActor.grantId`；两者都没有 → 无 Grant 上下文（legacy 路径）。
+   */
+  grantId?: string | null;
+  /**
    * P1-7：RIT 认证上下文派生的审计 actor 六字段。
    * 由传输层从已验签的 RIT + SessionManifest 派生；legacy/human 路径为 null。
    */
@@ -147,11 +152,16 @@ const jsonRpcResult = (id: ErpMcpJsonRpcId, result: Record<string, unknown>): Er
 });
 
 /** 授权拒绝错误码：PDP 不可用 → 503；策略拒绝 → 403 `ERP_TOOL_DENIED`。 */
-function denialError(name: string, reasonCode: string, decisionId: string): ErpError {
+function denialError(
+  name: string,
+  reasonCode: string,
+  decisionId: string,
+  details: Record<string, unknown> = {},
+): ErpError {
   const unavailable = reasonCode === 'AUTHORIZATION_UNAVAILABLE' || reasonCode === 'AUTHENTICATION_REQUIRED';
   const code = unavailable ? ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE : ERP_ERROR_CODES.TOOL_DENIED;
   return new ErpError(code, `ERP tool ${name} was not authorized (${reasonCode})`, {
-    details: { toolName: name, reasonCode, decisionId: decisionId || null },
+    details: { toolName: name, reasonCode, decisionId: decisionId || null, ...details },
   });
 }
 
@@ -205,6 +215,10 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
       };
     }
     const idempotencyKey = tool.write && typeof args.idempotencyKey === 'string' ? args.idempotencyKey : null;
+    // GAPC-P0-05：Grant 上下文只取服务端派生的 RIT 会话/Manifest 值。
+    const grantId = typeof context.grantId === 'string' && context.grantId.trim()
+      ? context.grantId.trim()
+      : (context.runtimeActor?.grantId ?? null);
     let decision;
     try {
       decision = await authorizer.authorize({
@@ -213,6 +227,7 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         toolKind: toolKindOf(tool),
         requestId: context.requestId,
         idempotencyKey,
+        grantId,
       });
     } catch {
       // 授权器异常 → 与 PDP 不可用同语义（fail-closed，不读不写）。
@@ -220,8 +235,13 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         effect: 'DENY' as const,
         reasonCode: 'AUTHORIZATION_UNAVAILABLE',
         decisionId: '',
+        policyId: null,
         policyVersion: '',
         policyDigest: '',
+        grantId,
+        revocationEpoch: null,
+        grantStatus: null,
+        grantRevision: null,
         obligations: { approvalRequired: false },
       };
     }
@@ -233,8 +253,13 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         effect: decision.effect,
         reasonCode: decision.reasonCode,
         decisionId: decision.decisionId || null,
+        policyId: decision.policyId ?? null,
         policyVersion: decision.policyVersion || null,
         policyDigest: decision.policyDigest || null,
+        grantId: decision.grantId ?? grantId,
+        revocationEpoch: decision.revocationEpoch ?? null,
+        grantStatus: decision.grantStatus ?? null,
+        grantRevision: decision.grantRevision ?? null,
         requestId: context.requestId,
         idempotencyKey,
         adapterMode: adapter.mode,
@@ -253,7 +278,17 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         ),
       };
     }
-    if (decision.effect !== 'PERMIT') return { kind: 'denied', error: denialError(tool.name, decision.reasonCode, decision.decisionId) };
+    if (decision.effect !== 'PERMIT') {
+      return {
+        kind: 'denied',
+        error: denialError(tool.name, decision.reasonCode, decision.decisionId, {
+          policyId: decision.policyId ?? null,
+          grantId: decision.grantId ?? grantId,
+          revocationEpoch: decision.revocationEpoch ?? null,
+          grantStatus: decision.grantStatus ?? null,
+        }),
+      };
+    }
     return {
       kind: 'permitted',
       decisionId: decision.decisionId,

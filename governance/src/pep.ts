@@ -141,7 +141,16 @@ export async function evaluateRoutePep(
   db: RouteSecurityDb,
   entry: RouteSecurityEntry,
   req: FastifyRequest,
-  options: { mode?: EffectivePepMode; resource?: string; cache?: DecisionCacheLike | null } = {},
+  options: {
+    mode?: EffectivePepMode;
+    resource?: string;
+    cache?: DecisionCacheLike | null;
+    /**
+     * GAPC-P0-05：本路由调用的权威 Grant id（由调用方从服务端会话/RIT 派生）。提供时 PDP 每次
+     * 读取 `market_grant` 权威行并把 grant_id + 当前 revocation_epoch 写入 Decision。
+     */
+    grantId?: string | null;
+  } = {},
 ): Promise<RoutePepResult> {
   const action = String(entry.security.action ?? '');
   const mode: EffectivePepMode = options.mode ?? (pepModeForRoute(entry.id) === 'enforce' ? 'enforce' : 'shadow');
@@ -180,6 +189,7 @@ export async function evaluateRoutePep(
       resource,
       requestHash,
       selectedTenantId: principal.selectedTenantId,
+      grantId: options.grantId ?? null,
     }, { cache });
     return {
       ...base,
@@ -230,6 +240,12 @@ export async function recordRouteDecision(db: RouteSecurityDb, req: FastifyReque
     cacheKey: decision.cacheKey,
     requestId: routeRequestIdSafe(req),
     runtimeActor,
+    // GAPC-P0-05：Decision 证据的可查询 Grant / Policy 路径（无 Grant 上下文时为 null）。
+    grantId: decision.grantId ?? null,
+    revocationEpoch: decision.revocationEpoch ?? null,
+    grantStatus: decision.grantStatus ?? null,
+    grantRevision: decision.grantRevision ?? null,
+    policyId: decision.policyId ?? null,
   };
   await db.query(AUTHORIZATION_DECISION_INSERT, [
     decision.decisionId,
@@ -330,7 +346,14 @@ export function assertRouteSecurityRegistry(registry: readonly RouteSecurityEntr
 export function registerRoutePep(
   app: FastifyInstance,
   pool: RouteSecurityDb,
-  options: { mode?: () => PepMode } = {},
+  options: {
+    mode?: () => PepMode;
+    /**
+     * GAPC-P0-05：按请求派生本次路由调用的权威 Grant id（服务端会话/RIT 派生；不得取请求体自报）。
+     * 缺省/返回 null → 既有非 Grant 路由行为不变。
+     */
+    grantIdOf?: (req: FastifyRequest, entry: RouteSecurityEntry) => string | null | Promise<string | null>;
+  } = {},
 ): void {
   const modeOf = options.mode ?? pepMode;
 
@@ -347,7 +370,8 @@ export function registerRoutePep(
 
     let result: RoutePepResult;
     try {
-      result = await evaluateRoutePep(pool, entry, req, { mode: perRoute });
+      const grantId = options.grantIdOf ? await options.grantIdOf(req, entry) : null;
+      result = await evaluateRoutePep(pool, entry, req, { mode: perRoute, grantId });
     } catch {
       // evaluateRoutePep 已把 PDP 失败收敛为 failure；这里只兜底非预期错误。
       result = {
@@ -361,9 +385,34 @@ export function registerRoutePep(
 
     if (perRoute === 'enforce') {
       if (result.failure || result.decision?.effect !== 'PERMIT') {
+        // GAPC-P0-05：Grant 绑定的 DENY 必须留下可查询的 Decision 证据（含 grant_id/epoch/Policy ID）。
+        // 既有非 Grant 路由的 enforce DENY 行为保持不变（只写拒绝审计 authz_log）。
+        if (result.decision && result.decision.grantId) {
+          try {
+            await recordRouteDecision(pool, req, result);
+          } catch (error: any) {
+            (req as any).log?.error?.({ err: error?.message ?? String(error), requestId: routeRequestIdSafe(req), routeId: entry.id }, 'route PEP grant denial decision audit failed; request failed closed');
+            return reply.code(503).send({
+              error: {
+                code: AUTHORIZATION_UNAVAILABLE_CODE,
+                message: 'authorization decision audit storage is unavailable; request was not executed',
+                requestId: routeRequestIdSafe(req),
+              },
+            });
+          }
+        }
         const denial = denialFromPep(result);
         await denyRoute(pool, entry, req, reply, denial, {
-          dataScope: { pepMode: result.mode, routeId: result.routeId, reasonCode: result.decision?.reasonCode ?? result.failure?.code ?? null, diff: result.diff },
+          dataScope: {
+            pepMode: result.mode,
+            routeId: result.routeId,
+            reasonCode: result.decision?.reasonCode ?? result.failure?.code ?? null,
+            diff: result.diff,
+            policyId: result.decision?.policyId ?? null,
+            decisionId: result.decision?.decisionId ?? null,
+            grantId: result.decision?.grantId ?? null,
+            revocationEpoch: result.decision?.revocationEpoch ?? null,
+          },
         });
         return reply;
       }

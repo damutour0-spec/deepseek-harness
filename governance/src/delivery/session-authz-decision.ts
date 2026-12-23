@@ -33,6 +33,11 @@
 import { digestContent } from '../compiler.js';
 import { loadPolicySnapshot } from '../pdp.js';
 import type { RuntimeActor } from '../runtime-identity/audit.js';
+import {
+  grantDenyPolicyIdOf,
+  readAuthoritativeGrant,
+  type GrantAuthoritySnapshot,
+} from '../grant-authority.js';
 
 export const SESSION_CREATE_ACTION = 'mkt.session.create';
 /** E-01 放行 reasonCode（区别于 PDP 的 EXPLICIT_ALLOW：E-01 还经过资源门禁/Grant/归属校验）。 */
@@ -108,7 +113,7 @@ export function sessionDecisionIdOf(input: {
   return `ad_ses_${digest.slice('sha256:'.length, 'sha256:'.length + 32)}`;
 }
 
-function environmentOf(input: SessionAuthorizationDecisionInput): Record<string, unknown> {
+function environmentOf(input: SessionAuthorizationDecisionInput, grant: GrantAuthoritySnapshot | null = null): Record<string, unknown> {
   const tenantId = input.tenantId ?? null;
   // P1-7（契约 §5）：authorization_decisions.environment 必须含 runtimeActor（六字段）+ requestId。
   // E-01 是 human 控制台动作：没有 RIT 时投影 human actor（delegatedBy 为 null，不伪造代办）。
@@ -127,6 +132,12 @@ function environmentOf(input: SessionAuthorizationDecisionInput): Record<string,
     sessionId: input.sessionId ?? null,
     resourceId: input.resourceId ?? null,
     grantId: input.grantId ?? null,
+    // GAPC-P0-05：E-01 决策证据同样带权威 Grant 当前 epoch / 状态；不能只留 grantId。
+    // 读取失败/无 Grant 时保持 null（不伪造）；E-01 的 Grant 有效性仍由 createSession 的权威读取判定。
+    revocationEpoch: grant?.revocationEpoch ?? null,
+    grantStatus: grant?.effectiveStatus ?? null,
+    grantRevision: grant?.revision ?? null,
+    policyId: grantDenyPolicyIdOf(input.reason),
     taskId: input.taskId ?? null,
     orgPositionId: input.orgPositionId ?? null,
     reasonCode: input.reason,
@@ -167,6 +178,16 @@ export async function recordSessionAuthorizationDecision(
   if (!subject) return null;
   const tenantId = input.tenantId ?? null;
   const policy = await loadPolicySnapshotSafe(db);
+  // GAPC-P0-05：E-01 证据补齐 Grant 当前 epoch（只读、best-effort；E-01 的 Grant 有效期判定仍由
+  // createSession 的权威读取完成，本辅助读取失败不阻断既有 E-01 决策落库语义）。
+  let grantSnapshot: GrantAuthoritySnapshot | null = null;
+  if (tenantId && typeof input.grantId === 'string' && input.grantId.trim()) {
+    try {
+      grantSnapshot = await readAuthoritativeGrant(db, { tenantId, grantId: input.grantId.trim() });
+    } catch {
+      grantSnapshot = null;
+    }
+  }
   // task-47：request_hash 只接受调用方传入的完整 E-01 请求摘要。本模块不再用部分参数
   // 生成兜底摘要（同一列两种口径会让审计无法跨行比较）；无摘要时保持 NULL（契约 §4.3.1）。
   const requestHash = input.requestHash ?? null;
@@ -184,7 +205,7 @@ export async function recordSessionAuthorizationDecision(
     subject,
     input.resource,
     SESSION_CREATE_ACTION,
-    JSON.stringify(environmentOf(input)),
+    JSON.stringify(environmentOf(input, grantSnapshot)),
     policy?.version ?? null,
     input.decision,
     input.reason,

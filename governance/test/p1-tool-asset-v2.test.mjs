@@ -144,6 +144,28 @@ before(async () => {
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
     ('qms-operator','qms-tool:*','${QMS_PERMISSION_REF}',NULL,'allow'),
     ('qms-blocked','qms-tool:*','${QMS_PERMISSION_REF}',NULL,'deny')`);
+  // GAPC-P0-05：工具门每次读取权威 `market_grant` 行；该夹具的 SessionManifest 钉住 grant.qms.1。
+  await client.query(
+    `INSERT INTO market_grant
+       (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest,
+        role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest,
+        environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash,
+        effective_at, expires_at, revocation_epoch, revision)
+     VALUES ('grant.qms.1',$1,'ACTIVE','ORG_POSITION','{"userId":"u.qms","orgPositionIds":["pos.qms"]}'::jsonb,$2,
+        'lst.qms.1','1',$2,'rpkg.qms',$2,'rel.qms.p116',$2,$3::jsonb,$2,'{}'::jsonb,'{"userId":"u.qms"}'::jsonb,
+        'p1 tool asset fixture','grant.qms.1-fixture',$2,'grant.qms.1-approval',$2,
+        now() - interval '1 hour', now() + interval '1 hour', 1, 1)`,
+    [
+      TENANT,
+      `sha256:${'a'.repeat(64)}`,
+      JSON.stringify({
+        skills: [],
+        tools: [{ toolId: QMS_TOOL_ID, version: '1.0.0', schemaDigest: null, executionMode: 'GATEWAY' }],
+        contexts: [],
+        dataScopes: ['qms.quality.read'],
+      }),
+    ],
+  );
 
   pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
   app = Fastify({ logger: false });

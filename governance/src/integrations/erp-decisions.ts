@@ -77,6 +77,9 @@ export interface ErpDecisionIdentityInput {
   reason: string;
   idempotencyKey?: string | null;
   requestId: string;
+  /** GAPC-P0-05：带 Grant 的决策把 grant + epoch 纳入内容寻址；无 Grant 时摘要不变。 */
+  grantId?: string | null;
+  revocationEpoch?: number | null;
 }
 
 /** 内容寻址决策 id（同请求/同幂等键稳定；不泄漏原始幂等键）。 */
@@ -90,6 +93,9 @@ export function erpDecisionIdOf(input: ErpDecisionIdentityInput): string {
     decision: input.decision,
     reason: input.reason,
     scope,
+    ...(typeof input.grantId === 'string' && input.grantId.trim()
+      ? { grantId: input.grantId.trim(), revocationEpoch: input.revocationEpoch ?? null }
+      : {}),
   });
   return `${ERP_DECISION_ID_PREFIX}${digest.slice(SHA256_PREFIX_LENGTH, SHA256_PREFIX_LENGTH + 32)}`;
 }
@@ -105,6 +111,12 @@ export interface ErpDecisionRecordInput {
   decisionId?: string | null;
   policyVersion?: string | null;
   policyDigest?: string | null;
+  /** GAPC-P0-05：Decision 的策略/ Grant 引用（写入 `environment` 的可查询字段）。 */
+  policyId?: string | null;
+  grantId?: string | null;
+  revocationEpoch?: number | null;
+  grantStatus?: string | null;
+  grantRevision?: number | null;
   /** 写工具幂等键；参与决策 id 内容寻址（同键重放不重复写行）。 */
   idempotencyKey?: string | null;
   workOrderNo?: string | null;
@@ -145,6 +157,12 @@ function environmentOf(input: ErpDecisionRecordInput): Record<string, unknown> {
     reasonCode: input.reasonCode,
     pdpDecisionId: input.decisionId ?? null,
     requestId: input.requestId,
+    // GAPC-P0-05：Decision 证据的可查询 Grant 路径（environment->>'grantId' / ->>'revocationEpoch'）。
+    grantId: input.grantId ?? null,
+    revocationEpoch: input.revocationEpoch ?? null,
+    grantStatus: input.grantStatus ?? null,
+    grantRevision: input.grantRevision ?? null,
+    policyId: input.policyId ?? null,
     // P1-7（契约 §5）：运行侧决策必须带 actor 六字段；human 控制台/未接 RIT 时为 null。
     runtimeActor: input.runtimeActor ?? null,
   };
@@ -175,6 +193,8 @@ export async function recordErpDecision(
     reason: input.reasonCode,
     idempotencyKey,
     requestId: input.requestId,
+    grantId: input.grantId ?? null,
+    revocationEpoch: input.revocationEpoch ?? null,
   });
   const requestHash = input.requestHash ?? digestContent({
     toolName: input.toolName,
@@ -212,6 +232,8 @@ export interface ErpToolAuthorizationRequest {
   toolKind: ErpToolKind;
   requestId: string;
   idempotencyKey?: string | null;
+  /** GAPC-P0-05：服务端派生的 Grant id（RIT 会话/Manifest）。提供时 PDP 读权威 Grant 行。 */
+  grantId?: string | null;
 }
 
 /** 与写授权 Decision 同形（effect/reasonCode/decisionId/policyVersion/policyDigest/obligations）。 */
@@ -232,8 +254,13 @@ const denyDecision = (reasonCode: string): ErpToolAuthorizationDecision => ({
   effect: 'DENY',
   reasonCode,
   decisionId: '',
+  policyId: null,
   policyVersion: '',
   policyDigest: '',
+  grantId: null,
+  revocationEpoch: null,
+  grantStatus: null,
+  grantRevision: null,
   obligations: { approvalRequired: false },
 });
 
@@ -257,7 +284,8 @@ export function createPdpErpToolAuthorizer(options: ErpPdpToolAuthorizerOptions)
   return {
     async authorize(request: ErpToolAuthorizationRequest): Promise<ErpToolAuthorizationDecision> {
       const principal = buildPrincipal(principalAuthContextOf(request.actor), { requestedTenantId: request.actor.tenantId });
-      if (!principal) return denyDecision('AUTHENTICATION_REQUIRED');
+      const grantId = typeof request.grantId === 'string' && request.grantId.trim() ? request.grantId.trim() : null;
+      if (!principal) return { ...denyDecision('AUTHENTICATION_REQUIRED'), grantId };
       const resource = resourceOf(request.toolName);
       const requestHash = digestContent({
         action,
@@ -272,17 +300,24 @@ export function createPdpErpToolAuthorizer(options: ErpPdpToolAuthorizerOptions)
           requestHash,
           selectedTenantId: request.actor.tenantId,
           scope: request.actor.tenantId,
+          // GAPC-P0-05：工具门每次读取权威 Grant 行；撤权/过期/非 ACTIVE → 新 DENY。
+          grantId,
         });
         return {
           effect: decision.effect,
           reasonCode: decision.reasonCode,
           decisionId: decision.decisionId,
+          policyId: decision.policyId ?? null,
           policyVersion: decision.policyVersion,
           policyDigest: decision.policyDigest,
+          grantId: decision.grantId ?? grantId,
+          revocationEpoch: decision.revocationEpoch ?? null,
+          grantStatus: decision.grantStatus ?? null,
+          grantRevision: decision.grantRevision ?? null,
           obligations: { approvalRequired: decision.obligations?.approvalRequired === true },
         };
       } catch {
-        return denyDecision('AUTHORIZATION_UNAVAILABLE');
+        return { ...denyDecision('AUTHORIZATION_UNAVAILABLE'), grantId };
       }
     },
   };
@@ -324,8 +359,13 @@ export function createRecordingErpWriteAuthorizer(
           effect: decision.effect,
           reasonCode: decision.reasonCode,
           decisionId: decision.decisionId || null,
+          policyId: decision.policyId ?? null,
           policyVersion: decision.policyVersion || null,
           policyDigest: decision.policyDigest || null,
+          grantId: decision.grantId ?? request.grantId ?? null,
+          revocationEpoch: decision.revocationEpoch ?? null,
+          grantStatus: decision.grantStatus ?? null,
+          grantRevision: decision.grantRevision ?? null,
           requestId,
           idempotencyKey: request.idempotencyKey,
           workOrderNo: request.workOrderNo,

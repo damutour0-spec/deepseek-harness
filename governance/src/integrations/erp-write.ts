@@ -147,8 +147,13 @@ const denyDecision = (reasonCode: string, decisionId = '', policyVersion = '', p
   effect: 'DENY',
   reasonCode,
   decisionId,
+  policyId: null,
   policyVersion,
   policyDigest,
+  grantId: null,
+  revocationEpoch: null,
+  grantStatus: null,
+  grantRevision: null,
   obligations: { approvalRequired: false },
 });
 
@@ -188,17 +193,24 @@ export function createPdpErpWriteAuthorizer(options: ErpPdpAuthorizerOptions): E
           requestHash,
           selectedTenantId: request.actor.tenantId,
           scope,
+          // GAPC-P0-05：写门同样读取权威 Grant（grant_id + 当前 revocation_epoch 进入 Decision）。
+          grantId: request.grantId ?? null,
         });
         return {
           effect: decision.effect,
           reasonCode: decision.reasonCode,
           decisionId: decision.decisionId,
+          policyId: decision.policyId ?? null,
           policyVersion: decision.policyVersion,
           policyDigest: decision.policyDigest,
+          grantId: decision.grantId ?? null,
+          revocationEpoch: decision.revocationEpoch ?? null,
+          grantStatus: decision.grantStatus ?? null,
+          grantRevision: decision.grantRevision ?? null,
           obligations: { approvalRequired: decision.obligations?.approvalRequired === true },
         };
       } catch {
-        return denyDecision('AUTHORIZATION_UNAVAILABLE');
+        return { ...denyDecision('AUTHORIZATION_UNAVAILABLE'), grantId: request.grantId ?? null };
       }
     },
   };
@@ -917,6 +929,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         // 4) PDP/PEP 授权（复用既有 evaluateDecision；DENY 不写）
         const decision = await deps.authorizer.authorize({
           actor,
+          // GAPC-P0-05：写门 Grant 上下文取自服务端 RIT/会话派生的 runtimeActor（不接受请求体自报）。
+          grantId: input.runtimeActor?.grantId ?? null,
           workOrderNo,
           fromStatus,
           targetStatus,
