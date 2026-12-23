@@ -1,0 +1,15 @@
+{
+  "label": "local-lab",
+  "syntheticHumanSession": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "results": [
+    {
+      "id": "E2E-A6-outsider",
+      "outcome": "PASS",
+      "note": "no-membership subject is rejected on the delivery page",
+      "authUser": "u.lab.outsider"
+    }
+  ]
+}
