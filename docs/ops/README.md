@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-23 | [p0-06-v81-v82-prod-deploy-gate-plan-20261223.md](p0-06-v81-v82-prod-deploy-gate-plan-20261223.md) | **P0-06 v81/v82 生产受控部署门禁计划（A/C 起草，供 Owner 批；PREPARED / NOT RUN；docs-only）**：生产当前 `eb1681d`（`0235596`+epoch hotfix）/ migrations 70 / policy 20–22 / rollback tag `rollback-a038-20261223` / CA-EPOCH 备份；mainline `555bcad`（含 `af8459b`）。**事实更正：实际待应用 18 个迁移 v65–v82（生产 70 项末项 v64，mainline 清单 88 项），账本 70→88、日志期望 `applied=18 skipped=70 total=88`；不是 12 个/70→82**。含迁移清单（v81 expand / v82 swap 旧约束名与 NULLS DISTINCT 不回填）、非迁移代码/开关变化、Owner 批准/备份/净源构建/回滚（新镜像+DB dump 恢复，RTO）/健康门、部署后验证矩阵（v82 键、旧行 NULL 不授权、`grantSnapshot`、C-A 只读冒烟）与 Owner 决策项。**未执行部署/备份/恢复/生产命令；生产验证/部署 NOT RUN** |
 | 2026-12-23 | [p11-140-attestation-health-evidence-20261223.md](p11-140-attestation-health-evidence-20261223.md) | **P11-140/153 attestation health 契约 + 实现（IMPLEMENTED；PR [#145](https://github.com/damutour0-spec/deepseek-harness/pull/145)；不部署/不碰生产/不改 UI/无迁移）**：Session/Observability DTO 新增嵌套 `attestation={state,expiresAt,valid}`（`VALID`/`EXPIRING`/`EXPIRED`/`UNKNOWN`/`REVOKED`/`null`），保留既有 `attestationDigest` 与扁平字段；Observability 详情/列表 `node.attestation`、E-02 `session.resource.attestation`（签名正文不变）；缺失 `state=null` + `ATTESTATION_NOT_RECORDED`，等号边界 fail-closed；403/404 不变。契约：[p11-140-153-attestation-health.md](../contracts/p11-140-153-attestation-health.md)。测试与 NOT RUN 见证据文 |
 
 ## Post-P1：2026-12-21
