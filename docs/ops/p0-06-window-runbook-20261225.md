@@ -3,6 +3,7 @@
 - Owner 确认：**窗口 12-25 20:00–23:00 CST + CONDITIONAL GO + 21:30 止损 + T-2h 盘点/新 dump 门禁**
 - 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；不含 PR-B #151 / PR-C / 联合 LAB / `MARKET_*` / console / node-agent / compose / env
 - 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
+- T-4h 提醒：`schedule-4220c807-5e26-4d52-9b43-1f10e442f163`（12-25 16:00 CST）
 - T-2h 提醒：`schedule-15963da4-1ddf-43b8-8ac8-1d84bddd9667`（12-25 18:00 CST）
 
 ## 1. 人员/见证安排（T-4h 16:00 前确认）
@@ -15,6 +16,22 @@
 | 证据归档人 | B 线 + A/C 复核 | 目录/hash/索引/留存 |
 
 > 三方（操作人 + 独立见证人 + 回滚责任人）全程在线缺一 → **No-Go**；见证人无生产 SSH 时通过共享输出/证据只读复核；具体人选 T-4h 确认。
+
+### 已确认人选（A/C 2026-12-23 回复）
+- **独立见证人 = manager agent 2（A/C 经理）**：非操作人、无生产 SSH、只读复核共享输出/证据；在线 **12-25 16:00 T-4h、18:00 T-2h、20:00–23:00 全程**；A/C 已设 15:45/17:45 提醒（item 176）
+- **操作人**：B 线/ops 刘国良（待 Owner 确认）
+- **回滚责任人**：B 线/ops（与见证分离；待 Owner 确认）
+- 21:30 止损/回滚步骤、三方到场、冻结 commit/tag 不含 PR-B/PR-C 均为 T-4h 确认项
+
+### A/C 见证核对清单（任一不符 → No-Go/立即止损回滚）
+- 基线：health 200、镜像 `eb1681d`、migrations 70/末项 v64、`AUTHZ_PEP_MODE` unset、`MARKET_*` absent、`AUTH_DISABLED=false`、`RUNTIME_IDENTITY_MODE=enforce`、epoch=2、5xx 0、policy 20/21/22、node 在线
+- 旧记录：`runtime_assignments`/`task_run` **in-flight=0**，无新业务依赖
+- **新 dump**（独立目录、不覆盖准备 dump）+ sha256 + TOC；隔离 `postgres:16 --network none` 恢复（计数/孤儿/策略/RTO）——**不用 12-21 旧 dump**
+- 回滚包：`rollback-eb1681d1-20261223` 可用、`a038` tag 保留；env/compose/policy/ledger 指纹
+- **K-3** 旧约束名 `runtime_assignments_runtime_instance_id_role_id_key` 存在；**K-4** 旧 Assignment fail-closed 可接受；**K-2** 回滚=旧镜像+窗口前新 dump 恢复
+- 冻结 commit/tag 不含 PR-B/PR-C；三方到场；21:30 止损/回滚步骤确认
+
+> PR-B #151 / 12-24 联合 LAB 不进入本次发布；A/C 若发现 12-24 LAB 延期/风险，在 12-25 16:00 前告知。
 
 ## 2. 时间线（CST）
 | 时间 | 动作 |
