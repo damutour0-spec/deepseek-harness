@@ -35,7 +35,7 @@
 | fleet 报告/同步 | `POST /api/v1/runtime-instances/:id/heartbeat` → `reconcileAssignmentsForInstance` | 按实例下所有 Assignment 的 `grant_id` 逐一对账；只对失效 Grant 置 DRAINING |
 | 同步/outbox | 导出 `reconcileAssignmentsForGrant` / `drainAssignmentsForGrant` | 外部同步消费者可按 `(tenantId, grantId)` 调用；outbox 仅通知/对账，不依赖投递时延 |
 | 派发前检查 | `fleet-v1.ts` TaskRun create/dispatch/start 拒绝后 `drainAfterGrantRejection` | 事务回滚后用独立连接以 `assignment.grant_id` 过滤置 DRAINING；投影更新失败只告警，不掩盖原拒绝 |
-| 自动化派发 | `automation/dispatch.ts` `assertAutomationDispatchAssignmentAuthority` | 实例存在 Assignment 时：权威 Grant 失效 → 先以 `grant_id` 过滤置 DRAINING 再拒绝；无任何 Assignment 的 legacy 形态保持既有行为 |
+| 自动化派发 | `automation/dispatch.ts` `assertAutomationDispatchAssignmentAuthority` | 实例存在 Assignment 时：全量扫描所有 Assignment，**所有**权威 Grant 失效的 Assignment 都在本次派发触发时以 `grant_id` 过滤置 DRAINING（即使存在健康 Assignment 可放行也不跳过后面的失效项），再决定放行/拒绝；无任何 Assignment 的 legacy 形态保持既有行为 |
 
 ## 3. 新 TaskRun 拒绝（AC-M3 §2.3 #1、#4）
 
@@ -56,6 +56,7 @@
 - 入口：
   - HTTP：`POST /api/v1/task-runs/:id/authorization-decision`，body `{ "decisionId": "<authorization_decisions.id>" }`（节点限本人任务 / 服务 / 同租户用户；`authorizeTask`）；
   - 进程内：`applyGrantDecisionToTaskRun(pool, { decisionId, taskRunId?, tenantId?, actor?, now? })`。`taskRunId` 缺省时按 `runtime_assignments.grant_id = decision.grantId` 找出该 Grant 的全部在途 TaskRun。
+- **触发归属与端到端责任（2026-12-23 复核修订）**：STOP 收尾由**调用方提交 Decision ID** 触发——受保护调用在 PEP/PDP 得到 DENY 后，由调用方（B 的 tool gate / `delivery/session-api.ts`，属 PR-B）把该 Decision ID（`authorization_decisions.id`）提交给上述 RUN 收尾入口；RUN 不在 PEP/PDP 内部隐式 hook、不自行轮询/铸造 Decision。若 PR-B 无法提交该 Decision ID，再评估由 RUN 增加自动 hook/轮询的设计变更。因此「在途 TaskRun 受保护调用 DENY → RUN 收尾」的端到端链路由 **PR-B + 联合 LAB** 验证（本 PR 的测试以 B 真实工具门产生 DENY Decision + 调用方提交 Decision ID 给 RUN 入口模拟该链路；真实 RIT 端到端在本 PR **NOT RUN**，记入未覆盖/后续）。
 
 ### 4.2 RUN 只执行 Decision 引用策略（不临场另选）
 
@@ -123,15 +124,16 @@ decision: { id, effect, reasonCode, policyId, policyVersion, policyDigest,
 
 ## 7. 测试与回归
 
-- 新增 `governance/test/gapc-p0-07-run-revocation.test.mjs`（隔离 embedded PostgreSQL 18.4 + 全量迁移；6 例）：
+- 新增 `governance/test/gapc-p0-07-run-revocation.test.mjs`（隔离 embedded PostgreSQL 18.4 + 全量迁移；7 例）：
   1. 纯函数：Decision 引用策略解析（STOP/DENY_ONLY/缺失或不一致）；
   2. DRAINING 四类触发（心跳/fleet 报告/同步/派发前检查）+ 快照不变 + 新 TaskRun 拒绝 0 新行 + 其他 Grant 仍可 create/dispatch/start；
-  3. 在途 TaskRun 下一次受保护调用经 B 真实 ERP 工具门得到新 DENY Decision（`pol.grant.revoked.stop`、新 Decision ID、grant_id、epoch 递增、旧 ALLOW 不重放）+ RUN 消费终止 + 证据/审计 + 历史不变 + 幂等 + 无 Decision/不匹配拒绝 + DENY_ONLY 不终止 + PDP/Decision 存储不可达失败关闭；
-  4. AWAITING_REVIEW 在途任务按 STOP Decision 走完终止链并释放占用、不投递；
-  5. Lease 失效四类 → 不进入 RUNNING/状态不变；有 Lease 无新 Decision 不自选收尾；
-  6. 自动化派发对失效 Grant 的实例拒绝新 TaskRun 0 新行并置 DRAINING。
+  3. EXPIRED（status=ACTIVE 但超 `expires_at`）/NOT_ACTIVE（`DRAFT`、未生效）Grant → Assignment 投影 `draining`/`accept_new_tasks=false`、快照不变、新 TaskRun 拒绝 0 新行（与 REVOKED 同路径的集成断言）；
+  4. 在途 TaskRun 下一次受保护调用经 B 真实 ERP 工具门得到新 DENY Decision（`pol.grant.revoked.stop`、新 Decision ID、grant_id、epoch 递增、旧 ALLOW 不重放）+ RUN 消费终止 + 证据/审计 + 历史不变 + 幂等 + 无 Decision/不匹配拒绝 + DENY_ONLY 不终止 + PDP/Decision 存储不可达失败关闭；
+  5. AWAITING_REVIEW 在途任务按 STOP Decision 走完终止链并释放占用、不投递；
+  6. Lease 失效四类 → 不进入 RUNNING/状态不变；有 Lease 无新 Decision 不自选收尾；
+  7. 自动化派发：对全实例失效 Grant 拒绝新 TaskRun 0 新行并置 DRAINING；顺序 `[健康 Assignment, 已撤权 Grant 的 Assignment]` 时一次派发触发把**所有**失效 Grant 的 Assignment 都投影为 DRAINING（不因先遇到健康项提前返回），只有健康 Assignment 被派发（1 新 TaskRun）；legacy 无 Assignment 形态保持。
 - 回归与证据见 `.tasks/in-progress/GAPC-P0-07-RUN/evidence.md`（P0-06、TD-02、P0-05/P0-04/Release/migration、TaskRun/Lease 144、`npm run test:runtime`、`tsc --noEmit`、`git diff --check`）。
-- **NOT RUN（保留）**：真实 RIT/PG16/Docker/UI；B `session-api.ts` 终止会话/释放 Lease（PR-B）；C 移除旧级联（PR-C）；完整 `npm test` 全量（环境限制，按既有口径）。
+- **NOT RUN（保留）**：真实 RIT/PG16/Docker/UI；B `session-api.ts` 终止会话/释放 Lease（PR-B）及「PEP/PDP DENY → 调用方提交 Decision ID → RUN 收尾」真实端到端（由 PR-B + 联合 LAB 验证）；C 移除旧级联（PR-C）；完整 `npm test` 全量（环境限制，按既有口径）。
 
 ## 8. 回滚
 

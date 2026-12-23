@@ -116,7 +116,7 @@ async function seedBaseWorld(client) {
   );
 }
 
-async function seedGrant(client, { grantId, position, epoch = 1, revision = 1, tenantId = TENANT }) {
+async function seedGrant(client, { grantId, position, epoch = 1, revision = 1, tenantId = TENANT, overrides = {} }) {
   return insertGrantRow(client, {
     grant_id: grantId,
     tenant_id: tenantId,
@@ -132,6 +132,7 @@ async function seedGrant(client, { grantId, position, epoch = 1, revision = 1, t
     capability_digest: `sha256:${'5'.repeat(64)}`,
     revocation_epoch: epoch,
     revision,
+    ...overrides,
   });
 }
 
@@ -477,6 +478,115 @@ test('五件事 #1/#2/#4：Grant 失效 → Assignment DRAINING（心跳/fleet �
     revokedGrant: 'agr.p007.a', before: { state: 'ready', accept_new_tasks: true, observed_grant_status: 'ACTIVE', observed_grant_epoch: 3 },
     after: { state: 'draining', accept_new_tasks: false, observed_grant_status: 'REVOKED', observed_grant_epoch: 4 },
     snapshotColumnsStable: true, newTaskRunsForRevokedGrant: 0, otherGrantTaskRun: createB.status === 200 ? 1 : 0,
+  })}`);
+});
+
+test('五件事 #1 补：EXPIRED / NOT_ACTIVE（DRAFT、未生效）Grant → Assignment 投影 DRAINING/accept_new_tasks=false（快照不变，集成）', async (t) => {
+  const suffix = randomUUID().slice(0, 8);
+  const sesId = `ses.p007.exp.${suffix}`;
+  const leaseId = `lease.p007.exp.${suffix}`;
+  const expiredGrant = `agr.p007.expired.${suffix}`;
+  const expiredAsg = `asg.p007.expired.${suffix}`;
+  const draftGrant = `agr.p007.draft.${suffix}`;
+  const draftAsg = `asg.p007.draft.${suffix}`;
+  const futureGrant = `agr.p007.future.${suffix}`;
+  const futureAsg = `asg.p007.future.${suffix}`;
+  const client = await pool.connect();
+  try {
+    await seedSessionLease(client, { sessionId: sesId, leaseId });
+    // EXPIRED：status 列仍 ACTIVE 但 expires_at 已过（GAPC 语义按 EXPIRED 处理，不依赖有人调用 expire）。
+    await seedGrant(client, {
+      grantId: expiredGrant, position: 'pos.p007.expired', epoch: 3,
+      overrides: { expires_at: new Date(Date.now() - 3_600_000).toISOString() },
+    });
+    await seedAssignment(client, { id: expiredAsg, grantId: expiredGrant, position: 'pos.p007.expired', epoch: 3 });
+    // NOT_ACTIVE：DRAFT。
+    await seedGrant(client, {
+      grantId: draftGrant, position: 'pos.p007.draft', epoch: 2,
+      overrides: { status: 'DRAFT', approval_id: null, approval_payload_hash: null },
+    });
+    await seedAssignment(client, { id: draftAsg, grantId: draftGrant, position: 'pos.p007.draft', epoch: 2 });
+    // NOT_ACTIVE：status=ACTIVE 但尚未到 effective_at。
+    await seedGrant(client, {
+      grantId: futureGrant, position: 'pos.p007.future', epoch: 1,
+      overrides: {
+        effective_at: new Date(Date.now() + 3_600_000).toISOString(),
+        expires_at: new Date(Date.now() + 7_200_000).toISOString(),
+      },
+    });
+    await seedAssignment(client, { id: futureAsg, grantId: futureGrant, position: 'pos.p007.future', epoch: 1 });
+  } finally {
+    client.release();
+  }
+  const snapshotBefore = {
+    expired: snapshotOf(await assignmentRow(expiredAsg)),
+    draft: snapshotOf(await assignmentRow(draftAsg)),
+    future: snapshotOf(await assignmentRow(futureAsg)),
+  };
+  const heartbeatBody = {
+    observedArtifactId: ARTIFACT_ID, observedDigest: RELEASE_DIGEST,
+    scopeDigest: SCOPE_DIGEST, status: 'ready', acceptNewTasks: true,
+  };
+
+  // EXPIRED：真实 Assignment 心跳路径。
+  const hbExpired = await call('POST', `/api/v1/runtime-assignments/${expiredAsg}/heartbeat`, heartbeatBody);
+  assert.equal(hbExpired.status, 200, JSON.stringify(hbExpired.body));
+  assert.equal(hbExpired.body.state, 'draining');
+  assert.equal(hbExpired.body.accept_new_tasks, false);
+  assert.equal(hbExpired.body.observed_accept_new_tasks, false);
+  assert.equal(hbExpired.body.observed_grant_status, 'EXPIRED');
+  assert.equal(hbExpired.body.observed_grant_epoch, 3);
+  const expiredRow = await assignmentRow(expiredAsg);
+  assert.equal(expiredRow.state, 'draining');
+  assert.equal(expiredRow.accept_new_tasks, false);
+  assert.equal(expiredRow.observed_grant_status, 'EXPIRED');
+  assert.equal(expiredRow.observed_grant_epoch, 3);
+  assert.deepEqual(snapshotOf(expiredRow), snapshotBefore.expired, 'EXPIRED drain must not change snapshot columns');
+
+  // NOT_ACTIVE（DRAFT）：真实 Assignment 心跳路径。
+  const hbDraft = await call('POST', `/api/v1/runtime-assignments/${draftAsg}/heartbeat`, heartbeatBody);
+  assert.equal(hbDraft.status, 200, JSON.stringify(hbDraft.body));
+  assert.equal(hbDraft.body.state, 'draining');
+  assert.equal(hbDraft.body.accept_new_tasks, false);
+  assert.equal(hbDraft.body.observed_grant_status, 'DRAFT');
+  assert.equal(hbDraft.body.observed_grant_epoch, 2);
+  const draftRow = await assignmentRow(draftAsg);
+  assert.equal(draftRow.state, 'draining');
+  assert.equal(draftRow.accept_new_tasks, false);
+  assert.equal(draftRow.observed_grant_status, 'DRAFT');
+  assert.equal(draftRow.observed_grant_epoch, 2);
+  assert.deepEqual(snapshotOf(draftRow), snapshotBefore.draft, 'DRAFT drain must not change snapshot columns');
+
+  // NOT_ACTIVE（未生效）：同步对账入口同一 drain 路径。
+  const syncedFuture = await reconcileAssignmentsForGrant(pool, { tenantId: TENANT, grantId: futureGrant });
+  assert.equal(syncedFuture.grantValid, false);
+  assert.equal(syncedFuture.reasonCode, 'GRANT_NOT_ACTIVE');
+  assert.deepEqual(syncedFuture.drainedIds, [futureAsg]);
+  const futureRow = await assignmentRow(futureAsg);
+  assert.equal(futureRow.state, 'draining');
+  assert.equal(futureRow.accept_new_tasks, false);
+  assert.equal(futureRow.observed_accept_new_tasks, false);
+  assert.equal(futureRow.observed_grant_epoch, 1);
+  assert.equal(futureRow.last_error, 'GRANT_NOT_ACTIVE');
+  assert.deepEqual(snapshotOf(futureRow), snapshotBefore.future, 'not-yet-effective drain must not change snapshot columns');
+
+  // 三类 DRAINING 后均不接新 TaskRun（0 新行）。
+  for (const [label, assignmentId] of [['expired', expiredAsg], ['draft', draftAsg], ['future', futureAsg]]) {
+    const beforeRows = await taskRunCount();
+    const rejected = await call('POST', '/api/v1/task-runs', {
+      id: `run.p007.reject-${label}-${suffix}`, assignmentId,
+      leaseId, marketSessionId: sesId, input: { prompt: `reject ${label}` },
+    });
+    assert.equal(rejected.status, 409, `${label}: ${JSON.stringify(rejected.body)}`);
+    assert.equal(codeOf(rejected.body), 'ASSIGNMENT_NOT_READY', label);
+    assert.equal(await taskRunCount(), beforeRows, `${label}: rejected TaskRun must insert 0 rows`);
+  }
+
+  t.diagnostic(`GAPC-P0-07-EXPIRED-NOTACTIVE ${JSON.stringify({
+    expired: { grantId: expiredGrant, state: expiredRow.state, accept_new_tasks: expiredRow.accept_new_tasks, observed_grant_status: expiredRow.observed_grant_status, observed_grant_epoch: expiredRow.observed_grant_epoch },
+    draft: { grantId: draftGrant, state: draftRow.state, accept_new_tasks: draftRow.accept_new_tasks, observed_grant_status: draftRow.observed_grant_status, observed_grant_epoch: draftRow.observed_grant_epoch },
+    notYetEffective: { grantId: futureGrant, state: futureRow.state, accept_new_tasks: futureRow.accept_new_tasks, last_error: futureRow.last_error, observed_grant_epoch: futureRow.observed_grant_epoch },
+    snapshotColumnsStable: true, newTaskRuns: 0,
   })}`);
 });
 
@@ -978,8 +1088,87 @@ test('自动化派发（automation/dispatch.ts）：实例 Assignment 的权威 
   assert.equal(dispatchRow.status, 'QUEUED');
   assert.equal(dispatchRow.run_id, null);
   assert.equal(dispatchRow.task_id, null);
+
+  // 顺序 [健康 Assignment, 已撤权 Grant 的 Assignment]：一次派发触发必须把所有失效 Grant 的 Assignment
+  // 都投影为 DRAINING（不能遇到第一个健康项就提前返回），同时只有健康 Assignment 所在实例可被派发（1 新 TaskRun）。
+  const mixedNode = `node.p007.auto.mixed.${suffix}`;
+  const mixedInstance = `dsh.p007.auto.mixed.${suffix}`;
+  const healthyGrant = `agr.p007.auto.healthy.${suffix}`;
+  const healthyAssignment = `asg.p007.auto.${suffix}.1.healthy`;
+  const mixedRevokedGrant = `agr.p007.auto.mixedrevoked.${suffix}`;
+  const mixedRevokedAssignment = `asg.p007.auto.${suffix}.2.revoked`;
+  const mixedClient = await pool.connect();
+  try {
+    await mixedClient.query(
+      `INSERT INTO node (id, name, tenant_id, status) VALUES ($1,$1,$2,'registered')`,
+      [mixedNode, TENANT],
+    );
+    await mixedClient.query(
+      `INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks) VALUES ($1,$2,'ready',true)`,
+      [mixedInstance, mixedNode],
+    );
+    await seedGrant(mixedClient, { grantId: healthyGrant, position: 'pos.p007.auto.healthy', epoch: 1 });
+    await seedAssignment(mixedClient, {
+      id: healthyAssignment, runtimeInstanceId: mixedInstance, grantId: healthyGrant, position: 'pos.p007.auto.healthy', epoch: 1,
+    });
+    await seedGrant(mixedClient, { grantId: mixedRevokedGrant, position: 'pos.p007.auto.mixedrevoked', epoch: 1 });
+    await seedAssignment(mixedClient, {
+      id: mixedRevokedAssignment, runtimeInstanceId: mixedInstance, grantId: mixedRevokedGrant, position: 'pos.p007.auto.mixedrevoked', epoch: 1,
+    });
+  } finally {
+    mixedClient.release();
+  }
+  await revokeGrantFixture(pool, { tenantId: TENANT, grantId: mixedRevokedGrant, reason: 'p007 auto mixed revoke' });
+  const healthySnapshotBefore = snapshotOf(await assignmentRow(healthyAssignment));
+  const mixedRevokedSnapshotBefore = snapshotOf(await assignmentRow(mixedRevokedAssignment));
+  const mixedCreated = await call('POST', `/api/v1/automation/dispatches?tenantId=${TENANT}`, {
+    subscriptionId: `sub.p007.mixed.${suffix}`, subscriptionRevision: 1, triggerType: 'SCHEDULE',
+    dedupKey: `p007-mixed-${suffix}`, bucket: '2026-10-01T00:00', runtimeInstanceId: mixedInstance,
+  });
+  assert.equal(mixedCreated.status, 200, JSON.stringify(mixedCreated.body));
+  const mixedKey = mixedCreated.body.dispatch.dispatch_key;
+  const mixedRunsBefore = await taskRunCount('WHERE runtime_instance_id=$1', [mixedInstance]);
+  const mixedDispatched = await call('POST', `/api/v1/automation/dispatches/${mixedKey}/dispatch?tenantId=${TENANT}`, {
+    runtimeInstanceId: mixedInstance,
+  });
+  assert.equal(mixedDispatched.status, 200, JSON.stringify(mixedDispatched.body));
+  assert.equal(mixedDispatched.body.idempotent, false);
+  assert.ok(mixedDispatched.body.runId, 'healthy Assignment instance must be dispatched');
+  assert.equal(
+    await taskRunCount('WHERE runtime_instance_id=$1', [mixedInstance]),
+    mixedRunsBefore + 1,
+    'only the healthy Assignment dispatch creates one TaskRun (no duplicated dispatch)',
+  );
+  const healthyAfter = await assignmentRow(healthyAssignment);
+  const mixedRevokedAfter = await assignmentRow(mixedRevokedAssignment);
+  assert.equal(healthyAfter.state, 'ready');
+  assert.equal(healthyAfter.accept_new_tasks, true);
+  assert.equal(healthyAfter.observed_accept_new_tasks, true);
+  assert.equal(healthyAfter.observed_grant_status, 'ACTIVE');
+  assert.equal(healthyAfter.observed_grant_epoch, 1);
+  assert.deepEqual(snapshotOf(healthyAfter), healthySnapshotBefore, 'healthy Assignment snapshot must not change');
+  assert.equal(mixedRevokedAfter.state, 'draining');
+  assert.equal(mixedRevokedAfter.accept_new_tasks, false);
+  assert.equal(mixedRevokedAfter.observed_accept_new_tasks, false);
+  assert.equal(mixedRevokedAfter.observed_grant_status, 'REVOKED');
+  assert.equal(mixedRevokedAfter.observed_grant_epoch, 2);
+  assert.deepEqual(snapshotOf(mixedRevokedAfter), mixedRevokedSnapshotBefore, 'revoked Assignment snapshot must not change');
+  const mixedDispatchRow = (await pool.query(
+    'SELECT status, run_id, task_id FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2',
+    [mixedKey, TENANT],
+  )).rows[0];
+  assert.equal(mixedDispatchRow.status, 'DISPATCHING');
+  assert.ok(mixedDispatchRow.run_id);
+  assert.ok(mixedDispatchRow.task_id);
+
   t.diagnostic(`GAPC-P0-07-AUTOMATION ${JSON.stringify({
     grantId: autoGrant, dispatchRejected: 'ASSIGNMENT_GRANT_REVOKED', newTaskRunRows: 0,
     assignmentAfter: { state: autoAssignmentRow.state, accept_new_tasks: autoAssignmentRow.accept_new_tasks, observed_grant_epoch: autoAssignmentRow.observed_grant_epoch },
+    mixedOrder: { first: healthyAssignment, second: mixedRevokedAssignment },
+    mixedProjection: {
+      healthy: { state: healthyAfter.state, accept_new_tasks: healthyAfter.accept_new_tasks },
+      revoked: { state: mixedRevokedAfter.state, accept_new_tasks: mixedRevokedAfter.accept_new_tasks, observed_grant_epoch: mixedRevokedAfter.observed_grant_epoch },
+    },
+    mixedDispatchedTaskRuns: 1, snapshotColumnsStable: true,
   })}`);
 });

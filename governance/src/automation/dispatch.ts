@@ -212,7 +212,8 @@ const AUTOMATION_GRANT_FAILURE_CODES: Record<string, string> = {
 /**
  * GAPC-P0-07（RUN 侧，派发前检查）：自动派发入口也属于“新 TaskRun”。
  * - 实例存在 Assignment 时，必须至少有一个 Assignment 的权威 Grant 仍有效 ACTIVE 且投影 ready/可接新任务；
- *   Grant 不再有效 ACTIVE → 以 grant_id 过滤置 DRAINING/accept_new_tasks=false 并拒绝（0 新 task_run 行）；
+ *   **所有** Grant 不再有效 ACTIVE 的 Assignment 都在本次派发触发时按 grant_id 过滤置 DRAINING/accept_new_tasks=false
+ *   （即使另有健康 Assignment 可放行也不跳过后面的失效项）；无可接任务时拒绝（0 新 task_run 行）；
  * - 实例没有任何 Assignment（既有 AUTO 回归夹具的 legacy 形态）保持原行为不变；
  * - 不写 market_grant；其他 Grant 的 Assignment 不影响判定。
  */
@@ -229,6 +230,10 @@ async function assertAutomationDispatchAssignmentAuthority(pool: Pool, runtimeIn
   if (!rows.length) return;
   const now = new Date();
   const failures: Array<{ assignmentId: string; grantId: string | null; code: string }> = [];
+  const invalidGrants = new Map<string, { tenantId: string; grantId: string }>();
+  let hasUsableAssignment = false;
+  // 第一阶段：全量扫描该实例的所有 Assignment（不能遇到第一个健康项就提前返回：
+  // 排在后面的失效 Grant Assignment 也必须在本次派发触发时更新为 DRAINING 投影）。
   for (const row of rows) {
     const tenantId = String(row.tenant_id ?? '').trim();
     const grantId = typeof row.grant_id === 'string' && row.grant_id.trim() ? row.grant_id.trim() : null;
@@ -240,19 +245,25 @@ async function assertAutomationDispatchAssignmentAuthority(pool: Pool, runtimeIn
     const evaluation = evaluateGrantAuthority(grant, { expectedTenantId: tenantId, now });
     if (!evaluation.valid) {
       failures.push({ assignmentId: String(row.id), grantId, code: AUTOMATION_GRANT_FAILURE_CODES[evaluation.reasonCode] ?? 'ASSIGNMENT_GRANT_NOT_ACTIVE' });
-      try {
-        await drainAssignmentsForGrant(pool, { tenantId, grantId, now });
-      } catch {
-        // 投影更新失败不改变拒绝结论；TaskRun 创建仍失败关闭（0 新行）。
-      }
+      invalidGrants.set(`${tenantId}\u0000${grantId}`, { tenantId, grantId });
       continue;
     }
     const ready = assignmentStateAcceptsNewTasks(row.state)
       && row.accept_new_tasks === true
       && row.observed_accept_new_tasks === true;
-    if (ready) return;
-    failures.push({ assignmentId: String(row.id), grantId, code: 'ASSIGNMENT_NOT_READY' });
+    if (ready) hasUsableAssignment = true;
+    else failures.push({ assignmentId: String(row.id), grantId, code: 'ASSIGNMENT_NOT_READY' });
   }
+  // 第二阶段：本次派发触发时把所有 Grant 已失效的 Assignment 投影为 DRAINING/accept_new_tasks=false
+  // （按 grant_id 过滤；快照列不变；不写 market_grant），再决定是否允许派发。
+  for (const target of invalidGrants.values()) {
+    try {
+      await drainAssignmentsForGrant(pool, { tenantId: target.tenantId, grantId: target.grantId, now });
+    } catch {
+      // 投影更新失败不改变拒绝/放行结论（所有权威判定已在第一阶段完成）；健康 Assignment 仍可派发。
+    }
+  }
+  if (hasUsableAssignment) return;
   const grantFailure = failures.find((item) => item.code.startsWith('ASSIGNMENT_GRANT_'));
   const code = grantFailure?.code ?? 'ASSIGNMENT_NOT_READY';
   throw new DomainError(409, code, 'runtime instance has no Assignment whose authoritative Grant can accept a new TaskRun', {
