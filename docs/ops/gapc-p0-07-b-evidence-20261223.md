@@ -70,6 +70,7 @@
 | `test/gapc-p0-05-grant-authority.test.mjs test/deliv-session-e2.test.mjs test/session-authz-decision.test.mjs test/lease-authz.test.mjs test/lease-release.test.mjs test/route-pep.test.mjs test/sec-action-registry.test.mjs` | **90/90 PASS**（约 105.1s；P0-05 fake 17、item 160/E-02 `deliv-session-e2` 13、session-authz-decision 11、Lease 8+11、route-pep 18、action-registry 12；P11-160 回归在 `p11-b-human-read` 另跑 12/12） |
 | `test/p07-erp-mcp-transport.test.mjs test/p1-16-qms-mcp-http.test.mjs test/p11-b-human-read.test.mjs test/route-security-registry.test.mjs` | **53/53 PASS**（约 4.0s；ERP/QMS 工具门 fake、item 160 human read 12/12、route registry 8/8） |
 | `test/p17-rit-pep.test.mjs test/p07-erp-mcp-decisions-db.test.mjs` | **23/23 PASS**（约 56.1s；真实 DB RIT/ERP 工具门与 DB 决策回归；生产装配默认 hook 未影响既有用例） |
+| `npm run test:runtime`（governance；embedded PG 18.4 + 全量迁移 + governance 服务 + 5 个 smoke 脚本） | **PASS**（`Runtime regression suites passed`；末段 `19 通过, 0 失败`；真实 `buildGovernanceApp` 装配含新 route-security 登记与 ERP/QMS 工具门 hook；测试产物已清理） |
 | `./node_modules/.bin/tsc.cmd -p tsconfig.json --noEmit` | **PASS**（0 错误） |
 | `git diff --check` | **PASS**（无输出） |
 | Docker / 外部 PG16 / 外部 PG URL | **NOT RUN**（本机无可用 Docker daemon / PG16；`GAPC_P0_07_B_PG_URL` 入口保留） |
