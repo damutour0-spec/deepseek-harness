@@ -1,0 +1,70 @@
+{
+  "label": "local-lab",
+  "syntheticHumanAdmin": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "meTextSeen": true,
+  "results": [
+    {
+      "id": "E2E-B1",
+      "outcome": "PASS",
+      "note": "list projection for READY row: unrecorded|未记录\nREADY; nonce visible=false"
+    },
+    {
+      "id": "E2E-B2",
+      "outcome": "PASS",
+      "note": "loaded|yes"
+    },
+    {
+      "id": "E2E-B3",
+      "outcome": "PASS",
+      "note": "unrecorded|no"
+    },
+    {
+      "id": "E2E-B4-degraded",
+      "outcome": "PASS",
+      "note": "degraded|yes"
+    },
+    {
+      "id": "E2E-B4-failed",
+      "outcome": "PASS",
+      "note": "load_failed|yes"
+    },
+    {
+      "id": "E2E-B5",
+      "outcome": "PASS",
+      "note": "loaded|yes"
+    },
+    {
+      "id": "E2E-B6-empty",
+      "outcome": "PASS",
+      "note": "empty filter"
+    },
+    {
+      "id": "E2E-B6-403",
+      "outcome": "NOT RUN",
+      "note": "tenant dropdown only lists member tenants; cross-tenant 403 was asserted on the API"
+    },
+    {
+      "id": "E2E-B6-404",
+      "outcome": "NOT RUN",
+      "note": "the page has no URL for an arbitrary session id; 404 was asserted on the API"
+    },
+    {
+      "id": "E2E-A",
+      "outcome": "BLOCKED",
+      "note": "UI-A human browser E2E remains blocked on P11-B-HUMAN-READ; human list returned NODE_IDENTITY_REQUIRED"
+    },
+    {
+      "id": "E2E-B7",
+      "outcome": "PASS",
+      "note": "session-view write buttons []; methods GET; non-get 0"
+    },
+    {
+      "id": "E2E-nonce",
+      "outcome": "PASS",
+      "note": "page text did not contain the lease nonce sentinel"
+    }
+  ]
+}

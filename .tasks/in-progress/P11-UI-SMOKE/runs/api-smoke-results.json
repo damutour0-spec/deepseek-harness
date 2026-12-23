@@ -1,0 +1,200 @@
+{
+  "label": "local-lab",
+  "syntheticHumanAdmin": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "governanceUrl": "https://127.0.0.1:34445",
+  "migrations": {
+    "count": 86,
+    "tail": "migration-v80-task-definition.sql",
+    "replayed": false
+  },
+  "ids": {
+    "tenantA": "tenant-a",
+    "tenantB": "tenant-b",
+    "nodeId": "node.win.1",
+    "adminUserId": "u.lab.admin",
+    "outsiderUserId": "u.lab.outsider",
+    "tenantBUserId": "u.lab.tenant-b",
+    "roleId": "role.lab.quality",
+    "rolePackageId": "rp.lab.quality@1",
+    "artifactId": "ba.lab.1",
+    "releaseId": "rel.lab.1",
+    "assignmentId": "asg.lab.main",
+    "resourceMain": "dshres.lab.main",
+    "resourceSuspended": "dshres.lab.suspended",
+    "resourceNoAttest": "dshres.lab.no-attest",
+    "resourceEmpty": "dshres.lab.empty",
+    "resourceTenantB": "dshres.lab.tenant-b",
+    "instanceMain": "dsh.lab.main",
+    "instanceSuspended": "dsh.lab.suspended",
+    "instanceNoAttest": "dsh.lab.no-attest",
+    "instanceEmpty": "dsh.lab.empty",
+    "instanceTenantB": "dsh.lab.tenant-b",
+    "grantActive": "grant.lab.active",
+    "grantRevoked": "grant.lab.revoked",
+    "grantExpired": "grant.lab.expired",
+    "sessions": {
+      "manifestReady": "ses.lab.manifest-ready",
+      "ready": "ses.lab.ready",
+      "degraded": "ses.lab.degraded",
+      "loadFailed": "ses.lab.load-failed",
+      "noReport": "ses.lab.no-report",
+      "legacy": "ses.lab.legacy",
+      "grantRevoked": "ses.lab.grant-revoked",
+      "grantExpired": "ses.lab.grant-expired",
+      "noDigest": "ses.lab.no-digest",
+      "tenantB": "ses.lab.tenant-b"
+    }
+  },
+  "results": [
+    {
+      "id": "E-02",
+      "outcome": "PASS",
+      "note": "healthz 200"
+    },
+    {
+      "id": "A-02",
+      "outcome": "PASS",
+      "note": "status 200 items 3"
+    },
+    {
+      "id": "A-03",
+      "outcome": "PASS",
+      "note": "ready 200 degraded 200"
+    },
+    {
+      "id": "A-04",
+      "outcome": "PASS",
+      "note": "status 200"
+    },
+    {
+      "id": "A-07",
+      "outcome": "PASS",
+      "note": "status 200"
+    },
+    {
+      "id": "A-08-human",
+      "outcome": "BLOCKED",
+      "note": "human list 403 NODE_IDENTITY_REQUIRED is the known P11-B-HUMAN-READ block, not an environment fault",
+      "http": 403,
+      "code": "NODE_IDENTITY_REQUIRED"
+    },
+    {
+      "id": "A-08-node-suspended",
+      "outcome": "PASS",
+      "note": "403 SHR_RESOURCE_SUSPENDED"
+    },
+    {
+      "id": "A-08-node-no-attest",
+      "outcome": "PASS",
+      "note": "403 SHR_ATTESTATION_INVALID"
+    },
+    {
+      "id": "A-09",
+      "outcome": "PASS",
+      "note": "node tenant binding rejected dshres.lab.tenant-b: 403 SHR_TENANT_MISMATCH"
+    },
+    {
+      "id": "A-05 F-04",
+      "outcome": "PASS",
+      "note": "http 200 READY->READY grant ACTIVE"
+    },
+    {
+      "id": "A-05 F-05",
+      "outcome": "PASS",
+      "note": "http 200 DEGRADED_READY->DEGRADED_READY grant ACTIVE"
+    },
+    {
+      "id": "A-05 F-06",
+      "outcome": "PASS",
+      "note": "http 200 LOAD_FAILED->LOAD_FAILED grant ACTIVE"
+    },
+    {
+      "id": "A-05 F-07",
+      "outcome": "PASS",
+      "note": "http 200 READY->READY grant ACTIVE"
+    },
+    {
+      "id": "A-05 F-10-revoked",
+      "outcome": "PASS",
+      "note": "http 200 READY->READY grant REVOKED"
+    },
+    {
+      "id": "A-05 F-10-expired",
+      "outcome": "PASS",
+      "note": "http 200 LOAD_FAILED->LOAD_FAILED grant EXPIRED"
+    },
+    {
+      "id": "A-05 F-03 manifest",
+      "outcome": "NOT RUN",
+      "note": "MANIFEST_READY manifest is humanRead only; node mTLS did not call it"
+    },
+    {
+      "id": "A-06",
+      "outcome": "PASS",
+      "note": "REVOKED and EXPIRED grants were read on non-MANIFEST_READY sessions"
+    },
+    {
+      "id": "A-10",
+      "outcome": "NOT RUN",
+      "note": "no TERMINATED fixture was constructed"
+    },
+    {
+      "id": "A-01",
+      "outcome": "PASS",
+      "note": "human resource catalog 200 "
+    },
+    {
+      "id": "B-01",
+      "outcome": "PASS",
+      "note": "me 200 list 200 count 9"
+    },
+    {
+      "id": "B-02",
+      "outcome": "PASS",
+      "note": "ready 200 no-report 200"
+    },
+    {
+      "id": "B-03",
+      "outcome": "PASS",
+      "note": "degraded 200 failed 200"
+    },
+    {
+      "id": "B-04",
+      "outcome": "NOT RUN",
+      "note": "UNKNOWN and DRIFT are rejected by market_session and market_ready_evidence checks; console unit tests cover the UI"
+    },
+    {
+      "id": "B-05",
+      "outcome": "PASS",
+      "note": "digest present on F-04 node=true F-09 null=true"
+    },
+    {
+      "id": "B-06",
+      "outcome": "PASS",
+      "note": "legacy 200 missing 9"
+    },
+    {
+      "id": "B-07",
+      "outcome": "PASS",
+      "note": "anon 401 cross 403 AUTHZ_DENIED hidden 404 RESOURCE_NOT_FOUND empty 200"
+    },
+    {
+      "id": "B-07-node",
+      "outcome": "PASS",
+      "note": "403 HUMAN_ONLY"
+    },
+    {
+      "id": "B-08",
+      "outcome": "PASS",
+      "note": "statuses unchanged=true F-03 still MANIFEST_READY=true"
+    },
+    {
+      "id": "B-09",
+      "outcome": "PASS",
+      "note": "status 200 ignored [\"status\"]"
+    }
+  ]
+}

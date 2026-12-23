@@ -1,0 +1,74 @@
+{
+  "status": 200,
+  "headers": {
+    "x-eaagp-manifest-digest": "sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+    "cache-control": "no-store"
+  },
+  "noncePresent": true,
+  "statusBefore": "LOAD_FAILED",
+  "statusAfter": "LOAD_FAILED",
+  "body": {
+    "manifest": {
+      "lease": {
+        "nonce": "[REDACTED_NONCE]",
+        "leaseId": "lease.grantExpired",
+        "sequence": 1
+      },
+      "fixture": true,
+      "tenantId": "tenant-a",
+      "sessionId": "ses.lab.grant-expired",
+      "contentDigest": "sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+      "schemaVersion": "eaagp.session-manifest/v1"
+    },
+    "session": {
+      "sessionId": "ses.lab.grant-expired",
+      "tenantId": "tenant-a",
+      "status": "LOAD_FAILED",
+      "sessionManifestDigest": "sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+      "revocationEpoch": 1,
+      "manifestStatus": "ACTIVE",
+      "lease": {
+        "leaseId": "lease.grantExpired",
+        "nonce": "[REDACTED_NONCE]",
+        "sequence": 1,
+        "status": "ACTIVE",
+        "issuedAt": null,
+        "expiresAt": null,
+        "renewAfter": null,
+        "leaseGeneration": 1,
+        "lastRenewedAt": null,
+        "renewalGraceUntil": null
+      },
+      "grant": {
+        "grantId": "grant.lab.expired",
+        "status": "EXPIRED",
+        "expiresAt": null
+      },
+      "resource": {
+        "resourceId": "dshres.lab.main",
+        "tenantId": "tenant-a",
+        "status": "REGISTERED",
+        "registrationStatus": "REGISTERED",
+        "attestationDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "attestationExpiresAt": "2026-12-30T02:52:22.460Z",
+        "attestationState": "VALID",
+        "runtimeVersion": "",
+        "nodeKeyId": null,
+        "ownerUserId": null
+      }
+    },
+    "lease": {
+      "leaseId": "lease.grantExpired",
+      "nonce": "[REDACTED_NONCE]",
+      "sequence": 1,
+      "status": "ACTIVE",
+      "issuedAt": null,
+      "expiresAt": null,
+      "renewAfter": null,
+      "leaseGeneration": 1,
+      "lastRenewedAt": null,
+      "renewalGraceUntil": null
+    },
+    "serverTime": "2026-12-23T03:12:53.077Z"
+  }
+}

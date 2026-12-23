@@ -1,0 +1,77 @@
+A/
+Agent 平台
+ASSET & GOVERNANCE
+治理控制面
+真实 API · 未接入功能禁用
+总览
+资产中心
+知识与上下文
+任务、岗位与发布
+运行中心
+使用帮助
+U
+当前用户
+身份由治理服务验证
+企业资产与治理控制面
+方案 v3.1
+Ctrl K
+创建任务
+运行中心
+RUNTIME OPERATIONS
+Node 与实例
+岗位 Assignment
+Task / TaskRun
+运行台账
+DSH 注册资源
+交付会话
+会话可观测性
+派发与死信
+复核队列
+数据原则
+真实来源
+
+无后端能力的动作保持禁用
+
+返回平台总览
+运行中心
+会话可观测性
+SESSION OBSERVABILITY / READ-ONLY
+会话可观测性
+
+人类只读查看租户治理会话。Assigned（待装载）不等于 Loaded：绿色 Ready 只在详情的 loadReport（evidence.loaded，兼容历史 evidence.loadReport）支撑时出现。列表没有装载报告，不把 session.status=READY 计为已装载。缺失字段显示「未记录」+ reason。
+
+刷新会话
+本页会话
+0
+Loaded/Ready
+未记录
+待装载
+0
+加载失败
+0
+Task 总数
+0
+租户（当前登录态）
+Lab tenant A · tenant-a（默认）
+会话状态
+全部
+SESSION_CREATING
+MANIFEST_READY
+LOADING
+READY
+DEGRADED_READY
+LOAD_FAILED
+ACTIVE
+TERMINATION_REQUESTED
+TERMINATING
+TERMINATED
+OFFLINE_HALTED
+roleId
+resourceId
+清除筛选
+刷新
+
+当前租户 Lab tenant A（tenant-a）来自登录态成员关系；跨租户访问由后端返回 403。
+
+该租户暂无匹配会话
+当前筛选下没有会话记录。会话由人类以 Grant + 资源门禁创建，控制台不代节点创建会话，也不展示模拟记录。

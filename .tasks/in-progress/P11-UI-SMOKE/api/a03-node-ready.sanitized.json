@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "sessionId": "ses.lab.legacy",
+        "status": "READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.legacy/manifest",
+        "expiresAt": "2026-12-24T02:52:22.473Z",
+        "resourceId": "dshres.lab.main"
+      },
+      {
+        "sessionId": "ses.lab.grant-revoked",
+        "status": "READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.grant-revoked/manifest",
+        "expiresAt": "2026-12-24T02:52:22.473Z",
+        "resourceId": "dshres.lab.main"
+      },
+      {
+        "sessionId": "ses.lab.no-report",
+        "status": "READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.no-report/manifest",
+        "expiresAt": "2026-12-24T02:52:22.473Z",
+        "resourceId": "dshres.lab.main"
+      },
+      {
+        "sessionId": "ses.lab.ready",
+        "status": "READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.ready/manifest",
+        "expiresAt": "2026-12-24T02:52:22.473Z",
+        "resourceId": "dshres.lab.main"
+      }
+    ],
+    "nextCursor": null
+  }
+}

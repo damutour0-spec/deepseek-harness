@@ -1,0 +1,229 @@
+A/
+Agent 平台
+ASSET & GOVERNANCE
+治理控制面
+真实 API · 未接入功能禁用
+总览
+资产中心
+知识与上下文
+任务、岗位与发布
+运行中心
+使用帮助
+U
+当前用户
+身份由治理服务验证
+企业资产与治理控制面
+方案 v3.1
+Ctrl K
+创建任务
+运行中心
+RUNTIME OPERATIONS
+Node 与实例
+岗位 Assignment
+Task / TaskRun
+运行台账
+DSH 注册资源
+交付会话
+会话可观测性
+派发与死信
+复核队列
+数据原则
+真实来源
+
+无后端能力的动作保持禁用
+
+返回平台总览
+返回会话列表
+只读 · tenant-a / ses.lab.degraded
+刷新详情
+SESSION OBSERVABILITY / READ-ONLY
+ses.lab.degraded
+降级就绪 DEGRADED_READY
+会话状态 DEGRADED_READY
+tenant tenant-a
+创建 2026/12/23 10:22:22
+更新 2026/12/23 10:22:22
+MISSING
+3
+项 null + reason
+DELIVERY PROJECTION
+交付投影 · Assigned ≠ Loaded
+Loaded 只认 loadReport / evidence.loaded
+降级就绪 DEGRADED_READY
+
+降级：DEGRADED_READY 由装载报告的 degraded 条目支撑，不是完整 Ready。
+
+Ready 计数：0（没有 loadReport 支撑的 Ready）
+
+只读排查
+
+刷新详情只重新读取治理库里已经持久化的装载证据和失败原因。资源是否可用，到运行中心的节点资源页核对 resourceId、注册状态和 attestation。本页不创建会话、不提交装载、不终止会话，也不代节点重装。
+
+BASIC INFO
+基本信息
+全部字段来自 EAAGP DB
+RoleDefinition
+role.lab.quality · Lab quality role
+RolePackage
+rp.lab.quality@1 · v1.0
+Release
+rel.lab.1 · ACTIVE
+Node
+node.win.1 · dsh.lab.main
+Runtime Profile
+lab（runtimeVersion）
+Task
+未记录
+ROLE / RELEASE
+1. RoleDefinition / RolePackage / Release
+market_session · package_release · role_package
+roleId / roleName
+role.lab.quality / Lab quality role
+rolePackageId
+rp.lab.quality@1
+packageDigest
+sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbb…
+versionLabel
+1.0
+releaseId / status
+rel.lab.1 / ACTIVE
+contentDigest
+sha256:ddddddddddddddddddddddddddd…
+artifactId
+ba.lab.1
+artifactDigest
+sha256:ccccccccccccccccccccccccccc…
+compilerVersion / runtimeVersion
+lab-compiler / lab
+ASSET VERSION & DEPENDENCIES
+2. AssetVersion 与 Capability Plugin 依赖
+role_package_assets · asset_dependencies
+AssetVersion / 依赖
+
+未记录
+ASSET_DEPENDENCIES_NOT_RECORDED
+无 role_package_assets / Manifest entries
+
+SESSION MANIFEST
+3. SessionManifest 完整内容 + digest
+market_session_manifest
+sessionManifestId
+sm.degraded
+digest
+sha256:ddddddddddddddddddddddddddddddddd…
+schemaVersion
+eaagp.session-manifest/v1
+status
+ACTIVE
+signingKeyId
+key.lab
+issuedAt
+2026/12/23 10:52:22
+展开签名 Manifest 原文（只读，密钥值已替换）
+PDP AUTHORIZATION
+4. PDP 授权结果
+manifest.authorization + market_grant
+grantId / grantStatus
+grant.lab.active / ACTIVE
+orgPositionId
+pos.lab
+capabilityDigest
+sha256:333333333333333333333333333…
+policyVersion
+未记录
+toolExecutionModes
+未记录
+decision
+PERMIT
+skills
+未声明
+tools
+未声明
+contexts
+未声明
+dataScopes
+未声明
+独立 PDP 决策记录
+decision / reason
+PERMIT / EXPLICIT_ALLOW
+decisionId
+dec_c29dfe75-df7b-4afb-a57b-76f1ea37a7af
+policyVersion
+pol_9b4b303d0e2887cd
+decidedAt
+2026/12/23 11:11:38
+展开 environmentConstraints / dataFlowPolicy 快照
+NODE & ASSIGNMENT
+5. 节点部署与激活状态
+flt_dsh_resource · runtime_instance · runtime_assignments
+resourceId
+dshres.lab.main
+nodeId
+node.win.1
+runtimeInstanceId
+dsh.lab.main
+registrationStatus
+REGISTERED
+attestationDigest
+sha256:fffffffffffffffffffffff…
+runtime（runtime_instance observed）
+runtimeVersion
+lab
+observedArtifactId
+ba.lab.1
+observedDigest
+sha256:ccccccccccccccccccccccc…
+status
+ready
+acceptNewTasks
+是
+lastHeartbeat
+2026/12/23 10:52:22
+assignment（runtime_assignments）
+assignmentId
+asg.lab.main
+state（Assigned，不是 Loaded）
+ready
+desiredReleaseId / observedArtifactId
+rel.lab.1 / ba.lab.1
+observedDigest
+sha256:ccccccccccccccccccccccc…
+acceptNewTasks
+是
+lastHeartbeat
+2026/12/23 10:52:22
+SKILL LOAD REPORT
+6. Skill 装载结果与失败原因
+market_ready_evidence.evidence.loaded（现网顶层，兼容历史 evidence.loadReport）
+skillLoad.status DEGRADED_READY
+errorCode 未记录
+receivedAt 2026/12/23 10:52:22
+missingReason —
+degraded（1）
+type	ref	version	status	code	失败原因（code · message）
+SKILL	skill.lab	1.0.0
+DEGRADED	SKILL_DEGRADED	SKILL_DEGRADED · lab degraded message
+DSH RUNTIME SESSION
+7. DSH Runtime Session 关联
+task_run runtime_session_*（v51）
+Runtime Session
+
+未记录
+RUNTIME_SESSION_NOT_RECORDED
+无 DSH runtime session 显式关联（历史/未上报）
+
+只读取 task_run 的显式列；不从 result.events.sessionId 推断（实测该值为 taskId）。历史任务不回填。
+
+TASKS & EXECUTION EVIDENCE
+8. 关联 Task 与执行日志摘要
+task_run · task_run_lease_binding · task_run.result.events
+关联 Task
+
+未记录
+TASK_NOT_RECORDED
+无 session 绑定任务
+
+LIFECYCLE
+9. 生命周期时间线
+market_session / manifest / lease / ready / task_run
+2026/12/23 1
