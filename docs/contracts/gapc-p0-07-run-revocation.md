@@ -1,6 +1,6 @@
 # GAPC-P0-07 RUN 侧：撤权拆分与 Decision 消费收尾契约
 
-- 状态：**实现与契约同 PR 提交（独立复核/QA 待）**；分支 `feat/gapc-p0-07-run-revocation`，基线主线 `9587be0`（P0-06 已合入）
+- 状态：**实现与契约同 PR 提交（独立复核/QA 待）**；PR **#147** — https://github.com/damutour0-spec/deepseek-harness/pull/147（不合并；需 Owner 批准 + 独立 QA）；分支 `feat/gapc-p0-07-run-revocation`，基线主线 `9587be0`（P0-06 已合入）
 - 主责：RUN 线（`fleet-v1.ts` / `assignment-grant.ts` / `automation/dispatch.ts` / 新增 RUN 任务运行文件 `task-run-revocation.ts`）
 - 依据：`.tasks/in-progress/AC-M3-CONTRACT/contract.md` §2（§2.1 三边边界、§2.2 epoch 传播、§2.3 正/负向五件事+补、§2.4 回滚）与 §4.1 B5/B7/B8/B9/B10/B11、§4.2 R5/R6/R7/R9/R12/R13；`docs/contracts/gapc-p0-05-decision-grant-authority.md`（`pol.grant.*` / `consumerGuidance` / Decision 证据路径）；`docs/contracts/gapc-p0-06-assignment-grant-snapshot.md` §5
 - 证据：`.tasks/in-progress/GAPC-P0-07-RUN/evidence.md`

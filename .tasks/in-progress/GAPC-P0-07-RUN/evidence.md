@@ -5,7 +5,7 @@
 - 契约：`docs/contracts/gapc-p0-07-run-revocation.md`（同步在 `docs/contracts/gapc-p0-06-assignment-grant-snapshot.md` §5 加指针）
 - 边界声明：只改 RUN 文件（`fleet-v1.ts`、`assignment-grant.ts`、`automation/dispatch.ts`、新增 `task-run-revocation.ts` 及测试/契约/证据）；**未改** C `market/grant.ts`、B `delivery/session-api.ts`/`pdp.ts`/`route-security.ts`/`runtime-identity/pep.ts`、v72–v82 迁移文本、`node-agent`、生产；不写 `release.CONSUMABLE`；不称 M3/准入；**不合并**（合并前需 Owner 批准 + 独立 QA）。
 - 运行环境：Windows；Node `v24.19.0`；npm `11.17.0`；隔离库 **embedded PostgreSQL 18.4 (Windows x64)**（动态端口/独立数据目录/全量真实迁移；`GAPC_P0_07_PGDATA_DIR` 可覆盖，默认目录在仓库根并在测试后清理）。本机无可用 Docker daemon / PG16，**外部 PG16 = NOT RUN**。
-- PR：待创建后回填（不合并；独立 QA）。
+- PR：**#147** — https://github.com/damutour0-spec/deepseek-harness/pull/147（基于 `feat/eaagp001-ontology-skill` @ `9587be0`；**不合并**，合并前需 Owner 批准 + 独立 QA）。
 
 ## 1. 交付文件
 
