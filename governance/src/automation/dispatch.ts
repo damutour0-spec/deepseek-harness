@@ -13,6 +13,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { enqueueOutbox } from '../outbox.js';
 import { singleTenant } from '../fleet-auth.js';
+import { assignmentStateAcceptsNewTasks, drainAssignmentsForGrant } from '../assignment-grant.js';
+import { evaluateGrantAuthority, readAuthoritativeGrant } from '../grant-authority.js';
 
 export const MAX_AUTO_RETRIES = 3; // 不含首次派发；attempt_no <= 4
 export const MAX_PAUSE_HOLD_MS = 24 * 60 * 60 * 1000;
@@ -199,8 +201,80 @@ const wrap = (handler: (req: any, reply: FastifyReply) => Promise<unknown>) =>
     try { return await handler(req, reply); } catch (error) { return fail(reply, error, req); }
   };
 
-async function newTaskRun(client: PoolClient, runtimeInstanceId: string): Promise<{ taskId: string; runId: string }> {
+const AUTOMATION_GRANT_FAILURE_CODES: Record<string, string> = {
+  GRANT_REVOKED: 'ASSIGNMENT_GRANT_REVOKED',
+  GRANT_EXPIRED: 'ASSIGNMENT_GRANT_EXPIRED',
+  GRANT_NOT_ACTIVE: 'ASSIGNMENT_GRANT_NOT_ACTIVE',
+  GRANT_NOT_FOUND: 'ASSIGNMENT_GRANT_NOT_FOUND',
+  GRANT_TENANT_REQUIRED: 'ASSIGNMENT_GRANT_TENANT_REQUIRED',
+};
+
+/**
+ * GAPC-P0-07（RUN 侧，派发前检查）：自动派发入口也属于“新 TaskRun”。
+ * - 实例存在 Assignment 时，必须至少有一个 Assignment 的权威 Grant 仍有效 ACTIVE 且投影 ready/可接新任务；
+ *   **所有** Grant 不再有效 ACTIVE 的 Assignment 都在本次派发触发时按 grant_id 过滤置 DRAINING/accept_new_tasks=false
+ *   （即使另有健康 Assignment 可放行也不跳过后面的失效项）；无可接任务时拒绝（0 新 task_run 行）；
+ * - 实例没有任何 Assignment（既有 AUTO 回归夹具的 legacy 形态）保持原行为不变；
+ * - 不写 market_grant；其他 Grant 的 Assignment 不影响判定。
+ */
+async function assertAutomationDispatchAssignmentAuthority(pool: Pool, runtimeInstanceId: string): Promise<void> {
+  const { rows } = await pool.query(
+    `SELECT a.id, a.grant_id, a.state, a.accept_new_tasks, a.observed_accept_new_tasks, n.tenant_id
+       FROM runtime_assignments a
+       JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
+       JOIN node n ON n.id = ri.node_id
+      WHERE a.runtime_instance_id = $1
+      ORDER BY a.id`,
+    [runtimeInstanceId],
+  );
+  if (!rows.length) return;
+  const now = new Date();
+  const failures: Array<{ assignmentId: string; grantId: string | null; code: string }> = [];
+  const invalidGrants = new Map<string, { tenantId: string; grantId: string }>();
+  let hasUsableAssignment = false;
+  // 第一阶段：全量扫描该实例的所有 Assignment（不能遇到第一个健康项就提前返回：
+  // 排在后面的失效 Grant Assignment 也必须在本次派发触发时更新为 DRAINING 投影）。
+  for (const row of rows) {
+    const tenantId = String(row.tenant_id ?? '').trim();
+    const grantId = typeof row.grant_id === 'string' && row.grant_id.trim() ? row.grant_id.trim() : null;
+    if (!grantId) {
+      failures.push({ assignmentId: String(row.id), grantId: null, code: 'ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED' });
+      continue;
+    }
+    const grant = await readAuthoritativeGrant(pool, { grantId, tenantId, now });
+    const evaluation = evaluateGrantAuthority(grant, { expectedTenantId: tenantId, now });
+    if (!evaluation.valid) {
+      failures.push({ assignmentId: String(row.id), grantId, code: AUTOMATION_GRANT_FAILURE_CODES[evaluation.reasonCode] ?? 'ASSIGNMENT_GRANT_NOT_ACTIVE' });
+      invalidGrants.set(`${tenantId}\u0000${grantId}`, { tenantId, grantId });
+      continue;
+    }
+    const ready = assignmentStateAcceptsNewTasks(row.state)
+      && row.accept_new_tasks === true
+      && row.observed_accept_new_tasks === true;
+    if (ready) hasUsableAssignment = true;
+    else failures.push({ assignmentId: String(row.id), grantId, code: 'ASSIGNMENT_NOT_READY' });
+  }
+  // 第二阶段：本次派发触发时把所有 Grant 已失效的 Assignment 投影为 DRAINING/accept_new_tasks=false
+  // （按 grant_id 过滤；快照列不变；不写 market_grant），再决定是否允许派发。
+  for (const target of invalidGrants.values()) {
+    try {
+      await drainAssignmentsForGrant(pool, { tenantId: target.tenantId, grantId: target.grantId, now });
+    } catch {
+      // 投影更新失败不改变拒绝/放行结论（所有权威判定已在第一阶段完成）；健康 Assignment 仍可派发。
+    }
+  }
+  if (hasUsableAssignment) return;
+  const grantFailure = failures.find((item) => item.code.startsWith('ASSIGNMENT_GRANT_'));
+  const code = grantFailure?.code ?? 'ASSIGNMENT_NOT_READY';
+  throw new DomainError(409, code, 'runtime instance has no Assignment whose authoritative Grant can accept a new TaskRun', {
+    runtimeInstanceId,
+    assignments: failures,
+  });
+}
+
+async function newTaskRun(pool: Pool, client: PoolClient, runtimeInstanceId: string): Promise<{ taskId: string; runId: string }> {
   if (!runtimeInstanceId) throw new DomainError(400, 'RUNTIME_INSTANCE_REQUIRED', '重试/重放需要 runtimeInstanceId 以创建新 TaskRun');
+  await assertAutomationDispatchAssignmentAuthority(pool, runtimeInstanceId);
   const runId = `run.${randomUUID()}`;
   const taskId = `task.${randomUUID()}`;
   await client.query(
@@ -299,7 +373,7 @@ export async function dispatchNow(pool: Pool, req: any, dispatchKey: string, inp
       return { idempotent: true, dispatch: row };
     }
     if (row.status !== 'QUEUED') throw new DomainError(409, 'DISPATCH_NOT_QUEUED', '仅 QUEUED 可派发');
-    const { taskId, runId } = await newTaskRun(client, String(input.runtimeInstanceId ?? ''));
+    const { taskId, runId } = await newTaskRun(pool, client, String(input.runtimeInstanceId ?? ''));
     const attemptNo = Math.max(1, Number(row.attempt_no ?? 0));
     await client.query(
       `UPDATE market_trigger_dispatch
@@ -566,7 +640,7 @@ export async function retryDispatch(pool: Pool, req: any, dispatchKey: string, i
     }
     const attemptNo = Number(row.attempt_no ?? 0) + 1;
     const revision = Number(input.currentRevision ?? row.subscription_revision);
-    const { taskId, runId } = await newTaskRun(client, String(input.runtimeInstanceId ?? ''));
+    const { taskId, runId } = await newTaskRun(pool, client, String(input.runtimeInstanceId ?? ''));
     await client.query(
       `INSERT INTO market_dispatch_attempt
          (attempt_key, tenant_id, dispatch_key, lineage_id, attempt_no, run_kind, subscription_revision, task_id, run_id, status, tool_state)
@@ -614,7 +688,7 @@ export async function replayDeadLetter(pool: Pool, req: any, dispatchKey: string
     if (row.dead_letter_replayed_at) throw new DomainError(409, 'DISPATCH_ALREADY_REPLAYED', '已重放，不可重复');
     const attemptNo = Number(row.attempt_no ?? 0) + 1;
     const revision = Number(input.currentRevision ?? row.subscription_revision);
-    const { taskId, runId } = await newTaskRun(client, String(input.runtimeInstanceId ?? ''));
+    const { taskId, runId } = await newTaskRun(pool, client, String(input.runtimeInstanceId ?? ''));
     await client.query(
       `INSERT INTO market_dispatch_attempt
          (attempt_key, tenant_id, dispatch_key, lineage_id, attempt_no, run_kind, subscription_revision, task_id, run_id, status, tool_state)

@@ -112,7 +112,8 @@
 
 1. **Decision ID**：以证据行 `authorization_decisions.id` 为主（P0-07 消费引用此 id）；`environment->>'pdpDecisionId'` 关联 PDP 签发（可查/可审计）；P0-06 不依赖 `decisionId`。
 2. **`pol.grant.*` consumerGuidance**：`STOP_SESSION_AND_REVOKE_LEASE`（`revoked`/`expired`/`not_active`）与 `DENY_ONLY`（`not_found`/`tenant_required`）为约定；P0-07 三边对齐：C 只写授权状态；B `session-api` 消费新 DENY 终止会话/释放 Lease；RUN `DRAINING` + 在途受保护调用新 DENY + 旧 ALLOW 不重放。P0-06 提供 `draining` 状态语义与 `observed_grant_status`/`observed_grant_epoch` 投影，不实现 P0-07 消费/终止逻辑。
-3. **不占 v83**：P0-06 使用 v81/v82；v83 `((environment->>'grantId'))` 表达式索引留待 P0-06 合入后按查询量/SLO 评估，另立迁移并登记。当前 Decision 证据按既有 `idx_authorization_decisions_tenant (tenant_id, decided_at)`（v33）与 `idx_authz_decisions_env_session ((environment->>'sessionId'))`（v52）收窄后，再按 `environment->>'grantId'` / `environment->>'revocationEpoch'` 过滤；跨租户/大租户按 grant 直接检索尚未有专门表达式索引（限制已在证据中记录）。
+3. **RUN 侧 P0-07 收尾策略**：DRAINING 触发/新 TaskRun 拒绝/按 Decision 引用 `pol.grant.*` 策略终止在途 TaskRun（STOP vs DENY_ONLY）与 Decision 证据字段见 `docs/contracts/gapc-p0-07-run-revocation.md`。
+4. **不占 v83**：P0-06 使用 v81/v82；v83 `((environment->>'grantId'))` 表达式索引留待 P0-06 合入后按查询量/SLO 评估，另立迁移并登记。当前 Decision 证据按既有 `idx_authorization_decisions_tenant (tenant_id, decided_at)`（v33）与 `idx_authz_decisions_env_session ((environment->>'sessionId'))`（v52）收窄后，再按 `environment->>'grantId'` / `environment->>'revocationEpoch'` 过滤；跨租户/大租户按 grant 直接检索尚未有专门表达式索引（限制已在证据中记录）。
 
 ## 6. 回滚
 

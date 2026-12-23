@@ -32,14 +32,19 @@ import {
   assertAssignmentGrantSnapshotComplete,
   assignmentGrantSnapshotMissing,
   assignmentStateAcceptsNewTasks,
+  drainAssignmentsForGrant,
   evaluateAssignmentHeartbeatScope,
   grantSubjectPositionsOf,
+  isAssignmentGrantInvalidErrorCode,
   normalizeAssignmentState,
   readAndVerifyAssignmentGrant,
+  reconcileAssignmentsForInstance,
   resolveAssignmentScope,
   ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED,
 } from './assignment-grant.js';
 import { evaluateGrantAuthority, readAuthoritativeGrant } from './grant-authority.js';
+// GAPC-P0-07（RUN 侧）：消费 PEP/PDP 新 DENY Decision 并按引用策略终止/收尾在途 TaskRun。
+import { applyGrantDecisionToTaskRun } from './task-run-revocation.js';
 
 /** P1-7 心跳端点（G1-B 端点受众注册表键；两个心跳均要求 gateway 受众）。 */
 export const NODE_HEARTBEAT_PATH = '/api/v1/nodes/:id/heartbeat';
@@ -481,6 +486,51 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   };
   logLeaseEnforcementMode(app.log);
 
+  /**
+   * GAPC-P0-07（RUN 侧，派发前检查触发）：TaskRun create/dispatch/start 因权威 Grant 失效被拒后，
+   * 以 `assignment.grant_id = 被拒 Grant` 过滤把对应 Assignment 投影置 DRAINING/accept_new_tasks=false。
+   * 调用发生在事务回滚之后（使用独立连接），不改变拒绝结果；投影更新失败只记录告警，不掩盖原拒绝。
+   */
+  const drainAfterGrantRejection = async (
+    error: any,
+    target: { assignmentId?: string | null; taskRunId?: string | null },
+    logger?: LeaseGateLogger,
+  ): Promise<void> => {
+    if (!isAssignmentGrantInvalidErrorCode(error?.code)) return;
+    try {
+      const row = target.assignmentId
+        ? (await pool.query(
+          `SELECT a.grant_id, n.tenant_id
+             FROM runtime_assignments a
+             JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
+             JOIN node n ON n.id = ri.node_id
+            WHERE a.id = $1`,
+          [target.assignmentId],
+        )).rows[0]
+        : (await pool.query(
+          `SELECT a.grant_id, n.tenant_id
+             FROM task_run t
+             JOIN runtime_assignments a ON a.id = t.assignment_id
+             JOIN runtime_instance ri ON ri.id = t.runtime_instance_id
+             JOIN node n ON n.id = ri.node_id
+            WHERE t.id = $1`,
+          [target.taskRunId],
+        )).rows[0];
+      if (row?.grant_id && row?.tenant_id) {
+        await drainAssignmentsForGrant(pool, {
+          tenantId: String(row.tenant_id),
+          grantId: String(row.grant_id),
+          now: new Date(),
+        });
+      }
+    } catch (drainError: any) {
+      logger?.warn?.(
+        { err: drainError?.message ?? String(drainError), ...target, causeCode: error?.code ?? null },
+        'assignment DRAINING projection update failed after grant authority rejection',
+      );
+    }
+  };
+
   // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
   // 开发模式保持既有冒烟链兼容，生产认证由全局 onRequest 提供权威身份。
   app.addHook('preHandler', async (req, reply) => {
@@ -527,6 +577,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         await authorizeTask(pool, req, id, { nodeOnly: true });
       } else if (/^\/api\/v1\/context-snapshots\/[^/]+$/.test(path)) {
         await authorizeSnapshot(pool, req, id);
+      } else if (/^\/api\/v1\/task-runs\/[^/]+\/authorization-decision$/.test(path)) {
+        // GAPC-P0-07：RUN 消费 Decision 的入口；节点（本人任务）/服务/同租户用户均可提交 Decision ID。
+        await authorizeTask(pool, req, id);
       } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|complete|fail|cancel|cancelled|archive)$/.test(path)) {
         const action = path.split('/').at(-1)!;
         if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
@@ -749,6 +802,16 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       [id, b.observedArtifactId ?? null, b.observedDigest ?? null, b.status ?? 'ready', b.acceptNewTasks ?? false],
     );
     if (!rows[0]) return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'instance not found');
+    // GAPC-P0-07（fleet 报告/同步触发）：实例心跳按该实例下 Assignment 的 grant_id 对账权威 Grant，
+    // 权威 Grant 不再有效 ACTIVE 时把对应 Assignment 投影置 DRAINING/accept_new_tasks=false（不写 Grant）。
+    try {
+      await reconcileAssignmentsForInstance(pool, { runtimeInstanceId: id, now: new Date() });
+    } catch (error: any) {
+      req.log?.warn?.(
+        { err: error?.message ?? String(error), runtimeInstanceId: id },
+        'fleet grant reconciliation failed during instance heartbeat; pre-dispatch checks remain fail-closed',
+      );
+    }
     if (runtimeAuthorization.identity) {
       try {
         await recordRuntimeAuditEvent(pool, {
@@ -1015,6 +1078,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       return rows[0];
     } catch (e: any) {
       if (inTx) await client.query('ROLLBACK').catch(() => {});
+      inTx = false;
+      await drainAfterGrantRejection(e, { assignmentId }, req.log);
       return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.details);
     } finally {
       client.release();
@@ -1153,12 +1218,18 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         return row;
       } catch (e) {
         await client.query('ROLLBACK').catch(() => {});
+        await drainAfterGrantRejection(e, { taskRunId: id }, logger);
         throw e;
       } finally {
         client.release();
       }
     }
-    return applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger, runtimeSession });
+    try {
+      return await applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger, runtimeSession });
+    } catch (e) {
+      await drainAfterGrantRejection(e, { taskRunId: id }, logger);
+      throw e;
+    }
   }
 
   async function applyTaskRunTransition(
@@ -1343,6 +1414,31 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   }));
   app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
   app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
+  // GAPC-P0-07（RUN 侧）：提交一条新的 DENY Decision（authorization_decisions.id）→ 按 Decision 引用的
+  // `pol.grant.*` 策略执行在途 TaskRun 收尾（STOP → 终止链；DENY_ONLY → 只拒绝不终止；无 Decision → 400）。
+  app.post('/api/v1/task-runs/:id/authorization-decision', wrapRun(async (req: any) => {
+    const taskRunId = String(req.params.id);
+    const access = await authorizeTask(pool, req, taskRunId);
+    const body = (req.body ?? {}) as any;
+    const decisionId = typeof body.decisionId === 'string' && body.decisionId.trim() ? body.decisionId.trim() : '';
+    if (!decisionId) {
+      throw {
+        status: 400,
+        code: 'AUTHORIZATION_DECISION_REQUIRED',
+        message: 'decisionId is required; RUN does not choose termination without a Decision',
+      };
+    }
+    const auth = req.auth ?? {};
+    const actor = auth.serviceId ? `service.${auth.serviceId}`
+      : auth.nodeId ? `node.${auth.nodeId}`
+        : auth.userId ? `user.${auth.userId}` : 'system:grant-decision';
+    return applyGrantDecisionToTaskRun(pool, {
+      decisionId,
+      taskRunId,
+      tenantId: access?.tenant_id ?? null,
+      actor,
+    });
+  }));
 
   // ==================== RuntimeAssignment（实例 × 岗位）====================
   app.get('/api/v1/runtime-assignments', async (req) => {
@@ -1557,6 +1653,23 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       [id, b.observedArtifactId ?? null, b.observedDigest ?? null, state, observedAccept, b.lastError ?? null,
         observedGrantStatus, observedGrantEpoch, acceptNewTasks],
     );
+    // GAPC-P0-07（心跳触发）：Grant 不再有效 ACTIVE 时，以 assignment.grant_id 过滤把同 Grant 的
+    // 其他 Assignment 也置 DRAINING/accept_new_tasks=false（当前行已由上方逻辑更新，排除避免覆盖）。
+    if (!grantEvaluation.valid) {
+      try {
+        await drainAssignmentsForGrant(pool, {
+          tenantId: instanceTenantId,
+          grantId: a.grant_id,
+          now,
+          excludeAssignmentIds: [id],
+        });
+      } catch (error: any) {
+        req.log?.warn?.(
+          { err: error?.message ?? String(error), assignmentId: id, grantId: a.grant_id },
+          'sibling assignment DRAINING projection update failed during assignment heartbeat',
+        );
+      }
+    }
     return {
       ...rows[0],
       drift: state !== 'ready' && Boolean(a.desired_release_id),
