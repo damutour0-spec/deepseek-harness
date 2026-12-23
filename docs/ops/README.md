@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-23 | [v81-v82-b-review-20261223.md](v81-v82-b-review-20261223.md) | **GAPC-P0-06 v81/v82 B 线独立复核与受控部署门禁输入（只读/不部署/不碰生产；NOT RUN）**：v81/v82 SQL、顺序、旧行兼容与 fail-closed、TD-02/P0-07 集成复核通过；embedded PG 18.4 实跑 P0-06 迁移 3/3 + 行为 9/9 + 相关回归 23/23 + 独立 18 迁移升级 15/15。**关键修正：生产基线 70 个迁移截至 v64（不是 v70），待应用是 v65–v82 共 18 个（v71–v82 仅 12 个；只跑 12 个会在 v75 报 42P01）**；v82 依赖旧约束默认名、落地后旧镜像不可仅换镜像回滚（旧代码 upsert 42P10 → 须旧镜像 + DB dump）；旧 Assignment 升级后全部 fail-closed、切换需 Grant-backed Assignment（同 Release 优先）。门禁结论 **CONDITIONAL GO**，Go/NoGo、preflight、备份/回滚、验证矩阵与 NOT RUN 声明见文；生产 PG16/部署/回滚演练 NOT RUN |
 | 2026-12-23 | [p11-140-attestation-health-evidence-20261223.md](p11-140-attestation-health-evidence-20261223.md) | **P11-140/153 attestation health 契约 + 实现（IMPLEMENTED；PR [#145](https://github.com/damutour0-spec/deepseek-harness/pull/145)；不部署/不碰生产/不改 UI/无迁移）**：Session/Observability DTO 新增嵌套 `attestation={state,expiresAt,valid}`（`VALID`/`EXPIRING`/`EXPIRED`/`UNKNOWN`/`REVOKED`/`null`），保留既有 `attestationDigest` 与扁平字段；Observability 详情/列表 `node.attestation`、E-02 `session.resource.attestation`（签名正文不变）；缺失 `state=null` + `ATTESTATION_NOT_RECORDED`，等号边界 fail-closed；403/404 不变。契约：[p11-140-153-attestation-health.md](../contracts/p11-140-153-attestation-health.md)。测试与 NOT RUN 见证据文 |
 
 ## Post-P1：2026-12-21
