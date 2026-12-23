@@ -48,3 +48,22 @@
 - K-3 约束名 preflight；K-4 旧 Assignment 全部 fail-closed、新 Grant 同 Release 优先
 - 不随本次更新：console dist、node-agent、compose/env
 - 生产窗口前需刷新 dump（当前 09:19Z）；本建议不构成窗口批准
+
+## 附录：旧 Assignment/TaskRun 盘点（2026-12-23 17:30 CST，只读）
+| 项 | 数值 | 结论 |
+|---|---|---|
+| ACTIVE Grant / PUBLISHED Listing / live Session / ACTIVE Lease | 0 / 0 / 0 / 0 | 无活动业务 |
+| `runtime_assignments` 总数 | 5 | 均旧行（生产尚无 `grant_id` 列；v81 后为 NULL） |
+| accept_new_tasks=true | 2（`asg.1795750681335` ready；`asg.1795051653120` pending/离线 ui-verify） | 部署后旧行 fail-closed；`asg.1795750681335` 为 QMS 测试行，随 Grant 撤销已无活动授权 |
+| ready | 1（`asg.1795750681335`） | node.win.1 可能不再 READY；无活动业务，接受 |
+| `task_run` 总数 | 50 | 22 AWAITING_REVIEW / 19 COMPLETED / 6 TERMINATED / 3 CANCELLED |
+| in-flight（PENDING/DISPATCHING/RUNNING） | **0** | 无在途任务；AWAITING_REVIEW 为历史行 |
+| 节点 | `node.win.1` ready epoch=2；`node-ui-verify-01` building/离线 | 无活动依赖 |
+
+盘点结论：**旧行均为测试/历史行，无活动业务依赖；接受部署后 fail-closed**（但开窗前 T-2h 须重盘，任何变化/新增 in-flight → No-Go）。
+
+## 附录：Owner 建议的防疲劳/止损门禁（B 线接受）
+- 窗口：**优先 12-25 20:00–23:00 CST**；12-24 仅当 LAB 按时结束、团队不疲劳、三方在场；LAB 超时/疲劳 → 自动顺延 12-25
+- **21:30 止损线**：21:30 前未完成迁移+启动+健康门+核心只读验证 → 立即回滚（旧镜像 + dump 恢复），不向前硬修
+- **T-2h**：重盘旧 Assignment/TaskRun + 刷新 dump + sha/TOC + 隔离恢复 + K-3/ledger/policy/env 基线；同步 Owner；不合格 No-Go
+- 三方全程在线：操作人 + 独立见证人 + 回滚责任人；缺一 → No-Go
