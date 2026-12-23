@@ -1,0 +1,101 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "resourceId": "dshres.lab.empty",
+        "tenantId": "tenant-a",
+        "nodeId": "node.win.1",
+        "runtimeInstanceId": "dsh.lab.empty",
+        "displayName": "Lab empty DSH",
+        "fleetTags": [],
+        "runtime": {},
+        "registrationStatus": "REGISTERED",
+        "attestation": {
+          "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "state": "VALID",
+          "version": 0,
+          "attestedAt": "2026-12-23T02:52:22.471Z",
+          "expiresAt": "2026-12-30T02:52:22.460Z"
+        },
+        "health": "UNREACHABLE",
+        "capacity": null,
+        "acceptNewTasks": true,
+        "lastSeen": "2026-12-23T02:52:22.471Z",
+        "legacyInstance": false,
+        "revision": 1
+      },
+      {
+        "resourceId": "dshres.lab.main",
+        "tenantId": "tenant-a",
+        "nodeId": "node.win.1",
+        "runtimeInstanceId": "dsh.lab.main",
+        "displayName": "Lab main DSH",
+        "fleetTags": [],
+        "runtime": {},
+        "registrationStatus": "REGISTERED",
+        "attestation": {
+          "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "state": "VALID",
+          "version": 0,
+          "attestedAt": "2026-12-23T02:52:22.464Z",
+          "expiresAt": "2026-12-30T02:52:22.460Z"
+        },
+        "health": "UNREACHABLE",
+        "capacity": null,
+        "acceptNewTasks": true,
+        "lastSeen": "2026-12-23T02:52:22.464Z",
+        "legacyInstance": false,
+        "revision": 1
+      },
+      {
+        "resourceId": "dshres.lab.no-attest",
+        "tenantId": "tenant-a",
+        "nodeId": "node.win.1",
+        "runtimeInstanceId": "dsh.lab.no-attest",
+        "displayName": "Lab missing attestation",
+        "fleetTags": [],
+        "runtime": {},
+        "registrationStatus": "REGISTERED",
+        "attestation": {
+          "digest": null,
+          "state": "MISSING",
+          "version": 0,
+          "attestedAt": "2026-12-23T02:52:22.469Z",
+          "expiresAt": null
+        },
+        "health": "UNREACHABLE",
+        "capacity": null,
+        "acceptNewTasks": false,
+        "lastSeen": "2026-12-23T02:52:22.469Z",
+        "legacyInstance": false,
+        "revision": 1
+      },
+      {
+        "resourceId": "dshres.lab.suspended",
+        "tenantId": "tenant-a",
+        "nodeId": "node.win.1",
+        "runtimeInstanceId": "dsh.lab.suspended",
+        "displayName": "Lab suspended DSH",
+        "fleetTags": [],
+        "runtime": {},
+        "registrationStatus": "SUSPENDED",
+        "attestation": {
+          "digest": "sha256:ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "state": "VALID",
+          "version": 0,
+          "attestedAt": "2026-12-23T02:52:22.466Z",
+          "expiresAt": "2026-12-30T02:52:22.460Z"
+        },
+        "health": "UNREACHABLE",
+        "capacity": null,
+        "acceptNewTasks": false,
+        "lastSeen": "2026-12-23T02:52:22.466Z",
+        "legacyInstance": false,
+        "revision": 1
+      }
+    ],
+    "nextCursor": null,
+    "asOf": "2026-12-23T03:12:53.081Z"
+  }
+}

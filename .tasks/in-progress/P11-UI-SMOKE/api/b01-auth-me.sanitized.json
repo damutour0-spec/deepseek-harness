@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "userId": "u.lab.admin",
+    "roles": [
+      "admin"
+    ],
+    "tenantIds": [
+      "tenant-a"
+    ],
+    "defaultTenantId": "tenant-a"
+  }
+}

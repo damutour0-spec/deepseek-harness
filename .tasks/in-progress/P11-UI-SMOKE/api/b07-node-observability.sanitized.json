@@ -1,0 +1,10 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "HUMAN_ONLY",
+      "message": "session observability is a human read-only surface; node/service identities are rejected",
+      "requestId": "94b63a25-00f8-4ebd-a4b0-2b53f754f73c"
+    }
+  }
+}

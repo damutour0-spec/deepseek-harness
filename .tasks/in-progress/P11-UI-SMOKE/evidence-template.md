@@ -1,6 +1,6 @@
 # P11-139 联调证据（模板，执行后另存为 evidence.md）
 
-> 复制本文件为 `.tasks/in-progress/P11-UI-SMOKE/evidence.md` 后填写。  
+> 复制本文件为 `.tasks/in-progress/P11-UI-SMOKE/evidence.md` 后填写。
 > **边界**：仅 lab/integration 联调证据；不构成生产验收、不写生产准入、不改变 P11 既有状态；未执行项必须标 `NOT RUN`；不伪造/不 mock 真实后端结果；不保存 cookie/token/生产数据/`lease.nonce` 真值。
 
 ## 0. 执行状态

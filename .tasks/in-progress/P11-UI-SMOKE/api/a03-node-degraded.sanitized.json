@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "sessionId": "ses.lab.degraded",
+        "status": "DEGRADED_READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.degraded/manifest",
+        "expiresAt": "2026-12-24T02:52:22.473Z",
+        "resourceId": "dshres.lab.main"
+      }
+    ],
+    "nextCursor": null
+  }
+}

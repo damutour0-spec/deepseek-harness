@@ -1,0 +1,52 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "SHR_RESOURCE_SUSPENDED",
+      "message": "DSHResource gate denied this session operation",
+      "requestId": "7d5153ff-6f47-424c-be8b-c4df0951ecaa",
+      "details": {
+        "retryable": false,
+        "checks": [
+          {
+            "code": "mTLS",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "RESOURCE_ID",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "NODE_BINDING",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "TENANT_MATCH",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "CERTIFICATE_BINDING",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "REGISTERED",
+            "ok": false,
+            "evaluated": true,
+            "detail": "registrationStatus=SUSPENDED"
+          }
+        ],
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-30T02:52:22.460Z",
+          "expired": false,
+          "remainingSeconds": 603569
+        }
+      }
+    }
+  }
+}

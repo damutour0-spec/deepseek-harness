@@ -1,0 +1,42 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "SHR_TENANT_MISMATCH",
+      "message": "DSHResource gate denied this session operation",
+      "requestId": "e070f49f-75f4-41ef-b35d-ea9f0a575259",
+      "details": {
+        "retryable": false,
+        "checks": [
+          {
+            "code": "mTLS",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "RESOURCE_ID",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "NODE_BINDING",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "TENANT_MATCH",
+            "ok": false,
+            "evaluated": true,
+            "detail": "tenant does not match the resource binding"
+          }
+        ],
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-30T02:52:22.460Z",
+          "expired": false,
+          "remainingSeconds": 603569
+        }
+      }
+    }
+  }
+}
