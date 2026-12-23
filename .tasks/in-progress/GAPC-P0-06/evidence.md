@@ -21,11 +21,11 @@
 
 修改：
 - `governance/db/migrations.mjs`（v80 后按序登记 v81 → v82）
-- `governance/src/fleet-v1.ts`（Assignment T0 新写入路径：同事务回读 Grant/C Release/A Release 闭包、多岗位每岗位一行、scope 子集摘要、新 `ON CONFLICT (runtime_instance_id, grant_id, subject_id)`；心跳 T1/T2 投影；旧行 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`；TaskRun/调度拒绝旧行；列名 `node_tenant_id` 避免快照 `tenant_id` 碰撞）
+- `governance/src/fleet-v1.ts`（Assignment T0 新写入路径：同事务回读 Grant/C Release/A Release 闭包、多岗位每岗位一行、scope 子集摘要、新 `ON CONFLICT (runtime_instance_id, grant_id, subject_id)`；心跳 T1/T2 投影；旧行 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`；TaskRun 创建/dispatch/start 当次回读权威 Grant（不依赖心跳投影，撤权/过期立即拒绝）；心跳同时 scope+scopeDigest 时校验规范摘要一致且 `scope ⊆ Grant 当前 allowed_capabilities`；列名 `node_tenant_id` 避免快照 `tenant_id` 碰撞）
 - `governance/src/task-definition.ts`（`grantSnapshot` 非空完整校验、旧无 `grant_id` 拒绝、租户列别名对齐）
 - `governance/scripts/task-definition-fixture.mjs`（脚本夹具按新形状生成 `grantSnapshot` 与 `node_tenant_id`）
 - `governance/scripts/chain-smoke.mjs`、`ui-fixture.mjs`、`asset-production-smoke.mjs`、`formal-policy-check.mjs`、`formal-connectivity-check.mjs`、`asset-production-formal.mjs`、`assignment-live-check.mjs`（Assignment 创建改走 `grantId` + 隔离库 Grant 夹具；chain-smoke/ui-fixture 心跳带 `scopeDigest`）
-- 11 个既有 TaskRun/Lease 测试与 `session-observability.test.mjs`、`acx-run-td-02-task-definition.test.mjs`（夹具补完整 Grant 快照/更新旧 `grantSnapshot=null` 断言为新断言；断言未删未弱化）
+- 11 个既有 TaskRun/Lease 测试与 `session-observability.test.mjs`、`acx-run-td-02-task-definition.test.mjs`（夹具补完整 Grant 快照/权威 `market_grant` 行/更新旧 `grantSnapshot=null` 断言为新断言；断言未删未弱化）
 - `governance/test/gapc-p0-05-grant-decisions-db.test.mjs`（P0-05 不占用 v81/v82 的断言改为兼容后续 P0-06 登记，仍校验 P0-05 无自有迁移/v81 不被 grant-authority 占用）
 
 ## 2. 迁移与旧键状态
@@ -66,12 +66,41 @@
 
 - `asg.p006.ready`（Grant `agr.p006.ready`，revision=2，epoch=5）：
   - 仅观测 digest 错误 → `state=drift`、`observed_accept_new_tasks=false`；
-  - 上报 `scopeDigest` 不匹配 → 非 READY、`observed_accept_new_tasks=false`（观测投影仍为 `ACTIVE`/epoch=5）；
+  - 上报 `scopeDigest` 不匹配 → 非 READY、`observed_accept_new_tasks=false`（观测投影仍为 `ACTIVE`/epoch=5），响应 `scopeReason/readinessReason=SCOPE_DIGEST_MISMATCH`；
   - 上报 `scope` 对象不匹配（`skill.other@1.0.0`）→ 非 READY；
-  - 观测 digest 一致 + scope 规范复算匹配 + Grant 当前有效 ACTIVE → `state=ready`、`observed_accept_new_tasks=true`、`drift=false`；随后 TaskRun 创建通过 Assignment 门禁（因缺 Task Definition 报 `TASK_DEFINITION_NOT_ASSEMBLED`，非 `ASSIGNMENT_NOT_READY`/`ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`），0 新 TaskRun；
+  - 观测 digest 一致 + scope 规范复算匹配 + Grant 当前有效 ACTIVE → `state=ready`、`observed_accept_new_tasks=true`、`drift=false`；随后 TaskRun 创建通过 Assignment + 当次权威 Grant 门禁（因缺 Task Definition 报 `TASK_DEFINITION_NOT_ASSEMBLED`，非 `ASSIGNMENT_NOT_READY`/`ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`），0 新 TaskRun；
   - C 撤权（`revokeGrantFixture`: status=REVOKED、epoch 5→6）后同心跳：`state=draining`、`accept_new_tasks=false`、`observed_accept_new_tasks=false`、`observed_grant_status=REVOKED`、`observed_grant_epoch=6`；12 个快照/角色/Release 列前后逐项相等（快照不可变）；新 TaskRun → `409 ASSIGNMENT_NOT_READY`，0 新行；
   - `DRAINING`/`RETIRED` 状态词表映射测试通过（旧 `deploying/paused/offline/drift` 保留读兼容；只有 READY 接新任务）。
 - `asg.p006.readyexp`（Grant 行 status 仍 ACTIVE 但 `expires_at` 已过）：心跳后 `state=draining`、`observed_grant_status=EXPIRED`、`observed_accept_new_tasks=false`。
+
+### 3.4 独立复核补修 1：TaskRun 创建/调度当次回读权威 Grant（不等心跳）
+
+测试 `TaskRun 创建/调度当次回读权威 Grant...`（`GAPC-P0-06-TASKRUN-RECHECK`）：
+
+| 场景（均未在撤权/过期后再跑心跳，Assignment 投影仍保留旧 ready/ACTIVE） | 结果 |
+|---|---|
+| `asg.p006.recheck.revoked`（grant 撤权，progress `revoked=REVOKED`） 新 TaskRun 创建 | `409 ASSIGNMENT_GRANT_REVOKED`，**0 新 task_run 行** |
+| 同 Assignment 的 PENDING TaskRun `dispatch` | `409 ASSIGNMENT_GRANT_REVOKED`，状态保持 `PENDING` |
+| `asg.p006.recheck.expired`（Grant status 仍 ACTIVE 但 `expires_at` 已过） 新 TaskRun 创建 | `409 ASSIGNMENT_GRANT_EXPIRED`，**0 新行** |
+| 同 Assignment `dispatch` | `409 ASSIGNMENT_GRANT_EXPIRED`，状态保持 `PENDING` |
+| 其他 Grant 的正常 Assignment `asg.p006.recheck.other`（active Grant） | 通过 Assignment + 当次 Grant 门禁（仅因缺 Task Definition 报 `TASK_DEFINITION_NOT_ASSEMBLED`），证明互不影响 |
+
+- 创建路径在 Task Definition 门禁前先回读一次（保证撤权/过期错误码优先），并在写入事务内再次回读；`dispatch`/`start` 在 Lease/TD 门禁前回读。
+- 回读校验还包括 Grant 与 Assignment 快照的 `grant_id`/`tenant_id`/`release_id`/`release_content_digest`/`subject_type`/`subject_digest`/`subject_id` 一致（不一致 `409 ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH`）。
+
+### 3.5 独立复核补修 2：心跳同时提供 `scope` 与 `scopeDigest` 的失败关闭校验
+
+测试 `心跳同时提供 scope 与 scopeDigest...`（`GAPC-P0-06-SCOPE-BOTH`）：
+
+| 心跳输入（Grant 当前 allowed_capabilities 含 `skill.p006@1.0.0` / `tool.p006@1.0.0` / `QMS-READ`；Assignment 生效 scope 为 skill.p006@1.0.0 + QMS-READ） | 结果 |
+|---|---|
+| `scope={skill.forbidden@1.0.0,QMS-READ}` + 与 scope 自洽的 `scopeDigest` | 非 READY，`observed_accept_new_tasks=false`，`scopeReason=readinessReason=SCOPE_EXCEEDS_GRANT`（scope 超出 Grant 当前 allowed_capabilities） |
+| `scope=合法 Assignment scope` + `scopeDigest=sha256:000…`（与 scope 不符） | 非 READY，`SCOPE_DIGEST_MISMATCH` |
+| `scope` 在 Grant allowed 内但超出 Assignment 生效子集（含 tool）且 digest 自洽 | 非 READY，`SCOPE_MISMATCH` |
+| `scope=合法 Assignment scope` + `scopeDigest` 一致（Grant ACTIVE + 观测 digest 一致） | READY，`observed_accept_new_tasks=true`，`readinessReason=READY`，`scopeReason=SCOPE_MATCH` |
+| 仅提供合法 `scopeDigest`（Grant ACTIVE + 观测 digest 一致） | READY，`scopeReason=SCOPE_DIGEST_MATCH` |
+
+- 响应记录 `readinessReason` 与 `scopeReason`；失败关闭，不置 READY、不降级继续。未上报 scope 字段时仍兼容既有 node-agent，沿用创建时已核验的 `scope_digest` 快照。
 
 ## 4. 负向证据（全部 0 新行；`GAPC-P0-06-NEGATIVE` 诊断输出）
 
@@ -117,13 +146,13 @@
 
 | 命令（`governance` 目录） | 结果 |
 |---|---|
-| `npx tsc -p tsconfig.json --noEmit` | **PASS**（0 错误） |
-| `node --import tsx --test --test-concurrency=1 test/gapc-p0-06-assignment-grant-snapshot.test.mjs` | **7/7 pass, 0 fail** |
+| `npx tsc -p tsconfig.json --noEmit` | **PASS**（0 错误；复核对补修后重跑） |
+| `node --import tsx --test --test-concurrency=1 test/gapc-p0-06-assignment-grant-snapshot.test.mjs` | **9/9 pass, 0 fail**（含新增 TaskRun 当次 Grant 回读 1 例 + 心跳 scope/scopeDigest 双校验 1 例） |
 | `node --import tsx --test --test-concurrency=1 test/gapc-p0-06-migrations.test.mjs` | **3/3 pass, 0 fail** |
 | `node --import tsx --test --test-concurrency=1 test/acx-run-td-02-task-definition.test.mjs` | **10/10 pass, 0 fail** |
-| `npm run test:runtime` | **PASS**（`Runtime regression suites passed`；asset-production-smoke 24/0、chain-smoke 39/0、fleet-smoke 19/0） |
-| TaskRun/Lease/observability 回归（12 文件：`task-run-lease-binding`、`task-run-lease-gate`、`lease-release`、`lease-authz`、`lease-sweep`、`run-offline-lease-sweep`、`run-tenant-termination`、`task-run-completion-lease-gate`、`task-run-review-lease-release`、`task-run-review`、`task-run-runtime-session`、`session-observability`，`--test-concurrency=1`，修正租户列别名后最终重跑） | **144/144 pass, 0 fail** |
-| P0-05/P0-04/Release/迁移回归（`gapc-p0-05-grant-authority`、`gapc-p0-05-grant-decisions-db`、`gapc-p0-04-grant-authority`、`gapc-p0-01/02/03`、`release-signing`、`package-release-sec-auth`、`market-grant`、`p17-rit-migration`、`asset-v2-migration`、`s3-s6-migrations`、`role-assignment-tenant` + `gapc-p0-06-assignment-grant-snapshot`，`--test-concurrency=1`） | 首次 119 tests：**118 pass / 1 fail**（仅 P0-06 T1 测试夹具的 scope 对象与创建 scope 不一致导致，非产品失败）；修正夹具后 P0-06 行为测试重跑 **7/7 pass**；其余 118 项（P0-05 23/23、P0-04 9/9、P0-01/02/03、Release、迁移）全部通过 |
+| `npm run test:runtime` | **PASS**（`Runtime regression suites passed`；asset-production-smoke、chain-smoke、fleet-smoke 全部通过；补修后重跑结果见 §11） |
+| TaskRun/Lease/observability 回归（12 文件：`task-run-lease-binding`、`task-run-lease-gate`、`lease-release`、`lease-authz`、`lease-sweep`、`run-offline-lease-sweep`、`run-tenant-termination`、`task-run-completion-lease-gate`、`task-run-review-lease-release`、`task-run-review`、`task-run-runtime-session`、`session-observability`，`--test-concurrency=1`；补修后夹具补 `market_grant` 行并重跑） | **144/144 pass, 0 fail** |
+| P0-05/P0-04/Release/迁移回归（`gapc-p0-06-migrations`、`gapc-p0-05-grant-authority`、`gapc-p0-05-grant-decisions-db`、`gapc-p0-04-grant-authority`、`gapc-p0-01/02/03`、`release-signing`、`package-release-sec-auth`、`market-grant`、`p17-rit-migration`、`asset-v2-migration`、`s3-s6-migrations`、`role-assignment-tenant`，`--test-concurrency=1`；补修后重跑） | **115/115 pass, 0 fail**（P0-05 23/23、P0-04 9/9、P0-01/02/03、Release、迁移全部通过） |
 | `git diff --check` | **PASS**（无输出） |
 | `npm run test:ui` | **NOT RUN**（浏览器/Chrome 环境未在本任务执行；本卡只跑后端/TaskRun/迁移相关回归） |
 | 外部 PG16 / Docker PG16 | **NOT RUN**（本机无 PostgreSQL 16 / 可用 Docker daemon；embedded PostgreSQL 18.4 实跑） |
@@ -160,4 +189,13 @@
 - P0-07 消费侧（C 撤权拆分、B session-api 消费新 DENY 终止会话/释放 Lease、RUN 在途收尾/旧 ALLOW 不重放、v83 索引评估）不在本卡范围。
 - `formal-*.mjs` / `assignment-live-check.mjs` / `asset-production-formal.mjs` 等需真实 DSH/节点/外部库的 live 检查 **NOT RUN**；已补 grant fixture 与 `grantId` 传参，但真实节点链路仍需 LAB 执行。
 - 生产环境、部署、`AUTHZ_PEP_MODE`/`MARKET_*`/`RUNTIME_IDENTITY_MODE` 未触碰；不写 `release.CONSUMABLE`；M3 门禁/生产准入不因本卡改变。
+- 独立复核后补修仍保留的边界：TaskRun 创建/调度的当次 Grant 回读发生在既有 Lease 门禁/业务参数校验之后、Task Definition 门禁之前（创建），以及 Lease/TD 门禁之前（dispatch/start）；若请求本身缺少必填 Lease 字段，仍按既有 API 校验先返回 `TASK_LEASE_BINDING_REQUIRED`。心跳 `scope`+`scopeDigest` 双字段校验依赖 Grant 行当前 `allowed_capabilities`；未上报 scope 的既有 node-agent 兼容路径仍沿用创建时已核验快照。
 - PR 合并前需 Owner 明确批准 v81/v82 迁移；CI 绿 + 独立 QA 后合。
+
+## 11. 独立复核（Grok，PR #146 @287fbe3）CONDITIONAL PASS 补修（2026-12-23）
+
+独立复核确认 v81/v82 迁移、T0、TD-02、负向、边界，并指出两个真实缺口；已在 PR #146 分支补修（仍属 P0-06，不碰生产/B/C 文件/v72–v80/node-agent）：
+
+1. **TaskRun 创建/调度当次回读权威 Grant**：新增 `assertAssignmentGrantAuthoritativeForTask`（P0-05 `readAuthoritativeGrant` + `evaluateGrantAuthority`），TaskRun 创建在 Task Definition 门禁前 + 写入事务内各回读一次；`dispatch`/`start` 在 Lease/TD 门禁前回读；校验 Grant 当前 ACTIVE/未过期/已生效与 `grant_id/tenant_id/release_id/release_content_digest/subject_type/subject_digest/subject_id` 快照一致。失败码：`ASSIGNMENT_GRANT_REVOKED`/`ASSIGNMENT_GRANT_EXPIRED`/`ASSIGNMENT_GRANT_NOT_ACTIVE`/`ASSIGNMENT_GRANT_NOT_FOUND`/`ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH`（0 新行/状态不变）。测试覆盖撤权/过期后不跑心跳的新 TaskRun 创建与 dispatch 均被拒 0 行，其他 Grant 正常 Assignment 通过 Gate（`GAPC-P0-06-TASKRUN-RECHECK`）。
+2. **心跳同时 `scope` + `scopeDigest` 的失败关闭校验**：`evaluateAssignmentHeartbeatScope` 校验 `digest(规范 scope) == scopeDigest`、`scope ⊆ Grant 当前 allowed_capabilities`（当次权威 Grant 行）且规范摘要与 Assignment `scope_digest` 一致；仅 `scopeDigest` 时按 digest 匹配并仍需 Grant ACTIVE + observed digest 一致；不一致返回 `scopeReason`/`readinessReason` 且不置 READY。测试覆盖 scope 超出 Grant allowed（`SCOPE_EXCEEDS_GRANT`）、scope 与 digest 不符（`SCOPE_DIGEST_MISMATCH`）、grant 允许但非 Assignment 生效子集（`SCOPE_MISMATCH`）、合法 scope+digest 才 READY、仅合法 digest 也 READY（`GAPC-P0-06-SCOPE-BOTH`）。
+3. **复跑（补修后）**：P0-06 行为测试 **9/9**、P0-06 迁移 **3/3**、TD-02 **10/10**、TaskRun/Lease/observability 12 文件 **144/144**、P0-05/P0-04/Release/迁移 14 文件 **115/115**、`tsc --noEmit` PASS、`git diff --check` PASS、`npm run test:runtime` PASS（asset-production-smoke 24/0、chain-smoke 39/0、fleet-smoke 19/0，Runtime regression suites passed）；外部/Docker PG16、`test:ui`、完整 `npm test` 仍 **NOT RUN**（原因同上）。测试夹具补充权威 `market_grant` 行（11 个 TaskRun/Lease 文件 + TD-02 主夹具），未删除/弱化断言。

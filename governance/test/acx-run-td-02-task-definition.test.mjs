@@ -21,6 +21,7 @@ import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-l
 import { digestContent } from '../src/compiler.ts';
 import { ACTION_REGISTRY_DATA } from '../src/action-registry.data.ts';
 import { computeTaskDefinitionAssemblyDigest, TASK_DEFINITION_NOT_ASSEMBLED } from '../src/task-definition.ts';
+import { insertGrantRow } from './gapc-p0-05-fixture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_acx_run_td02_test';
@@ -316,6 +317,20 @@ before(async () => {
     `INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.acx.td02',$1,$2,'APPROVED')`,
     [mainArtifact.id, mainReleaseDigest],
   );
+  // GAPC-P0-06：TaskRun 创建/调度当次回读权威 Grant 行（fixture 与 Assignment 快照一致）。
+  await insertGrantRow(pool, {
+    grant_id: 'grant.acx.td02',
+    tenant_id: TENANT,
+    status: 'ACTIVE',
+    subject_json: { type: 'ORG_POSITION', orgPositionIds: ['pos.acx.td02'] },
+    subject_digest: D('9'),
+    role_package_id: mainPackage.id,
+    package_digest: mainPackage.content_digest,
+    release_id: 'rel.acx.td02',
+    release_content_digest: mainReleaseDigest,
+    allowed_capabilities: { skills: [], tools: [], contexts: [], dataScopes: [] },
+    capability_digest: D('5'),
+  });
   await pool.query(
     `INSERT INTO runtime_assignments
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks,

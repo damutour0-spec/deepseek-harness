@@ -36,7 +36,7 @@
 | 装配 | `POST /api/v1/task-definitions/:id/versions/:versionLabel/assemble` | 空对象；`PENDING → ASSEMBLED`（幂等）；校验失败 `PENDING → FAILED` 并返回错误 |
 | 读取 | `GET /api/v1/task-definitions`、`GET /api/v1/task-definitions/:id`、`GET /api/v1/task-definitions/:id/versions/:versionLabel` | 租户过滤；详情返回 `{ taskDefinition, versions }` |
 
-TaskRun：`POST /api/v1/task-runs` 新增必填 `taskDefinitionVersionId`；成功时从 `ASSEMBLED` 版本复制固定事实并写 digest 快照；状态 `PENDING`，与 `task_run_lease_binding` 同事务。`dispatch`/`start` 在既有 Lease 门禁之后校验 Task Definition 固定事实。
+TaskRun：`POST /api/v1/task-runs` 新增必填 `taskDefinitionVersionId`；成功时从 `ASSEMBLED` 版本复制固定事实并写 digest 快照；状态 `PENDING`，与 `task_run_lease_binding` 同事务。`dispatch`/`start` 在既有 Lease 门禁之后校验 Task Definition 固定事实。P0-06 起，TaskRun 创建与 `dispatch`/`start` 前当次回读权威 Grant 行（不依赖上次心跳投影）：撤权/过期/非 ACTIVE 或快照不一致失败关闭（`ASSIGNMENT_GRANT_REVOKED`/`ASSIGNMENT_GRANT_EXPIRED`/`ASSIGNMENT_GRANT_NOT_ACTIVE`/`ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH`，0 新行/状态不变）。
 
 自报权威字段（如 `rolePackageReleaseId`、`assemblyDigest`、`versionLabel`）一律 `400 TASK_DEFINITION_FIELD_NOT_ALLOWED`；服务端只从 Assignment/Release/RolePackage 与 P0-01 回读派生。
 

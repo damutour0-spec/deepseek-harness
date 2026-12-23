@@ -725,6 +725,181 @@ test('T1/T2：READY 仅当观测 digest 一致 + scope 匹配 + Grant 当前有�
   })}`);
 });
 
+test('TaskRun 创建/调度当次回读权威 Grant：撤权/过期即使未跑心跳也被拒 0 行；其他 Grant 正常', async (t) => {
+  const baseRun = (assignmentId, id, extra = {}) => ({
+    id, assignmentId, leaseId: 'lease.p006.probe', marketSessionId: 'ses.p006.probe',
+    input: { prompt: 'p006 authoritative grant recheck' }, ...extra,
+  });
+  const expectRun = async (payload, status, code, label) => {
+    const beforeRuns = await taskRunCount();
+    const res = await call('POST', '/api/v1/task-runs', payload);
+    assert.equal(res.status, status, `${label}: ${JSON.stringify(res.body)}`);
+    assert.equal(codeOf(res.body), code, `${label}: ${JSON.stringify(res.body)}`);
+    assert.equal(await taskRunCount(), beforeRuns, `${label}: must insert 0 task_run rows`);
+    return res;
+  };
+
+  // 撤权后不跑心跳：Assignment 仍保留上次心跳的 ready/accept_new_tasks，但新 TaskRun 仍必须被拒。
+  const worldRevoked = await seedWorld(pool, 'recheck.revoked');
+  const grantRevoked = await seedGrant(pool, worldRevoked, 'recheck.revoked', { allowed_capabilities: DEFAULT_CAPABILITIES });
+  const createdRevoked = await createAssignment({
+    id: 'asg.p006.recheck.revoked', runtimeInstanceId: `${INSTANCE_ID}.main`,
+    roleId: worldRevoked.roleId, desiredReleaseId: worldRevoked.releaseId, grantId: grantRevoked.grant_id, acceptNewTasks: true,
+  });
+  assert.equal(createdRevoked.status, 200, JSON.stringify(createdRevoked.body));
+  const readyRevoked = await heartbeat('asg.p006.recheck.revoked', {
+    observedArtifactId: worldRevoked.artifactId, observedDigest: worldRevoked.releaseDigest,
+    scopeDigest: createdRevoked.body.scope_digest, status: 'ready', acceptNewTasks: true,
+  });
+  assert.equal(readyRevoked.body.state, 'ready');
+  assert.equal(readyRevoked.body.observed_accept_new_tasks, true);
+  const revokedRecheck = await revokeGrantFixture(pool, { tenantId: TENANT, grantId: grantRevoked.grant_id, reason: 'p006 recheck' });
+  assert.equal(revokedRecheck.status, 'REVOKED');
+  const assignmentBeforeReject = (await pool.query('SELECT state, observed_grant_status FROM runtime_assignments WHERE id=$1', ['asg.p006.recheck.revoked'])).rows[0];
+  assert.equal(assignmentBeforeReject.state, 'ready', 'no heartbeat ran: stale ready projection remains');
+  assert.equal(assignmentBeforeReject.observed_grant_status, 'ACTIVE', 'no heartbeat ran: stale observed grant status remains');
+  await expectRun(baseRun('asg.p006.recheck.revoked', 'run.p006.recheck.revoked'), 409, 'ASSIGNMENT_GRANT_REVOKED', 'create after revoke without heartbeat');
+  // 调度（dispatch）同样当次回读，不依赖心跳投影。
+  await pool.query(
+    `INSERT INTO task_run (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,status)
+     VALUES ('run.p006.recheck.revoked-dispatch',$1,'asg.p006.recheck.revoked',$2,$3,$4,'PENDING')`,
+    [`${INSTANCE_ID}.main`, worldRevoked.releaseId, worldRevoked.packageId, worldRevoked.artifactId],
+  );
+  const dispatchRevoked = await call('POST', '/api/v1/task-runs/run.p006.recheck.revoked-dispatch/dispatch', {});
+  assert.equal(dispatchRevoked.status, 409, JSON.stringify(dispatchRevoked.body));
+  assert.equal(codeOf(dispatchRevoked.body), 'ASSIGNMENT_GRANT_REVOKED');
+  assert.equal((await pool.query('SELECT status FROM task_run WHERE id=$1', ['run.p006.recheck.revoked-dispatch'])).rows[0].status, 'PENDING');
+
+  // ACTIVE 行但已过期（status 列未改）同样在当次 TaskRun 创建/调度被拒。
+  const worldExpired = await seedWorld(pool, 'recheck.expired');
+  const grantExpired = await seedGrant(pool, worldExpired, 'recheck.expired', { allowed_capabilities: DEFAULT_CAPABILITIES });
+  const createdExpired = await createAssignment({
+    id: 'asg.p006.recheck.expired', runtimeInstanceId: `${INSTANCE_ID}.main`,
+    roleId: worldExpired.roleId, desiredReleaseId: worldExpired.releaseId, grantId: grantExpired.grant_id, acceptNewTasks: true,
+  });
+  assert.equal(createdExpired.status, 200, JSON.stringify(createdExpired.body));
+  const readyExpired = await heartbeat('asg.p006.recheck.expired', {
+    observedArtifactId: worldExpired.artifactId, observedDigest: worldExpired.releaseDigest,
+    scopeDigest: createdExpired.body.scope_digest, status: 'ready', acceptNewTasks: true,
+  });
+  assert.equal(readyExpired.body.state, 'ready');
+  await pool.query(
+    "UPDATE market_grant SET expires_at = now() - interval '1 minute' WHERE grant_id=$1 AND tenant_id=$2",
+    [grantExpired.grant_id, TENANT],
+  );
+  await expectRun(baseRun('asg.p006.recheck.expired', 'run.p006.recheck.expired'), 409, 'ASSIGNMENT_GRANT_EXPIRED', 'create after expiry without heartbeat');
+  await pool.query(
+    `INSERT INTO task_run (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,status)
+     VALUES ('run.p006.recheck.expired-dispatch',$1,'asg.p006.recheck.expired',$2,$3,$4,'PENDING')`,
+    [`${INSTANCE_ID}.main`, worldExpired.releaseId, worldExpired.packageId, worldExpired.artifactId],
+  );
+  const dispatchExpired = await call('POST', '/api/v1/task-runs/run.p006.recheck.expired-dispatch/dispatch', {});
+  assert.equal(dispatchExpired.status, 409, JSON.stringify(dispatchExpired.body));
+  assert.equal(codeOf(dispatchExpired.body), 'ASSIGNMENT_GRANT_EXPIRED');
+  assert.equal((await pool.query('SELECT status FROM task_run WHERE id=$1', ['run.p006.recheck.expired-dispatch'])).rows[0].status, 'PENDING');
+
+  // 其他 Grant 的正常 Assignment 不受影响：能通过 Assignment + Grant 门禁（仅因缺 Task Definition 失败）。
+  const worldOther = await seedWorld(pool, 'recheck.other');
+  const grantOther = await seedGrant(pool, worldOther, 'recheck.other', { allowed_capabilities: DEFAULT_CAPABILITIES });
+  const createdOther = await createAssignment({
+    id: 'asg.p006.recheck.other', runtimeInstanceId: `${INSTANCE_ID}.main`,
+    roleId: worldOther.roleId, desiredReleaseId: worldOther.releaseId, grantId: grantOther.grant_id, acceptNewTasks: true,
+  });
+  assert.equal(createdOther.status, 200, JSON.stringify(createdOther.body));
+  const readyOther = await heartbeat('asg.p006.recheck.other', {
+    observedArtifactId: worldOther.artifactId, observedDigest: worldOther.releaseDigest,
+    scopeDigest: createdOther.body.scope_digest, status: 'ready', acceptNewTasks: true,
+  });
+  assert.equal(readyOther.body.state, 'ready');
+  const otherRun = await call('POST', '/api/v1/task-runs', baseRun('asg.p006.recheck.other', 'run.p006.recheck.other'));
+  assert.equal(otherRun.status, 409, JSON.stringify(otherRun.body));
+  assert.equal(codeOf(otherRun.body), 'TASK_DEFINITION_NOT_ASSEMBLED', 'other active Grant assignment must pass Grant gate');
+
+  t.diagnostic(`GAPC-P0-06-TASKRUN-RECHECK ${JSON.stringify({
+    revokedCreate: 'ASSIGNMENT_GRANT_REVOKED', revokedDispatch: 'ASSIGNMENT_GRANT_REVOKED',
+    expiredCreate: 'ASSIGNMENT_GRANT_EXPIRED', expiredDispatch: 'ASSIGNMENT_GRANT_EXPIRED',
+    otherGrantGate: 'TASK_DEFINITION_NOT_ASSEMBLED', newTaskRunRowsOnRejected: 0,
+  })}`);
+});
+
+test('心跳同时提供 scope 与 scopeDigest：校验规范摘要一致且 scope ⊆ Grant 当前 allowed_capabilities；仅合法可 READY', async (t) => {
+  const world = await seedWorld(pool, 'scopecheck');
+  const grant = await seedGrant(pool, world, 'scopecheck', { allowed_capabilities: DEFAULT_CAPABILITIES });
+  const scopeInput = { skills: ['skill.p006@1.0.0'], dataScopes: ['QMS-READ'] };
+  const expectedScopeDigest = digestContent(normalizeGrantCapabilities(scopeInput));
+  const created = await createAssignment({
+    id: 'asg.p006.scopecheck', runtimeInstanceId: `${INSTANCE_ID}.main`,
+    roleId: world.roleId, desiredReleaseId: world.releaseId, grantId: grant.grant_id, acceptNewTasks: true,
+    scope: scopeInput,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.scope_digest, expectedScopeDigest);
+  const baseHeartbeat = {
+    observedArtifactId: world.artifactId, observedDigest: world.releaseDigest,
+    status: 'ready', acceptNewTasks: true,
+  };
+
+  // 1) scope 含 Grant 不允许的能力：即使 scopeDigest 与 scope 自洽，也必须非 READY（SCOPE_EXCEEDS_GRANT）。
+  const forbiddenScope = { skills: ['skill.forbidden@1.0.0'], dataScopes: ['QMS-READ'] };
+  const forbiddenDigest = digestContent(normalizeGrantCapabilities(forbiddenScope));
+  const exceeds = await heartbeat('asg.p006.scopecheck', {
+    ...baseHeartbeat, scope: forbiddenScope, scopeDigest: forbiddenDigest,
+  });
+  assert.equal(exceeds.status, 200, JSON.stringify(exceeds.body));
+  assert.notEqual(exceeds.body.state, 'ready');
+  assert.equal(exceeds.body.observed_accept_new_tasks, false);
+  assert.equal(exceeds.body.scopeReason, 'SCOPE_EXCEEDS_GRANT');
+  assert.equal(exceeds.body.readinessReason, 'SCOPE_EXCEEDS_GRANT');
+
+  // 2) scope 与 scopeDigest 不一致 → 非 READY（SCOPE_DIGEST_MISMATCH）。
+  const mismatch = await heartbeat('asg.p006.scopecheck', {
+    ...baseHeartbeat, scope: scopeInput, scopeDigest: D('0'),
+  });
+  assert.equal(mismatch.status, 200, JSON.stringify(mismatch.body));
+  assert.notEqual(mismatch.body.state, 'ready');
+  assert.equal(mismatch.body.observed_accept_new_tasks, false);
+  assert.equal(mismatch.body.scopeReason, 'SCOPE_DIGEST_MISMATCH');
+  assert.equal(mismatch.body.readinessReason, 'SCOPE_DIGEST_MISMATCH');
+
+  // 3) scope 在 Grant allowed 内但不是 Assignment 生效子集（digest 自洽）→ 非 READY（SCOPE_MISMATCH）。
+  const widerAllowed = {
+    skills: ['skill.p006@1.0.0'],
+    tools: [{ toolId: 'tool.p006', version: '1.0.0', schemaDigest: null, executionMode: 'GATEWAY' }],
+    dataScopes: ['QMS-READ'],
+  };
+  const widerDigest = digestContent(normalizeGrantCapabilities(widerAllowed));
+  const wider = await heartbeat('asg.p006.scopecheck', {
+    ...baseHeartbeat, scope: widerAllowed, scopeDigest: widerDigest,
+  });
+  assert.equal(wider.status, 200, JSON.stringify(wider.body));
+  assert.notEqual(wider.body.state, 'ready');
+  assert.equal(wider.body.scopeReason, 'SCOPE_MISMATCH');
+
+  // 4) 合法 scope + 对应 scopeDigest → READY。
+  const valid = await heartbeat('asg.p006.scopecheck', {
+    ...baseHeartbeat, scope: scopeInput, scopeDigest: expectedScopeDigest,
+  });
+  assert.equal(valid.status, 200, JSON.stringify(valid.body));
+  assert.equal(valid.body.state, 'ready');
+  assert.equal(valid.body.observed_accept_new_tasks, true);
+  assert.equal(valid.body.readinessReason, 'READY');
+  assert.equal(valid.body.scopeReason, 'SCOPE_MATCH');
+
+  // 5) 仅 scopeDigest 合法（Grant ACTIVE + observed digest 一致）→ READY。
+  const digestOnly = await heartbeat('asg.p006.scopecheck', {
+    ...baseHeartbeat, scopeDigest: expectedScopeDigest,
+  });
+  assert.equal(digestOnly.status, 200, JSON.stringify(digestOnly.body));
+  assert.equal(digestOnly.body.state, 'ready');
+  assert.equal(digestOnly.body.scopeReason, 'SCOPE_DIGEST_MATCH');
+
+  t.diagnostic(`GAPC-P0-06-SCOPE-BOTH ${JSON.stringify({
+    forbiddenScope: exceeds.body.scopeReason, digestMismatch: mismatch.body.scopeReason,
+    widerAllowedNotSnapshot: wider.body.scopeReason, valid: valid.body.state,
+    digestOnly: digestOnly.body.state,
+  })}`);
+});
+
 test('旧无 grant_id 行：新 TaskRun / dispatch / TD-02 / 心跳全部拒绝 ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED；不当作已授权', async (t) => {
   const world = await seedWorld(pool, 'legacy');
   const inst = await ensureInstance(pool, 'legacy');
@@ -745,9 +920,11 @@ test('旧无 grant_id 行：新 TaskRun / dispatch / TD-02 / 心跳全部拒绝 
     leaseId: 'lease.p006.legacy', marketSessionId: 'ses.p006.legacy',
     input: { prompt: 'legacy assignment must be rejected' },
   });
+  const legacyRunRowsBefore = await taskRunCount();
   assert.equal(runCreate.status, 409, JSON.stringify(runCreate.body));
   assert.equal(codeOf(runCreate.body), 'ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED');
-  assert.equal(await taskRunCount(), 0);
+  assert.equal(await taskRunCount(), legacyRunRowsBefore, 'rejected legacy TaskRun must insert 0 rows');
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM task_run WHERE id='run.p006.legacy'")).rows[0].n, 0);
 
   // dispatch：旧 Assignment 的 TaskRun 调度也被拒绝，状态保持 PENDING。
   await pool.query(

@@ -28,10 +28,11 @@ import {
 } from './task-definition.js';
 // GAPC-P0-06：Assignment 保存 Grant 创建时快照与观察投影（v81 expand / v82 unique swap）。
 import {
+  assertAssignmentGrantAuthoritativeForTask,
   assertAssignmentGrantSnapshotComplete,
   assignmentGrantSnapshotMissing,
-  assignmentHeartbeatScopeMatches,
   assignmentStateAcceptsNewTasks,
+  evaluateAssignmentHeartbeatScope,
   grantSubjectPositionsOf,
   normalizeAssignmentState,
   readAndVerifyAssignmentGrant,
@@ -900,6 +901,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       if (b.rolePackageId && b.rolePackageId !== a.role_package_id) {
         return fail(reply, 409, 'TASK_ROLE_PACKAGE_MISMATCH', 'TaskRun RolePackage must be derived from the Assignment Artifact');
       }
+      // GAPC-P0-06：先于 Task Definition 门禁当次回读权威 Grant；撤权/过期即使未跑心跳也不进入后续创建流程。
+      await assertAssignmentGrantAuthoritativeForTask(client, a, assignmentTenantId, new Date());
       // ACX-RUN-TD-02：未装配/缺 Task Definition Version → 失败关闭；装配后 TaskRun 固定当次事实。
       const taskDefinitionVersionId = typeof b.taskDefinitionVersionId === 'string' && b.taskDefinitionVersionId.trim()
         ? b.taskDefinitionVersionId.trim()
@@ -958,6 +961,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       }, a.context_public_key, a.context_key_id, binding) : null;
       await client.query('BEGIN');
       inTx = true;
+      // GAPC-P0-06：TaskRun 创建前当次回读权威 Grant 行，不依赖上次心跳的 ready 投影；
+      // 撤权/过期后即使下一次心跳未跑，也在同一事务内拒绝（0 新行）。
+      await assertAssignmentGrantAuthoritativeForTask(client, a, assignmentTenantId, new Date());
       // C2-1：绑定校验与 binding 写入必须与 task_run 创建同一事务（lease 行加共享锁，防并发撤销/重签）。
       let leaseBinding: LeaseBindingTarget | null = null;
       if (bindingEnforced && requestedLeaseId && requestedSessionId) {
@@ -1173,11 +1179,22 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
     }
-    // GAPC-P0-06 / R11：调度/启动新 TaskRun 前先拒绝旧无 grant_id 行（不把旧行当已授权）。
-    // 放在既有 Lease 门禁之前只影响「旧 Assignment 行」；有快照的 Assignment 与原错误码顺序不变。
+    // GAPC-P0-06 / R11：调度/启动新 TaskRun 前先拒绝旧无 grant_id 行（不把旧行当已授权），
+    // 并在当次调度前回读权威 Grant 行（撤权/过期不等下一次心跳投影）。
     if ((to === 'DISPATCHING' || to === 'RUNNING') && task.assignment_id) {
       const assignmentRow = (await db.query('SELECT * FROM runtime_assignments WHERE id=$1', [task.assignment_id])).rows[0];
-      if (assignmentRow) assertAssignmentGrantSnapshotComplete(assignmentRow, 'TaskRun dispatch/start');
+      if (assignmentRow) {
+        assertAssignmentGrantSnapshotComplete(assignmentRow, 'TaskRun dispatch/start');
+        const tenantRow = (await db.query(
+          `SELECT n.tenant_id FROM runtime_instance ri JOIN node n ON n.id=ri.node_id WHERE ri.id=$1`,
+          [assignmentRow.runtime_instance_id],
+        )).rows[0];
+        const tenantId = String(tenantRow?.tenant_id ?? '').trim();
+        if (!tenantId) {
+          throw { status: 409, code: 'ASSIGNMENT_TENANT_UNRESOLVED', message: 'assignment runtime instance has no server tenant' };
+        }
+        await assertAssignmentGrantAuthoritativeForTask(db, assignmentRow, tenantId, new Date());
+      }
     }
     // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
     // RUNNING 的绑定/租约/代际校验已并入同一事务（assertRunningLeaseGate），此处不重复。
@@ -1509,7 +1526,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       && b.observedArtifactId === a.artifact_id
       && b.observedDigest === a.content_digest
       && b.observedDigest === a.release_content_digest;
-    const scopeMatches = assignmentHeartbeatScopeMatches(a, b);
+    const scopeResult = evaluateAssignmentHeartbeatScope(a, b, grant);
+    const scopeMatches = scopeResult.ok;
     const ready = b.status === 'ready' && observedMatches && scopeMatches && grantValid;
     const currentState = normalizeAssignmentState(a.state);
     let state: string;
@@ -1521,6 +1539,16 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     else state = 'drift';
     const acceptNewTasks = state === 'draining' || state === 'retired' ? false : a.accept_new_tasks;
     const observedAccept = state === 'ready' && acceptNewTasks && b.acceptNewTasks === true;
+    let readinessReason: string;
+    if (state === 'ready') readinessReason = 'READY';
+    else if (state === 'retired') readinessReason = 'ASSIGNMENT_RETIRED';
+    else if (!snapshotConsistent) readinessReason = 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH';
+    else if (!grantValid) readinessReason = grant ? grantEvaluation.reasonCode : 'GRANT_NOT_FOUND';
+    else if (!observedMatches) readinessReason = 'OBSERVED_DIGEST_MISMATCH';
+    else if (!scopeResult.ok) readinessReason = scopeResult.reason;
+    else if (b.status !== 'ready') readinessReason = 'OBSERVED_STATUS_NOT_READY';
+    else if (!acceptNewTasks) readinessReason = 'ACCEPT_NEW_TASKS_FALSE';
+    else readinessReason = 'NOT_READY';
     const { rows } = await pool.query(
       `UPDATE runtime_assignments SET observed_artifact_id=$2, observed_digest=$3, state=$4,
        observed_accept_new_tasks=$5, last_heartbeat=now(), last_error=$6, updated_at=now(),
@@ -1529,6 +1557,12 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       [id, b.observedArtifactId ?? null, b.observedDigest ?? null, state, observedAccept, b.lastError ?? null,
         observedGrantStatus, observedGrantEpoch, acceptNewTasks],
     );
-    return { ...rows[0], drift: state !== 'ready' && Boolean(a.desired_release_id), grantActive: grantValid };
+    return {
+      ...rows[0],
+      drift: state !== 'ready' && Boolean(a.desired_release_id),
+      grantActive: grantValid,
+      readinessReason,
+      scopeReason: scopeResult.reason,
+    };
   });
 }

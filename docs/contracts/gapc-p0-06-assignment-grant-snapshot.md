@@ -50,6 +50,17 @@
 
 `POST /api/v1/runtime-assignments`（RUN/Assignment，`fleet-v1.ts`）：
 
+### 2.0 TaskRun 创建/调度前当次权威 Grant 回读（不依赖心跳投影）
+
+`POST /api/v1/task-runs` 创建与 `dispatch`/`start` 调度路径在进入新 TaskRun/状态迁移前**当次**调用
+`assertAssignmentGrantAuthoritativeForTask`（P0-05 `readAuthoritativeGrant` + `evaluateGrantAuthority`，只读）：
+
+- 校验 Grant 当前 `ACTIVE` 且 `now ∈ [effective_at, expires_at)`（即使 Grant `status` 列仍写 `ACTIVE` 但已过期也拒绝）、未撤销、租户一致；
+- 校验权威 Grant 行与 Assignment 创建快照的 `grant_id`/`tenant_id`/`release_id`/`release_content_digest`/`subject_type`/`subject_digest`/`subject_id`（岗位在 Grant 主体快照内）一致；
+- 失败关闭错误码（0 新行/状态不变）：`ASSIGNMENT_GRANT_REVOKED`（409）、`ASSIGNMENT_GRANT_EXPIRED`（409）、`ASSIGNMENT_GRANT_NOT_ACTIVE`（409）、`ASSIGNMENT_GRANT_NOT_FOUND`（404）、快照不一致 `ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH`（409）；旧无 `grant_id` 行仍为 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`（409）；
+- 不等下一次心跳把 Assignment 投影改为 `draining`，也不把上次心跳的 `ready`/`accept_new_tasks` 或 `observed_grant_epoch` 当作授权依据；其他 Grant 的正常 Assignment 不受影响。
+- 创建路径在 Task Definition 门禁之前先做一次当次回读（明确错误码优先），并在写入事务内再次回读；调度路径在 Lease/TD 门禁前回读。
+
 ### 2.1 请求字段
 
 - 必填：`runtimeInstanceId`、`grantId`（缺失 `grantId` → 400 `ASSIGNMENT_GRANT_REQUIRED`）。
@@ -80,7 +91,12 @@
 
 - 旧无 `grant_id` 行 → 409 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`，不更新、不转 READY。
 - 权威 Grant 行由 RUN 只读回读（`readAuthoritativeGrant` + `evaluateGrantAuthority`），只更新观察投影 `observed_grant_status`（Grant 行 `effectiveStatus`）与 `observed_grant_epoch`（Grant 行 `revocation_epoch`）；**不写 Grant、投影不作授权来源**；快照列一律不变。
-- **READY 条件（全部满足）**：`state` 允许接任务、`observed_artifact_id == 目标 artifact_id`、观测 digest 等于 `release_content_digest`（且等于 `package_release.content_digest`）、上报 scope 与 `scope_digest` 匹配（`scopeDigest`/`observedScopeDigest` 直接比对，或 `scope` 对象按同一规范算法复算；任一上报值不匹配即不 READY）、Grant 当前有效 ACTIVE（`[effective_at, expires_at)`）、实例/Assignment 快照租户一致。兼容既有 node-agent（本卡不改 node-agent）：心跳未上报 scope 字段时沿用创建时已核验的 `scope_digest` 快照。
+- **READY 条件（全部满足）**：`state` 允许接任务、`observed_artifact_id == 目标 artifact_id`、观测 digest 等于 `release_content_digest`（且等于 `package_release.content_digest`）、上报 scope 与 `scope_digest` 匹配且不超出 Grant 当前 `allowed_capabilities`、Grant 当前有效 ACTIVE（`[effective_at, expires_at)`）、实例/Assignment 快照租户一致。
+- **scope 与 scopeDigest 同时上报**：服务端按同一规范算法计算 `digest(规范化 scope)`，必须满足（1）`digest(scope) == scopeDigest`、（2）`scope ⊆ Grant 当前 allowed_capabilities`（从当次回读的权威 Grant 行读取）、（3）`digest(scope) == Assignment.scope_digest`；任一不符即保持非 READY，失败关闭，并在心跳响应记录 `scopeReason`/`readinessReason`（`SCOPE_DIGEST_MISMATCH`/`SCOPE_EXCEEDS_GRANT`/`SCOPE_MISMATCH`/`SCOPE_INVALID`/`SCOPE_DIGEST_INVALID`）。
+- **仅上报 scopeDigest/observedScopeDigest**：必须等于 Assignment `scope_digest`，且仍需 Grant 当前有效 ACTIVE + 观测 digest 一致才允许 READY。
+- **仅上报 scope 对象**：必须 `scope ⊆ Grant 当前 allowed_capabilities` 且规范摘要等于 Assignment `scope_digest`。
+- **未上报 scope 字段**（兼容既有 node-agent，本卡不改 node-agent）：沿用创建时已核验的 `scope_digest` 快照（不忽略任何已上报的不匹配值）。
+- 非 READY 心跳响应包含 `readinessReason`（如 `OBSERVED_DIGEST_MISMATCH`、`SCOPE_*`、`GRANT_*`、`ASSIGNMENT_RETIRED`）与 `scopeReason`，供观测/调试；不因此放宽任何门禁。
 - 观测不一致或 scope 不匹配 → 保持非 READY（`drift` 等），`observed_accept_new_tasks=false`，不降级继续。
 - Grant 不再有效 ACTIVE（含过期、撤权、非 ACTIVE、跨租户/缺失）→ 投影转 `draining`、`accept_new_tasks=false`、`observed_accept_new_tasks=false`；快照不变；`DRAINING` 不接新任务。
 - **R5 状态词表**（单一映射，`ASSIGNMENT_STATE_MAP`）：存储小写 `pending` / `ready` / `deploying` / `paused` / `offline` / `drift` / `draining` / `retired`；读语义大写 `PENDING` / `READY` / `DEPLOYING` / `PAUSED` / `OFFLINE` / `DRIFT` / `DRAINING` / `RETIRED`。旧值保留读兼容，不静默改名。`RETIRED` 保留行不 DELETE。只有 `READY` 可接新任务。

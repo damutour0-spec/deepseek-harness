@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
+import { insertGrantRow } from './gapc-p0-05-fixture.mjs';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
 import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerLeaseV1 } from '../src/lease-v1.ts';
@@ -114,6 +115,15 @@ before(async () => {
         'grant.fx.asg.a',1,1,'rel.a','sha256:artifact','${TENANT}',
         'ORG_POSITION','pos.fx.a','sha256:${'9'.repeat(64)}','sha256:${'8'.repeat(64)}','ACTIVE',1)`,
   );
+  await insertGrantRow(client, {
+    grant_id: 'grant.fx.asg.a', tenant_id: TENANT, status: 'ACTIVE',
+    subject_json: { type: 'ORG_POSITION', orgPositionIds: ['pos.fx.a'] },
+    subject_digest: `sha256:${'9'.repeat(64)}`,
+    role_package_id: 'rp.a', package_digest: `sha256:${'e'.repeat(64)}`,
+    release_id: 'rel.a', release_content_digest: 'sha256:artifact',
+    allowed_capabilities: { skills: [], tools: [], contexts: [], dataScopes: [] },
+    capability_digest: `sha256:${'5'.repeat(64)}`,
+  });
   // C2（task-19）：合法的会话 + 租约夹具，供 createRun 绑定。
   await insertSessionAndLease(client);
   await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });

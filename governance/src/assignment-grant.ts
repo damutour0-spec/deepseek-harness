@@ -193,31 +193,121 @@ export function resolveAssignmentScope(scopeInput: unknown, grant: GrantAuthorit
   return { scope, scopeDigest: digestContent(scope) };
 }
 
+export interface AssignmentHeartbeatScopeResult {
+  ok: boolean;
+  reason: string;
+}
+
 /**
- * 心跳 scope 匹配：节点上报 scopeDigest / observedScopeDigest，或上报 scope 对象由服务端按同一
- * 规范算法复算；任一不一致即不 READY（不降级继续）。
- * 兼容既有 node-agent（本卡不改 node-agent）：未上报 scope 字段时沿用 Assignment 创建时已核验的
- * scope_digest 快照（不代表可忽略已上报的 scope 不匹配）。
+ * 心跳 scope 匹配（失败关闭）：
+ * - 同时提供 `scope` 与 `scopeDigest`/`observedScopeDigest`：必须满足
+ *   `digest(规范 scope) == scopeDigest`、`scope ⊆ Grant 当前 allowed_capabilities`（权威 Grant 行）、
+ *   且规范摘要与 Assignment 创建时 `scope_digest` 一致；
+ * - 仅提供 `scope`：必须 `scope ⊆ Grant 当前 allowed_capabilities` 且规范摘要与快照一致；
+ * - 仅提供 digest：必须与 Assignment `scope_digest` 一致（Grant ACTIVE + observed digest 由调用方另校验）；
+ * - 均未提供（兼容既有 node-agent，本卡不改 node-agent）：沿用创建时已核验的 `scope_digest` 快照。
+ * 任一不符返回 `ok=false` 与明确 reason，不置 READY。
  */
-export function assignmentHeartbeatScopeMatches(assignment: any, body: any): boolean {
+export function evaluateAssignmentHeartbeatScope(
+  assignment: any,
+  body: any,
+  grant: GrantAuthoritySnapshot | null,
+): AssignmentHeartbeatScopeResult {
   const expected = isNonEmptyString(assignment?.scope_digest) ? assignment.scope_digest.trim() : null;
-  if (!expected) return false;
-  const hasDirect = body?.scopeDigest !== undefined || body?.observedScopeDigest !== undefined;
-  if (hasDirect) {
-    const direct = isNonEmptyString(body?.scopeDigest) ? body.scopeDigest.trim()
+  if (!expected) return { ok: false, reason: 'ASSIGNMENT_SCOPE_DIGEST_MISSING' };
+  const hasScope = body?.scope !== undefined;
+  const hasDigest = body?.scopeDigest !== undefined || body?.observedScopeDigest !== undefined;
+  if (!hasScope && !hasDigest) return { ok: true, reason: 'SCOPE_UNREPORTED_USE_SNAPSHOT' };
+  let direct: string | null = null;
+  if (hasDigest) {
+    direct = isNonEmptyString(body?.scopeDigest) ? body.scopeDigest.trim()
       : isNonEmptyString(body?.observedScopeDigest) ? body.observedScopeDigest.trim()
         : null;
-    return direct === expected;
+    if (!direct) return { ok: false, reason: 'SCOPE_DIGEST_INVALID' };
   }
-  if (body?.scope !== undefined) {
-    if (!isPlainObject(body.scope)) return false;
-    try {
-      return digestContent(normalizeGrantCapabilities(body.scope)) === expected;
-    } catch {
-      return false;
+  if (!hasScope) {
+    return direct === expected
+      ? { ok: true, reason: 'SCOPE_DIGEST_MATCH' }
+      : { ok: false, reason: 'SCOPE_DIGEST_MISMATCH' };
+  }
+  if (!isPlainObject(body.scope)) return { ok: false, reason: 'SCOPE_INVALID' };
+  let normalized: GrantAllowedCapabilities;
+  try {
+    normalized = normalizeGrantCapabilities(body.scope);
+  } catch {
+    return { ok: false, reason: 'SCOPE_INVALID' };
+  }
+  const canonical = digestContent(normalized);
+  if (hasDigest && canonical !== direct) return { ok: false, reason: 'SCOPE_DIGEST_MISMATCH' };
+  if (!grant) return { ok: false, reason: 'GRANT_NOT_FOUND' };
+  const allowedRefs = grantCapabilityRefsOf(normalizeGrantCapabilities(grant.allowedCapabilities));
+  const scopeRefs = grantCapabilityRefsOf(normalized);
+  const dimensions = ['skills', 'tools', 'knowledge', 'contexts', 'dataScopes'] as const;
+  for (const dimension of dimensions) {
+    const allowed = new Set(allowedRefs[dimension]);
+    if (scopeRefs[dimension].some((item) => !allowed.has(item))) {
+      return { ok: false, reason: 'SCOPE_EXCEEDS_GRANT' };
     }
   }
-  return true;
+  if (canonical !== expected) return { ok: false, reason: 'SCOPE_MISMATCH' };
+  return { ok: true, reason: 'SCOPE_MATCH' };
+}
+
+/** 兼容旧调用：只返回布尔值（不再吞掉 reason 的场景请用 evaluateAssignmentHeartbeatScope）。 */
+export function assignmentHeartbeatScopeMatches(
+  assignment: any,
+  body: any,
+  grant: GrantAuthoritySnapshot | null = null,
+): boolean {
+  return evaluateAssignmentHeartbeatScope(assignment, body, grant).ok;
+}
+
+/**
+ * TaskRun 创建/调度（含 start）前当次回读权威 Grant（P0-05 只读 helper）：
+ * - Grant 不存在/跨租户/非 ACTIVE/已过期/未生效 → 拒绝（ASSIGNMENT_GRANT_*，0 新行）；
+ * - Grant 当前行与 Assignment 创建快照的 grant_id/tenant/release/digest/subject 不一致 → 拒绝；
+ * 不等下一次心跳投影，也不把 Assignment 上次心跳的 ready/draining 当作授权依据。
+ */
+export async function assertAssignmentGrantAuthoritativeForTask(
+  db: Db,
+  assignment: any,
+  tenantId: string,
+  now: Date = new Date(),
+): Promise<GrantAuthoritySnapshot> {
+  const grantId = isNonEmptyString(assignment?.grant_id) ? assignment.grant_id.trim() : '';
+  if (!grantId) {
+    reject(409, ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED, 'assignment has no Grant snapshot (legacy row without grant_id is not authorized)', {
+      assignmentId: assignment?.id ?? null,
+    });
+  }
+  const expectedTenant = isNonEmptyString(tenantId) ? tenantId.trim() : '';
+  const snapshotTenant = isNonEmptyString(assignment?.tenant_id) ? assignment.tenant_id.trim() : '';
+  if (!expectedTenant || snapshotTenant !== expectedTenant) {
+    reject(409, 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH', 'assignment Grant snapshot tenant does not match the server tenant', {
+      assignmentId: assignment?.id ?? null,
+    });
+  }
+  const grant = await readAuthoritativeGrant(db, { grantId, tenantId: expectedTenant, now });
+  const evaluation = evaluateGrantAuthority(grant, { expectedTenantId: expectedTenant, now });
+  if (!grant || !evaluation.valid) assignmentGrantFailure(grant, evaluation);
+  const mismatches: string[] = [];
+  if (grant.grantId !== grantId) mismatches.push('grant_id');
+  if (grant.tenantId !== snapshotTenant) mismatches.push('tenant_id');
+  if (grant.releaseId !== assignment.release_id) mismatches.push('release_id');
+  if (grant.releaseContentDigest !== assignment.release_content_digest) mismatches.push('release_content_digest');
+  if (grant.subjectType !== assignment.subject_type) mismatches.push('subject_type');
+  if (grant.subjectDigest !== assignment.subject_digest) mismatches.push('subject_digest');
+  const positions = Array.isArray(grant.subject?.orgPositionIds) ? grant.subject.orgPositionIds : [];
+  if (isNonEmptyString(assignment?.subject_id) && !positions.includes(assignment.subject_id.trim())) {
+    mismatches.push('subject_id');
+  }
+  if (mismatches.length) {
+    reject(409, 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH', 'assignment Grant snapshot no longer matches the authoritative Grant row', {
+      assignmentId: assignment?.id ?? null,
+      mismatches,
+    });
+  }
+  return grant;
 }
 
 export interface AssignmentReleaseAuthorityRow {
