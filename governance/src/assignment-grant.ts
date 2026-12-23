@@ -310,6 +310,139 @@ export async function assertAssignmentGrantAuthoritativeForTask(
   return grant;
 }
 
+/** 授权失效错误码集合（TaskRun 创建/调度/启动拒绝后可据此触发 DRAINING 投影）。 */
+export const ASSIGNMENT_GRANT_INVALID_ERROR_CODES = Object.freeze([
+  'ASSIGNMENT_GRANT_REVOKED',
+  'ASSIGNMENT_GRANT_EXPIRED',
+  'ASSIGNMENT_GRANT_NOT_ACTIVE',
+  'ASSIGNMENT_GRANT_NOT_FOUND',
+] as const);
+
+export function isAssignmentGrantInvalidErrorCode(code: unknown): boolean {
+  return typeof code === 'string'
+    && (ASSIGNMENT_GRANT_INVALID_ERROR_CODES as readonly string[]).includes(code);
+}
+
+export interface GrantAssignmentDrainResult {
+  grantId: string;
+  tenantId: string;
+  /** 权威 Grant 行按当前时刻是否仍有效 ACTIVE。 */
+  grantValid: boolean;
+  reasonCode: string;
+  policyId: string | null;
+  observedGrantStatus: string | null;
+  observedGrantEpoch: number | null;
+  drainedIds: string[];
+}
+
+/**
+ * GAPC-P0-07（RUN 侧，AC-M3 §2.1/§2.3）：按 `assignment.grant_id = 权威 grant_id` 过滤，
+ * 把不再有效 ACTIVE 的 Grant 对应 Assignment 置 `draining` / `accept_new_tasks=false`。
+ *
+ * 约束：
+ * - 只更新投影列（`state`/`accept_new_tasks`/`observed_accept_new_tasks`/`observed_grant_status`/
+ *   `observed_grant_epoch`/`last_error`/`updated_at`）；**创建时快照列不变**；`retired` 状态保留。
+ * - 只读 C 的 `market_grant` 权威行（经 P0-05 `readAuthoritativeGrant`），不写 `market_grant`。
+ * - Grant 仍有效 ACTIVE 时不改任何行；读取失败向上抛（调用方失败关闭）。
+ * - 同租户 + grant_id 过滤；其他 Grant 的 Assignment 不受影响。
+ */
+export async function drainAssignmentsForGrant(
+  db: Db,
+  input: {
+    tenantId: string;
+    grantId: string;
+    now?: Date;
+    /** 心跳等已自行更新当前行的调用方可排除当前行，避免覆盖其观测/错误字段。 */
+    excludeAssignmentIds?: readonly string[];
+  },
+): Promise<GrantAssignmentDrainResult> {
+  const tenantId = isNonEmptyString(input?.tenantId) ? input.tenantId.trim() : '';
+  const grantId = isNonEmptyString(input?.grantId) ? input.grantId.trim() : '';
+  if (!tenantId || !grantId) {
+    reject(400, 'ASSIGNMENT_GRANT_DRAIN_FIELDS_REQUIRED', 'tenantId and grantId are required to drain grant assignments');
+  }
+  const now = input.now instanceof Date ? input.now : new Date();
+  const grant = await readAuthoritativeGrant(db, { grantId, tenantId, now });
+  const evaluation = evaluateGrantAuthority(grant, { expectedTenantId: tenantId, now });
+  if (evaluation.valid) {
+    return {
+      grantId,
+      tenantId,
+      grantValid: true,
+      reasonCode: evaluation.reasonCode,
+      policyId: evaluation.policyId,
+      observedGrantStatus: grant?.effectiveStatus ?? null,
+      observedGrantEpoch: grant?.revocationEpoch ?? null,
+      drainedIds: [],
+    };
+  }
+  const observedGrantStatus = grant ? grant.effectiveStatus : null;
+  const observedGrantEpoch = grant ? grant.revocationEpoch : null;
+  const excluded = [...new Set((input.excludeAssignmentIds ?? []).filter(isNonEmptyString).map((id) => id.trim()))];
+  const values: unknown[] = [grantId, tenantId, observedGrantStatus, observedGrantEpoch, evaluation.reasonCode];
+  let sql = `UPDATE runtime_assignments
+      SET state = CASE WHEN state = 'retired' THEN 'retired' ELSE 'draining' END,
+          accept_new_tasks = false,
+          observed_accept_new_tasks = false,
+          observed_grant_status = $3,
+          observed_grant_epoch = $4,
+          last_error = $5,
+          updated_at = now()
+    WHERE grant_id = $1 AND tenant_id = $2`;
+  if (excluded.length) {
+    values.push(excluded);
+    sql += ` AND NOT (id = ANY($${values.length}::text[]))`;
+  }
+  sql += ' RETURNING id';
+  const { rows } = await db.query(sql, values);
+  return {
+    grantId,
+    tenantId,
+    grantValid: false,
+    reasonCode: evaluation.reasonCode,
+    policyId: evaluation.policyId,
+    observedGrantStatus,
+    observedGrantEpoch,
+    drainedIds: rows.map((row: any) => String(row.id)),
+  };
+}
+
+/** GAPC-P0-07 同步/撤权事件对账入口别名（outbox/同步消费者按 grant_id 对账时调用）。 */
+export const reconcileAssignmentsForGrant = drainAssignmentsForGrant;
+
+/**
+ * Fleet 报告/同步触发：按 runtime_instance 下所有带 Grant 快照的 Assignment 逐个 grant_id 对账，
+ * 仅对不再有效 ACTIVE 的 Grant 触发 DRAINING 投影（有效 Grant 不改任何行）。
+ */
+export async function reconcileAssignmentsForInstance(
+  db: Db,
+  input: { runtimeInstanceId: string; now?: Date },
+): Promise<GrantAssignmentDrainResult[]> {
+  const runtimeInstanceId = isNonEmptyString(input?.runtimeInstanceId) ? input.runtimeInstanceId.trim() : '';
+  if (!runtimeInstanceId) {
+    reject(400, 'ASSIGNMENT_RECONCILE_FIELDS_REQUIRED', 'runtimeInstanceId is required to reconcile assignments');
+  }
+  const { rows } = await db.query(
+    `SELECT DISTINCT a.grant_id, n.tenant_id
+       FROM runtime_assignments a
+       JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
+       JOIN node n ON n.id = ri.node_id
+      WHERE a.runtime_instance_id = $1
+        AND a.grant_id IS NOT NULL
+      ORDER BY a.grant_id`,
+    [runtimeInstanceId],
+  );
+  const results: GrantAssignmentDrainResult[] = [];
+  for (const row of rows) {
+    results.push(await drainAssignmentsForGrant(db, {
+      tenantId: String(row.tenant_id ?? ''),
+      grantId: String(row.grant_id ?? ''),
+      now: input.now,
+    }));
+  }
+  return results;
+}
+
 export interface AssignmentReleaseAuthorityRow {
   id: string;
   status: string;
