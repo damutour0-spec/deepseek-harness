@@ -42,6 +42,7 @@
 | 项 | 事实 |
 |---|---|
 | 候选 mainline tip（本地仓库） | `555bcad`（`docs(ops): P0-07 PR-B interim 与联合 LAB/PR-C 窗口计划`），其父/核心为 `af8459b`（PR #147 merge）；`555bcad` 相对 `af8459b` 仅新增 1 个 docs 文件 |
+| 远端 mainline 最新（核对时） | `origin/feat/eaagp001-ontology-skill` = `a2e572c`（仅 1 个 docs 提交：`docs/ops: A/C 确认 B→RUN helper 条件与 12-24 联合 LAB 窗口`，只改 `p0-07-b-pr-window-20261223.md`；`governance/` 与迁移清单与 `555bcad` 完全相同）。**Owner 可 pin `a2e572c`/`555bcad`/`af8459b` 或批准时的最新 mainline；pin 时须重新核对迁移清单仍为 88 项/待应用 18 项** |
 | 已合入 mainline 的关键 PR | P0-05 #143（`6c3b955`/`3d02647`）、P0-06 #146（`9ca4d60`/`9959a03`/`9587be0`）、P0-07 RUN #147（`d9ed696`/`46b25d5`/`af8459b`）、TD-02 #126、P0-01 #72、P0-02 #119、P0-03 #125、P0-04 #128、RS-4 #132、P11 #140/#144/#145、item 100/101/102/105/111/137/138/158/159/160/165 等 |
 | 迁移清单 | 88 项，末项 `migration-v82-runtime-assignment-grant-unique.sql`（待应用 18 项见 §1.3） |
 | 未包含在发布源中的工作 | P0-07 PR-B（`feat/gapc-p0-07-b-session-api-20261223`，agent-9 进行中，文档称当日/12-24 上午目标）；PR-C（联合 LAB 后才启动）；v83 未占用 |
