@@ -1,6 +1,7 @@
 # v65–v82 受控窗口执行卡（2026-12-25 20:00–23:00 CST）
 
 - Owner 确认：**窗口 12-25 20:00–23:00 CST + CONDITIONAL GO + 21:30 止损 + T-2h 盘点/新 dump 门禁**
+- **Owner 最终确认（2026-12-23）**：操作人 **刘国良（B/ops）**；回滚责任人 **B/ops**（与见证分离）；**12-25 16:00 T-4h 放行预检**；**18:00 看 T-2h preflight Go/NoGo**；21:30 止损/回滚（旧镜像 `rollback-eb1681d1-20261223` + 窗口前新 dump 恢复）确认
 - 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；不含 PR-B #151 / PR-C / 联合 LAB / `MARKET_*` / console / node-agent / compose / env
 - 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
 - T-4h 提醒：`schedule-4220c807-5e26-4d52-9b43-1f10e442f163`（12-25 16:00 CST）
