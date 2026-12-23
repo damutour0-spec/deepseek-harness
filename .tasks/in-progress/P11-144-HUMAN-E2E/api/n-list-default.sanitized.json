@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "sessionId": "ses.lab.grant-expired",
+        "status": "LOAD_FAILED",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.grant-expired/manifest",
+        "expiresAt": "2026-12-24T08:50:01.988Z",
+        "resourceId": "dshres.lab.main"
+      },
+      {
+        "sessionId": "ses.lab.load-failed",
+        "status": "LOAD_FAILED",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.load-failed/manifest",
+        "expiresAt": "2026-12-24T08:50:01.988Z",
+        "resourceId": "dshres.lab.main"
+      },
+      {
+        "sessionId": "ses.lab.manifest-ready",
+        "status": "MANIFEST_READY",
+        "tenantId": "tenant-a",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.manifest-ready/manifest",
+        "expiresAt": "2026-12-24T08:50:01.988Z",
+        "resourceId": "dshres.lab.main"
+      }
+    ],
+    "nextCursor": null
+  }
+}

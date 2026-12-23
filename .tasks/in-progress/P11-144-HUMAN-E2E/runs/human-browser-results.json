@@ -1,0 +1,65 @@
+{
+  "label": "local-lab",
+  "syntheticHumanSession": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "origin": "http://127.0.0.1:5174",
+  "results": [
+    {
+      "id": "E2E-A1",
+      "outcome": "PASS",
+      "note": "delivery page visible; NODE_IDENTITY_REQUIRED=false"
+    },
+    {
+      "id": "E2E-A2",
+      "outcome": "PASS",
+      "note": "default pending list shows tenant-a MANIFEST_READY and hides tenant-b"
+    },
+    {
+      "id": "E2E-A4",
+      "outcome": "PASS",
+      "note": "F-03 heading=ses.lab.manifest-ready"
+    },
+    {
+      "id": "E2E-A3-ready",
+      "outcome": "PASS",
+      "note": "status=READY lists F-04"
+    },
+    {
+      "id": "E2E-A3-degraded",
+      "outcome": "PASS",
+      "note": "status=DEGRADED_READY lists F-05"
+    },
+    {
+      "id": "E2E-A3-failed",
+      "outcome": "PASS",
+      "note": "status=LOAD_FAILED lists F-06"
+    },
+    {
+      "id": "E2E-A5",
+      "outcome": "PASS",
+      "note": "LOAD_FAILED detail does not invent a Ready state"
+    },
+    {
+      "id": "E2E-A6-empty",
+      "outcome": "PASS",
+      "note": "empty resource shows the empty state"
+    },
+    {
+      "id": "E2E-A6-403",
+      "outcome": "PASS",
+      "note": "cross-tenant tenant field is rejected"
+    },
+    {
+      "id": "E2E-A7",
+      "outcome": "PASS",
+      "note": "non-GET=0; api lines=28"
+    },
+    {
+      "id": "E2E-A-404-ui",
+      "outcome": "NOT RUN",
+      "note": "the delivery page has no arbitrary session URL; cross-tenant manifest 404 is recorded by the API script"
+    }
+  ]
+}

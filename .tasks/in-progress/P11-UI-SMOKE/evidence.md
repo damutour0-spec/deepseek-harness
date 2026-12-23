@@ -1,5 +1,7 @@
 # P11-139 本地 lab 执行证据（2026-12-23）
 
+> 修订 2026-12-23：本文件结果表里的 A-08 human **BLOCKED** 与 E2E-A **BLOCKED** 是当次原始结论，保持不动。item 160（PR #144）合入后的 lab 复跑见 `.tasks/in-progress/P11-144-HUMAN-E2E/evidence.md`。那次复跑不是生产验收，也不改写本文件的 PASS/BLOCKED/NOT RUN。
+
 本证据只覆盖 **本机 disposable lab**。夹具是这次 lab seed 写进一次性 Postgres 的行，不是生产数据。UI-B 使用的是 **合成 human admin 会话**（本地 HMAC token，cookie 名 `mfg_token`），经治理面真实 token 校验、`users.status`、`user_tenants` 成员关系和 PDP 基线；**不是企业微信 SSO**，也没有调用企业微信。`AUTH_DISABLED` 没有打开。UI-A human 浏览器 E2E 仍然是 **BLOCKED**（P11-B-HUMAN-READ）。
 
 这不是生产验收，不构成生产准入，不改变 P11 既有准入状态。

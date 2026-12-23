@@ -1,5 +1,7 @@
 # P11-UI-SMOKE（P11-139 联调证据目录模板）
 
+> 修订 2026-12-23（item 160 / PR #144 已合入 `555bcad` 之后）：下文和 `evidence.md` 里的 A-08 human / E2E-A **BLOCKED** 是 P11-139 当次原始记录，没有改写。该阻塞已由后续 lab 复跑解除，结果在 `.tasks/in-progress/P11-144-HUMAN-E2E/evidence.md`。这不是生产验收，不改变 P11 准入状态。`lab/api-smoke.mjs` 仍按 12-16 的历史预期断言 human 列表 403，不要把它当作当前口径的通过条件。
+
 状态：**本地 lab 已执行（2026-12-23）**。证据见 `evidence.md`。这是本机 disposable lab 和合成 human admin 会话，不是企业微信 SSO，不是生产验收，不改变 P11 准入状态。UI-A human 浏览器 E2E 仍是 BLOCKED。
 
 - 计划与用例清单：`docs/ops/p11-backend-smoke-plan-20261216.md`（身份修订以该文件为准）

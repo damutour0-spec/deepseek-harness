@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "body": {
+    "error": {
+      "code": "SESSION_NOT_FOUND",
+      "message": "session not found",
+      "requestId": "1cfc33d5-eeb3-47e8-b8fd-b7bbc54cfcb7"
+    }
+  }
+}
