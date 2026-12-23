@@ -8,6 +8,9 @@ import type { ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
+import { AttestationHealthBadge } from './AttestationHealthBadge'
+import { describeAttestationHealth } from '@/types/attestationHealth'
+import type { AttestationHealth } from '@/types/attestationHealth'
 import {
   formatDateTime,
   formatFailureReason,
@@ -86,6 +89,8 @@ type SessionResourceSnapshot = {
   attestationDigest?: string | null
   attestationExpiresAt?: string | null
   attestationState?: string | null
+  /** P11-140/153 E-02 响应快照的 item-153 attestation；旧响应无嵌套字段。 */
+  attestation?: AttestationHealth | null
   runtimeVersion?: string | null
   nodeKeyId?: string | null
   ownerUserId?: string | null
@@ -264,6 +269,8 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
   const sessionResource = active?.session.resource && typeof active.session.resource === 'object'
     ? active.session.resource
     : null
+  const hasNestedAttestation = Boolean(sessionResource?.attestation)
+  const resourceAttestation = describeAttestationHealth(sessionResource?.attestation)
   const resourceText = sessionResource
     ? JSON.stringify(sessionResource).slice(0, 120)
     : NOT_RECORDED
@@ -415,13 +422,18 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
           <Section
             eyebrow="RESOURCE SNAPSHOT / E-02"
             title="会话资源与 Attestation 快照"
-            aside={<StatusTag value={orMissing(sessionResource?.attestationState)} />}
+            aside={hasNestedAttestation
+              ? <AttestationHealthBadge health={resourceAttestation} />
+              : <StatusTag value={orMissing(sessionResource?.attestationState)} />}
           >
             <FieldGrid>
               <Field label="session.resource.resourceId" value={orMissing(sessionResource?.resourceId)} mono />
               <Field label="session.resource.tenantId" value={orMissing(sessionResource?.tenantId)} mono />
               <Field label="session.resource.status" value={orMissing(sessionResource?.status)} />
               <Field label="session.resource.registrationStatus" value={orMissing(sessionResource?.registrationStatus)} />
+              <Field label="session.resource.attestation.state" value={<AttestationHealthBadge health={resourceAttestation} />} />
+              <Field label="session.resource.attestation.expiresAt" value={resourceAttestation.expiresAtLabel} mono />
+              <Field label="session.resource.attestation.valid" value={resourceAttestation.validLabel} mono />
               <Field label="session.resource.attestationState" value={orMissing(sessionResource?.attestationState)} />
               <Field label="session.resource.attestationExpiresAt" value={recordedDateTime(sessionResource?.attestationExpiresAt)} />
               <Field label="session.resource.attestationDigest" value={recordedDigest(sessionResource?.attestationDigest)} mono />
@@ -429,7 +441,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
               <Field label="session.resource.nodeKeyId" value={orMissing(sessionResource?.nodeKeyId)} mono />
               <Field label="session.resource.ownerUserId" value={orMissing(sessionResource?.ownerUserId)} mono />
             </FieldGrid>
-            <p className="hint">来自 E-02 Manifest 响应的 session.resource（会话快照），与资源目录当前登记状态可能不同；仅按真实返回字段展示，缺失显示「未记录」，不从其他字段推断 attestation 状态或有效期。</p>
+            <p className="hint">来自 E-02 Manifest 响应的 session.resource（会话快照），与资源目录当前登记状态可能不同。attestation.state/expiresAt/valid 只按服务端返回展示：attestationDigest 非空不代表有效，不从 digest 或 expiresAt 推断；state=null 或嵌套 attestation 缺失（旧响应）显示「未记录」，既有扁平字段保留回退展示。registrationStatus 单独表达，SUSPENDED 不等同于 REVOKED。</p>
           </Section>
 
           <Section eyebrow="DELIVERY CHAIN / READ-ONLY" title="交付链证据与只读引用" aside={<code>只读</code>}>
