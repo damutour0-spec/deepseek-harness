@@ -465,6 +465,20 @@ test('E2-MANIFEST: E-02 返回完整签名 Manifest + X-EAAGP-Manifest-Digest', 
   assert.equal(bodyDigest(manifest), manifest.contentDigest);
   assert.equal(manifest.tenantId, TENANT);
   assert.equal(manifest.resource.resourceId, RESOURCE_ID);
+  // P11-140/153：签名 Manifest 正文不增加字段；响应 session.resource 增加嵌套 attestation health。
+  assert.equal(Object.prototype.hasOwnProperty.call(manifest.resource, 'attestation'), false, '签名正文不得改变');
+  const resourceSnapshot = response.json.session.resource;
+  assert.ok(resourceSnapshot, 'E-02 响应应包含 session.resource 快照');
+  assert.equal(resourceSnapshot.resourceId, RESOURCE_ID);
+  assert.ok(resourceSnapshot.attestationDigest, '既有 attestationDigest 保留');
+  // 既有扁平字段保留（canonical FLT 状态），供旧消费方兼容。
+  assert.ok(['VALID', 'EXPIRING'].includes(resourceSnapshot.attestationState));
+  assert.equal(resourceSnapshot.attestationExpiresAt, resourceSnapshot.attestation.expiresAt);
+  // 新嵌套对象：item-153 枚举；当前资源 attestation 有效。
+  assert.deepEqual(Object.keys(resourceSnapshot.attestation).sort(), ['expiresAt', 'state', 'valid']);
+  assert.ok(['VALID', 'EXPIRING'].includes(resourceSnapshot.attestation.state));
+  assert.equal(resourceSnapshot.attestation.valid, true);
+  assert.ok(Date.parse(resourceSnapshot.attestation.expiresAt) > Date.now());
   assert.equal(response.json.session.sessionManifestDigest, manifest.contentDigest);
   assert.equal(response.json.session.lease.status, 'ISSUED');
   // 首次资源取 Manifest 触发 MANIFEST_READY → LOADING。

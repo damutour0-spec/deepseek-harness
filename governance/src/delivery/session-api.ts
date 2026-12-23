@@ -39,6 +39,7 @@ import {
 } from './session-store.js';
 import { registerLeaseRenewal } from './lease-renewal.js';
 import { registerRuntimeResolve } from './runtime-resolve.js';
+import { projectSnapshotAttestation } from './attestation-health.js';
 import {
   recordSessionAuthorizationDecision,
   requestDecisionResource,
@@ -899,6 +900,12 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         tenantId: session.tenantId,
         resourceId: session.resourceId,
       });
+      // P11-140/153：E-02 响应 `session.resource` 增加嵌套 attestation health（additive）。
+      // 既有 `attestationDigest`/`attestationState`/`attestationExpiresAt` 保留且语义不变；
+      // 签名 Manifest 正文 `manifest.resource` 不增加字段（避免改变 contentDigest/签名）。
+      const resourceView = resource
+        ? { ...resource, attestation: projectSnapshotAttestation(resource, new Date()) }
+        : null;
       let grant: { grantId: string; status: string; expiresAt: string | null } | null = null;
       try {
         const grantSnapshot = await grantSnapshotForSession(pool, { tenantId: session.tenantId, grantId: session.grantId });
@@ -937,7 +944,7 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
             renewalGraceUntil: leaseRow.renewal_grace_until ?? null,
           },
           grant,
-          resource: resource ?? null,
+          resource: resourceView,
         },
         lease: {
           leaseId: lease.leaseId ?? leaseRow.lease_id,

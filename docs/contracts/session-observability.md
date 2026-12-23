@@ -70,7 +70,10 @@ GET /api/v1/tenants/:tenantId/sessions?status=&roleId=&resourceId=&cursor=&limit
       "updatedAt": "2026-11-23T04:22:52.000Z",
       "role": { "roleId": "role.quality-analysis", "roleName": "质量异常分析岗", "versionLabel": "1.2" },
       "release": { "releaseId": "rel.001", "contentDigest": "sha256:…", "status": "ACTIVE" },
-      "node": { "resourceId": "dshres.tenant-a.node-01.dsh-01", "nodeId": "node-01", "runtimeInstanceId": "dsh-01" },
+      "node": {
+        "resourceId": "dshres.tenant-a.node-01.dsh-01", "nodeId": "node-01", "runtimeInstanceId": "dsh-01",
+        "attestation": { "state": "VALID", "expiresAt": "2026-11-23T04:22:40.000Z", "valid": true }
+      },
       "taskCount": 2,
       "lease": { "leaseId": "lease.…", "status": "ACTIVE", "expiresAt": "2026-11-23T04:27:46.271Z" },
       "missing": []
@@ -85,7 +88,7 @@ GET /api/v1/tenants/:tenantId/sessions?status=&roleId=&resourceId=&cursor=&limit
 | `sessionId/tenantId/status/createdAt/updatedAt` | `market_session` | 必需，缺失视为数据异常（仍 200 + `missing`，不 500） |
 | `role.roleId/roleName/versionLabel` | `market_grant.role_package_id` → `role_package.role_id/version_label` → `role_definition.name`；回退 `market_session_manifest.manifest.roleId/roleRevision` | 任一不可得 → `role:null` + `ROLE_BASELINE_NOT_RECORDED` |
 | `release.releaseId/contentDigest/status` | `market_session.release_id` → `package_release.id/content_digest/status` | 缺失 → `release:null` + `RELEASE_NOT_RECORDED` |
-| `node.*` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id)` | 缺失 → `node:null` + `NODE_BINDING_NOT_RECORDED` |
+| `node.*` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id)`；P11-140/153 另含 `node.attestation`（见 §4.1.3） | 缺失 → `node:null` + `NODE_BINDING_NOT_RECORDED` |
 | `taskCount` | `count(task_run where session_id=?)`；历史任务无绑定则 0 + `LEGACY_TASK_WITHOUT_SESSION_BINDING` | 0 是合法值，不是错误 |
 | `lease.*` | `market_lease`（同 session，取最新/ACTIVE） | 缺失 → `lease:null` + `LEASE_NOT_RECORDED` |
 | `missing[]` | — | `[{ "field": "role", "reason": "ROLE_BASELINE_NOT_RECORDED" }]` |
@@ -132,6 +135,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
   "node": {
     "resourceId": "…", "nodeId": "node-01", "runtimeInstanceId": "dsh-01",
     "registrationStatus": "REGISTERED", "attestationDigest": "sha256:…",
+    "attestation": { "state": "VALID", "expiresAt": "2026-11-23T04:22:40.000Z", "valid": true },
     "runtime": { "runtimeVersion": "0.2.1-rc.3", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "status": "ready", "acceptNewTasks": true, "lastHeartbeat": "2026-11-23T04:22:40.000Z" },
     "assignment": { "assignmentId": "asg.…", "state": "ready", "desiredReleaseId": "rel.001", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "acceptNewTasks": true, "lastHeartbeat": "…" }
   },
@@ -223,6 +227,28 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 
 - **决策行选择优先级（代码事实）**：`loadAuthorizationDecision` 先按 `resource = market-session:<sessionId>` / `resource = <sessionId>` / `environment->>'sessionId' = sessionId` / `subject = grantId` 匹配，再按 `(action = 'mkt.session.create') DESC, decided_at DESC` 取第一条。因此会话创建后通常取 E-01 行；无 E-01 行时可能取同资源的 route-PEP 读决策行。
 - **无决策行时**：`decision=null`、`decisionMissingReason=PDP_DECISION_NOT_RECORDED`，并在 `missing[]` 追加 `{field:"authorization.decision", reason:"PDP_DECISION_NOT_RECORDED"}`；不 500。
+
+### 4.1.3 `node.attestation`（P11-140/153，additive，2026-12-23）
+
+**完整字段契约（枚举/空值/边界/兼容/回滚）见 [`p11-140-153-attestation-health.md`](./p11-140-153-attestation-health.md)；本节只登记 OBS DTO 落点。**
+
+详情 `node` 新增嵌套对象（保留既有 `node.attestationDigest`）：
+
+```json
+"attestation": { "state": "VALID", "expiresAt": "2026-11-23T04:22:40.000Z", "valid": true }
+```
+
+| 字段 | 类型 | 语义 | 缺失/边界 |
+|---|---|---|---|
+| `attestation.state` | `VALID` \| `EXPIRING` \| `EXPIRED` \| `UNKNOWN` \| `REVOKED` \| `null` | 当前 `flt_dsh_resource` 证明健康；由 `computeAttestationState(row, now, fltPolicy())` 映射；**不得由 UI 推断** | 无 digest/无 expiry/expiry 不可解析 → `null`（`missing` 追加 `node.attestation` / `ATTESTATION_NOT_RECORDED`）；`expiresAt <= now` → `EXPIRED`（等号 fail-closed）；`INVALID_SECURITY` 或 `registration_status=REVOKED` → `REVOKED` |
+| `attestation.expiresAt` | ISO-8601 UTC \| `null` | 当前资源证明登记到期时间 | `state=null` 时强制 `null`；`UNKNOWN/REVOKED` 原样回显登记值，不代表有效 |
+| `attestation.valid` | boolean | attestation 当前是否有效（`state` 为 `VALID`/`EXPIRING`）；不替代 `state`，也不代表资源可接单/会话可创建 | 始终返回 bool |
+
+- 列表 `items[].node.attestation` 同口径（additive；既有 `node` 三字段不变）。
+- `node=null`（`NODE_BINDING_NOT_RECORDED`）时不新增 `node.attestation` 缺失条目。
+- 与 `node.attestationDigest` 同源（当前资源行），不是会话创建时 pin 的 `market_session.attestation_digest`；digest 非空不代表有效。
+- 只读/错误码不变：attestation 过期/缺失不改变 200/401/403/404；不返回公钥/挑战/签名/指纹等敏感信息。
+- `SUSPENDED` 不映射为 `REVOKED`；资源可用性仍看 `registrationStatus` 与会话状态。
 
 ### 4.2 9 类信息 ← DB 字段来源矩阵
 
@@ -397,6 +423,7 @@ SELECT * FROM authorization_decisions
 | `LEGACY_TASK_WITHOUT_SESSION_BINDING` | 历史任务 `session_id IS NULL`（C2-1 前） |
 | `TIMELINE_PARTIAL` | 时间线缺段 |
 | `NODE_LOCAL_PATH_NOT_SERVED` | 原字段为节点本地路径，仅附注不可访问 |
+| `ATTESTATION_NOT_RECORDED` | **P11-140/153 新增**：`node` 有绑定但 attestation 记录缺失/不完整（无 digest 或无 expiry）；`node.attestation.state=null`，`missing[]` 字段为 `node.attestation` |
 
 4. `missing[]` 元素：`{ "field": "<JSON path>", "reason": "<枚举>" }`；同一字段只出现一次；reason 不得用 HTTP 错误码替代。
 
@@ -489,6 +516,7 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | E-01 `tenant_id` 口径 | PHASE1-CLOSURE QA N-2 | §4.3.1：`tenant_id` 为调用者租户（`auditTenantOf`），与 `request_hash` 的请求声明 tenant 区分；跨租户 403 不伪造请求租户 | 一致（代码事实） |
 | route-PEP shadow `reason` 示例 | PHASE1-CLOSURE QA Info | §4.3.6：`NO_MATCHING_POLICY`/`NO_ROLE_ASSIGNMENT`/`EXPLICIT_DENY`/`EXPLICIT_ALLOW`；按 action+resource+pepMode 过滤，不按单一 reason | 一致（PDP code-fact） |
 | §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
+| P11-140/153 attestation health | 新嵌套 `attestation`（state/expiresAt/valid）；保留 `attestationDigest`；不改错误码/只读 | §3.1/§4.1/§4.1.3/§6.3；完整契约 `p11-140-153-attestation-health.md`；测试见 `docs/ops/p11-140-attestation-health-evidence-20261223.md` | 一致（additive） |
 
 ## 12. NOT RUN
 
@@ -508,3 +536,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-24 | **P1-STABILITY QA N-1/N-3**（task-45，契约收口） | §4.3.1 `request_id`/`request_hash` 拆分并明确最小保证：可计算时必写、早期 403 允许 NULL（替代追溯：request_id/请求级 resource/subject/tenant/environment.reasonCode）；新增 §4.3.6「与 route-PEP 决策行的并存语义」（按 action+resource 区分、`request_id` 非唯一、正确 SQL 查询示例、shadow DENY 不等于会话拒绝） | **无代码变更**；仅契约文档 |
 | 2026-11-24 | **task-47**（E-01 requestDigest 前移 + 移除部分参数兜底，commit `7f8cabe`） | §4.3.1 更新 code-fact：完整 requestDigest 在 handler 入口/资源门禁前计算（`e01RequestDigestOf`/`earlyRequestDigestOf`），早期 403 写完整 hash，仅 body 无 E-01 字段为 NULL；`session-authz-decision` 不再生成兜底摘要；§4.3.2 更新 deny `resource` stable 优先级（idemKey → 完整 requestHash → requestId）及审计去重影响；§11 一致性表同步 | **无代码变更**；仅契约文档 |
 | 2026-11-24 | **PHASE1-CLOSURE QA N-2 + Info** | §4.3.1 `tenant_id` 改为**调用者租户**口径（`auditTenantOf`；解析失败回退调用者，不伪造 body 请求租户），并说明与 `request_hash` 请求声明 tenant 的区别（跨租户 403 可同时出现 tenant-a 列 + tenant-b hash）；§4.3.6 补全 route-PEP shadow reason 示例集合（`NO_MATCHING_POLICY`/`NO_ROLE_ASSIGNMENT`/`EXPLICIT_DENY`/`EXPLICIT_ALLOW`），明确不得只按单一 reason 过滤；§11 同步 | **无代码变更**；仅契约文档 |
+| 2026-12-23 | **P11-140/153 attestation health（additive）** | 新增 §4.1.3：详情/列表 `node.attestation = { state, expiresAt, valid }`；保留 `attestationDigest`；新增 `ATTESTATION_NOT_RECORDED`；明确 canonical→item-153 映射、等号边界 fail-closed、与 digest/会话 pin digest 关系、`SUSPENDED` 不映射 REVOKED、403/404 不变；完整契约见 `p11-140-153-attestation-health.md` | **代码 additive**：`session-observability.ts`（列表/详情）、`session-api.ts`（E-02 `session.resource.attestation`）、新增 `delivery/attestation-health.ts`；不改 UI/FLT canonical DTO/签名 Manifest 正文/错误码；无迁移 |
