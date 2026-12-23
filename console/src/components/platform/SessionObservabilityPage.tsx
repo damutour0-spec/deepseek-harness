@@ -21,6 +21,8 @@ import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Link2, LogIn, RefreshCw, ShieldAlert, TerminalSquare } from 'lucide-react'
 import { Metrics, PageHeading } from './PlatformCommon'
 import { EmptyBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
+import { AttestationHealthBadge } from './AttestationHealthBadge'
+import { describeAttestationHealth, isAttestationNotRecordedMissing } from '@/types/attestationHealth'
 import { formatDateTime, REDACTED_NONCE, redactManifestNonce, shortDigest } from './market-utils'
 import { get } from '@/api'
 import {
@@ -409,6 +411,8 @@ function ExecutionEvidence({ evidence }: { evidence: SessionExecutionEvidence })
 }
 
 function NodeSection({ node, missing }: { node: SessionNode; missing: MissingEntry[] }) {
+  const forceUnrecorded = isAttestationNotRecordedMissing(missing)
+  const attestation = describeAttestationHealth(node.attestation, { forceUnrecorded })
   return <>
     <FieldGrid>
       <Field label="resourceId" value={orMissing(node.resourceId)} mono />
@@ -417,6 +421,14 @@ function NodeSection({ node, missing }: { node: SessionNode; missing: MissingEnt
       <Field label="registrationStatus" value={orMissing(node.registrationStatus)} />
       <Field label="attestationDigest" value={shortDigest(node.attestationDigest, 30)} mono />
     </FieldGrid>
+    <div className="obs-subhead">attestation（P11-140/153 服务端健康；registrationStatus 单独展示，SUSPENDED 不映射 REVOKED）</div>
+    <FieldGrid>
+      <Field label="attestation.state" value={<AttestationHealthBadge health={attestation} />} />
+      <Field label="attestation.expiresAt" value={attestation.expiresAtLabel} mono />
+      <Field label="attestation.valid" value={attestation.validLabel} mono />
+    </FieldGrid>
+    {forceUnrecorded && <MissingNote reason="ATTESTATION_NOT_RECORDED" />}
+    <p className="hint">attestation 健康只按服务端返回的 state/expiresAt/valid 展示：attestationDigest 非空不代表有效，不从 digest 或 expiresAt 自行推断；state=null 或字段缺失（旧环境）显示「未记录」。registrationStatus=SUSPENDED 只表达暂停，不等同于 REVOKED。</p>
     <div className="obs-subhead">runtime（runtime_instance observed）</div>
     {node.runtime ? <FieldGrid>
       <Field label="runtimeVersion" value={orMissing(node.runtime.runtimeVersion)} mono />
@@ -861,11 +873,14 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
       <div className="data-table-wrap">
         <table className="data-table obs-session-table">
           <thead><tr>
-            <th>状态</th><th>marketSessionId</th><th>Role</th><th>Release</th><th>Node</th><th>Task 数</th><th>创建时间</th><th>缺失</th>
+            <th>状态</th><th>marketSessionId</th><th>Role</th><th>Release</th><th>Node</th><th>Attestation</th><th>Task 数</th><th>创建时间</th><th>缺失</th>
           </tr></thead>
           <tbody>
             {items.map((item) => {
               const projection = deliveryProjection({ sessionStatus: item.status })
+              const attestation = describeAttestationHealth(item.node?.attestation, {
+                forceUnrecorded: isAttestationNotRecordedMissing(item.missing),
+              })
               return <tr
               key={item.sessionId}
               tabIndex={0}
@@ -880,6 +895,7 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
               <td>{item.role ? <span className="obs-cell-stack"><span>{item.role.roleName ?? item.role.roleId}</span><code>{item.role.roleId}{item.role.versionLabel ? ` · v${item.role.versionLabel}` : ''}</code></span> : <span className="obs-missing-inline">未记录 <code>ROLE_BASELINE_NOT_RECORDED</code></span>}</td>
               <td>{item.release ? <span className="obs-cell-stack"><span>{item.release.releaseId}</span><code>{item.release.status ?? '状态未记录'}</code></span> : <span className="obs-missing-inline">未记录 <code>RELEASE_NOT_RECORDED</code></span>}</td>
               <td>{item.node ? <span className="obs-cell-stack"><span>{item.node.nodeId ?? item.node.resourceId}</span><code>{item.node.runtimeInstanceId ?? item.node.resourceId}</code></span> : <span className="obs-missing-inline">未记录 <code>NODE_BINDING_NOT_RECORDED</code></span>}</td>
+              <td>{item.node ? <AttestationHealthBadge health={attestation} /> : <span className="hint">—</span>}</td>
               <td className="mono">{item.taskCount}</td>
               <td className="mono">{formatDateTime(item.createdAt)}</td>
               <td>{item.missing.length ? <span className="obs-missing-count" title={item.missing.map((entry) => `${entry.field}: ${entry.reason}`).join('\n')}>{item.missing.length} 项</span> : <span className="hint">—</span>}</td>

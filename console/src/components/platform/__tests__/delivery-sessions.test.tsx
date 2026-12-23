@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DeliverySessionsPage } from '../DeliverySessionPages'
 import PlatformPage from '../PlatformPage'
 import App from '@/App'
@@ -582,6 +582,150 @@ describe('DeliverySessionsPage Attestation 字段消费', () => {
     }
     expect(fieldText('session.resource.attestationState')).not.toContain('VALID')
     expect(fieldText('session.resource.attestationState')).not.toContain('MISSING')
+  })
+
+  it('展示 session.resource.attestation item-153 健康字段（五值/null），valid 以服务端为准', async () => {
+    const expiresAt = '2026-12-31T00:00:00.000Z'
+    const cases = [
+      ['VALID', '有效', 'success', true],
+      ['EXPIRING', '即将过期（仍有效）', 'warning', true],
+      ['EXPIRED', '已过期', 'danger', false],
+      ['UNKNOWN', '未知（不显示有效）', 'warning', false],
+      ['REVOKED', '已吊销/安全失效', 'danger', false],
+    ] as const
+    for (const [state, label, tone, valid] of cases) {
+      cleanup()
+      vi.unstubAllGlobals()
+      const sessions = [summary({ sessionId: `ses.attest.${state}`, status: 'READY' })]
+      installFetch({
+        sessions,
+        manifestFor: (sessionId) => manifestResponse(
+          {
+            sessionId,
+            status: 'READY',
+            resource: {
+              ...RESOURCE_SNAPSHOT,
+              attestation: { state, expiresAt, valid },
+            },
+          },
+        ),
+      })
+      render(<DeliverySessionsPage onNotify={() => {}} />)
+      await selectResource()
+      await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+      expect(fieldText('session.resource.attestation.state')).toContain(label)
+      expect(fieldText('session.resource.attestation.state')).toContain(state)
+      expect(fieldText('session.resource.attestation.expiresAt')).toContain(expiresAt)
+      expect(fieldText('session.resource.attestation.valid')).toContain(String(valid))
+      expect(fieldText('session.resource.attestationDigest')).toContain(ATTESTATION_DIGEST.slice(0, 40))
+      expect(fieldText('session.resource.registrationStatus')).toContain('REGISTERED')
+      expect(fieldText('session.resource.attestationState')).toContain('VALID')
+      const labelNode = screen.getAllByText('session.resource.attestation.state', { selector: 'span' })[0]
+      const badge = labelNode?.parentElement?.querySelector('.attestation-health') as HTMLElement | null
+      expect(badge).toHaveAttribute('data-attestation-state', state)
+      expect(badge).toHaveAttribute('data-attestation-tone', tone)
+    }
+
+    cleanup()
+    vi.unstubAllGlobals()
+    const sessions = [summary({ sessionId: 'ses.attest.null', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({
+        sessionId,
+        status: 'READY',
+        resource: {
+          ...RESOURCE_SNAPSHOT,
+          attestation: { state: null, expiresAt: null, valid: false },
+        },
+      }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    expect(fieldText('session.resource.attestation.state')).toContain('未记录')
+    expect(fieldText('session.resource.attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('session.resource.attestation.valid')).toContain('false')
+    const nullLabel = screen.getAllByText('session.resource.attestation.state', { selector: 'span' })[0]
+    const nullBadge = nullLabel?.parentElement?.querySelector('.attestation-health') as HTMLElement | null
+    expect(nullBadge).toHaveAttribute('data-attestation-state', 'null')
+    expect(nullBadge).toHaveAttribute('data-attestation-tone', 'neutral')
+  })
+
+  it('digest 非空但 attestation.state=EXPIRED 时不显示有效/绿色', async () => {
+    const sessions = [summary({ sessionId: 'ses.attest.expired.digest', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({
+        sessionId,
+        status: 'READY',
+        resource: {
+          ...RESOURCE_SNAPSHOT,
+          attestationDigest: ATTESTATION_DIGEST,
+          attestation: { state: 'EXPIRED', expiresAt: '2026-12-01T00:00:00.000Z', valid: false },
+        },
+      }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    expect(fieldText('session.resource.attestation.state')).toContain('已过期')
+    expect(fieldText('session.resource.attestation.valid')).toContain('false')
+    expect(fieldText('session.resource.attestationDigest')).toContain(ATTESTATION_DIGEST.slice(0, 40))
+    const labelNode = screen.getAllByText('session.resource.attestation.state', { selector: 'span' })[0]
+    const badge = labelNode?.parentElement?.querySelector('.attestation-health') as HTMLElement | null
+    expect(badge).toHaveAttribute('data-attestation-state', 'EXPIRED')
+    expect(badge).toHaveAttribute('data-attestation-tone', 'danger')
+    expect(badge?.querySelector('.platform-status--success')).toBeNull()
+    expect(badge).not.toHaveTextContent('有效')
+  })
+
+  it('旧响应无嵌套 attestation 时回退既有扁平展示，新字段按未记录不推断', async () => {
+    const sessions = [summary({ sessionId: 'ses.attest.legacy', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({ sessionId, status: 'READY' }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    expect(fieldText('session.resource.attestation.state')).toContain('未记录')
+    expect(fieldText('session.resource.attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('session.resource.attestation.valid')).toContain('未记录')
+    const labelNode = screen.getAllByText('session.resource.attestation.state', { selector: 'span' })[0]
+    const badge = labelNode?.parentElement?.querySelector('.attestation-health') as HTMLElement | null
+    expect(badge).toHaveAttribute('data-attestation-state', 'null')
+    expect(badge).toHaveAttribute('data-attestation-tone', 'neutral')
+    // 既有扁平字段/摘要保留，向后兼容
+    expect(fieldText('session.resource.attestationState')).toContain('VALID')
+    expect(fieldText('session.resource.attestationExpiresAt')).toContain('2026')
+    expect(fieldText('session.resource.attestationDigest')).toContain(ATTESTATION_DIGEST.slice(0, 40))
+  })
+
+  it('registrationStatus=SUSPENDED 单独展示，不映射为 REVOKED', async () => {
+    const sessions = [summary({ sessionId: 'ses.attest.suspended', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({
+        sessionId,
+        status: 'READY',
+        resource: {
+          ...RESOURCE_SNAPSHOT,
+          registrationStatus: 'SUSPENDED',
+          attestation: { state: 'VALID', expiresAt: '2026-12-31T00:00:00.000Z', valid: true },
+        },
+      }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    expect(fieldText('session.resource.registrationStatus')).toContain('SUSPENDED')
+    expect(fieldText('session.resource.attestation.state')).toContain('有效')
+    expect(fieldText('session.resource.attestation.state')).not.toContain('已吊销')
+    const labelNode = screen.getAllByText('session.resource.attestation.state', { selector: 'span' })[0]
+    const badge = labelNode?.parentElement?.querySelector('.attestation-health') as HTMLElement | null
+    expect(badge).toHaveAttribute('data-attestation-state', 'VALID')
+    expect(badge).not.toHaveTextContent('已吊销')
   })
 })
 

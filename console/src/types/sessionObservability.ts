@@ -2,6 +2,9 @@
 // 权威契约：docs/contracts/session-observability.md §3（列表）/ §4（详情）/ §5（执行证据）/ §6（缺失语义）。
 // 后端实现：governance/src/delivery/session-observability.ts（OBS-3 / HEAD 8f963ce）。
 // 约束：缺失字段一律 null + missing[{field,reason}]；本文件只描述后端真实返回形状，不补默认值。
+// P11-140/153：node.attestation = { state, expiresAt, valid }（item-153 枚举），旧 DTO 可缺省。
+import { describeAttestationHealth, isAttestationNotRecordedMissing } from './attestationHealth';
+import type { AttestationHealth } from './attestationHealth';
 
 export type MissingEntry = { field: string; reason: string };
 
@@ -21,6 +24,8 @@ export type SessionListNode = {
   resourceId: string;
   nodeId: string | null;
   runtimeInstanceId: string | null;
+  /** P11-140/153 列表 node.attestation；旧 DTO 无此字段。 */
+  attestation?: AttestationHealth | null;
 };
 
 export type SessionListLease = {
@@ -155,6 +160,8 @@ export type SessionNode = {
   runtimeInstanceId: string | null;
   registrationStatus: string | null;
   attestationDigest: string | null;
+  /** P11-140/153 详情 node.attestation；旧 DTO/旧环境可能无此字段（展示为「未记录」）。 */
+  attestation?: AttestationHealth | null;
   runtime: SessionRuntimeInfo | null;
   assignment: SessionAssignment | null;
 };
@@ -297,6 +304,7 @@ export const MISSING_REASON_LABELS: Record<string, string> = {
   RELEASE_NOT_RECORDED: '无法解析 Release / Artifact',
   ASSET_DEPENDENCIES_NOT_RECORDED: '无 role_package_assets / Manifest entries',
   NODE_BINDING_NOT_RECORDED: '无 flt_dsh_resource 节点绑定',
+  ATTESTATION_NOT_RECORDED: 'attestation 未记录或记录不完整（无 digest / 无 expiry / 不可解析）',
   ASSIGNMENT_NOT_RECORDED: '无匹配 runtime_assignments',
   LEASE_NOT_RECORDED: '无 market_lease 租约',
   TASK_NOT_RECORDED: '无 session 绑定任务',
@@ -519,6 +527,21 @@ export function resourceAvailabilityGaps(node: SessionNode | null | undefined, m
   }
   if (!node.attestationDigest?.trim()) {
     gaps.push({ code: 'ATTESTATION_NOT_RECORDED', message: 'attestation 未记录：attestationDigest 缺失，不能证明节点证明仍有效。' });
+  }
+  // P11-140/153：健康判定只读服务端 node.attestation（state/valid），不从 digest/expiresAt 推断。
+  const health = describeAttestationHealth(node.attestation, {
+    forceUnrecorded: isAttestationNotRecordedMissing(missing),
+  });
+  if (!health.recorded) {
+    if (!gaps.some((gap) => gap.code === 'ATTESTATION_NOT_RECORDED')) {
+      gaps.push({ code: 'ATTESTATION_NOT_RECORDED', message: 'attestation 未记录：服务端未返回有效记录或 state=null，不能证明节点证明仍有效。' });
+    }
+  } else if (health.rawState === 'EXPIRED') {
+    gaps.push({ code: 'ATTESTATION_EXPIRED', message: 'attestation 已过期（服务端 state=EXPIRED，valid=false）；不显示有效。' });
+  } else if (health.rawState === 'REVOKED') {
+    gaps.push({ code: 'ATTESTATION_REVOKED', message: 'attestation 已吊销/安全失效（服务端 state=REVOKED，valid=false）。' });
+  } else if (health.rawState === 'UNKNOWN') {
+    gaps.push({ code: 'ATTESTATION_UNKNOWN', message: 'attestation 未知（服务端 state=UNKNOWN，valid=false）；不显示有效。' });
   }
   return gaps;
 }
