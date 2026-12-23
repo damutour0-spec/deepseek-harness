@@ -649,6 +649,100 @@ test('E2-TERMINATED: E-02 对已 TERMINATED 会话返回 409 SESSION_TERMINATED�
   assert.equal(response.json?.manifest, undefined);
 });
 
+// P11-B-HUMAN-READ（item 160）：真实迁移库 + 真实 handler/PDP（本测试 app 未挂 route-PEP → 走 handler 兜底
+// 求值，仍用 production `evaluateRoutePep`/`evaluateDecision`）。不启用 AUTH_DISABLED，不改生产策略。
+test('E2-HUMAN-READ: human admin 读本租户列表与 MANIFEST_READY Manifest；不触发 LOADING；DTO 与 UI-A 一致', async () => {
+  const created = await createSessionHttp({}, newKey('human-read'));
+  assert.equal(created.status, 202, created.text);
+  const pendingId = created.json.sessionId;
+
+  const listUrl = `/api/v1/market/sessions?resourceId=${encodeURIComponent(RESOURCE_ID)}&tenantId=${TENANT}&limit=100`;
+  const list = await http('GET', listUrl, { headers: adminHeaders() });
+  assert.equal(list.status, 200, list.text);
+  assert.ok(Array.isArray(list.json.items));
+  assert.equal(list.json.nextCursor, null);
+  assert.ok(
+    list.json.items.some((item) => item.sessionId === pendingId && item.status === 'MANIFEST_READY'),
+    '默认待装载列表必须包含刚创建的 MANIFEST_READY 会话',
+  );
+  for (const item of list.json.items) {
+    assert.deepEqual(
+      Object.keys(item).sort(),
+      ['expiresAt', 'manifestRef', 'resourceId', 'sessionId', 'status', 'tenantId'],
+      'UI-A 列表摘要必须只有六字段',
+    );
+    assert.equal(item.tenantId, TENANT);
+    assert.equal(item.resourceId, RESOURCE_ID);
+    assert.equal(item.manifestRef, `/api/v1/market/sessions/${encodeURIComponent(item.sessionId)}/manifest`);
+    assert.ok(['MANIFEST_READY', 'LOADING', 'LOAD_FAILED'].includes(item.status), `默认待装载状态集，实际 ${item.status}`);
+  }
+  assert.equal(JSON.stringify(list.json).includes('assignmentId'), false);
+  assert.equal(JSON.stringify(list.json).includes('skillLoad'), false);
+
+  // 状态筛选必须显式带 status=READY。
+  const ready = await http('GET', `${listUrl}&status=READY`, { headers: adminHeaders() });
+  assert.equal(ready.status, 200, ready.text);
+  assert.ok(ready.json.items.length >= 1, '前面 E2 用例已产生 READY 会话');
+  assert.ok(ready.json.items.every((item) => item.status === 'READY'));
+
+  // humanRead Manifest：200，形状不变，且 MANIFEST_READY 不被置为 LOADING。
+  const manifest = await http('GET', `/api/v1/market/sessions/${encodeURIComponent(pendingId)}/manifest`, { headers: adminHeaders() });
+  assert.equal(manifest.status, 200, manifest.text);
+  assert.equal(manifest.json.session.sessionId, pendingId);
+  assert.equal(manifest.json.session.status, 'MANIFEST_READY');
+  assert.equal(manifest.json.session.tenantId, TENANT);
+  assert.ok(manifest.json.manifest);
+  assert.deepEqual(Object.keys(manifest.json).sort(), ['lease', 'manifest', 'serverTime', 'session']);
+  const row = (await pool.query('SELECT status FROM market_session WHERE session_id=$1', [pendingId])).rows[0];
+  assert.equal(row.status, 'MANIFEST_READY', 'humanRead 不得触发 markSessionLoading');
+});
+
+test('E2-HUMAN-READ 负向：未认证 401；普通成员无 policy 403；跨租户 403/404', async () => {
+  const listUrl = `/api/v1/market/sessions?resourceId=${encodeURIComponent(RESOURCE_ID)}&tenantId=${TENANT}&limit=100`;
+
+  // 未认证：本测试 app 未挂全局身份门，handler 返回 401 AUTHENTICATION_REQUIRED（生产全局门更早 401 unauthorized）。
+  const unauth = await http('GET', listUrl, { headers: {} });
+  assert.equal(unauth.status, 401, unauth.text);
+  assert.equal(unauth.json.error.code, 'AUTHENTICATION_REQUIRED');
+
+  // 同租户普通成员（operator）无 DB policy → PDP DENY，不因「是租户成员」隐式放行。
+  const member = await http('GET', listUrl, {
+    headers: { 'x-principal': 'u.member', 'x-tenants': TENANT, 'x-roles': 'operator', 'content-type': 'application/json' },
+  });
+  assert.equal(member.status, 403, member.text);
+  assert.equal(member.json.error.code, 'AUTHZ_DENIED');
+  assert.match(member.json.error.message, /NO_MATCHING_POLICY/);
+
+  // 跨租户 admin（仅 tenant-b）：显式 tenant-a → 403 租户成员；不指定 tenantId → 资源门禁 SHR_TENANT_MISMATCH。
+  const crossAdminHeaders = { 'x-principal': 'u.admin.b', 'x-tenants': 'tenant-b', 'x-roles': 'admin', 'content-type': 'application/json' };
+  const crossExplicit = await http('GET', listUrl, { headers: crossAdminHeaders });
+  assert.equal(crossExplicit.status, 403, crossExplicit.text);
+  assert.equal(crossExplicit.json.error.code, 'AUTHZ_DENIED');
+  const crossDefault = await http('GET', `/api/v1/market/sessions?resourceId=${encodeURIComponent(RESOURCE_ID)}&limit=100`, {
+    headers: crossAdminHeaders,
+  });
+  assert.equal(crossDefault.status, 403, crossDefault.text);
+  assert.equal(crossDefault.json.error.code, 'SHR_TENANT_MISMATCH');
+
+  // 跨租户 Manifest：admin-b 读 tenant-a 会话 → 404 SESSION_NOT_FOUND（不泄露存在性）；未认证 → 401。
+  const target = (await pool.query(
+    `SELECT s.session_id FROM market_session s
+       JOIN market_session_manifest m ON m.session_id = s.session_id
+      WHERE s.tenant_id=$1 LIMIT 1`,
+    [TENANT],
+  )).rows[0]?.session_id;
+  assert.ok(target, '需要至少一条有 Manifest 的 tenant-a 会话');
+  const crossManifest = await http('GET', `/api/v1/market/sessions/${encodeURIComponent(target)}/manifest`, {
+    headers: crossAdminHeaders,
+  });
+  assert.equal(crossManifest.status, 404, crossManifest.text);
+  assert.equal(crossManifest.json.error.code, 'SESSION_NOT_FOUND');
+  assert.equal(crossManifest.json.manifest, undefined);
+  const unauthManifest = await http('GET', `/api/v1/market/sessions/${encodeURIComponent(target)}/manifest`, { headers: {} });
+  assert.equal(unauthManifest.status, 401, unauthManifest.text);
+  assert.equal(unauthManifest.json.error.code, 'AUTHENTICATION_REQUIRED');
+});
+
 test('E2-GATE: 资源暂停后 E-01 被资源门禁拒绝（SHR_RESOURCE_SUSPENDED）', async () => {
   const suspended = await http('POST', `/api/v1/market/dsh/resources/${RESOURCE_ID}/suspend`, {
     headers: adminHeaders(),
@@ -659,4 +753,15 @@ test('E2-GATE: 资源暂停后 E-01 被资源门禁拒绝（SHR_RESOURCE_SUSPEND
   const denied = await createSessionHttp({}, newKey('after-suspend'));
   assert.equal(denied.status, 403, denied.text);
   assert.equal(denied.json.error.code, 'SHR_RESOURCE_SUSPENDED');
+});
+
+test('E2-HUMAN-READ 资源门禁：资源暂停后 human admin 列表 → 403 SHR_RESOURCE_SUSPENDED（不再是 NODE_IDENTITY_REQUIRED）', async () => {
+  const response = await http(
+    'GET',
+    `/api/v1/market/sessions?resourceId=${encodeURIComponent(RESOURCE_ID)}&tenantId=${TENANT}&limit=100`,
+    { headers: adminHeaders() },
+  );
+  assert.equal(response.status, 403, response.text);
+  assert.equal(response.json.error.code, 'SHR_RESOURCE_SUSPENDED');
+  assert.equal(response.json.items, undefined);
 });

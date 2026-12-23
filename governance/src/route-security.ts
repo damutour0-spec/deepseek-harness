@@ -527,13 +527,19 @@ export const ROUTE_SECURITY = {
   }),
   marketSessionList: defineRoute({
     id: 'mkt.session.list', family: 'market', method: 'GET', path: '/api/v1/market/sessions',
-    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
+    // item 160（P11-B-HUMAN-READ）：本路由登记为 human + `mkt.session.read`（resource=`market:*`，
+    // tenantScope=caller）。handler 对 human 执行 handler 级 PDP 门 + 租户成员校验 + 资源门禁，
+    // 返回 UI-A 摘要六字段，不再以 403 NODE_IDENTITY_REQUIRED 拒绝 human；节点/服务的 legacy 资源
+    // 身份分支保留（兼容 B-1 前轮询），节点发现专用路由仍是 `mkt.session.node.list`。
+    // 不新增/放宽 Action、角色或租户；普通成员仍需 DB policy 显式 allow（PDP 基线只覆盖管理员）。
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'handler PDP(mkt.session.read on market:*) + tenant membership + resource gate for human; legacy node/service resource identity kept' },
   }),
   // B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现专用路由。
   // 背景：上面的 `mkt.session.list` 按 human 主体登记，节点 mTLS 在 legacy 门禁被拒、PDP 匹配面也不含
   // 节点主体，shadow 下的 200 只是“拒绝未执行”；`AUTHZ_PEP_MODE=enforce` 后节点每 15s 轮询会 403。
   // 本路由把「节点读会话」变成可授权的独立 (身份, 资源, 动作)：node mTLS + 路径 nodeId 绑定 +
-  // handler 级 `mkt.session.read` PDP 显式 allow + 既有会话资源门禁。human 列表路由语义保持原样。
+  // handler 级 `mkt.session.read` PDP 显式 allow + 既有会话资源门禁。human 列表路由语义由
+  // item 160 单独对齐（human 走 PDP + 租户成员；节点 legacy 分支不接管）。
   marketNodeSessionList: defineRoute({
     id: 'mkt.session.node.list', family: 'market', method: 'GET', path: '/api/v1/nodes/:nodeId/sessions',
     security: {
@@ -549,7 +555,10 @@ export const ROUTE_SECURITY = {
   }),
   marketSessionManifest: defineRoute({
     id: 'mkt.session.manifest', family: 'market', method: 'GET', path: '/api/v1/market/sessions/:sessionId/manifest',
-    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
+    // item 160（P11-B-HUMAN-READ）：humanRead 分支只认 PDP `mkt.session.read`（market-session:<id>）+
+    // 会话所属租户成员资格（跨租户/无成员资格 → 404 防枚举），且不触发 markSessionLoading；
+    // 节点/服务仍走会话绑定资源身份 + 资源门禁（既有 E-02 语义）。
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'humanRead: handler PDP(mkt.session.read on market-session:<id>) + tenant membership + 404 anti-enumeration; node/service: session-bound resource gate' },
   }),
   marketSessionReady: defineRoute({
     id: 'mkt.session.ready', family: 'market', method: 'POST', path: '/api/v1/market/sessions/:sessionId/ready',

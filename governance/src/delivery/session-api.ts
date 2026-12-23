@@ -25,6 +25,8 @@ import {
 } from '../flt-dsh-resource.js';
 import { grantSnapshotForSession, isGrantFailure } from '../market/grant.js';
 import { buildPrincipal, evaluateDecision } from '../pdp.js';
+import { evaluateRoutePep, routeTemplateOf } from '../pep.js';
+import { findRouteSecurity } from '../route-security.js';
 import {
   createSession,
   getSessionWithManifest,
@@ -141,6 +143,7 @@ function requireHumanActor(req: FastifyRequest): string {
 
 type RoutePepSnapshot = {
   action: string;
+  routeId?: string;
   decision: { effect: 'PERMIT' | 'DENY'; reasonCode: string } | null;
   failure: { code: string; message: string } | null;
 };
@@ -197,6 +200,78 @@ async function requireNodeSessionRead(pool: Pool, req: FastifyRequest): Promise<
       routeId: 'mkt.session.node.list',
     });
   }
+}
+
+/**
+ * item 160（P11-B-HUMAN-READ）：人类会话只读（`GET /api/v1/market/sessions` 与
+ * `GET /api/v1/market/sessions/:sessionId/manifest`）的 **handler 级** PDP 门。
+ *
+ * 背景：`mkt.session.list` / `mkt.session.manifest` 在 `route-security.ts` 登记为 human 主体、
+ * `mkt.session.read`；此前 list handler 只接受 node/service 身份，human admin 在入口就被
+ * `403 NODE_IDENTITY_REQUIRED` 拒绝（登记/PDP 与 handler 口径不一致）。本函数把人类只读的
+ * 授权结论钉在 PDP 上：
+ *   - 复用全局 route-PEP 已求值的 Decision（`req.routePep`，shadow/enforce 同一结论）；
+ *   - PEP 未装配或 `AUTHZ_PEP_MODE=off` 时，用同一个 `evaluateRoutePep` 补算（registry /
+ *     resourceResolver / Principal / 策略快照全部复用），不另写角色/actions 捷径；
+ *   - **shadow 与 enforce 同口径**：只有 `decision.effect === 'PERMIT'` 才继续；PDP 拒绝 →
+ *     403 `AUTHZ_DENIED`（enforce 下由 PEP 先返回 `ACTION_DENIED`），PDP 不可用 → 503 fail-closed；
+ *   - 无 `mkt.session.read` 的管理员基线/DB allow → DENY；节点与服务不命中人类基线（各自走既有
+ *     resource identity + 资源门禁分支，本函数不接管）。
+ */
+async function requireHumanSessionRead(pool: Pool, req: FastifyRequest, routeId: string): Promise<void> {
+  if (authDisabled()) return;
+  const pep = (req as FastifyRequest & { routePep?: RoutePepSnapshot }).routePep;
+  if (pep && pep.action === SESSION_ACTIONS.read) {
+    if (pep.failure) {
+      if (pep.failure.code === 'AUTHENTICATION_REQUIRED') {
+        fail(401, 'AUTHENTICATION_REQUIRED', pep.failure.message);
+      }
+      if (pep.failure.code === 'AUTHORIZATION_UNAVAILABLE') {
+        fail(503, 'AUTHORIZATION_UNAVAILABLE', pep.failure.message);
+      }
+      fail(403, 'AUTHZ_DENIED', `authorization decision could not be issued (${pep.failure.code})`);
+    }
+    if (pep.decision?.effect !== 'PERMIT') {
+      const reasonCode = pep.decision?.reasonCode ?? 'PDP_DENY';
+      fail(403, 'AUTHZ_DENIED', `policy decision point denied this request (${reasonCode})`, {
+        reasonCode,
+        routeId: pep.routeId ?? routeId,
+      });
+    }
+    return;
+  }
+
+  const template = routeTemplateOf(req);
+  const entry = template ? findRouteSecurity(req.method, template) : undefined;
+  if (!entry || entry.security.action !== SESSION_ACTIONS.read) {
+    fail(403, 'AUTHZ_DENIED', 'this route is not registered for policy evaluation');
+  }
+  const evaluated = await evaluateRoutePep(pool, entry, req, { mode: 'shadow' }).catch(() =>
+    fail(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable; decision not issued'));
+  if (evaluated.failure) {
+    if (evaluated.failure.code === 'AUTHENTICATION_REQUIRED') {
+      fail(401, 'AUTHENTICATION_REQUIRED', evaluated.failure.message);
+    }
+    if (evaluated.failure.code === 'AUTHORIZATION_UNAVAILABLE') {
+      fail(503, 'AUTHORIZATION_UNAVAILABLE', evaluated.failure.message);
+    }
+    fail(403, 'AUTHZ_DENIED', `authorization decision could not be issued (${evaluated.failure.code})`);
+  }
+  if (evaluated.decision?.effect !== 'PERMIT') {
+    const reasonCode = evaluated.decision?.reasonCode ?? 'PDP_DENY';
+    fail(403, 'AUTHZ_DENIED', `policy decision point denied this request (${reasonCode})`, {
+      reasonCode,
+      routeId: entry.id,
+    });
+  }
+}
+
+/** 人类只读的租户成员校验（与 observability `authorizeTenantRead` 同口径：租户隔离在 handler）。 */
+function humanTenantIdsOf(req: FastifyRequest): string[] {
+  const auth = authOf(req);
+  return Array.isArray(auth.tenantIds)
+    ? auth.tenantIds.filter((item): item is string => typeof item === 'string' && Boolean(item))
+    : [];
 }
 
 /** 请求租户的唯一解析规则（不校验成员资格，供「解析前」的请求摘要使用）。 */
@@ -645,6 +720,7 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
       if (!claimed) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId is required to list pending sessions');
 
       let tenantId: string;
+      let humanRead = false;
       if (authDisabled()) {
         tenantId = typeof query.tenantId === 'string' && query.tenantId ? query.tenantId : 'default';
       } else if (auth.nodeId) {
@@ -653,8 +729,15 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
       } else if (auth.serviceId) {
         tenantId = auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? '';
         if (!tenantId) fail(403, 'AUTHZ_DENIED', 'service identity has no tenant binding');
+      } else if (auth.userId) {
+        // item 160（P11-B-HUMAN-READ）：人类只读 = PDP `mkt.session.read`（market:*）+ 租户成员。
+        // 先按 PDP 判授权（shadow/enforce 同口径），再由 handler 校验租户成员与资源门禁；
+        // 跨租户（tenantId 不在成员资格内）→ 403，资源不属于调用方租户 → 资源门禁 403 SHR_*。
+        await requireHumanSessionRead(pool, req, 'mkt.session.list');
+        tenantId = resolveTenant(req, query.tenantId);
+        humanRead = true;
       } else {
-        fail(403, 'NODE_IDENTITY_REQUIRED', 'listing sessions requires a resource identity');
+        fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated principal is required to list sessions');
       }
 
       const statuses = typeof query.status === 'string' && query.status.trim()
@@ -665,7 +748,13 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         ? { resourceId: claimed, tenantId, nodeId: auth.nodeId, certificateFingerprint: auth.fingerprint ?? null }
         : auth.serviceId
           ? { resourceId: claimed, tenantId, serviceId: auth.serviceId, certificateFingerprint: auth.fingerprint ?? null }
-          : { resourceId: claimed, tenantId, userId: auth.userId ?? 'dev', certificateFingerprint: auth.fingerprint ?? null };
+          : {
+              resourceId: claimed,
+              tenantId,
+              tenantIds: humanRead ? humanTenantIdsOf(req) : null,
+              userId: auth.userId ?? 'dev',
+              certificateFingerprint: auth.fingerprint ?? null,
+            };
       await assertResourceGate(pool, req, identity, now);
 
       const sessions = await listSessionsForResource(pool, {
@@ -759,13 +848,33 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         fail(404, 'SESSION_NOT_FOUND', 'session not found');
       }
       const { session, manifest, manifestRow, lease, leaseRow } = loaded;
-      assertClaimedResourceMatches(req, session);
 
       const auth = authOf(req);
-      const humanRead = Boolean(auth.userId) && !auth.nodeId && !auth.serviceId && hasAction(req, SESSION_ACTIONS.read);
+      const humanIdentity = Boolean(auth.userId) && !auth.nodeId && !auth.serviceId;
+      // item 160（P11-B-HUMAN-READ）：人类只读分支 = PDP `mkt.session.read`（market-session:<id>）+
+      // 会话所属租户的成员资格。跨租户/无成员资格按 404 防枚举（不泄露其他租户会话存在性）；
+      // 不再使用 `hasAction`（roles/permissions）作为授权依据，也不跳过 PDP。
+      let humanRead = false;
+      if (humanIdentity) {
+        if (authDisabled()) {
+          humanRead = true;
+        } else {
+          if (!session.tenantId || !humanTenantIdsOf(req).includes(session.tenantId)) {
+            fail(404, 'SESSION_NOT_FOUND', 'session not found');
+          }
+          await requireHumanSessionRead(pool, req, 'mkt.session.manifest');
+          humanRead = true;
+        }
+      }
+
+      assertClaimedResourceMatches(req, session);
+
       if (!humanRead) {
         const identity = resourceIdentityForSession(req, session);
         if (!identity) {
+          if (!authDisabled() && !auth.userId && !auth.nodeId && !auth.serviceId) {
+            fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated principal is required to read a SessionManifest');
+          }
           fail(403, 'NODE_IDENTITY_REQUIRED', 'E-02 requires the session-bound resource identity');
         }
         await assertResourceGate(pool, req, identity, new Date());
