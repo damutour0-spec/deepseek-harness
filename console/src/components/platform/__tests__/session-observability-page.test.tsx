@@ -174,6 +174,15 @@ function metricValue(label: string): string {
   return labelNode?.parentElement?.querySelector('strong')?.textContent ?? ''
 }
 
+function fieldText(label: string, index = 0): string {
+  const nodes = screen.getAllByText(label, { selector: 'span' })
+  return nodes[index]?.parentElement?.textContent ?? ''
+}
+
+function attestationBadge(): HTMLElement | null {
+  return document.querySelector('.attestation-health') as HTMLElement | null
+}
+
 async function openDetail(session: SessionDetail) {
   cleanup()
   install({
@@ -278,6 +287,38 @@ describe('deliveryProjection', () => {
       'ATTESTATION_NOT_RECORDED',
     ])
   })
+
+  it('maps node.attestation health states to gaps without inferring from digest', () => {
+    const expired = resourceAvailabilityGaps(node({
+      attestationDigest: 'sha256:non-empty-digest',
+      attestation: { state: 'EXPIRED', expiresAt: '2026-12-01T00:00:00.000Z', valid: false },
+    }))
+    expect(expired.map((gap) => gap.code)).toContain('ATTESTATION_EXPIRED')
+
+    const revoked = resourceAvailabilityGaps(node({
+      attestationDigest: 'sha256:non-empty-digest',
+      attestation: { state: 'REVOKED', expiresAt: null, valid: false },
+    }))
+    expect(revoked.map((gap) => gap.code)).toContain('ATTESTATION_REVOKED')
+
+    const unknown = resourceAvailabilityGaps(node({
+      attestationDigest: 'sha256:non-empty-digest',
+      attestation: { state: 'UNKNOWN', expiresAt: null, valid: false },
+    }))
+    expect(unknown.map((gap) => gap.code)).toContain('ATTESTATION_UNKNOWN')
+
+    const nullState = resourceAvailabilityGaps(node({
+      attestationDigest: 'sha256:non-empty-digest',
+      attestation: { state: null, expiresAt: null, valid: false },
+    }))
+    expect(nullState.map((gap) => gap.code)).toContain('ATTESTATION_NOT_RECORDED')
+
+    const missingReason = resourceAvailabilityGaps(
+      node({ attestation: { state: 'VALID', expiresAt: '2026-12-31T00:00:00.000Z', valid: true } }),
+      [{ field: 'node.attestation', reason: 'ATTESTATION_NOT_RECORDED' }],
+    )
+    expect(missingReason.map((gap) => gap.code)).toContain('ATTESTATION_NOT_RECORDED')
+  })
 })
 
 describe('SessionObservabilityPage list', () => {
@@ -337,6 +378,65 @@ describe('SessionObservabilityPage list', () => {
     install({ me: { userId: 'user.1' }, tenants: { items: [] }, list: 'hang' })
     renderPage()
     expect(await screen.findByText('未确定当前租户')).toBeInTheDocument()
+  })
+
+  it('renders node.attestation health in the list and keeps old DTO as 未记录', async () => {
+    const expiresAt = '2026-12-31T00:00:00.000Z'
+    install({
+      list: {
+        status: 200,
+        body: {
+          items: [
+            listItem({
+              sessionId: 'ses.list.attest.valid',
+              node: { resourceId: 'res.1', nodeId: 'node-01', runtimeInstanceId: 'rt.1', attestation: { state: 'VALID', expiresAt, valid: true } },
+            }),
+            listItem({
+              sessionId: 'ses.list.attest.expired',
+              node: { resourceId: 'res.1', nodeId: 'node-01', runtimeInstanceId: 'rt.1', attestation: { state: 'EXPIRED', expiresAt: '2026-12-01T00:00:00.000Z', valid: false } },
+            }),
+            listItem({
+              sessionId: 'ses.list.attest.legacy',
+              node: { resourceId: 'res.1', nodeId: 'node-01', runtimeInstanceId: 'rt.1' },
+            }),
+            listItem({
+              sessionId: 'ses.list.attest.missing',
+              node: { resourceId: 'res.1', nodeId: 'node-01', runtimeInstanceId: 'rt.1', attestation: { state: 'VALID', expiresAt, valid: true } },
+              missing: [{ field: 'node.attestation', reason: 'ATTESTATION_NOT_RECORDED' }],
+            }),
+          ],
+          nextCursor: null,
+        },
+      },
+    })
+    renderPage()
+    expect(await screen.findByText('ses.list.attest.valid')).toBeInTheDocument()
+
+    const validRow = screen.getByText('ses.list.attest.valid').closest('tr')
+    const validBadge = validRow?.querySelector('.attestation-health') as HTMLElement | null
+    expect(validBadge).toHaveAttribute('data-attestation-state', 'VALID')
+    expect(validBadge).toHaveAttribute('data-attestation-tone', 'success')
+    expect(validBadge).toHaveTextContent('有效')
+
+    const expiredRow = screen.getByText('ses.list.attest.expired').closest('tr')
+    const expiredBadge = expiredRow?.querySelector('.attestation-health') as HTMLElement | null
+    expect(expiredBadge).toHaveAttribute('data-attestation-state', 'EXPIRED')
+    expect(expiredBadge).toHaveAttribute('data-attestation-tone', 'danger')
+    expect(expiredBadge).toHaveTextContent('已过期')
+    expect(expiredBadge?.querySelector('.platform-status--success')).toBeNull()
+
+    const legacyRow = screen.getByText('ses.list.attest.legacy').closest('tr')
+    const legacyBadge = legacyRow?.querySelector('.attestation-health') as HTMLElement | null
+    expect(legacyBadge).toHaveAttribute('data-attestation-state', 'null')
+    expect(legacyBadge).toHaveAttribute('data-attestation-tone', 'neutral')
+    expect(legacyBadge).toHaveTextContent('未记录')
+
+    const missingRow = screen.getByText('ses.list.attest.missing').closest('tr')
+    const missingBadge = missingRow?.querySelector('.attestation-health') as HTMLElement | null
+    expect(missingBadge).toHaveAttribute('data-attestation-state', 'null')
+    expect(missingBadge).toHaveAttribute('data-attestation-tone', 'neutral')
+    expect(missingBadge).toHaveTextContent('未记录')
+    assertReadOnly()
   })
 
   it('renders 403 and 5xx as distinct read errors', async () => {
@@ -454,6 +554,136 @@ describe('SessionObservabilityPage detail', () => {
     expect(panel).toHaveTextContent('只读排查')
     expect(panel).toHaveTextContent('不代节点重装')
     expect(panel.querySelector('.platform-status--success')).toBeNull()
+  })
+
+  it('renders all node.attestation states with server valid and preserves attestationDigest/registrationStatus', async () => {
+    const expiresAt = '2026-12-31T00:00:00.000Z'
+    const cases = [
+      ['VALID', '有效', 'success', true],
+      ['EXPIRING', '即将过期（仍有效）', 'warning', true],
+      ['EXPIRED', '已过期', 'danger', false],
+      ['UNKNOWN', '未知（不显示有效）', 'warning', false],
+      ['REVOKED', '已吊销/安全失效', 'danger', false],
+    ] as const
+    for (const [state, label, tone, valid] of cases) {
+      await openDetail(detail({
+        sessionId: `ses.attest.${state}`,
+        status: 'READY',
+        node: node({
+          registrationStatus: 'REGISTERED',
+          attestationDigest: `sha256:digest-${state.toLowerCase()}`,
+          attestation: { state, expiresAt, valid },
+        }),
+        missing: [],
+      }))
+      expect(fieldText('attestation.state')).toContain(label)
+      expect(fieldText('attestation.state')).toContain(state)
+      expect(fieldText('attestation.expiresAt')).toContain(expiresAt)
+      expect(fieldText('attestation.valid')).toContain(String(valid))
+      expect(fieldText('attestationDigest')).toContain(`sha256:digest-${state.toLowerCase()}`)
+      expect(fieldText('registrationStatus')).toContain('REGISTERED')
+      const badge = attestationBadge()
+      expect(badge).toHaveAttribute('data-attestation-state', state)
+      expect(badge).toHaveAttribute('data-attestation-tone', tone)
+      expect(badge?.querySelector(`.platform-status--${tone}`)).not.toBeNull()
+      if (tone !== 'success') expect(badge?.querySelector('.platform-status--success')).toBeNull()
+    }
+  })
+
+  it('does not show valid/green when digest is non-empty but state=EXPIRED', async () => {
+    await openDetail(detail({
+      sessionId: 'ses.attest.digest-expired',
+      status: 'READY',
+      node: node({
+        attestationDigest: 'sha256:non-empty-digest',
+        attestation: { state: 'EXPIRED', expiresAt: '2026-12-01T00:00:00.000Z', valid: false },
+      }),
+      missing: [],
+    }))
+    const badge = attestationBadge()
+    expect(badge).toHaveAttribute('data-attestation-state', 'EXPIRED')
+    expect(badge).toHaveAttribute('data-attestation-tone', 'danger')
+    expect(badge?.querySelector('.platform-status--success')).toBeNull()
+    expect(fieldText('attestation.state')).toContain('已过期')
+    expect(fieldText('attestation.valid')).toContain('false')
+    expect(fieldText('attestationDigest')).toContain('sha256:non-empty-digest')
+    expect(document.querySelector('.platform-status--success')).toBeNull()
+  })
+
+  it('treats missing attestation field (old DTO), state=null, and missing[] reason as 未记录 without inference', async () => {
+    await openDetail(detail({
+      sessionId: 'ses.attest.legacy',
+      status: 'READY',
+      node: node({ attestationDigest: 'sha256:legacy-digest' }),
+      missing: [],
+    }))
+    expect(fieldText('attestation.state')).toContain('未记录')
+    expect(fieldText('attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('attestation.valid')).toContain('未记录')
+    expect(fieldText('attestationDigest')).toContain('sha256:legacy-digest')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-state', 'null')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-tone', 'neutral')
+
+    await openDetail(detail({
+      sessionId: 'ses.attest.null-state',
+      status: 'READY',
+      node: node({
+        attestationDigest: 'sha256:digest-without-record',
+        attestation: { state: null, expiresAt: null, valid: false },
+      }),
+      missing: [],
+    }))
+    expect(fieldText('attestation.state')).toContain('未记录')
+    expect(fieldText('attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('attestation.valid')).toContain('false')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-state', 'null')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-tone', 'neutral')
+
+    await openDetail(detail({
+      sessionId: 'ses.attest.missing-reason',
+      status: 'READY',
+      node: node({
+        attestation: { state: 'VALID', expiresAt: '2026-12-31T00:00:00.000Z', valid: true },
+      }),
+      missing: [{ field: 'node.attestation', reason: 'ATTESTATION_NOT_RECORDED' }],
+    }))
+    expect(fieldText('attestation.state')).toContain('未记录')
+    expect(fieldText('attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('attestation.valid')).toContain('未记录')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-state', 'null')
+    expect(screen.getAllByText('ATTESTATION_NOT_RECORDED').length).toBeGreaterThan(0)
+  })
+
+  it('shows registrationStatus separately and does not map SUSPENDED to REVOKED', async () => {
+    const panel = await openDetail(detail({
+      sessionId: 'ses.attest.suspended',
+      status: 'LOADING',
+      node: node({
+        registrationStatus: 'SUSPENDED',
+        attestation: { state: 'VALID', expiresAt: '2026-12-31T00:00:00.000Z', valid: true },
+      }),
+      missing: [],
+    }))
+    expect(fieldText('registrationStatus')).toContain('SUSPENDED')
+    expect(fieldText('attestation.state')).toContain('有效')
+    expect(fieldText('attestation.state')).not.toContain('已吊销')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-state', 'VALID')
+    expect(panel).toHaveTextContent('NODE_NOT_REGISTERED')
+    expect(panel).not.toHaveTextContent('ATTESTATION_REVOKED')
+
+    await openDetail(detail({
+      sessionId: 'ses.attest.suspended.null',
+      status: 'LOADING',
+      node: node({
+        registrationStatus: 'SUSPENDED',
+        attestation: { state: null, expiresAt: null, valid: false },
+      }),
+      missing: [{ field: 'node.attestation', reason: 'ATTESTATION_NOT_RECORDED' }],
+    }))
+    expect(fieldText('registrationStatus')).toContain('SUSPENDED')
+    expect(fieldText('attestation.state')).toContain('未记录')
+    expect(fieldText('attestation.state')).not.toContain('已吊销')
+    expect(attestationBadge()).toHaveAttribute('data-attestation-state', 'null')
   })
 
   it('renders 404 separately from the list and stays read-only', async () => {

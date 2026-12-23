@@ -1,0 +1,14 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "AUTHZ_DENIED",
+      "message": "policy decision point denied this request (NO_ROLE_ASSIGNMENT)",
+      "requestId": "438189c3-4783-48b9-816d-b37e442ca6e5",
+      "details": {
+        "reasonCode": "NO_ROLE_ASSIGNMENT",
+        "routeId": "mkt.session.list"
+      }
+    }
+  }
+}

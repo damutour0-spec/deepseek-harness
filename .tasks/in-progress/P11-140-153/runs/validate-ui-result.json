@@ -1,0 +1,136 @@
+{
+  "appUrl": "http://127.0.0.1:7173/",
+  "viewsCovered": 21,
+  "views": [
+    "overview",
+    "connectors",
+    "tool-studio",
+    "skill-studio",
+    "ontology-studio",
+    "modeling-studio",
+    "knowledge-studio",
+    "knowledge-sources",
+    "context-providers",
+    "context-preview",
+    "role-definitions",
+    "role-packages",
+    "builds",
+    "releases",
+    "approvals",
+    "deployments",
+    "fleet",
+    "assignments",
+    "tasks",
+    "ledger",
+    "delivery-sessions"
+  ],
+  "checks": [
+    {
+      "name": "应用初始总览渲染",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · overview",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · connectors",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · tool-studio",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · skill-studio",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · ontology-studio",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · modeling-studio",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · knowledge-studio",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · knowledge-sources",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · context-providers",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · context-preview",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · role-definitions",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · role-packages",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · builds",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · releases",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · approvals",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · deployments",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · fleet",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · assignments",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · tasks",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · ledger",
+      "passed": true
+    },
+    {
+      "name": "视图渲染 · delivery-sessions",
+      "passed": true
+    },
+    {
+      "name": "21 个正式视图全部覆盖",
+      "passed": true
+    },
+    {
+      "name": "全局页面搜索",
+      "passed": true
+    },
+    {
+      "name": "移动端保留二级工作区导航",
+      "passed": true
+    }
+  ],
+  "passed": 25,
+  "failed": 0,
+  "runtimeErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "screenshots": "F:\\orca-workspaces\\deepseek harness\\deepseek harness\\pacu\\console\\ui-validation\\current-smoke"
+}

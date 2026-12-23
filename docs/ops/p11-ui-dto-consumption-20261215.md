@@ -13,6 +13,8 @@
 | 代码事实基线 | `adef7af`；本文所有 `文件:行号` 均指该基线工作树 |
 
 > 结论性质：本文是**代码事实核对与 DTO 消费清单**，不是运行时联调结论。真实后端 smoke / 浏览器 E2E 仍为 **NOT RUN**，留给 P11-139（见 §6.3）。
+>
+> **2026-12-23 更新（P11-140/153 UI 消费）**：B 线契约 `docs/contracts/p11-140-153-attestation-health.md` 已合入（PR #145）。A/C 已消费 Observability 列表/详情 `node.attestation` 与 E-02 `session.resource.attestation`（`{state,expiresAt,valid}`，item-153 枚举），保留既有 `attestationDigest`/`registrationStatus` 与旧 DTO 回退；映射、测试结果与 NOT RUN 见 `.tasks/in-progress/P11-140-153/evidence.md`。本文 §3–§4 的 2026-12-15 评估（UI 尚未消费 attestation health）保留为历史基线。
 
 ---
 

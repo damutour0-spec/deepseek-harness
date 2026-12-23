@@ -1,0 +1,10 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "AUTHZ_DENIED",
+      "message": "tenant is missing or not in the caller's membership",
+      "requestId": "0f4ffaf5-2f08-4152-a7a7-a237a5e55e0d"
+    }
+  }
+}

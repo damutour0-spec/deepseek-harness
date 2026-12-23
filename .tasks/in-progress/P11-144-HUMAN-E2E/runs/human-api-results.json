@@ -1,0 +1,104 @@
+{
+  "label": "local-lab",
+  "syntheticHumanSession": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "results": [
+    {
+      "id": "LAB-health",
+      "outcome": "PASS",
+      "note": "healthz 200"
+    },
+    {
+      "id": "A-08-human-list",
+      "outcome": "PASS",
+      "note": "human admin default list 200  count=3 nodeIdentity=false"
+    },
+    {
+      "id": "A-03-human-ready",
+      "outcome": "PASS",
+      "note": "status=READY 200 "
+    },
+    {
+      "id": "A-05-human-F03",
+      "outcome": "PASS",
+      "note": "F-03 human manifest 200  status MANIFEST_READY->MANIFEST_READY"
+    },
+    {
+      "id": "A-05-human-F04",
+      "outcome": "PASS",
+      "note": "F-04 human manifest 200 db READY->READY"
+    },
+    {
+      "id": "A-08-cross-tenant-specified",
+      "outcome": "PASS",
+      "note": "admin tenantId=tenant-b 403 AUTHZ_DENIED"
+    },
+    {
+      "id": "A-08-cross-tenant-resource",
+      "outcome": "PASS",
+      "note": "admin default tenant on tenant-b resource 403 SHR_TENANT_MISMATCH"
+    },
+    {
+      "id": "A-08-cross-tenant-manifest",
+      "outcome": "PASS",
+      "note": "admin manifest tenant-b session 404 SESSION_NOT_FOUND"
+    },
+    {
+      "id": "A-08-outsider-list",
+      "outcome": "PASS",
+      "note": "no-membership list 403 AUTHZ_DENIED"
+    },
+    {
+      "id": "A-08-outsider-manifest",
+      "outcome": "PASS",
+      "note": "no-membership manifest 404 SESSION_NOT_FOUND"
+    },
+    {
+      "id": "A-08-tenant-b-on-a",
+      "outcome": "PASS",
+      "note": "tenant-b admin reads tenant-a 403 AUTHZ_DENIED"
+    },
+    {
+      "id": "A-08-tenant-b-own",
+      "outcome": "PASS",
+      "note": "tenant-b admin own list 200 "
+    },
+    {
+      "id": "A-08-anon",
+      "outcome": "PASS",
+      "note": "no token 401 unauthorized"
+    },
+    {
+      "id": "A-08-human-suspended",
+      "outcome": "PASS",
+      "note": "human reaches resource gate 403 SHR_RESOURCE_SUSPENDED"
+    },
+    {
+      "id": "A-02-node-list",
+      "outcome": "PASS",
+      "note": "node mTLS default list 200  count=3"
+    },
+    {
+      "id": "A-05-node-non-manifest-ready",
+      "outcome": "PASS",
+      "note": "node manifest F-04 200 db READY->READY; F-03 was not requested with the node cert"
+    },
+    {
+      "id": "A-08-node-negative",
+      "outcome": "PASS",
+      "note": "suspended 403 SHR_RESOURCE_SUSPENDED; no-attest 403 SHR_ATTESTATION_INVALID"
+    },
+    {
+      "id": "A-09-node-cross",
+      "outcome": "PASS",
+      "note": "node tenant-b resource 403 SHR_TENANT_MISMATCH"
+    },
+    {
+      "id": "status-unchanged",
+      "outcome": "PASS",
+      "note": "statuses unchanged=true F-03=MANIFEST_READY"
+    }
+  ]
+}

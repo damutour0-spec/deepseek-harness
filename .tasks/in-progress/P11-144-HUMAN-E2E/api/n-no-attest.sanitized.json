@@ -1,0 +1,57 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "SHR_ATTESTATION_INVALID",
+      "message": "DSHResource gate denied this session operation",
+      "requestId": "116bb6dd-dbc5-4af6-bf3e-39385d79d4cd",
+      "details": {
+        "retryable": false,
+        "checks": [
+          {
+            "code": "mTLS",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "RESOURCE_ID",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "NODE_BINDING",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "TENANT_MATCH",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "CERTIFICATE_BINDING",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "REGISTERED",
+            "ok": true,
+            "evaluated": true
+          },
+          {
+            "code": "ATTESTATION_VALID",
+            "ok": false,
+            "evaluated": true,
+            "detail": "attestationState=MISSING"
+          }
+        ],
+        "attestation": {
+          "state": "MISSING",
+          "expiresAt": null,
+          "expired": false,
+          "remainingSeconds": null
+        }
+      }
+    }
+  }
+}

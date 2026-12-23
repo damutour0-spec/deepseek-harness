@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "sessionId": "ses.lab.tenant-b",
+        "status": "READY",
+        "tenantId": "tenant-b",
+        "manifestRef": "/api/v1/market/sessions/ses.lab.tenant-b/manifest",
+        "expiresAt": "2026-12-24T08:50:01.988Z",
+        "resourceId": "dshres.lab.tenant-b"
+      }
+    ],
+    "nextCursor": null
+  }
+}
