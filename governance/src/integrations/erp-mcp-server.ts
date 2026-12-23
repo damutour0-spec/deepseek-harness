@@ -36,6 +36,10 @@ import { ERP_TOOL_ACTION, type ErpDecisionRecorder, type ErpToolAuthorizer } fro
 import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import type { ErpActor } from './erp-types.js';
 import type { RuntimeActor } from '../runtime-identity/audit.js';
+import {
+  invokeGrantStopDecisionHook,
+  type GrantStopDecisionHook,
+} from '../delivery/session-grant-decision.js';
 
 /** 生产 HTTP 传输路径（`index.ts` 生产装配注册；客户端按此 POST JSON-RPC）。 */
 export const ERP_MCP_HTTP_PATH = '/api/v1/integrations/erp/mcp';
@@ -101,6 +105,12 @@ export interface ErpMcpServerOptions {
   authorizer?: ErpToolAuthorizer | null;
   /** 工具门 Decision 落库；缺省 → tools/call 一律 AUTHORIZATION_UNAVAILABLE（fail-closed）。 */
   decisions?: ErpDecisionRecorder | null;
+  /**
+   * GAPC-P0-07 B 侧：工具门得到 STOP DENY Decision 后，调用与 `session-api` 相同的消费路径
+   * （终止对应 Session/Lease + 提交 RUN 收尾）。缺省 null → 仅保留 Decision 记录，不自动消费
+   * （低层/单元测试/未接消费器的嵌入方可显式注入；生产 HTTP 装配由 `registerErpMcpRoutes` 注入）。
+   */
+  onGrantStopDecision?: GrantStopDecisionHook | null;
   serverInfo?: { name?: string; version?: string };
   instructions?: string;
 }
@@ -179,6 +189,7 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
   const adapter = options.adapter;
   const authorizer = options.authorizer ?? null;
   const decisions = options.decisions ?? null;
+  const grantStopHook = options.onGrantStopDecision ?? null;
   const serverInfo = {
     name: options.serverInfo?.name ?? ERP_MCP_SERVER_NAME,
     version: options.serverInfo?.version ?? ERP_MCP_SERVER_VERSION,
@@ -245,8 +256,9 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         obligations: { approvalRequired: false },
       };
     }
+    let recordedDecisionId: string | null = null;
     try {
-      await decisions.record({
+      const recorded = await decisions.record({
         actor: context.actor,
         toolName: tool.name,
         toolKind: toolKindOf(tool),
@@ -267,6 +279,7 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         // P1-7：`authorization_decisions.environment.runtimeActor`（契约 §5）。
         runtimeActor: context.runtimeActor ?? null,
       });
+      recordedDecisionId = recorded?.id ?? null;
     } catch (error) {
       // 决策证据落库失败 → 不能放行（也不假装成功）。
       return {
@@ -279,6 +292,19 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
       };
     }
     if (decision.effect !== 'PERMIT') {
+      // GAPC-P0-07 B 侧：STOP DENY（`pol.grant.*` + `STOP_SESSION_AND_REVOKE_LEASE`）走同一消费
+      // 路径；非 STOP / 旧 ALLOW / DENY_ONLY 不终止。消费失败不改写工具门拒绝语义。
+      const sessionDecision = await invokeGrantStopDecisionHook(grantStopHook, {
+        decisionId: recordedDecisionId ?? '',
+        effect: decision.effect,
+        reasonCode: decision.reasonCode,
+        policyId: decision.policyId ?? null,
+        grantId: decision.grantId ?? grantId,
+        revocationEpoch: decision.revocationEpoch ?? null,
+        tenantId: context.actor.tenantId,
+        actor: `${context.actor.kind}.${context.actor.subjectId}`,
+        origin: 'erp-tool-gate',
+      });
       return {
         kind: 'denied',
         error: denialError(tool.name, decision.reasonCode, decision.decisionId, {
@@ -286,6 +312,8 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
           grantId: decision.grantId ?? grantId,
           revocationEpoch: decision.revocationEpoch ?? null,
           grantStatus: decision.grantStatus ?? null,
+          authorizationDecisionId: recordedDecisionId,
+          ...(sessionDecision ? { sessionDecision } : {}),
         }),
       };
     }

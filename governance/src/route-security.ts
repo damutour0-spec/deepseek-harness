@@ -564,6 +564,24 @@ export const ROUTE_SECURITY = {
     id: 'mkt.session.ready', family: 'market', method: 'POST', path: '/api/v1/market/sessions/:sessionId/ready',
     security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.ready', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.session.ready) + PEP(shadow)' },
   }),
+  // GAPC-P0-07 B 侧：消费新的 DENY Decision（STOP_SESSION_AND_REVOKE_LEASE）→ 终止 Session/释放
+  // Lease，并把同一 Decision ID 提交给 RUN 收尾。复用既有 `mkt.session.terminate`（不新增 Action/
+  // 不新增目标错误码）；handler 对 node/service 校验会话绑定资源门禁、对 human 校验 Action + 租户
+  // 成员；Decision effect=DENY + `pol.grant.*` + STOP 策略的校验在消费逻辑内失败关闭。
+  marketSessionAuthorizationDecision: defineRoute({
+    id: 'mkt.session.authorization-decision', family: 'market', method: 'POST',
+    path: '/api/v1/market/sessions/:sessionId/authorization-decision',
+    security: {
+      principal: 'any',
+      caller: 'authenticated',
+      action: 'mkt.session.terminate',
+      resourceResolver: 'market.session',
+      tenantScope: 'resource',
+      audit: 'sensitive',
+      enforcement: 'route-guard',
+      pep: 'handler: node/service session-bound resource gate; human mkt.session.terminate + tenant membership; Decision effect/policy STOP validated fail-closed; B→RUN helper submission',
+    },
+  }),
   // EAAGP-C2-LEASE / C2-3（task-14）：执行期 Lease 续租。节点身份 mTLS + 会话绑定资源门禁；
   // 复用已注册 action `mkt.session.heartbeat`（不新增 SEC 注册表批次），审计以
   // data_scope.operation='lease.renew' 与既有 heartbeat 区分（Task Order §9 前置条件 1）。

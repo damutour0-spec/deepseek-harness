@@ -23,6 +23,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import { createErpAdapter, type ErpAdapter } from './erp-adapter.js';
 import { createDbErpAuditSink, createMemoryErpAuditSink, type ErpAuditDb } from './erp-audit.js';
 import { resolveErpAdapterMode, type ErpAdapterModeStatus } from './erp-config.js';
@@ -47,6 +48,10 @@ import { runtimeBindingOf, type RuntimeIdentityContext } from '../runtime-identi
 import type { RuntimeActor } from '../runtime-identity/audit.js';
 import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from '../runtime-identity/claims.js';
 import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
+import {
+  createGrantStopDecisionHook,
+  type GrantStopDecisionHook,
+} from '../delivery/session-grant-decision.js';
 
 export { ERP_MCP_HTTP_PATH };
 
@@ -80,6 +85,8 @@ export interface ErpMcpRuntimeOptions {
    * 否则退化为内存链（mock/嵌入/测试）。测试与嵌入方可显式注入。
    */
   auditSink?: ErpAuditSink;
+  /** GAPC-P0-07 B 侧：工具门 STOP DENY → Session/Lease 终止 + 提交 RUN（默认 null）。 */
+  onGrantStopDecision?: GrantStopDecisionHook | null;
 }
 
 /**
@@ -109,7 +116,12 @@ export function createErpMcpRuntime(options: ErpMcpRuntimeOptions): ErpMcpRuntim
     dataSource: options.dataSource,
     auditSink,
   });
-  const server = createErpMcpServer({ adapter, authorizer, decisions });
+  const server = createErpMcpServer({
+    adapter,
+    authorizer,
+    decisions,
+    ...(options.onGrantStopDecision ? { onGrantStopDecision: options.onGrantStopDecision } : {}),
+  });
   return {
     server,
     adapter,
@@ -228,6 +240,11 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     registrar: 'registerErpMcpRoutes',
   });
   const env = options.env ?? process.env;
+  // GAPC-P0-07 B 侧：生产 HTTP 装配默认注入 STOP DENY 消费 hook（仅当 DB 具备事务连接能力，
+  // 假 DB/嵌入测试不受影响；`createRuntime` 注入时由调用方决定是否接消费路径）。
+  const grantStopHook = typeof (pool as unknown as { connect?: unknown })?.connect === 'function'
+    ? createGrantStopDecisionHook(pool as unknown as Pool, { origin: 'erp-tool-gate' })
+    : null;
   let runtime: ErpMcpRuntime | null = null;
   let runtimeFailure: ErpError | null = null;
   let pending: Promise<ErpMcpRuntime> | null = null;
@@ -279,7 +296,12 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       pending = Promise.resolve()
         .then(() => (options.createRuntime
           ? options.createRuntime()
-          : createErpMcpRuntime({ db: pool, env, nodeEnv: options.nodeEnv })))
+          : createErpMcpRuntime({
+              db: pool,
+              env,
+              nodeEnv: options.nodeEnv,
+              ...(grantStopHook ? { onGrantStopDecision: grantStopHook } : {}),
+            })))
         .then((created) => {
           runtime = created;
           app.log.info(

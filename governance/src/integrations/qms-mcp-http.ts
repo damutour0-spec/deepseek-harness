@@ -35,6 +35,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import { getSessionWithManifest } from '../delivery/session-store.js';
 import {
@@ -69,6 +70,10 @@ import {
   createQmsAdapterFromEnv,
   type QmsQualityRecordAdapter,
 } from './qms-tool-adapter.js';
+import {
+  createGrantStopDecisionHook,
+  type GrantStopDecisionHook,
+} from '../delivery/session-grant-decision.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
 
@@ -255,6 +260,8 @@ export interface QmsMcpRuntimeOptions {
   env?: NodeJS.ProcessEnv;
   /** 测试/嵌入方注入（默认按 `QMS_DB_MODE` 从 env 构建 mock/mysql）。 */
   adapter?: QmsQualityRecordAdapter;
+  /** GAPC-P0-07 B 侧：工具门 STOP DENY → Session/Lease 终止 + 提交 RUN（默认 null）。 */
+  onGrantStopDecision?: GrantStopDecisionHook | null;
 }
 
 export interface QmsMcpRuntime {
@@ -272,6 +279,7 @@ export function createQmsMcpRuntime(options: QmsMcpRuntimeOptions): QmsMcpRuntim
   const env = options.env ?? process.env;
   const assetId = readString(env[QMS_TOOL_ASSET_ID_ENV]) || QMS_TOOL_ID;
   const adapter = options.adapter ?? createQmsAdapterFromEnv(env);
+  const grantStopHook = options.onGrantStopDecision ?? null;
   const bindings = new Map<string, ToolRuntimeBinding>();
   const servers = new Map<string, QmsMcpServer>();
 
@@ -320,7 +328,12 @@ export function createQmsMcpRuntime(options: QmsMcpRuntimeOptions): QmsMcpRuntim
       const key = `${binding.assetId}@${binding.version}`;
       const cached = servers.get(key);
       if (cached) return cached;
-      const server = createQmsMcpServer({ db: db as any, binding, adapter });
+      const server = createQmsMcpServer({
+        db: db as any,
+        binding,
+        adapter,
+        ...(grantStopHook ? { onGrantStopDecision: grantStopHook } : {}),
+      });
       servers.set(key, server);
       return server;
     },
@@ -461,6 +474,11 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
     registrar: 'registerQmsMcpRoutes',
   });
   const env = options.env ?? process.env;
+  // GAPC-P0-07 B 侧：生产 HTTP 装配默认注入 STOP DENY 消费 hook（仅当 DB 具备事务连接能力；
+  // 假 DB/嵌入测试与显式 `createRuntime` 注入不受影响）。
+  const grantStopHook = typeof (pool as unknown as { connect?: unknown })?.connect === 'function'
+    ? createGrantStopDecisionHook(pool as unknown as Pool, { origin: 'qms-tool-gate' })
+    : null;
   let runtime: QmsMcpRuntime | null = null;
   let runtimeError: QmsAdapterError | null = null;
   let pending: Promise<QmsMcpRuntime> | null = null;
@@ -472,7 +490,11 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
       pending = Promise.resolve()
         .then(() => (options.createRuntime
           ? options.createRuntime()
-          : createQmsMcpRuntime({ db: pool, env })))
+          : createQmsMcpRuntime({
+              db: pool,
+              env,
+              ...(grantStopHook ? { onGrantStopDecision: grantStopHook } : {}),
+            })))
         .then((created) => {
           runtime = created;
           app.log.info(

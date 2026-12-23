@@ -157,6 +157,10 @@ function environmentOf(input: ErpDecisionRecordInput): Record<string, unknown> {
     reasonCode: input.reasonCode,
     pdpDecisionId: input.decisionId ?? null,
     requestId: input.requestId,
+    // GAPC-P0-07 B 侧：Decision 目标 Session/TaskRun 证据（与 QMS/tool-invocation 的 environment 路径对齐）。
+    // 只从服务端已验证的 runtimeActor 投影，不接受请求体自报；无 RIT 时为 null。
+    sessionId: input.runtimeActor?.sessionId ?? null,
+    taskRunId: input.runtimeActor?.taskId ?? null,
     // GAPC-P0-05：Decision 证据的可查询 Grant 路径（environment->>'grantId' / ->>'revocationEpoch'）。
     grantId: input.grantId ?? null,
     revocationEpoch: input.revocationEpoch ?? null,
