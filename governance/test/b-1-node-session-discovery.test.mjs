@@ -8,7 +8,8 @@
 //   3) shadow：节点 mTLS + policy → 200 且决策 PERMIT/EXPLICIT_ALLOW（enforced=false，不阻断）；
 //      节点无 policy → handler 级 403（DENY 仍写审计，且不执行资源门禁）；
 //   4) 身份/资源负向：human/service 身份 403、路径 nodeId 不符 403、认领他人资源 403；
-//   5) 兼容：legacy/human 路由行为不变；legacy 的 shadow DENY 仍不阻断（旧口径）；
+//   5) 兼容：legacy 节点路由行为不变；legacy 的 shadow DENY 仍不阻断（旧口径）；
+//      human 列表在 item 160（P11-B-HUMAN-READ）后按 PDP `mkt.session.read` 放行（admin 基线 PERMIT）；
 //   6) handler 兜底：未装配 route-PEP 时 handler 仍按 PDP 显式 allow 放行/拒绝；
 //   7) enforce（仅路由白名单，LAB）：有 policy → 200 enforced=true；无 policy → PEP 403 且不进 handler。
 //
@@ -352,7 +353,7 @@ test('B-1 负向：节点认领他人资源 → 资源门禁 403 SHR_ATTESTATION
 
 // ============================== 兼容：human/legacy 路由不变 ==============================
 
-test('B-1 兼容：legacy/human 路由登记与行为不变；shadow 下 legacy DENY 仍不阻断', async () => {
+test('B-1 兼容：legacy 节点路由行为不变；shadow 下 legacy DENY 仍不阻断；human 列表按 item 160 走 PDP', async () => {
   await withApp({ policies: [nodePolicy()], sessions: [sessionRow()] }, async (app, pool) => {
     // legacy 节点轮询在 shadow 下仍是 200（旧口径未改）；节点 policy 只覆盖 market-session:*，
     // 不放宽 legacy 的 market:* 决策。
@@ -365,10 +366,20 @@ test('B-1 兼容：legacy/human 路由登记与行为不变；shadow 下 legacy 
     assert.equal(legacyDecision.args[6], 'DENY');
     assert.equal(decisionEnvironment(legacyDecision).enforced, false, 'shadow 不阻断 legacy handler');
 
-    // human 访问 legacy 列表的既有响应不变（该 handler 只接受资源身份）。
+    // item 160（P11-B-HUMAN-READ）：human admin 访问 legacy 列表 = PDP 管理员基线 PERMIT +
+    // 会话所属租户成员 + 资源门禁 → 200；路由登记（human / mkt.session.list）与 handler 口径一致。
     const human = await inject(app, legacyUrl(), humanAuth());
-    assert.equal(human.status, 403, human.text);
-    assert.equal(human.body.error.code, 'NODE_IDENTITY_REQUIRED');
+    assert.equal(human.status, 200, human.text);
+    assert.equal(human.body.items.length, 1);
+    assert.equal(human.body.items[0].sessionId, 'ses.b1.1');
+    assert.equal(human.body.items[0].resourceId, RESOURCE_ID);
+
+    const humanDecision = decisionCalls(pool)[1];
+    assert.ok(humanDecision, 'human 列表请求必须落 PDP Decision 证据');
+    assert.equal(decisionEnvironment(humanDecision).routeId, 'mkt.session.list');
+    assert.equal(humanDecision.args[6], 'PERMIT');
+    assert.equal(humanDecision.args[7], 'EXPLICIT_ALLOW', 'human admin 来自 OBS-7 会话只读基线，不是 admin 捷径');
+    assert.equal(decisionEnvironment(humanDecision).enforced, false, 'shadow 下由 handler 自身按 PDP 结论放行');
   });
 });
 
