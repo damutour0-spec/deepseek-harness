@@ -17,12 +17,17 @@
 - health **200**；运行镜像 **eb1681d18404**；migrations **70**（无新增）；node epoch=2；5xx 0
 - `AUTH_DISABLED=false`；`MARKET_*` 未设置（部署时）；`AUTHZ_PEP_MODE` unset
 
-## 回归进行中
-- 已重开 C-A 市场写窗口（`MARKET_LISTING_ENABLED=true` / `MARKET_GRANT_ENABLED=true`，新镜像保持）
-- 新建回归 Listing：`lst_2b73e268a1cd4741`（`TEST_FIXTURE_FOUR_EYE_20261223`）；审批 `apr.mxziq8lq.1e0094be318a40aa` IN_REVIEW，**待黄/郑 2/2 APPROVE**
-- 待完成：publish → Grant（含 knowledge）→ 双票/激活 → Subscription → Session（断言 manifest/lease/session epoch=2）→ TaskRun → QMS MCP initialize/tools.call（3 条）→ 负向/撤销 → 清理/关闭窗口
-- 回归若失败：仅回退旧镜像；无 DB 回退
+## 回归结果（2026-12-23 10:44–10:48 CST）：**PASS**
+- Listing `lst_2b73e268a1cd4741` PUBLISHED；Grant `agr.mxzivtj0b828677722c8`（tool+knowledge+dataScope）ACTIVE；Subscription `sub.mxzj4l4h2b4262016db4` ACTIVE
+- 双票：`apr.mxziq8lq.1e0094be318a40aa`（Listing）/ `apr.mxzivtjw.370ea2a5959c4c5a`（Grant）均 2/2
+- Session `ses.1797993995290.e10c96df`：**sessionEpoch=2 / manifestEpoch=2 / lease epoch=2**
+- TaskRun `run.1797994006406` COMPLETED；tool `tinv_f11e601dca94709b211efede1ec49022` **SUCCEEDED**；QMS 返回 **3 条**（recordId 29274/29273/29272）
+- Decision `ad_tool_9775c3d754c0747db19d0078d6187679`：`qms.tool.invoke` **PERMIT / EXPLICIT_ALLOW**
+- 首次任务因缺 `qms.tool.invoke` policy DENY NO_MATCHING_POLICY；补 policy id22 后 PERMIT
+- 负向：撤销 Grant → Subscription REVOKED、Session TERMINATED；节点直连 QMS MCP → 401 `RUNTIME_SESSION_TERMINATED`
+- 收尾：Listing UNLISTED；市场窗口关闭（`.env.prod` 恢复 `.env.prod.before`）；**新镜像 `eb1681d18404` 保持运行**；health 200；5xx 0；migrations 70
+- 回滚准备保留：`deploy-governance:rollback-a038-20261223`；DB dump/`.env.prod.before` 在 `CA-EPOCH-20261223`
 
 ## 当前状态
-- C-A：仍 **BLOCKED / NOT COMPLETE**，直到回归通过
-- 市场写窗口为回归临时重开；完成后关闭
+- **C-A：PASS**（测试夹具；非生产业务）；市场窗口已关闭
+- epoch hotfix 已部署并保持（`eb1681d18404`）；旧镜像 rollback tag 保留

@@ -111,6 +111,32 @@
 
 **C-A 最终状态：BLOCKED / NOT COMPLETE（不能记 PASS）**；原因：SessionManifest/session epoch=1 vs 节点 RIT epoch=2（`RUNTIME_IDENTITY_EPOCH_STALE`）；hotfix PR #141 已备，待受控治理面发布窗口。
 
+## 5. 2026-12-23 10:31–10:48 CST：epoch hotfix 部署 + C-A 回归 **PASS**
+### 部署
+- A/C backport 分支 `feat/session-epoch-hotfix-b1-0235596` @ `dd0dcc9`（父 `0235596`；仅 `session-store.ts` +12 行）→ 构建 `deploy-governance:ca-epoch-20261223`（`eb1681d18404…`）
+- 备份：旧镜像 tag `deploy-governance:rollback-a038-20261223`；DB dump `pre-governance.dump`；`.env.prod.before`
+- 仅重启 governance；health 200；migrations 70（无新增）；node epoch=2；5xx 0
+
+### 正向
+- Listing `lst_2b73e268a1cd4741` → PUBLISHED；approval `apr.mxziq8lq.1e0094be318a40aa` 2/2
+- Grant `agr.mxzivtj0b828677722c8`（tool+knowledge+dataScope）→ approval `apr.mxzivtjw.370ea2a5959c4c5a` 2/2 → ACTIVE
+- Subscription `sub.mxzj4l4h2b4262016db4` ACTIVE
+- Session `ses.1797993995290.e10c96df`：**sessionEpoch=2 / manifestEpoch=2 / lease epoch=2**（manifest digest `sha256:f93df9bc…`）
+- TaskRun `run.1797994006406` → **COMPLETED**；tool_invocation `tinv_f11e601dca94709b211efede1ec49022` → **SUCCEEDED**（QMS 返回 3 条）
+  - recordId `29274` 宽度不良/宽度偏小；`29273` 划伤；`29272` 位置度偏大；`total=3`
+  - Decision `ad_tool_9775c3d754c0747db19d0078d6187679`：`qms.tool.invoke` **PERMIT / EXPLICIT_ALLOW**；subject `node.win.1`；resource `qms-tool:qms.search_quality_records`
+- 新增 policy id22：`node.win.1 / qms-tool:qms.search_quality_records / qms.tool.invoke / allow`（此前无匹配 → 首个任务 DENY；补后 PERMIT）
+
+### 负向（撤销后拒绝）
+- 撤销 Grant → `REVOKED`；Subscription 随之 `REVOKED`；Session 变为 `TERMINATED`
+- 节点直连 QMS MCP（旧 session/task）：initialize/call 均 **401 `RUNTIME_IDENTITY_INVALID` / `RUNTIME_SESSION_TERMINATED`**
+
+### 收尾
+- Listing `lst_2b73e268a1cd4741` → UNLISTED；Grant/Subscription REVOKED
+- 市场窗口关闭（`MARKET_*` 移除，`.env.prod` 恢复）；**epoch 新镜像 `eb1681d18404` 保持运行**；health 200；AUTHZ unset；5xx 0；migrations 70
+- 保留：rollback tag `deploy-governance:rollback-a038-20261223`；hotfix 证据 `CA-EPOCH-20261223`；policy 20/21/22
+- **C-A 状态：PASS**（测试租户/测试夹具；非生产业务使用）
+
 ## 4. 测试通道说明
 - 因控制台无 Session 创建入口、申请表单无 knowledge 字段，B 线使用既有 deploy E2E 测试脚本（服务端 `JWT_SECRET` 为 `00002018` 签发短时 JWT；secret 未导出/未打印）完成 Subscription/Session/TaskRun 创建；审批仍由黄/郑双票；未绕过 PDP/PEP。
 - 该通道的使用需 Owner 追认；不用于生产业务。
