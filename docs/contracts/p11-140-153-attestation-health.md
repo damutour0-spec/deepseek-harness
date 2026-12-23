@@ -1,6 +1,6 @@
 # P11-140/153 Attestation Health 字段契约（Session / Observability DTO）
 
-- 状态：**实现与契约同 PR 提交（待 A/C 消费与 QA/集成复核）**；140 原评估已 Done，本契约即 item 153 实施（A/C 2026-12-23 确认 153 并入 140）
+- 状态：**实现与契约同 PR 提交（PR #145；待 A/C 消费与 QA/集成复核）**；140 原评估已 Done，本契约即 item 153 实施（A/C 2026-12-23 确认 153 并入 140）
 - 日期：2026-12-23
 - 基线：主线 `feat/eaagp001-ontology-skill` @ `0212af2`（P11 下一步计划：153 并入 140）；分支 `feat/p11-140-attestation-health-20261223`
 - 主责：B 线（Session/Observability DTO + FLT attestation 口径对齐）

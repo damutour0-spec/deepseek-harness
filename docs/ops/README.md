@@ -10,7 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
-| 2026-12-23 | [p11-140-attestation-health-evidence-20261223.md](p11-140-attestation-health-evidence-20261223.md) | **P11-140/153 attestation health 契约 + 实现（IMPLEMENTED；不部署/不碰生产/不改 UI/无迁移）**：Session/Observability DTO 新增嵌套 `attestation={state,expiresAt,valid}`（`VALID`/`EXPIRING`/`EXPIRED`/`UNKNOWN`/`REVOKED`/`null`），保留既有 `attestationDigest` 与扁平字段；Observability 详情/列表 `node.attestation`、E-02 `session.resource.attestation`（签名正文不变）；缺失 `state=null` + `ATTESTATION_NOT_RECORDED`，等号边界 fail-closed；403/404 不变。契约：[p11-140-153-attestation-health.md](../contracts/p11-140-153-attestation-health.md)。测试与 NOT RUN 见证据文 |
+| 2026-12-23 | [p11-140-attestation-health-evidence-20261223.md](p11-140-attestation-health-evidence-20261223.md) | **P11-140/153 attestation health 契约 + 实现（IMPLEMENTED；PR [#145](https://github.com/damutour0-spec/deepseek-harness/pull/145)；不部署/不碰生产/不改 UI/无迁移）**：Session/Observability DTO 新增嵌套 `attestation={state,expiresAt,valid}`（`VALID`/`EXPIRING`/`EXPIRED`/`UNKNOWN`/`REVOKED`/`null`），保留既有 `attestationDigest` 与扁平字段；Observability 详情/列表 `node.attestation`、E-02 `session.resource.attestation`（签名正文不变）；缺失 `state=null` + `ATTESTATION_NOT_RECORDED`，等号边界 fail-closed；403/404 不变。契约：[p11-140-153-attestation-health.md](../contracts/p11-140-153-attestation-health.md)。测试与 NOT RUN 见证据文 |
 
 ## Post-P1：2026-12-21
 

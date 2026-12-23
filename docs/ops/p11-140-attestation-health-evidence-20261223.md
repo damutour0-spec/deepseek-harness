@@ -2,7 +2,7 @@
 
 - 任务：**P11-140/153 attestation health 字段契约 + 实现**（140 原评估 Done；A/C 2026-12-23 确认 item 153 = attestation health 字段实施并同意 **153 并入 140**；本 PR 即 153 实施）
 - 分支：`feat/p11-140-attestation-health-20261223`；基线主线 `feat/eaagp001-ontology-skill` @ `0212af2`
-- PR：**本 PR（创建后回填 GitHub 链接）** — 标题注明「140/153 attestation health」；不 force、不推主线
+- PR：**#145** — https://github.com/damutour0-spec/deepseek-harness/pull/145（标题注明「140/153 attestation health」；不 force、不推主线）
 - 工作树：`E:\work\deepseek harness\.wt-p11-140-attestation`（仓库根下独立 worktree，避开 `.tmp` ACL 问题）
 - 契约：`docs/contracts/p11-140-153-attestation-health.md`（含字段表/枚举/可空/边界/兼容/回滚）；同时 additive 更新 `docs/contracts/session-observability.md`、`docs/ops/p11-dto-field-map-20261215.md`
 - 状态：**实现 + 定向测试/构建完成，待 PR 复核与 A/C 消费**；不部署、不碰生产、不改开关、不修改 UI 代码、不改 P11-139 证据；无数据库迁移
