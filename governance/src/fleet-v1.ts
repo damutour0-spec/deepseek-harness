@@ -26,6 +26,20 @@ import {
   registerTaskDefinitionRoutes,
   requireAssembledTaskDefinitionForTaskRun,
 } from './task-definition.js';
+// GAPC-P0-06：Assignment 保存 Grant 创建时快照与观察投影（v81 expand / v82 unique swap）。
+import {
+  assertAssignmentGrantAuthoritativeForTask,
+  assertAssignmentGrantSnapshotComplete,
+  assignmentGrantSnapshotMissing,
+  assignmentStateAcceptsNewTasks,
+  evaluateAssignmentHeartbeatScope,
+  grantSubjectPositionsOf,
+  normalizeAssignmentState,
+  readAndVerifyAssignmentGrant,
+  resolveAssignmentScope,
+  ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED,
+} from './assignment-grant.js';
+import { evaluateGrantAuthority, readAuthoritativeGrant } from './grant-authority.js';
 
 /** P1-7 心跳端点（G1-B 端点受众注册表键；两个心跳均要求 gateway 受众）。 */
 export const NODE_HEARTBEAT_PATH = '/api/v1/nodes/:id/heartbeat';
@@ -799,7 +813,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
          pr.status AS release_status, pr.artifact_id, pr.content_digest,
          ba.role_package_id, ba.runtime_type AS artifact_runtime_type, ba.runtime_version AS artifact_runtime_version,
          ba.content_digest AS artifact_content_digest,
-         rp.assets, rp.policies, rp.content_digest AS role_package_content_digest, n.tenant_id
+         rp.assets, rp.policies, rp.content_digest AS role_package_content_digest,
+         n.tenant_id AS node_tenant_id
        FROM runtime_assignments a
        JOIN runtime_instance ri ON ri.id=a.runtime_instance_id
        JOIN node n ON n.id=ri.node_id
@@ -814,14 +829,26 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   function assertAssignmentReady(a: any, expectedReleaseId?: string): void {
     if (!a) throw { status: 404, code: 'ASSIGNMENT_NOT_FOUND', message: 'runtime assignment not found' };
+    // GAPC-P0-06 / R11：旧无 grant_id 行或快照不完整的行不得被新 TaskRun/调度当成已授权。
+    assertAssignmentGrantSnapshotComplete(a, 'TaskRun creation/dispatch');
+    if (a.release_id !== a.desired_release_id || a.release_content_digest !== a.content_digest) {
+      throw {
+        status: 409,
+        code: 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH',
+        message: 'assignment Grant snapshot release/digest does not match the Assignment projection',
+        details: { assignmentId: a.id },
+      };
+    }
     if (!DEPLOYABLE_RELEASE_STATUSES.includes(a.release_status)) {
       throw { status: 409, code: 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', message: `release ${a.desired_release_id} is not deployable` };
     }
     if (expectedReleaseId && a.desired_release_id !== expectedReleaseId) {
       throw { status: 409, code: 'TASK_RELEASE_NO_LONGER_DESIRED', message: 'TaskRun fixed Release is no longer the Assignment desired Release' };
     }
-    const observedMatches = a.observed_artifact_id === a.artifact_id && a.observed_digest === a.content_digest;
-    if (a.state !== 'ready' || !observedMatches || !a.accept_new_tasks || !a.observed_accept_new_tasks) {
+    const observedMatches = a.observed_artifact_id === a.artifact_id
+      && a.observed_digest === a.content_digest
+      && a.observed_digest === a.release_content_digest;
+    if (!assignmentStateAcceptsNewTasks(a.state) || !observedMatches || !a.accept_new_tasks || !a.observed_accept_new_tasks) {
       throw { status: 409, code: 'ASSIGNMENT_NOT_READY', message: `assignment ${a.id} is not ready to accept tasks` };
     }
     if (a.instance_status !== 'ready' || !a.instance_accept_new_tasks) {
@@ -867,12 +894,15 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       const a = await loadAssignment(assignmentId, client);
       if (!a) return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
       assertAssignmentReady(a);
+      const assignmentTenantId = String(a.node_tenant_id ?? a.tenant_id ?? '').trim();
       if (b.packageReleaseId && b.packageReleaseId !== a.desired_release_id) {
         return fail(reply, 409, 'TASK_RELEASE_MISMATCH', 'TaskRun Release must be derived from the Assignment');
       }
       if (b.rolePackageId && b.rolePackageId !== a.role_package_id) {
         return fail(reply, 409, 'TASK_ROLE_PACKAGE_MISMATCH', 'TaskRun RolePackage must be derived from the Assignment Artifact');
       }
+      // GAPC-P0-06：先于 Task Definition 门禁当次回读权威 Grant；撤权/过期即使未跑心跳也不进入后续创建流程。
+      await assertAssignmentGrantAuthoritativeForTask(client, a, assignmentTenantId, new Date());
       // ACX-RUN-TD-02：未装配/缺 Task Definition Version → 失败关闭；装配后 TaskRun 固定当次事实。
       const taskDefinitionVersionId = typeof b.taskDefinitionVersionId === 'string' && b.taskDefinitionVersionId.trim()
         ? b.taskDefinitionVersionId.trim()
@@ -897,7 +927,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         const roleRows = await client.query('SELECT role FROM role_assignment WHERE user_id=$1', [userId]);
         const roles = roleRows.rows.map((row: any) => row.role);
         const scopeRows = await client.query(`SELECT DISTINCT data_scope FROM policy WHERE effect='allow' AND data_scope IS NOT NULL AND (subject=$1 OR subject=ANY($2))`, [userId, roles]);
-        principal = { userId, tenantId: a.tenant_id, roles, scopes: scopeRows.rows.map((row: any) => row.data_scope).filter(Boolean) };
+        principal = { userId, tenantId: assignmentTenantId, roles, scopes: scopeRows.rows.map((row: any) => row.data_scope).filter(Boolean) };
       }
       const stableAssets = (a.assets?.contexts ?? []).map((reference: any) => ({
         versionId: typeof reference === 'string' ? reference : reference.versionId,
@@ -931,10 +961,13 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       }, a.context_public_key, a.context_key_id, binding) : null;
       await client.query('BEGIN');
       inTx = true;
+      // GAPC-P0-06：TaskRun 创建前当次回读权威 Grant 行，不依赖上次心跳的 ready 投影；
+      // 撤权/过期后即使下一次心跳未跑，也在同一事务内拒绝（0 新行）。
+      await assertAssignmentGrantAuthoritativeForTask(client, a, assignmentTenantId, new Date());
       // C2-1：绑定校验与 binding 写入必须与 task_run 创建同一事务（lease 行加共享锁，防并发撤销/重签）。
       let leaseBinding: LeaseBindingTarget | null = null;
       if (bindingEnforced && requestedLeaseId && requestedSessionId) {
-        leaseBinding = await resolveLeaseBindingTarget(client, requestedLeaseId, requestedSessionId, a.tenant_id);
+        leaseBinding = await resolveLeaseBindingTarget(client, requestedLeaseId, requestedSessionId, assignmentTenantId);
       }
       await client.query(
         `INSERT INTO task_run
@@ -956,7 +989,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
           `INSERT INTO task_run_lease_binding
            (binding_id,task_run_id,lease_id,tenant_id,session_id,lease_generation,status)
            VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')`,
-          [`trlb.${randomUUID()}`, id, leaseBinding.leaseId, a.tenant_id, leaseBinding.sessionId, leaseBinding.leaseGeneration],
+          [`trlb.${randomUUID()}`, id, leaseBinding.leaseId, assignmentTenantId, leaseBinding.sessionId, leaseBinding.leaseGeneration],
         );
       }
       await client.query(
@@ -1146,6 +1179,23 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
     }
+    // GAPC-P0-06 / R11：调度/启动新 TaskRun 前先拒绝旧无 grant_id 行（不把旧行当已授权），
+    // 并在当次调度前回读权威 Grant 行（撤权/过期不等下一次心跳投影）。
+    if ((to === 'DISPATCHING' || to === 'RUNNING') && task.assignment_id) {
+      const assignmentRow = (await db.query('SELECT * FROM runtime_assignments WHERE id=$1', [task.assignment_id])).rows[0];
+      if (assignmentRow) {
+        assertAssignmentGrantSnapshotComplete(assignmentRow, 'TaskRun dispatch/start');
+        const tenantRow = (await db.query(
+          `SELECT n.tenant_id FROM runtime_instance ri JOIN node n ON n.id=ri.node_id WHERE ri.id=$1`,
+          [assignmentRow.runtime_instance_id],
+        )).rows[0];
+        const tenantId = String(tenantRow?.tenant_id ?? '').trim();
+        if (!tenantId) {
+          throw { status: 409, code: 'ASSIGNMENT_TENANT_UNRESOLVED', message: 'assignment runtime instance has no server tenant' };
+        }
+        await assertAssignmentGrantAuthoritativeForTask(db, assignmentRow, tenantId, new Date());
+      }
+    }
     // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
     // RUNNING 的绑定/租约/代际校验已并入同一事务（assertRunningLeaseGate），此处不重复。
     if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced() && !options.runningLeaseGate) {
@@ -1317,69 +1367,202 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const { rows } = await pool.query(sql, args);
     return { items: rows, nextCursor: null };
   });
+  const ASSIGNMENT_FORBIDDEN_AUTHORITY_FIELDS = [
+    'status', 'state', 'tenantId', 'tenant_id',
+    'releaseId', 'release_id', 'releaseContentDigest', 'release_content_digest',
+    'subjectType', 'subject_type', 'subjectId', 'subject_id', 'positionId', 'position_id',
+    'positionIds', 'position_ids', 'orgPositionIds', 'org_position_ids', 'subjectIds', 'subject_ids',
+    'subjectDigest', 'subject_digest', 'userId', 'user_id',
+    'scopeDigest', 'scope_digest', 'capabilityDigest', 'capability_digest',
+    'observedGrantStatus', 'observed_grant_status', 'observedGrantEpoch', 'observed_grant_epoch',
+    'grantRevisionAtCreate', 'grant_revision_at_create', 'grantEpochAtCreate', 'grant_epoch_at_create',
+    'effectiveAt', 'effective_at', 'expiresAt', 'expires_at',
+  ] as const;
+  const nonEmptyText = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
   app.post('/api/v1/runtime-assignments', async (req, reply) => {
     const b = req.body as any;
-    if (!b.runtimeInstanceId || !b.roleId) return fail(reply, 400, 'ASSIGNMENT_FIELDS_REQUIRED', 'runtimeInstanceId/roleId are required');
-    if (b.desiredReleaseId) {
-      const target = await pool.query(
-        `SELECT pr.id, pr.status, rp.role_id, rd.tenant_id FROM package_release pr
-         JOIN build_artifact ba ON ba.id=pr.artifact_id
-         JOIN role_package rp ON rp.id=ba.role_package_id
-         JOIN role_definition rd ON rd.id=rp.role_id WHERE pr.id=$1`,
-        [b.desiredReleaseId],
-      );
-      if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
-      if (!DEPLOYABLE_RELEASE_STATUSES.includes(target.rows[0].status)) {
-        return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
+    if (!b || typeof b !== 'object' || Array.isArray(b)) {
+      return fail(reply, 400, 'ASSIGNMENT_FIELDS_REQUIRED', 'request body must be an object');
+    }
+    const forbidden = Object.keys(b).filter((key) => (ASSIGNMENT_FORBIDDEN_AUTHORITY_FIELDS as readonly string[]).includes(key));
+    if (forbidden.length) {
+      return fail(reply, 400, 'ASSIGNMENT_FIELD_NOT_ALLOWED', `field(s) are server-derived and must not be self-reported: ${forbidden.join(', ')}`, { forbidden });
+    }
+    const runtimeInstanceId = nonEmptyText(b.runtimeInstanceId);
+    if (!runtimeInstanceId) return fail(reply, 400, 'ASSIGNMENT_FIELDS_REQUIRED', 'runtimeInstanceId is required');
+    const grantId = nonEmptyText(b.grantId);
+    if (!grantId) return fail(reply, 400, 'ASSIGNMENT_GRANT_REQUIRED', 'grantId is required for a new runtime assignment');
+    const requestedRoleId = b.roleId === undefined || b.roleId === null ? null : nonEmptyText(b.roleId);
+    if (b.roleId !== undefined && b.roleId !== null && !requestedRoleId) {
+      return fail(reply, 400, 'ASSIGNMENT_FIELDS_REQUIRED', 'roleId must be a non-empty string when provided');
+    }
+    const requestedDesiredReleaseId = b.desiredReleaseId === undefined || b.desiredReleaseId === null ? null : nonEmptyText(b.desiredReleaseId);
+
+    const client = await pool.connect();
+    let inTx = false;
+    const rollback = async () => {
+      if (!inTx) return;
+      inTx = false;
+      await client.query('ROLLBACK').catch(() => {});
+    };
+    try {
+      await client.query('BEGIN');
+      inTx = true;
+      // 服务器租户只取自实例→节点；请求体 tenantId 是禁用字段，不接受自报。
+      const instance = (await client.query(
+        `SELECT ri.id, ri.node_id, ri.status AS instance_status, ri.accept_new_tasks AS instance_accept_new_tasks, n.tenant_id
+           FROM runtime_instance ri JOIN node n ON n.id=ri.node_id WHERE ri.id=$1`,
+        [runtimeInstanceId],
+      )).rows[0];
+      if (!instance) {
+        await rollback();
+        return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'runtime instance not found');
       }
-      if (target.rows[0].role_id !== b.roleId) {
+      const tenantId = String(instance.tenant_id ?? '').trim();
+      if (!tenantId) {
+        await rollback();
+        return fail(reply, 409, 'ASSIGNMENT_TENANT_UNRESOLVED', 'runtime instance has no server tenant');
+      }
+      // T0：同一事务回读权威 Grant 行、C Release 行与 A Release 闭包；任一不符 0 新行。
+      const { grant, release } = await readAndVerifyAssignmentGrant(client, { grantId, tenantId, now: new Date() });
+      if (requestedRoleId && requestedRoleId !== release.role_id) {
+        await rollback();
         return fail(reply, 409, 'ASSIGNMENT_ROLE_RELEASE_MISMATCH', 'Release RolePackage belongs to another role');
       }
-      if (process.env.AUTH_DISABLED !== 'true') {
-        const instance = await pool.query('SELECT n.tenant_id FROM runtime_instance ri JOIN node n ON n.id=ri.node_id WHERE ri.id=$1', [b.runtimeInstanceId]);
-        if (instance.rows[0]?.tenant_id !== target.rows[0].tenant_id) return fail(reply, 403, 'CROSS_TENANT_ASSIGNMENT', 'release and runtime instance must belong to the same tenant');
+      if (requestedDesiredReleaseId && requestedDesiredReleaseId !== grant.releaseId) {
+        await rollback();
+        return fail(reply, 409, 'ASSIGNMENT_RELEASE_MISMATCH', 'Assignment Release must be derived from the authoritative Grant', {
+          requestedReleaseId: requestedDesiredReleaseId,
+        });
       }
+      const positions = grantSubjectPositionsOf(grant);
+      const hasScopeInput = b.scope !== undefined || b.capabilities !== undefined || b.allowedCapabilities !== undefined;
+      const scopeInput = b.scope !== undefined ? b.scope
+        : b.capabilities !== undefined ? b.capabilities
+          : b.allowedCapabilities;
+      const { scopeDigest } = resolveAssignmentScope(scopeInput, grant, hasScopeInput);
+      const baseId = typeof b.id === 'string' && b.id.trim() ? b.id.trim() : `asg.${Date.now()}`;
+      const created: any[] = [];
+      for (const position of positions) {
+        const rowId = positions.length === 1 ? baseId : `${baseId}.${position}`;
+        const inserted = (await client.query(
+          `INSERT INTO runtime_assignments
+             (id, runtime_instance_id, role_id, desired_release_id, accept_new_tasks, state, observed_accept_new_tasks,
+              grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest,
+              tenant_id, subject_type, subject_id, subject_digest, scope_digest,
+              observed_grant_status, observed_grant_epoch)
+           VALUES ($1,$2,$3,$4,$5,'pending',false,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+           ON CONFLICT (runtime_instance_id, grant_id, subject_id) DO NOTHING
+           RETURNING *`,
+          [
+            rowId, runtimeInstanceId, release.role_id, grant.releaseId, b.acceptNewTasks === true,
+            grant.grantId, grant.revision, grant.revocationEpoch, grant.releaseId, grant.releaseContentDigest,
+            tenantId, grant.subjectType, position, grant.subjectDigest, scopeDigest,
+            grant.effectiveStatus, grant.revocationEpoch,
+          ],
+        )).rows[0];
+        if (!inserted) {
+          throw {
+            status: 409,
+            code: 'ASSIGNMENT_ALREADY_EXISTS',
+            message: 'an assignment for this runtime instance, grant and subject already exists',
+            details: { runtimeInstanceId, grantId: grant.grantId, subjectId: position },
+          };
+        }
+        created.push(inserted);
+      }
+      await client.query('COMMIT');
+      inTx = false;
+      return created.length === 1 ? created[0] : { ...created[0], assignments: created };
+    } catch (e: any) {
+      await rollback();
+      if (e?.code === '23505') {
+        return fail(reply, 409, 'ASSIGNMENT_ALREADY_EXISTS', 'runtime assignment conflicts with an existing row', {
+          constraint: e?.constraint ?? null,
+        });
+      }
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.details);
+    } finally {
+      client.release();
     }
-    const id = b.id ?? `asg.${Date.now()}`;
-    const { rows } = await pool.query(
-      `INSERT INTO runtime_assignments
-       (id, runtime_instance_id, role_id, desired_release_id, accept_new_tasks, state, observed_accept_new_tasks)
-       VALUES ($1,$2,$3,$4,$5,'pending',false)
-       ON CONFLICT (runtime_instance_id, role_id) DO UPDATE SET
-         desired_release_id=EXCLUDED.desired_release_id,
-         accept_new_tasks=EXCLUDED.accept_new_tasks,
-         state=CASE WHEN runtime_assignments.desired_release_id IS DISTINCT FROM EXCLUDED.desired_release_id
-           THEN 'pending' ELSE runtime_assignments.state END,
-         observed_accept_new_tasks=CASE WHEN runtime_assignments.desired_release_id IS DISTINCT FROM EXCLUDED.desired_release_id
-           THEN false ELSE runtime_assignments.observed_accept_new_tasks END,
-         revision=runtime_assignments.revision+1, updated_at=now()
-       RETURNING *`,
-      [id, b.runtimeInstanceId, b.roleId, b.desiredReleaseId ?? null, b.acceptNewTasks ?? false],
-    );
-    return rows[0];
   });
   app.post('/api/v1/runtime-assignments/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
-    const b = req.body as any;
+    const b = (req.body ?? {}) as any;
     const current = await pool.query(
-      `SELECT a.*, pr.artifact_id, pr.content_digest FROM runtime_assignments a
-       LEFT JOIN package_release pr ON pr.id=a.desired_release_id WHERE a.id=$1`,
+      `SELECT a.*, pr.artifact_id, pr.content_digest,
+              ri.accept_new_tasks AS instance_accept_new_tasks,
+              n.tenant_id AS instance_tenant_id
+         FROM runtime_assignments a
+         JOIN runtime_instance ri ON ri.id=a.runtime_instance_id
+         JOIN node n ON n.id=ri.node_id
+         LEFT JOIN package_release pr ON pr.id=a.desired_release_id
+        WHERE a.id=$1`,
       [id],
     );
     const a = current.rows[0];
     if (!a) return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
+    const missing = assignmentGrantSnapshotMissing(a);
+    if (missing.length) {
+      return fail(reply, 409, ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED, 'runtime assignment has no complete Grant snapshot; legacy rows are not authorized', {
+        assignmentId: id,
+        missing,
+      });
+    }
+    // T1/T2：从权威 Grant 行更新只读观察投影；Grant 仍是唯一授权来源，投影不授权。
+    const now = new Date();
+    const instanceTenantId = String(a.instance_tenant_id ?? '').trim();
+    const grant = await readAuthoritativeGrant(pool, { grantId: a.grant_id, tenantId: instanceTenantId, now });
+    const grantEvaluation = evaluateGrantAuthority(grant, { expectedTenantId: instanceTenantId, now });
+    const snapshotConsistent = a.tenant_id === instanceTenantId
+      && a.release_id === a.desired_release_id
+      && a.content_digest != null
+      && a.release_content_digest === a.content_digest;
+    const grantValid = snapshotConsistent && grantEvaluation.valid;
+    const observedGrantStatus = grant ? grant.effectiveStatus : null;
+    const observedGrantEpoch = grant ? grant.revocationEpoch : null;
     const observedMatches = Boolean(a.desired_release_id)
-      && b.observedArtifactId === a.artifact_id && b.observedDigest === a.content_digest;
-    const ready = b.status === 'ready' && observedMatches;
-    const observedAccept = ready && a.accept_new_tasks && b.acceptNewTasks === true;
-    const state = !a.desired_release_id ? 'pending' : ready ? 'ready'
-      : ['deploying', 'paused', 'offline'].includes(b.status) ? b.status : 'drift';
+      && b.observedArtifactId === a.artifact_id
+      && b.observedDigest === a.content_digest
+      && b.observedDigest === a.release_content_digest;
+    const scopeResult = evaluateAssignmentHeartbeatScope(a, b, grant);
+    const scopeMatches = scopeResult.ok;
+    const ready = b.status === 'ready' && observedMatches && scopeMatches && grantValid;
+    const currentState = normalizeAssignmentState(a.state);
+    let state: string;
+    if (currentState === 'retired') state = 'retired';
+    else if (!grantValid) state = 'draining';
+    else if (!a.desired_release_id) state = 'pending';
+    else if (ready) state = 'ready';
+    else if (['deploying', 'paused', 'offline'].includes(b.status)) state = b.status;
+    else state = 'drift';
+    const acceptNewTasks = state === 'draining' || state === 'retired' ? false : a.accept_new_tasks;
+    const observedAccept = state === 'ready' && acceptNewTasks && b.acceptNewTasks === true;
+    let readinessReason: string;
+    if (state === 'ready') readinessReason = 'READY';
+    else if (state === 'retired') readinessReason = 'ASSIGNMENT_RETIRED';
+    else if (!snapshotConsistent) readinessReason = 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH';
+    else if (!grantValid) readinessReason = grant ? grantEvaluation.reasonCode : 'GRANT_NOT_FOUND';
+    else if (!observedMatches) readinessReason = 'OBSERVED_DIGEST_MISMATCH';
+    else if (!scopeResult.ok) readinessReason = scopeResult.reason;
+    else if (b.status !== 'ready') readinessReason = 'OBSERVED_STATUS_NOT_READY';
+    else if (!acceptNewTasks) readinessReason = 'ACCEPT_NEW_TASKS_FALSE';
+    else readinessReason = 'NOT_READY';
     const { rows } = await pool.query(
       `UPDATE runtime_assignments SET observed_artifact_id=$2, observed_digest=$3, state=$4,
-       observed_accept_new_tasks=$5, last_heartbeat=now(), last_error=$6, updated_at=now()
+       observed_accept_new_tasks=$5, last_heartbeat=now(), last_error=$6, updated_at=now(),
+       observed_grant_status=$7, observed_grant_epoch=$8, accept_new_tasks=$9
        WHERE id=$1 RETURNING *`,
-      [id, b.observedArtifactId ?? null, b.observedDigest ?? null, state, observedAccept, b.lastError ?? null],
+      [id, b.observedArtifactId ?? null, b.observedDigest ?? null, state, observedAccept, b.lastError ?? null,
+        observedGrantStatus, observedGrantEpoch, acceptNewTasks],
     );
-    return { ...rows[0], drift: !ready && Boolean(a.desired_release_id) };
+    return {
+      ...rows[0],
+      drift: state !== 'ready' && Boolean(a.desired_release_id),
+      grantActive: grantValid,
+      readinessReason,
+      scopeReason: scopeResult.reason,
+    };
   });
 }

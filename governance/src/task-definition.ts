@@ -29,6 +29,7 @@ import {
   ACTION_REGISTRY_SCHEMA_VERSION,
   ACTION_REGISTRY_STATUS,
 } from './action-registry.js';
+import { ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED } from './assignment-grant.js';
 
 type Db = { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> };
 
@@ -84,7 +85,7 @@ export const ASSIGNMENT_ASSEMBLY_SELECT = `
          ri.status AS instance_status,
          ri.accept_new_tasks AS instance_accept_new_tasks,
          n.id AS node_id,
-         n.tenant_id,
+         n.tenant_id AS node_tenant_id,
          pr.status AS release_status,
          pr.artifact_id,
          pr.content_digest,
@@ -120,13 +121,20 @@ function rolePackageDigestOf(row: any): string {
 }
 
 /**
- * 授权快照里的 Grant 引用：按现有形状冻结 Assignment 上的 P0-06 快照列（若存在）。
- * 当前基线（v78，P0-06 未合入）尚无这些列，grantSnapshot 为 null；不虚构、不回填。
- * 一旦 P0-06 列存在且 grant_id 有值，则必须完整，缺字段失败关闭。
+ * 授权快照里的 Grant 引用（P0-06 起）：Assignment 必须有完整 Grant 创建时快照。
+ * - 旧无 `grant_id` 行拒绝：`ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`（不猜回填、不静默 null）；
+ * - 有 `grant_id` 但缺字段：`TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`；
+ * - 租户/Release/digest 与 Assignment 不一致：`TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH`。
+ * 字段名对齐 P0-05 契约 §5（`P06_GRANT_SNAPSHOT_FIELD_MAP`）：同时保留既有 camel 名称与
+ * `revision`/`revocationEpoch` 映射别名；不虚构 Grant 权威快照（allowedCapabilities 等仍以 Grant 行为准）。
  */
-function grantSnapshotOf(assignment: any, tenantId: string, releaseId: string, releaseContentDigest: string): Record<string, unknown> | null {
+function grantSnapshotOf(assignment: any, tenantId: string, releaseId: string, releaseContentDigest: string): Record<string, unknown> {
   const grantId = textOf(assignment.grant_id);
-  if (!grantId) return null;
+  if (!grantId) {
+    reject(409, ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED, 'assignment has no Grant snapshot (legacy row without grant_id is not authorized)', {
+      assignmentId: assignment.id ?? null,
+    });
+  }
   const missing: string[] = [];
   const revision = assignment.grant_revision_at_create;
   const epoch = assignment.grant_epoch_at_create;
@@ -153,13 +161,19 @@ function grantSnapshotOf(assignment: any, tenantId: string, releaseId: string, r
   if (tenantSnapshotId !== tenantId) mismatches.push('tenant_id');
   if (releaseSnapshotId !== releaseId) mismatches.push('release_id');
   if (releaseSnapshotDigest !== releaseContentDigest) mismatches.push('release_content_digest');
+  if (subjectType !== 'ORG_POSITION') mismatches.push('subject_type');
   if (mismatches.length) {
     reject(409, 'TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH', 'assignment grant snapshot does not match the Assignment Release/tenant', { mismatches });
   }
+  const observedEpoch = assignment.observed_grant_epoch === undefined || assignment.observed_grant_epoch === null
+    ? null
+    : Number(assignment.observed_grant_epoch);
   return {
     grantId,
     grantRevisionAtCreate: Number(revision),
     grantEpochAtCreate: Number(epoch),
+    revision: Number(revision),
+    revocationEpoch: Number(epoch),
     releaseId: releaseSnapshotId,
     releaseContentDigest: releaseSnapshotDigest,
     tenantId: tenantSnapshotId,
@@ -167,6 +181,8 @@ function grantSnapshotOf(assignment: any, tenantId: string, releaseId: string, r
     subjectId,
     subjectDigest,
     scopeDigest,
+    observedGrantStatus: textOf(assignment.observed_grant_status),
+    observedGrantEpoch: observedEpoch !== null && Number.isInteger(observedEpoch) ? observedEpoch : null,
   };
 }
 
@@ -215,7 +231,8 @@ export async function buildPolicySnapshot(db: Db, assignment: any): Promise<Reco
 }
 
 export function buildAuthorizationSnapshot(assignment: any): Record<string, unknown> {
-  const tenantId = textOf(assignment.tenant_id);
+  // server/node tenant 与 Assignment 保存的 Grant 快照 tenant_id 是两个来源；二者在 grantSnapshotOf 中核验一致。
+  const tenantId = textOf(assignment.node_tenant_id) ?? textOf(assignment.tenant_id);
   const releaseId = textOf(assignment.desired_release_id);
   const releaseContentDigest = textOf(assignment.content_digest);
   if (!tenantId || !releaseId || !releaseContentDigest) {
@@ -289,7 +306,7 @@ export async function buildTaskDefinitionVersionFacts(input: {
   if (!rolePackageDigest) missing.push('role_package_digest');
   if (!artifactId) missing.push('artifact_id');
   if (!artifactDigest) missing.push('artifact_digest');
-  if (assignment.tenant_id !== input.tenantId) missing.push('tenant_id');
+  if ((assignment.node_tenant_id ?? assignment.tenant_id) !== input.tenantId) missing.push('tenant_id');
   if (missing.length) {
     reject(409, 'TASK_DEFINITION_RELEASE_DIGEST_MISSING', 'release/artifact/role package reference or digest is missing', { missing });
   }
@@ -428,7 +445,7 @@ export async function requireAssembledTaskDefinitionForTaskRun(
       assignmentId: input.assignmentId,
     });
   }
-  const tenantId = textOf(input.assignment?.tenant_id);
+  const tenantId = textOf(input.assignment?.node_tenant_id) ?? textOf(input.assignment?.tenant_id);
   const td = (await db.query(
     'SELECT * FROM task_definition_version WHERE id=$1 AND tenant_id=$2',
     [versionId, tenantId],
@@ -531,6 +548,12 @@ export async function assertTaskDefinitionAssembledForTask(db: Db, task: any): P
 }
 
 function assertAssemblyAssignmentReady(assignment: any): void {
+  // GAPC-P0-06 / R11：旧无 grant_id 行不得装配为可调度 Task Definition。
+  if (!nonEmpty(assignment.grant_id)) {
+    reject(409, ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED, 'Assignment has no Grant snapshot (legacy row without grant_id is not authorized to be assembled)', {
+      assignmentId: assignment.id ?? null,
+    });
+  }
   if (!nonEmpty(assignment.desired_release_id) || !assignment.release_status) {
     reject(409, 'TASK_DEFINITION_RELEASE_REQUIRED', 'assignment has no desired PackageRelease to assemble');
   }
@@ -665,7 +688,7 @@ export function registerTaskDefinitionRoutes(app: FastifyInstance, pool: Pool): 
         await rollback();
         return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
       }
-      const tenantId = textOf(assignment.tenant_id);
+      const tenantId = textOf(assignment.node_tenant_id) ?? textOf(assignment.tenant_id);
       if (!tenantId) {
         await rollback();
         return fail(reply, 409, 'TASK_DEFINITION_TENANT_UNRESOLVED', 'assignment has no tenant for Task Definition assembly');
@@ -725,7 +748,7 @@ export function registerTaskDefinitionRoutes(app: FastifyInstance, pool: Pool): 
         await rollback();
         return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
       }
-      if (textOf(assignment.tenant_id) !== def.tenant_id) {
+      if ((textOf(assignment.node_tenant_id) ?? textOf(assignment.tenant_id)) !== def.tenant_id) {
         await rollback();
         return fail(reply, 409, 'TASK_DEFINITION_TENANT_MISMATCH', 'assignment tenant does not match the Task Definition tenant');
       }
@@ -784,7 +807,7 @@ export function registerTaskDefinitionRoutes(app: FastifyInstance, pool: Pool): 
       try {
         const assignment = await loadAssignmentForAssembly(client, row.assignment_id);
         if (!assignment) reject(404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
-        if (textOf(assignment.tenant_id) !== row.tenant_id) {
+        if ((textOf(assignment.node_tenant_id) ?? textOf(assignment.tenant_id)) !== row.tenant_id) {
           reject(409, 'TASK_DEFINITION_TENANT_MISMATCH', 'assignment tenant does not match the Task Definition Version tenant');
         }
         if (assignment.role_id !== row.role_id) {

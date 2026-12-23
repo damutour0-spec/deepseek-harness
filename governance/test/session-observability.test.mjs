@@ -442,9 +442,13 @@ async function seed(client) {
   await client.query(
     `INSERT INTO runtime_assignments
        (id,runtime_instance_id,role_id,desired_release_id,observed_artifact_id,observed_digest,
-        state,accept_new_tasks,observed_accept_new_tasks,last_heartbeat)
-     VALUES ('asg.obs.1',$1,$2,$3,$4,$5,'ready',true,true,now())`,
-    [INST_A, ROLE_ID, RELEASE_ID, ARTIFACT_ID, D('c')],
+        state,accept_new_tasks,observed_accept_new_tasks,last_heartbeat,
+        grant_id,grant_revision_at_create,grant_epoch_at_create,release_id,release_content_digest,tenant_id,
+        subject_type,subject_id,subject_digest,scope_digest,observed_grant_status,observed_grant_epoch)
+     VALUES ('asg.obs.1',$1,$2,$3,$4,$5,'ready',true,true,now(),
+        'grant.fx.asg.obs.1',1,1,$3,$6,$7,
+        'ORG_POSITION','pos.fx.a','sha256:${'9'.repeat(64)}','sha256:${'8'.repeat(64)}','ACTIVE',1)`,
+    [INST_A, ROLE_ID, RELEASE_ID, ARTIFACT_ID, D('c'), D('d'), TENANT_A],
   );
 
   // ---- 租户 A：AssetVersion + Capability Plugin 依赖 ----

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
+import { insertGrantRow } from './gapc-p0-05-fixture.mjs';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
 import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 
@@ -101,9 +102,22 @@ async function seed(client) {
   await client.query(`INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.a','ba.a','sha256:artifact','APPROVED')`);
   await client.query(
     `INSERT INTO runtime_assignments
-       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
-     VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
+       (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks,
+        grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest, tenant_id,
+        subject_type, subject_id, subject_digest, scope_digest, observed_grant_status, observed_grant_epoch)
+     VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true,
+        'grant.fx.asg.a',1,1,'rel.a','sha256:artifact','${TENANT}',
+        'ORG_POSITION','pos.fx.a','sha256:${'9'.repeat(64)}','sha256:${'8'.repeat(64)}','ACTIVE',1)`,
   );
+  await insertGrantRow(client, {
+    grant_id: 'grant.fx.asg.a', tenant_id: TENANT, status: 'ACTIVE',
+    subject_json: { type: 'ORG_POSITION', orgPositionIds: ['pos.fx.a'] },
+    subject_digest: `sha256:${'9'.repeat(64)}`,
+    role_package_id: 'rp.a', package_digest: `sha256:${'e'.repeat(64)}`,
+    release_id: 'rel.a', release_content_digest: 'sha256:artifact',
+    allowed_capabilities: { skills: [], tools: [], contexts: [], dataScopes: [] },
+    capability_digest: `sha256:${'5'.repeat(64)}`,
+  });
 
   // 四个会话：正常 / 其他会话（同租户）/ 跨租户 / 已终止。
   await insertSessionAndLease(client, { sessionId: SES_A, tenantId: TENANT, status: 'READY', leaseId: LEASE_A, generation: 3 });

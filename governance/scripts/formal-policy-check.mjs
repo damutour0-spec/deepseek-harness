@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 const GOV_PORT = Number(process.env.TEST_GOV_PORT ?? 3001);
 const BASE = `http://localhost:${GOV_PORT}/api/v1`;
@@ -69,7 +70,8 @@ async function deployRole(roleId, name, toolAllow, waitForConvergence = true) {
   const release = await api(`/package-releases/${createdRelease.id}/approve`, 'POST', { approvedBy: 'formal-policy-check' });
   await api(`/runtime-instances/${INSTANCE_ID}/desired`, 'PUT', { desiredReleaseId: release.id, acceptNewTasks: true });
   await api('/release-targets', 'POST', { packageReleaseId: release.id, runtimeInstanceId: INSTANCE_ID, batchNo: 1 });
-  await api('/runtime-assignments', 'POST', { runtimeInstanceId: INSTANCE_ID, roleId, desiredReleaseId: release.id, acceptNewTasks: true });
+  const grant = await seedAssignmentGrantFixture({ databaseUrl: DATABASE_URL, tenantId: 'default', releaseId: release.id });
+  await api('/runtime-assignments', 'POST', { runtimeInstanceId: INSTANCE_ID, roleId, desiredReleaseId: release.id, grantId: grant.grantId, acceptNewTasks: true });
   if (waitForConvergence) await waitFor(`convergence of ${roleId}`, async () => {
     const data = await api('/runtime-instances');
     const instance = data.items.find((item) => item.id === INSTANCE_ID);

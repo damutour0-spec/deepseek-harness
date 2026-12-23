@@ -133,10 +133,13 @@ after(async () => {
 test('P0-05 不占用 v81/v82，也没有自己的迁移', async () => {
   const { migrations } = await import('../db/migrations.mjs');
   assert.ok(migrations.includes('migration-v80-task-definition.sql'), 'v80/TD-02 仍在');
-  // v81/v82 留给 P0-06；本卡不登记新迁移（Grant 证据走 environment 路径）。
+  // P0-05 本卡不登记新迁移（Grant 证据走 environment 路径）。v81/v82 由后续 P0-06 登记为
+  // Assignment Grant 快照/唯一键迁移；不得被 P0-05/grant-authority 专属迁移占用。
   assert.equal(migrations.filter((file) => /p0[-_]?05/i.test(file)).length, 0, 'P0-05 不新增迁移');
-  assert.equal(migrations.includes('migration-v81-runtime-assignment-grant-snapshot.sql'), false, 'v81 保留给 P0-06');
-  assert.equal(migrations.includes('migration-v82-runtime-assignment-grant-unique.sql'), false, 'v82 保留给 P0-06');
+  assert.equal(migrations.includes('migration-v81-market-grant-authority.sql'), false, 'v81 不被 P0-05/grant-authority 占用');
+  const i80 = migrations.indexOf('migration-v80-task-definition.sql');
+  assert.equal(migrations[i80 + 1], 'migration-v81-runtime-assignment-grant-snapshot.sql', 'v81 属于 GAPC-P0-06');
+  assert.equal(migrations[i80 + 2], 'migration-v82-runtime-assignment-grant-unique.sql', 'v82 属于 GAPC-P0-06');
 });
 
 test('Grant 权威读取（真实 market_grant）：字段/有效状态/租户隔离/只读不改行', async () => {

@@ -2,8 +2,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { seedAssignmentGrantFixture } from './assignment-grant-fixture.mjs';
 
 const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
+const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://mfg:mfg@localhost:5432/mfg_governance';
 const releaseId = process.env.RELEASE_ID ?? 'rel.1793360288402';
 const roleId = process.env.ASSIGNMENT_ROLE_ID ?? 'role.signed-release-mvuweulj';
 const suffix = Date.now().toString(36);
@@ -56,8 +58,9 @@ try {
     if (!registered) await sleep(500);
   }
   if (!registered) throw new Error('temporary node did not register');
+  const grant = await seedAssignmentGrantFixture({ databaseUrl: DATABASE_URL, tenantId: 'default', releaseId });
   const assignment = await api('/runtime-assignments', 'POST', {
-    runtimeInstanceId: instanceId, roleId, desiredReleaseId: releaseId, acceptNewTasks: true,
+    runtimeInstanceId: instanceId, roleId, desiredReleaseId: releaseId, grantId: grant.grantId, acceptNewTasks: true,
   });
   assignmentId = assignment.id;
 
