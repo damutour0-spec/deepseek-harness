@@ -1,0 +1,51 @@
+# v65–v82 受控窗口执行卡（2026-12-25 20:00–23:00 CST）
+
+- Owner 确认：**窗口 12-25 20:00–23:00 CST + CONDITIONAL GO + 21:30 止损 + T-2h 盘点/新 dump 门禁**
+- 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；不含 PR-B #151 / PR-C / 联合 LAB / `MARKET_*` / console / node-agent / compose / env
+- 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
+- T-2h 提醒：`schedule-15963da4-1ddf-43b8-8ac8-1d84bddd9667`（12-25 18:00 CST）
+
+## 1. 人员/见证安排（T-4h 16:00 前确认）
+| 角色 | 建议 | 职责 |
+|---|---|---|
+| Owner/批准人 | Owner | 窗口批准、Go/NoGo、止损/回滚决定 |
+| 操作人 | B 线/ops 主操作（刘国良） | 执行备份/迁移/健康门/证据 |
+| 独立见证人 | **A/C 或 QA**（非操作人） | 实时核对命令/输出/证据；独立签署 |
+| 回滚责任人 | B 线/ops（可与操作人同人，但与见证分离） | 执行旧镜像 + dump 恢复；报告 RTO |
+| 证据归档人 | B 线 + A/C 复核 | 目录/hash/索引/留存 |
+
+> 三方（操作人 + 独立见证人 + 回滚责任人）全程在线缺一 → **No-Go**；见证人无生产 SSH 时通过共享输出/证据只读复核；具体人选 T-4h 确认。
+
+## 2. 时间线（CST）
+| 时间 | 动作 |
+|---|---|
+| T-4h 16:00 | 三方确认；冻结目标 commit/新 tag；确认 PR-B/PR-C 不进入本次发布；确认无新业务写入；Owner 放行预检 |
+| **T-2h 18:00** | 执行 preflight（见 §3）；刷新 dump + 隔离恢复；重盘旧行；向 Owner/A/C 报 Go/NoGo |
+| T-30m 19:30 | 最终基线核对；Owner 最终 Go；窗口开始前不再变更生产 |
+| **T-0 20:00** | 开始：停/限写 → 迁移 v65–v82 → 启动 → 健康门/只读验证 |
+| **21:30 止损线** | 未完成迁移+启动+健康门+核心只读验证 → **立即回滚**（旧镜像 + dump 恢复），不向前硬修 |
+| 22:00–23:00 | 观察窗 ≥15–30 分钟；收尾/关窗/证据归档；Owner 宣布结果 |
+| 23:00 | 窗口结束（超时按回滚/Owner 裁定） |
+
+## 3. T-2h preflight（18:00；任一失败 → No-Go）
+1. **基线**：health 200；镜像 `eb1681d`；migrations **70**/末项 `migration-v64-p1-tenant-config.sql`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；`AUTH_DISABLED=false`；`RUNTIME_IDENTITY_MODE=enforce`；epoch=2；5xx 0；policy 20/21/22 在；node.win.1 在线
+2. **旧行重盘**：`runtime_assignments`、`task_run` 的 in-flight **=0**；旧行无新增业务依赖/无新 Grant/Listing/Session/Lease；有变化 → No-Go
+3. **新 dump**：`pg_dump -Fc` 新文件（独立目录/时间戳）+ sha256 + 大小 + TOC；不得覆盖准备阶段 `pre-v65-v82.dump`（09:19Z）
+4. **隔离恢复**：`postgres:16 --network none` 恢复新 dump；exit 0；migrations 70/v64；关键表计数与生产一致；孤儿 0；policy 20/21/22；记录 RTO（参考 26.68s）
+5. **回滚包**：旧镜像 tag `deploy-governance:rollback-eb1681d1-20261223` 可用；更早 `rollback-a038-20261223` 保留；`pre-v65-v82.dump` 保留；env/compose/policy/ledger 指纹
+6. **K-3**：核对 `runtime_assignments_runtime_instance_id_role_id_key` 默认名存在；不符 → No-Go
+7. **K-4**：确认旧 Assignment 业务依赖可接受 fail-closed；首轮新 Grant 同 Release 约束已知
+8. **目标源/tag**：冻结 commit（建议 T-4h 取 mainline；本次不含 PR-B/PR-C）；净源 archive sha；构建新 tag；不覆盖旧 tag
+9. **三方/止损/回滚步骤**确认；向 Owner/A/C 发 preflight 结果
+
+## 4. 窗口执行/验证
+- 部署源：冻结 commit 净源 + 新 tag 镜像；**仅** `governance` 服务；`--no-build` 使用新 tag
+- 迁移：`migrate-and-start` 应用 v65–v82；期望日志 `applied=18 skipped=70 total=88`
+- 健康门/只读验证：health 200；5xx 0；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；epoch=2；policy 20/21/22；ledger 88/末项 v82；v82 旧键退役+新键存在；旧行 NULL 不回填/不授权；`grantSnapshot`（LAB/代码证据）；C-A 只读冒烟（不写、不开 MARKET）
+- **21:30 止损**：未过 → 回滚；回滚步骤：停 governance → 恢复窗口前 dump（`pg_restore --no-owner --no-privileges --exit-on-error`）→ 镜像 `rollback-eb1681d1-20261223` → 仅启动 governance → health/AUTHZ/MARKET/epoch/5xx 核对 → 记录 RTO/证据
+- 禁止：窗口内向前硬修、开 `MARKET_*`、改 `AUTHZ_PEP_MODE`、捆绑 PR-B/PR-C/console/node-agent
+- 证据目录：`/opt/eaagp/evidence/P0-06-WINDOW-20261225/`（新 dump/恢复/日志/health/ledger/policy/校验/时间线）
+
+## 5. 当前状态
+- **未部署**；生产 `eb1681d`、migrations 70 不变；准备证据 `P0-06-DEPLOY-PREP-20261223` 保留
+- PR-B #151 等 QA/LAB；不在本次窗口；T-4h 再确认是否影响（不进入）
