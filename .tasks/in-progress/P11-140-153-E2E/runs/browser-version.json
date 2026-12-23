@@ -1,0 +1,10 @@
+{
+  "browser": "Chrome/159.0.8154.59",
+  "protocol": "1.3",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "vite": "http://127.0.0.1:5175",
+  "node": "v24.19.0",
+  "authDisabled": false,
+  "notWeComSso": true,
+  "notProduction": true
+}

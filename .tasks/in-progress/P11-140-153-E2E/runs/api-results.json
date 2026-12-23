@@ -1,0 +1,252 @@
+{
+  "results": [
+    {
+      "id": "API-valid",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:8f84de5bda3d69e9295d974a6e0b00f31efb2c93cd4035ddf8bd3a917e8b08ef",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:8f84de5bda3d69e9295d974a6e0b00f31efb2c93cd4035ddf8bd3a917e8b08ef",
+        "attestationState": "VALID",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-expiring",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "EXPIRING",
+          "expiresAt": "2026-12-23T10:51:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:b443a39d931ba0aee3d4b932c65904cc3506d10c0de5f6629a5b6d9d73644501",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "EXPIRING",
+          "expiresAt": "2026-12-23T10:51:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:b443a39d931ba0aee3d4b932c65904cc3506d10c0de5f6629a5b6d9d73644501",
+        "attestationState": "EXPIRING",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-23T10:51:52.502Z"
+      }
+    },
+    {
+      "id": "API-expired",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "EXPIRED",
+          "expiresAt": "2026-12-23T08:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:189b73dc337d062cbbca3c1a576f140dda79d36541173fd749b1d995cfe2b2f0",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "EXPIRED",
+          "expiresAt": "2026-12-23T08:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:189b73dc337d062cbbca3c1a576f140dda79d36541173fd749b1d995cfe2b2f0",
+        "attestationState": "EXPIRED_TIMELINESS",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-23T08:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-unknown",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "UNKNOWN",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:560063fdc2641701f83aab966da6ab352c045d8c04b7691d0358fa88f0ea789e",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "UNKNOWN",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:560063fdc2641701f83aab966da6ab352c045d8c04b7691d0358fa88f0ea789e",
+        "attestationState": "UNKNOWN",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-revoked-security",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "REVOKED",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:67ffa5ac07d717be80c3514768072d5fefbf9884e1a75e576c2556381718b5be",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "REVOKED",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:67ffa5ac07d717be80c3514768072d5fefbf9884e1a75e576c2556381718b5be",
+        "attestationState": "INVALID_SECURITY",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-revoked-registration",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "REVOKED",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:b43b407d0cfc6cfb215efc5a72ff9e5a776dff8b74dbf74f1c8ece0be439c030",
+        "registrationStatus": "REVOKED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "REVOKED",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": false
+        },
+        "attestationDigest": "sha256:b43b407d0cfc6cfb215efc5a72ff9e5a776dff8b74dbf74f1c8ece0be439c030",
+        "attestationState": "VALID",
+        "registrationStatus": "REVOKED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-missing",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": null,
+          "expiresAt": null,
+          "valid": false
+        },
+        "attestationDigest": null,
+        "registrationStatus": "REGISTERED",
+        "missing": [
+          {
+            "field": "node.attestation",
+            "reason": "ATTESTATION_NOT_RECORDED"
+          }
+        ],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": null,
+          "expiresAt": null,
+          "valid": false
+        },
+        "attestationDigest": "",
+        "attestationState": "MISSING",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": ""
+      }
+    },
+    {
+      "id": "API-suspended",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:5db81730a06cbadb515e0dbd8f0fc1e42609724c995de45c7fff07c98e2a3021",
+        "registrationStatus": "SUSPENDED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:5db81730a06cbadb515e0dbd8f0fc1e42609724c995de45c7fff07c98e2a3021",
+        "attestationState": "VALID",
+        "registrationStatus": "SUSPENDED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    },
+    {
+      "id": "API-legacy",
+      "outcome": "PASS",
+      "note": "observability detail and manifest agree with the fixture",
+      "detail": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:adeca5d97d6bb3d14684b8ccebf7af7066e2f8df2b7a0cfec132bb4172e424ec",
+        "registrationStatus": "REGISTERED",
+        "missing": [],
+        "loadReport": "READY"
+      },
+      "manifest": {
+        "attestation": {
+          "state": "VALID",
+          "expiresAt": "2026-12-24T09:21:52.502Z",
+          "valid": true
+        },
+        "attestationDigest": "sha256:adeca5d97d6bb3d14684b8ccebf7af7066e2f8df2b7a0cfec132bb4172e424ec",
+        "attestationState": "VALID",
+        "registrationStatus": "REGISTERED",
+        "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+      }
+    }
+  ]
+}

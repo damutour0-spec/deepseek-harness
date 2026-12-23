@@ -1,0 +1,150 @@
+{
+  "label": "local-lab",
+  "syntheticHumanSession": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "legacyStub": "page fetch drops nested attestation only when the URL contains ses.lab.attest.legacy",
+  "results": [
+    {
+      "id": "UI-B-valid",
+      "outcome": "PASS",
+      "note": "有效"
+    },
+    {
+      "id": "UI-B-expiring",
+      "outcome": "PASS",
+      "note": "即将过期（仍有效）"
+    },
+    {
+      "id": "UI-B-expired",
+      "outcome": "PASS",
+      "note": "已过期"
+    },
+    {
+      "id": "UI-B-unknown",
+      "outcome": "PASS",
+      "note": "未知（不显示有效）"
+    },
+    {
+      "id": "UI-B-revoked-security",
+      "outcome": "PASS",
+      "note": "已吊销/安全失效"
+    },
+    {
+      "id": "UI-B-revoked-registration",
+      "outcome": "PASS",
+      "note": "已吊销/安全失效"
+    },
+    {
+      "id": "UI-B-missing",
+      "outcome": "PASS",
+      "note": "未记录"
+    },
+    {
+      "id": "UI-B-suspended",
+      "outcome": "PASS",
+      "note": "有效"
+    },
+    {
+      "id": "UI-B-legacy",
+      "outcome": "PASS",
+      "note": "未记录"
+    },
+    {
+      "id": "UI-A-valid",
+      "outcome": "PASS",
+      "note": "有效"
+    },
+    {
+      "id": "UI-A-expiring",
+      "outcome": "PASS",
+      "note": "即将过期（仍有效）"
+    },
+    {
+      "id": "UI-A-expired",
+      "outcome": "PASS",
+      "note": "list gate SHR_ATTESTATION_EXPIRED; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-expired-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_ATTESTATION_EXPIRED, so the console cannot open the manifest; the manifest DTO itself is in api/expired.sanitized.json"
+    },
+    {
+      "id": "UI-A-unknown",
+      "outcome": "PASS",
+      "note": "list gate SHR_ATTESTATION_INVALID; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-unknown-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_ATTESTATION_INVALID, so the console cannot open the manifest; the manifest DTO itself is in api/unknown.sanitized.json"
+    },
+    {
+      "id": "UI-A-revoked-security",
+      "outcome": "PASS",
+      "note": "list gate SHR_ATTESTATION_INVALID; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-revoked-security-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_ATTESTATION_INVALID, so the console cannot open the manifest; the manifest DTO itself is in api/revoked-security.sanitized.json"
+    },
+    {
+      "id": "UI-A-revoked-registration",
+      "outcome": "PASS",
+      "note": "list gate SHR_RESOURCE_REVOKED; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-revoked-registration-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_RESOURCE_REVOKED, so the console cannot open the manifest; the manifest DTO itself is in api/revoked-registration.sanitized.json"
+    },
+    {
+      "id": "UI-A-missing",
+      "outcome": "PASS",
+      "note": "list gate SHR_ATTESTATION_INVALID; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-missing-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_ATTESTATION_INVALID, so the console cannot open the manifest; the manifest DTO itself is in api/missing.sanitized.json"
+    },
+    {
+      "id": "UI-A-suspended",
+      "outcome": "PASS",
+      "note": "list gate SHR_RESOURCE_SUSPENDED; session.resource.attestation is not rendered"
+    },
+    {
+      "id": "UI-A-suspended-fields",
+      "outcome": "NOT RUN",
+      "note": "GET /api/v1/market/sessions is denied with SHR_RESOURCE_SUSPENDED, so the console cannot open the manifest; the manifest DTO itself is in api/suspended.sanitized.json"
+    },
+    {
+      "id": "UI-A-legacy",
+      "outcome": "PASS",
+      "note": "未记录"
+    },
+    {
+      "id": "UI-network",
+      "outcome": "PASS",
+      "note": "non-GET=0; lines=51"
+    },
+    {
+      "id": "NOT-RUN-illegal-canonical",
+      "outcome": "NOT RUN",
+      "note": "flt_dsh_resource rejects an attestation_state outside the canonical check, so the defensive UNKNOWN branch cannot be seeded"
+    },
+    {
+      "id": "NOT-RUN-expires-equal-now",
+      "outcome": "NOT RUN",
+      "note": "the lab uses an expiry one hour in the past for EXPIRED; the expiresAt == now normalization is not re-timed in the browser"
+    },
+    {
+      "id": "NOT-RUN-production",
+      "outcome": "NOT RUN",
+      "note": "local lab only; this is not production acceptance"
+    }
+  ]
+}

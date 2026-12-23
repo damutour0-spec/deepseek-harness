@@ -1,0 +1,28 @@
+{
+  "sessionId": "ses.lab.attest.legacy",
+  "resourceId": "dshres.lab.attest.legacy",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": "VALID",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": true
+    },
+    "attestationDigest": "sha256:adeca5d97d6bb3d14684b8ccebf7af7066e2f8df2b7a0cfec132bb4172e424ec",
+    "registrationStatus": "REGISTERED",
+    "missing": [],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": "VALID",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": true
+    },
+    "attestationDigest": "sha256:adeca5d97d6bb3d14684b8ccebf7af7066e2f8df2b7a0cfec132bb4172e424ec",
+    "attestationState": "VALID",
+    "registrationStatus": "REGISTERED",
+    "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+  }
+}

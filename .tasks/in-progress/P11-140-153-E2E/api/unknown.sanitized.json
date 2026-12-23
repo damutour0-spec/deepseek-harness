@@ -1,0 +1,28 @@
+{
+  "sessionId": "ses.lab.attest.unknown",
+  "resourceId": "dshres.lab.attest.unknown",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": "UNKNOWN",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:560063fdc2641701f83aab966da6ab352c045d8c04b7691d0358fa88f0ea789e",
+    "registrationStatus": "REGISTERED",
+    "missing": [],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": "UNKNOWN",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:560063fdc2641701f83aab966da6ab352c045d8c04b7691d0358fa88f0ea789e",
+    "attestationState": "UNKNOWN",
+    "registrationStatus": "REGISTERED",
+    "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+  }
+}
