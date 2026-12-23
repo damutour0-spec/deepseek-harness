@@ -1,0 +1,33 @@
+{
+  "sessionId": "ses.lab.attest.missing",
+  "resourceId": "dshres.lab.attest.missing",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": null,
+      "expiresAt": null,
+      "valid": false
+    },
+    "attestationDigest": null,
+    "registrationStatus": "REGISTERED",
+    "missing": [
+      {
+        "field": "node.attestation",
+        "reason": "ATTESTATION_NOT_RECORDED"
+      }
+    ],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": null,
+      "expiresAt": null,
+      "valid": false
+    },
+    "attestationDigest": "",
+    "attestationState": "MISSING",
+    "registrationStatus": "REGISTERED",
+    "flatExpiresAt": ""
+  }
+}

@@ -1,0 +1,104 @@
+A/
+Agent 平台
+ASSET & GOVERNANCE
+治理控制面
+真实 API · 未接入功能禁用
+总览
+资产中心
+知识与上下文
+任务、岗位与发布
+运行中心
+使用帮助
+U
+当前用户
+身份由治理服务验证
+企业资产与治理控制面
+方案 v3.1
+Ctrl K
+创建任务
+运行中心
+RUNTIME OPERATIONS
+Node 与实例
+岗位 Assignment
+Task / TaskRun
+运行台账
+DSH 注册资源
+交付会话
+会话可观测性
+派发与死信
+复核队列
+数据原则
+真实来源
+
+无后端能力的动作保持禁用
+
+返回平台总览
+运行中心
+交付会话
+SESSION DELIVERY / DELIV
+交付会话
+
+只读查看按 DSHResource 列出的会话交付链：Assigned/待装载不等于 Loaded/Ready；Grant 只是使用权，不等于数据权限。会话由人类 SSO + Grant + 资源门禁创建，控制台不代节点创建、装载或终止会话。
+
+刷新会话
+本页会话
+0
+待装载（未就绪）
+0
+已装载 Ready
+0
+降级就绪
+0
+装载失败
+0
+DSHResource（必选）
+选择已注册资源…
+Lab attest expired · tenant-a
+Lab attest expiring · tenant-a
+Lab attest legacy · tenant-a
+Lab attest missing · tenant-a
+Lab attest revoked-registration · tenant-a
+Lab attest revoked-security · tenant-a
+Lab attest suspended · tenant-a
+Lab attest unknown · tenant-a
+Lab attest valid · tenant-a
+Lab empty DSH · tenant-a
+Lab main DSH · tenant-a
+Lab missing attestation · tenant-a
+Lab suspended DSH · tenant-a
+租户（资源绑定租户）
+会话状态
+全部状态（未筛选）
+SESSION_CREATING
+MANIFEST_READY
+LOADING
+READY
+DEGRADED_READY
+LOAD_FAILED
+ACTIVE
+TERMINATION_REQUESTED
+TERMINATING
+TERMINATED
+OFFLINE_HALTED
+刷新
+RESOURCE DIRECTORY / FLT
+资源目录 Attestation：Lab attest expired
+EXPIRED_TIMELINESS
+registry.registrationStatus
+REGISTERED
+registry.attestation.state
+EXPIRED_TIMELINESS
+registry.attestation.expiresAt
+2026/12/23 16:21:52
+registry.attestation.attestedAt
+2026/12/23 17:21:52
+registry.attestation.digest
+sha256:189b73dc337d062cbbca3c1a576f140dd…
+
+来自 GET /api/v1/market/dsh/resources 的资源目录字段；按真实返回展示注册状态与 attestation，缺失显示「未记录」，不推断有效性。
+
+真实 API 读取失败
+
+会话读取失败：HTTP 403 SHR_ATTESTATION_EXPIRED：DSHResource gate denied this session operation（无权限或 PDP/PEP 拒绝，不伪造数据）
+
+重试

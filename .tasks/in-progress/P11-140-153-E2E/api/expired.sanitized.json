@@ -1,0 +1,28 @@
+{
+  "sessionId": "ses.lab.attest.expired",
+  "resourceId": "dshres.lab.attest.expired",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": "EXPIRED",
+      "expiresAt": "2026-12-23T08:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:189b73dc337d062cbbca3c1a576f140dda79d36541173fd749b1d995cfe2b2f0",
+    "registrationStatus": "REGISTERED",
+    "missing": [],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": "EXPIRED",
+      "expiresAt": "2026-12-23T08:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:189b73dc337d062cbbca3c1a576f140dda79d36541173fd749b1d995cfe2b2f0",
+    "attestationState": "EXPIRED_TIMELINESS",
+    "registrationStatus": "REGISTERED",
+    "flatExpiresAt": "2026-12-23T08:21:52.502Z"
+  }
+}

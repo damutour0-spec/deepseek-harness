@@ -1,0 +1,28 @@
+{
+  "sessionId": "ses.lab.attest.suspended",
+  "resourceId": "dshres.lab.attest.suspended",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": "VALID",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": true
+    },
+    "attestationDigest": "sha256:5db81730a06cbadb515e0dbd8f0fc1e42609724c995de45c7fff07c98e2a3021",
+    "registrationStatus": "SUSPENDED",
+    "missing": [],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": "VALID",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": true
+    },
+    "attestationDigest": "sha256:5db81730a06cbadb515e0dbd8f0fc1e42609724c995de45c7fff07c98e2a3021",
+    "attestationState": "VALID",
+    "registrationStatus": "SUSPENDED",
+    "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+  }
+}

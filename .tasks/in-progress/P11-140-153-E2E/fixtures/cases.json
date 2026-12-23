@@ -1,0 +1,211 @@
+{
+  "label": "local-lab",
+  "syntheticHumanSession": true,
+  "notWeComSso": true,
+  "notProduction": true,
+  "authDisabled": false,
+  "renewAheadSeconds": 7200,
+  "renewAheadSource": "FLT_ATTESTATION_RENEW_AHEAD_SECONDS unset; product default 7200",
+  "seededAt": "2026-12-23T09:21:52.502Z",
+  "tenantId": "tenant-a",
+  "cases": [
+    {
+      "key": "valid",
+      "sessionId": "ses.lab.attest.valid",
+      "resourceId": "dshres.lab.attest.valid",
+      "instanceId": "dsh.lab.attest.valid",
+      "registrationStatus": "REGISTERED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "VALID",
+        "label": "有效",
+        "tone": "success",
+        "validText": "true",
+        "expiresMode": "iso",
+        "forbidSuccess": false,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "expiry is outside the 7200s renewAhead window, so the server projects VALID"
+    },
+    {
+      "key": "expiring",
+      "sessionId": "ses.lab.attest.expiring",
+      "resourceId": "dshres.lab.attest.expiring",
+      "instanceId": "dsh.lab.attest.expiring",
+      "registrationStatus": "REGISTERED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-23T10:51:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "EXPIRING",
+        "label": "即将过期（仍有效）",
+        "tone": "warning",
+        "validText": "true",
+        "expiresMode": "iso",
+        "forbidSuccess": true,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "stored canonical is VALID; 90min remaining is inside renewAhead, so the server projects EXPIRING"
+    },
+    {
+      "key": "expired",
+      "sessionId": "ses.lab.attest.expired",
+      "resourceId": "dshres.lab.attest.expired",
+      "instanceId": "dsh.lab.attest.expired",
+      "registrationStatus": "REGISTERED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-23T08:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "EXPIRED",
+        "label": "已过期",
+        "tone": "danger",
+        "validText": "false",
+        "expiresMode": "iso",
+        "forbidSuccess": true,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "digest is non-empty and expiresAt is in the past; must not render as valid/green"
+    },
+    {
+      "key": "unknown",
+      "sessionId": "ses.lab.attest.unknown",
+      "resourceId": "dshres.lab.attest.unknown",
+      "instanceId": "dsh.lab.attest.unknown",
+      "registrationStatus": "REGISTERED",
+      "storedState": "UNKNOWN",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "UNKNOWN",
+        "label": "未知（不显示有效）",
+        "tone": "warning",
+        "validText": "false",
+        "expiresMode": "iso",
+        "forbidSuccess": true,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "canonical UNKNOWN short-circuits; a future expiry and a digest must not be shown as valid"
+    },
+    {
+      "key": "revoked-security",
+      "sessionId": "ses.lab.attest.revoked-security",
+      "resourceId": "dshres.lab.attest.revoked-security",
+      "instanceId": "dsh.lab.attest.revoked-security",
+      "registrationStatus": "REGISTERED",
+      "storedState": "INVALID_SECURITY",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "REVOKED",
+        "label": "已吊销/安全失效",
+        "tone": "danger",
+        "validText": "false",
+        "expiresMode": "iso",
+        "forbidSuccess": true,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "INVALID_SECURITY projects to REVOKED even though expiry is still in the future"
+    },
+    {
+      "key": "revoked-registration",
+      "sessionId": "ses.lab.attest.revoked-registration",
+      "resourceId": "dshres.lab.attest.revoked-registration",
+      "instanceId": "dsh.lab.attest.revoked-registration",
+      "registrationStatus": "REVOKED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "REVOKED",
+        "label": "已吊销/安全失效",
+        "tone": "danger",
+        "validText": "false",
+        "expiresMode": "iso",
+        "forbidSuccess": true,
+        "registrationStatus": "REVOKED",
+        "digestPresent": true
+      },
+      "note": "registration_status=REVOKED outranks a still-valid proof; registrationStatus stays REVOKED"
+    },
+    {
+      "key": "missing",
+      "sessionId": "ses.lab.attest.missing",
+      "resourceId": "dshres.lab.attest.missing",
+      "instanceId": "dsh.lab.attest.missing",
+      "registrationStatus": "REGISTERED",
+      "storedState": "MISSING",
+      "digestPresent": false,
+      "expiresAt": null,
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "null",
+        "label": "未记录",
+        "tone": "neutral",
+        "validText": "false",
+        "expiresMode": "unrecorded",
+        "forbidSuccess": true,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": false
+      },
+      "note": "no digest and no expiry; item-153 state is null and the UI says 未记录"
+    },
+    {
+      "key": "suspended",
+      "sessionId": "ses.lab.attest.suspended",
+      "resourceId": "dshres.lab.attest.suspended",
+      "instanceId": "dsh.lab.attest.suspended",
+      "registrationStatus": "SUSPENDED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "server",
+      "server": {
+        "stateAttr": "VALID",
+        "label": "有效",
+        "tone": "success",
+        "validText": "true",
+        "expiresMode": "iso",
+        "forbidSuccess": false,
+        "registrationStatus": "SUSPENDED",
+        "digestPresent": true
+      },
+      "note": "SUSPENDED is not mapped to REVOKED; registrationStatus is shown on its own"
+    },
+    {
+      "key": "legacy",
+      "sessionId": "ses.lab.attest.legacy",
+      "resourceId": "dshres.lab.attest.legacy",
+      "instanceId": "dsh.lab.attest.legacy",
+      "registrationStatus": "REGISTERED",
+      "storedState": "VALID",
+      "digestPresent": true,
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "uiMode": "stripped-detail",
+      "server": {
+        "stateAttr": "VALID",
+        "label": "有效",
+        "tone": "success",
+        "validText": "true",
+        "expiresMode": "iso",
+        "forbidSuccess": false,
+        "registrationStatus": "REGISTERED",
+        "digestPresent": true
+      },
+      "note": "real server DTO includes attestation; the browser stub deletes that field on this session id only"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "sessionId": "ses.lab.attest.revoked-security",
+  "resourceId": "dshres.lab.attest.revoked-security",
+  "detailStatus": 200,
+  "manifestStatus": 200,
+  "detail": {
+    "attestation": {
+      "state": "REVOKED",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:67ffa5ac07d717be80c3514768072d5fefbf9884e1a75e576c2556381718b5be",
+    "registrationStatus": "REGISTERED",
+    "missing": [],
+    "loadReport": "READY"
+  },
+  "manifest": {
+    "attestation": {
+      "state": "REVOKED",
+      "expiresAt": "2026-12-24T09:21:52.502Z",
+      "valid": false
+    },
+    "attestationDigest": "sha256:67ffa5ac07d717be80c3514768072d5fefbf9884e1a75e576c2556381718b5be",
+    "attestationState": "INVALID_SECURITY",
+    "registrationStatus": "REGISTERED",
+    "flatExpiresAt": "2026-12-24T09:21:52.502Z"
+  }
+}
