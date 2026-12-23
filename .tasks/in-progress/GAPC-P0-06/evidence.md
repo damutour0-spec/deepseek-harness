@@ -1,6 +1,7 @@
 # GAPC-P0-06 证据与验证记录
 
 - 任务：`GAPC-P0-06` Assignment 保存 Grant 快照（RUN 域；v81 expand / v82 swap）
+- PR：**#146** — https://github.com/damutour0-spec/deepseek-harness/pull/146（**不合并**；v81/v82 合并前需 Owner 明确批准迁移；CI 绿 + 独立 QA 后合）
 - 分支：`feat/gapc-p0-06-assignment-grant-snapshot`，基于主线 `feat/eaagp001-ontology-skill` @ `c23c15e`（已 fetch）
 - 契约：`docs/contracts/gapc-p0-06-assignment-grant-snapshot.md`；同步更新 `docs/contracts/task-definition.md`
 - 运行环境：Windows；Node `v24.19.0`；npm `11.17.0`；隔离库默认 **embedded PostgreSQL 18.4 (Windows x64)**（动态端口、独立数据目录，测试后清理）。本机无可用 Docker daemon / PG16，**外部 PG16 = NOT RUN**（`GAPC_P0_06_PG_URL` / `GAPC_P0_06_MIG_PGDATA_DIR` 入口保留）。
