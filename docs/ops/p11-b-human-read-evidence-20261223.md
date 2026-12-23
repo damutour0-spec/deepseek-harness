@@ -52,6 +52,7 @@
 - 本 PR 未引入「任意租户成员默认可读」的基线放宽；如 Owner/SEC 需要该口径，应另开策略变更并评审（本 PR 不直接改生产）。
 - `route-security.ts` 仅做登记口径对齐：`mkt.session.list` / `mkt.session.manifest` 的 `enforcement` 由 `global-auth` 更新为 `route-guard`，`pep` 描述更新；`principal` / `caller` / `action` / `resourceResolver` / `tenantScope` / `audit` 不变（启动门禁与 registry 测试通过）。
 - 依赖范围：handler 只复用 `route-PEP` Decision 与 `evaluateRoutePep`/`evaluateDecision`；不绕过 PDP，不因 `AUTHZ_PEP_MODE=off` 放行（fallback 仍 fail-closed），不改开关。
+- **已知边界（既有口径，非本 PR 引入）**：`global-runtime-auth.ts` 按**默认租户**加载角色（`role_assignment` 查询绑定 `defaultTenantId`）；PDP 管理员基线按角色匹配、**不按 query `tenantId` 授权**；租户隔离由 handler 的成员校验执行（与 Observability `authorizeTenantRead` 同口径）。因此：非成员仍 403；但一个属于多个租户、且默认租户持管理员角色的用户，可读其**同为成员**的其他租户（`tenantId` 必须在其成员资格内）。若要按租户分别加载/判定角色，需另开认证/角色模型变更（超出 item 160，本 PR 未改）。
 
 ## 3. 实现与改动文件
 
@@ -129,6 +130,7 @@
 | 完整 `npm test` / `npm run test:core` / `npm run test:ui` | **NOT RUN** | 只跑 §5 定向 + 相关回归；未在默认并发下重跑全量 embedded-PG 套件（P0-05 已记录并发初始化超时风险） |
 | `GET /api/v1/market/sessions/:id` 详情 | **不存在 / 未新增** | 不在 UI-A 调用清单；未扩大 API 面 |
 | 普通租户成员默认基线放行 | **未做（需 Owner/SEC 决策）** | 当前必须 DB `policy` 显式 allow；本 PR 不擅自放宽角色/租户/策略 |
+| 多租户成员「按租户分别加载/判定角色」 | **未改（既有边界，见 §2.3）** | 全局身份门按默认租户加载角色；租户隔离仍由 handler 成员校验执行；跨租户非成员仍 403/404。若需按租户角色授权，另开认证/角色模型变更 |
 | 真实多租户生产数据 / 跨租户真实成员关系验收 | **NOT RUN** | 仅测试夹具；生产验证由 Owner/QA/SEC 另定 |
 | F-03 humanRead Manifest 的真实 lab 取证 | **NOT RUN** | 本地测试已覆盖 `MANIFEST_READY` humanRead 无 LOADING；lab 取证由 A/C 补 |
 | `p11-backend-smoke-*` 文档同步 | **待 A/C 更新** | 12-16 文档仍记「human 403 = 已知 BLOCKED」为历史口径；建议 A/C 复跑 139 时同步 §A-08/E2E-A |
