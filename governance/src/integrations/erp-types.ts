@@ -263,6 +263,11 @@ export interface ErpDataSource {
 
 export interface ErpWriteAuthorizationRequest {
   actor: ErpActor;
+  /**
+   * GAPC-P0-05：本次受保护写操作所依据的 Grant id（服务端派生；缺省时由写服务从
+   * `runtimeActor.grantId` 补齐）。提供时 PDP 读取权威 Grant 行并写入 grant_id + revocation_epoch。
+   */
+  grantId?: string | null;
   workOrderNo: string;
   fromStatus: string;
   /**
@@ -283,8 +288,15 @@ export interface ErpWriteAuthorizationDecision {
   effect: 'PERMIT' | 'DENY';
   reasonCode: string;
   decisionId: string;
+  /** GAPC-P0-05：决定本 Decision 的 B Policy 标识（Grant 授权门 DENY 为 `pol.grant.*`）。 */
+  policyId?: string | null;
   policyVersion: string;
   policyDigest: string;
+  /** GAPC-P0-05：权威 Grant 引用（无 Grant 上下文为 null/缺省）。 */
+  grantId?: string | null;
+  revocationEpoch?: number | null;
+  grantStatus?: string | null;
+  grantRevision?: number | null;
   obligations: {
     approvalRequired: boolean;
   };

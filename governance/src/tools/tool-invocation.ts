@@ -48,8 +48,15 @@ export interface ToolDecisionEvaluation {
   effect: ToolDecisionEffect;
   reasonCode: string;
   decisionId: string;
+  /** GAPC-P0-05：决定本 Decision 的 B Policy 标识（Grant 授权门 DENY 为 `pol.grant.*`）。 */
+  policyId: string | null;
   policyVersion: string;
   policyDigest: string;
+  /** GAPC-P0-05：权威 Grant 引用（无 Grant 上下文为 null）。 */
+  grantId: string | null;
+  revocationEpoch: number | null;
+  grantStatus: string | null;
+  grantRevision: number | null;
 }
 
 export const TOOL_DECISION_ID_PREFIX = 'ad_tool_';
@@ -71,6 +78,12 @@ export interface ToolDecisionRecordInput {
   pdpDecisionId?: string | null;
   policyVersion?: string | null;
   policyDigest?: string | null;
+  /** GAPC-P0-05：权威 Grant 引用（写入 `environment.grantId`/`revocationEpoch` 等可查询路径）。 */
+  policyId?: string | null;
+  grantId?: string | null;
+  revocationEpoch?: number | null;
+  grantStatus?: string | null;
+  grantRevision?: number | null;
   idempotencyKey?: string | null;
   requestHash?: string | null;
 }
@@ -89,6 +102,8 @@ export function toolDecisionIdOf(input: {
   reason: string;
   requestId: string;
   idempotencyKey?: string | null;
+  grantId?: string | null;
+  revocationEpoch?: number | null;
 }): string {
   const scope = input.idempotencyKey ? `idem:${input.idempotencyKey}` : `request:${input.requestId}`;
   const digest = digestContent({
@@ -99,6 +114,11 @@ export function toolDecisionIdOf(input: {
     decision: input.decision,
     reason: input.reason,
     scope,
+    // GAPC-P0-05：带 Grant 的调用把 grant + epoch 纳入内容寻址（不同 epoch 的决策证据不互相覆盖）；
+    // 无 Grant 的既有调用摘要逐字节不变。
+    ...(typeof input.grantId === 'string' && input.grantId.trim()
+      ? { grantId: input.grantId.trim(), revocationEpoch: input.revocationEpoch ?? null }
+      : {}),
   });
   return `${TOOL_DECISION_ID_PREFIX}${digest.slice('sha256:'.length, 'sha256:'.length + 32)}`;
 }
@@ -120,6 +140,8 @@ export async function recordToolDecision(db: Db, input: ToolDecisionRecordInput)
     reason: input.reasonCode,
     requestId: input.requestId,
     idempotencyKey,
+    grantId: input.grantId ?? null,
+    revocationEpoch: input.revocationEpoch ?? null,
   });
   const requestHash = input.requestHash ?? digestContent({
     toolName: input.toolName,
@@ -141,6 +163,12 @@ export async function recordToolDecision(db: Db, input: ToolDecisionRecordInput)
     reasonCode: input.reasonCode,
     pdpDecisionId: input.pdpDecisionId ?? null,
     requestId: input.requestId,
+    // GAPC-P0-05：Decision 证据的可查询 Grant 路径（environment->>'grantId' / ->>'revocationEpoch'）。
+    grantId: input.grantId ?? null,
+    revocationEpoch: input.revocationEpoch ?? null,
+    grantStatus: input.grantStatus ?? null,
+    grantRevision: input.grantRevision ?? null,
+    policyId: input.policyId ?? null,
   };
   const result = await db.query(
     `INSERT INTO authorization_decisions
@@ -166,9 +194,20 @@ export async function recordToolDecision(db: Db, input: ToolDecisionRecordInput)
  */
 export async function evaluateToolDecision(
   db: Db,
-  input: { actor: ToolActor; action: string; resource: string; requestHash: string },
+  input: {
+    actor: ToolActor;
+    action: string;
+    resource: string;
+    requestHash: string;
+    /**
+     * GAPC-P0-05：服务端派生的 Grant id（来自已验证会话/Manifest/运行身份）。提供时 PDP 每次读取
+     * 权威 Grant 行并把 grant_id + 当前 revocation_epoch 写入 Decision。
+     */
+    grantId?: string | null;
+  },
 ): Promise<ToolDecisionEvaluation> {
   const actor = input.actor;
+  const grantId = typeof input.grantId === 'string' && input.grantId.trim() ? input.grantId.trim() : null;
   const principal = buildPrincipal(
     {
       ...(actor.kind === 'node' ? { nodeId: actor.subjectId, tenantId: actor.tenantId } : {}),
@@ -185,7 +224,11 @@ export async function evaluateToolDecision(
     { requestedTenantId: actor.tenantId },
   );
   if (!principal) {
-    return { effect: 'DENY', reasonCode: 'AUTHENTICATION_REQUIRED', decisionId: '', policyVersion: '', policyDigest: '' };
+    return {
+      effect: 'DENY', reasonCode: 'AUTHENTICATION_REQUIRED', decisionId: '', policyId: null,
+      policyVersion: '', policyDigest: '',
+      grantId, revocationEpoch: null, grantStatus: null, grantRevision: null,
+    };
   }
   try {
     const { decision } = await evaluateDecision(db, principal, {
@@ -194,16 +237,26 @@ export async function evaluateToolDecision(
       requestHash: input.requestHash,
       selectedTenantId: actor.tenantId,
       scope: actor.tenantId,
+      grantId,
     });
     return {
       effect: decision.effect,
       reasonCode: decision.reasonCode,
       decisionId: decision.decisionId,
+      policyId: decision.policyId ?? null,
       policyVersion: decision.policyVersion,
       policyDigest: decision.policyDigest,
+      grantId: decision.grantId ?? grantId,
+      revocationEpoch: decision.revocationEpoch ?? null,
+      grantStatus: decision.grantStatus ?? null,
+      grantRevision: decision.grantRevision ?? null,
     };
   } catch {
-    return { effect: 'DENY', reasonCode: 'AUTHORIZATION_UNAVAILABLE', decisionId: '', policyVersion: '', policyDigest: '' };
+    return {
+      effect: 'DENY', reasonCode: 'AUTHORIZATION_UNAVAILABLE', decisionId: '', policyId: null,
+      policyVersion: '', policyDigest: '',
+      grantId, revocationEpoch: null, grantStatus: null, grantRevision: null,
+    };
   }
 }
 

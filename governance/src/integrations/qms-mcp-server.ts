@@ -85,6 +85,8 @@ export interface QmsMcpSessionContext {
   sessionId: string;
   sessionManifestId: string;
   taskRunId: string;
+  /** GAPC-P0-05：SessionManifest 的权威 grant_id（服务端派生；PDP 据此读取市场 Grant 行）。 */
+  grantId?: string | null;
   /** SessionManifest（至少含 entries[]）；Entry type=TOOL, ref=toolAssetId, version, digest。 */
   sessionManifest?: Record<string, any> | null;
   /** Grant 的工具能力精确版本 `<assetId>@<version>`；缺省/空 = 无 Grant。 */
@@ -124,6 +126,19 @@ export interface QmsMcpServer {
 
 const isRecord = (value: unknown): value is Record<string, any> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * GAPC-P0-05：工具调用所依据的 Grant id（服务端会话/Manifest 派生，不接受请求体自报）。
+ * 优先显式 `session.grantId`（HTTP 传输层从已加载会话投影），其次签名 Manifest 的
+ * `authorization.grantId`；都没有 → null（legacy 无会话路径）。
+ */
+function grantIdOfContext(context: QmsMcpCallContext): string | null {
+  const direct = context.session?.grantId;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  const manifest = context.session?.sessionManifest;
+  const fromManifest = isRecord(manifest) && isRecord(manifest.authorization) ? manifest.authorization.grantId : null;
+  return typeof fromManifest === 'string' && fromManifest.trim() ? fromManifest.trim() : null;
+}
 
 const jsonRpcResult = (id: QmsMcpJsonRpcId, result: Record<string, unknown>): QmsMcpJsonRpcResponse => ({ jsonrpc: '2.0', id, result });
 const jsonRpcError = (id: QmsMcpJsonRpcId, code: number, message: string, data?: unknown): QmsMcpJsonRpcResponse => ({
@@ -251,6 +266,7 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         pdpDecisionId: input.pdpDecisionId ?? null,
         policyVersion: input.policyVersion ?? null,
         policyDigest: input.policyDigest ?? null,
+        grantId: grantIdOfContext(context),
         requestHash: input.requestHash,
       });
       decisionRecordId = recorded?.id ?? null;
@@ -392,8 +408,10 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
       });
     }
 
-    // 4) PDP 工具门（读工具同样必须授权）。
-    const decision = await evaluateToolDecision(db, { actor, action: pdp.action, resource: pdp.resource, requestHash });
+    // 4) PDP 工具门（读工具同样必须授权）。GAPC-P0-05：每次传入服务端派生的 Grant id，
+    //    PDP 读取权威 Grant 行并把 grant_id + 当前 revocation_epoch 写入 Decision；撤权/过期 → 新 DENY。
+    const grantId = grantIdOfContext(context);
+    const decision = await evaluateToolDecision(db, { actor, action: pdp.action, resource: pdp.resource, requestHash, grantId });
     let authorizationDecisionId: string | null = null;
     try {
       const recorded = await recordToolDecision(db, {
@@ -412,6 +430,11 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         pdpDecisionId: decision.decisionId || null,
         policyVersion: decision.policyVersion || null,
         policyDigest: decision.policyDigest || null,
+        policyId: decision.policyId ?? null,
+        grantId: decision.grantId ?? grantId,
+        revocationEpoch: decision.revocationEpoch ?? null,
+        grantStatus: decision.grantStatus ?? null,
+        grantRevision: decision.grantRevision ?? null,
         requestHash,
       });
       authorizationDecisionId = recorded?.id ?? null;
@@ -432,7 +455,11 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         decisionId: decision.decisionId || null,
         authorizationDecisionId,
         invocationId,
+        policyId: decision.policyId ?? null,
         policyVersion: decision.policyVersion || null,
+        grantId: decision.grantId ?? grantId,
+        revocationEpoch: decision.revocationEpoch ?? null,
+        grantStatus: decision.grantStatus ?? null,
       });
     }
 

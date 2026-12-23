@@ -195,6 +195,8 @@ export function toQmsServerSession(session: QmsResolvedSession | null): QmsMcpSe
     sessionId: session.sessionId,
     sessionManifestId: session.sessionManifestId,
     taskRunId: session.taskId ?? '',
+    // GAPC-P0-05：把签名 Manifest 的权威 grant_id 传给工具门 PDP（不接受请求体自报）。
+    grantId: session.grantId,
     sessionManifest: session.manifest,
     grantedTools: session.grantedTools,
     grantedDataScopes: session.grantedDataScopes,

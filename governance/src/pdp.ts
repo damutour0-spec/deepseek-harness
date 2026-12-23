@@ -16,6 +16,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { digestContent } from './compiler.js';
+import {
+  GRANT_DENY_POLICY_IDS,
+  evaluateGrantAuthority,
+  readAuthoritativeGrant,
+  type GrantAuthoritySnapshot,
+  type GrantDenialReason,
+} from './grant-authority.js';
 
 export const PRINCIPAL_SCHEMA_VERSION = 'principal-v1';
 export const DECISION_SCHEMA_VERSION = 'decision-v1';
@@ -94,11 +101,29 @@ export interface AuthzDecision {
   effect: 'PERMIT' | 'DENY';
   reasonCode: string;
   decisionId: string;
+  /**
+   * GAPC-P0-05：决定本 Decision 的 B Policy 标识。
+   *   - DB `policy` 行：`policy:<id>`；
+   *   - 内置 allow 基线：`builtin:<subject>:<action>:<resource>`；
+   *   - Grant 授权门 DENY：`pol.grant.*`（见 `GRANT_DENY_POLICY_CATALOG`）；
+   *   - 无匹配策略：null。
+   * 与 `policyVersion`/`policyDigest`（策略快照）一起构成 Decision 的策略引用。
+   */
+  policyId: string | null;
   policyVersion: string;
   policyDigest: string;
   evaluatedAt: string;
   resourceDigest: string;
   requestHash: string;
+  /**
+   * GAPC-P0-05：Decision 输入/证据里的权威 Grant 引用。
+   * 仅当本次受保护调用带服务端派生的 `grantId` 时非空；`revocationEpoch` 永远取自
+   * 本次读取的 `market_grant.revocation_epoch`（不取 Assignment 快照/观察投影）。
+   */
+  grantId: string | null;
+  revocationEpoch: number | null;
+  grantStatus: string | null;
+  grantRevision: number | null;
   /** D-03：命中缓存时写入缓存键与到期时间；未缓存（默认）为 null。 */
   cacheKey: string | null;
   cacheExpiresAt: string | null;
@@ -122,17 +147,37 @@ export interface EvaluationResult {
 }
 
 /**
+ * GAPC-P0-05：Decision 缓存键里的 Grant 维度（租户/ grant / 当前 epoch / 状态 / revision / 期限）。
+ * 撤权使 `revocation_epoch` 递增 → 缓存键变化；过期/非 ACTIVE 在查缓存之前即判 DENY。
+ */
+export interface DecisionCacheGrantKey {
+  tenantId: string;
+  grantId: string;
+  revocationEpoch: number;
+  status: string | null;
+  revision: number | null;
+  expiresAt: string | null;
+}
+
+export interface DecisionCacheLookupInput {
+  principal: AuthzPrincipal;
+  input: EvaluateInput;
+  policyDigest: string;
+  /** 策略版本（可由 policyDigest 派生）；参与缓存键。 */
+  policyVersion?: string | null;
+  /** Grant 维度；无 Grant 上下文为 null。 */
+  grant?: DecisionCacheGrantKey | null;
+}
+
+/**
  * Decision 缓存的最小结构化接口（`decision-cache.ts` 实现）。放在 pdp 侧以避免
  * pdp ⇄ decision-cache 的运行时循环依赖；默认不启用，PEP 显式传入时才缓存。
  */
 export interface DecisionCacheLike {
-  lookup(input: { principal: AuthzPrincipal; input: EvaluateInput; policyDigest: string }): AuthzDecision | null;
-  store(input: {
-    principal: AuthzPrincipal;
-    input: EvaluateInput;
-    policyDigest: string;
-    decision: AuthzDecision;
-  }): { cacheKey: string; cacheExpiresAt: string } | null;
+  lookup(input: DecisionCacheLookupInput): AuthzDecision | null;
+  store(input: DecisionCacheLookupInput & { decision: AuthzDecision }): { cacheKey: string; cacheExpiresAt: string } | null;
+  /** 观察到权威 Grant 的当前 epoch 时调用：丢弃该 grant 更小 epoch 的快照。 */
+  observeGrant?(grant: DecisionCacheGrantKey): unknown;
 }
 
 export interface EvaluateDecisionOptions {
@@ -432,7 +477,23 @@ export type EvaluateInput = {
   context?: unknown;
   /** POST 调用方可显式声明这是列表决策；资源通配符或 *.list 动作同样视为列表。 */
   list?: boolean;
+  /**
+   * GAPC-P0-05：受保护调用所依据的 Grant id（必须由服务端从已验证会话/RIT 派生，不接受请求体自报）。
+   * 提供时 PDP 每次重新读取 `market_grant` 权威行（`grant_id` + 调用者租户），并把
+   * `grant_id` / 当前 `revocation_epoch` 写入 Decision；撤权/过期/非 ACTIVE → 新 DENY。
+   */
+  grantId?: string | null;
 };
+
+/** DB `policy` 行 / 内置基线的稳定 Policy ID（Decision.policyId 与 TD-02 bPolicySnapshot.policyIds 同源）。 */
+function policyIdOfRow(row: any): string | null {
+  if (!row || typeof row !== 'object') return null;
+  if (row.id !== undefined && row.id !== null && String(row.id).trim() !== '') return `policy:${String(row.id)}`;
+  if (isNonEmptyString(row.subject) && isNonEmptyString(row.action) && isNonEmptyString(row.resource)) {
+    return `builtin:${row.subject.trim()}:${row.action.trim()}:${row.resource.trim()}`;
+  }
+  return null;
+}
 
 /**
  * 一次 PDP 求值。deny 优先；读取失败向上抛出，由 PEP 转 503 AUTHORIZATION_UNAVAILABLE。
@@ -455,15 +516,104 @@ export async function evaluateDecision(
   const listEvaluation = isListEvaluation(resource, action, input.list === true);
   const cache = options.cache ?? null;
 
+  /**
+   * GAPC-P0-05：带 Grant 上下文的受保护调用，每次重新读取权威 Grant 行（不信任 Assignment 快照/
+   * 观察投影/缓存），并在任何缓存查询之前完成失效判定；读取失败直接抛出（调用方 fail-closed）。
+   * 未带 grantId 的既有调用路径（控制台/legacy）行为不变。
+   */
+  const requestedGrantId = isNonEmptyString(input.grantId) ? input.grantId.trim() : null;
+  const expectedTenantId = isNonEmptyString(input.selectedTenantId) ? input.selectedTenantId.trim()
+    : isNonEmptyString(principal.selectedTenantId) ? principal.selectedTenantId.trim() : null;
+  const now = new Date();
+  let grantSnapshot: GrantAuthoritySnapshot | null = null;
+  let grantDenial: { reasonCode: GrantDenialReason; policyId: string } | null = null;
+  if (requestedGrantId) {
+    if (!expectedTenantId) {
+      grantDenial = { reasonCode: 'GRANT_TENANT_REQUIRED', policyId: GRANT_DENY_POLICY_IDS.GRANT_TENANT_REQUIRED };
+    } else {
+      grantSnapshot = await readAuthoritativeGrant(db, { grantId: requestedGrantId, tenantId: expectedTenantId, now });
+      const grantEvaluation = evaluateGrantAuthority(grantSnapshot, { expectedTenantId, now });
+      if (!grantEvaluation.valid) {
+        grantDenial = {
+          reasonCode: grantEvaluation.reasonCode as GrantDenialReason,
+          policyId: grantEvaluation.policyId ?? GRANT_DENY_POLICY_IDS.GRANT_NOT_FOUND,
+        };
+      }
+    }
+  }
+  const grantKey: DecisionCacheGrantKey | null = grantSnapshot ? {
+    tenantId: grantSnapshot.tenantId,
+    grantId: grantSnapshot.grantId,
+    revocationEpoch: grantSnapshot.revocationEpoch,
+    status: grantSnapshot.effectiveStatus,
+    revision: grantSnapshot.revision,
+    expiresAt: grantSnapshot.expiresAt,
+  } : null;
+
+  // C 发布更大 epoch 后先丢弃该 grant 更小 epoch 的快照，避免旧 ALLOW 命中。
+  if (cache && grantKey) cache.observeGrant?.(grantKey);
+
+  const selectedTenantId = input.selectedTenantId ?? principal.selectedTenantId;
+  const resourceDigestInput: Record<string, unknown> = {
+    resource,
+    action,
+    scope,
+    selectedTenantId,
+    context: input.context ?? null,
+  };
+  if (requestedGrantId) {
+    resourceDigestInput.grant = {
+      grantId: grantSnapshot?.grantId ?? requestedGrantId,
+      revocationEpoch: grantSnapshot?.revocationEpoch ?? null,
+      status: grantSnapshot?.effectiveStatus ?? null,
+      revision: grantSnapshot?.revision ?? null,
+    };
+  }
+  const grantFields = {
+    grantId: requestedGrantId ?? null,
+    revocationEpoch: grantSnapshot?.revocationEpoch ?? null,
+    grantStatus: grantSnapshot?.effectiveStatus ?? null,
+    grantRevision: grantSnapshot?.revision ?? null,
+  };
+
+  // Grant 失效（撤权/过期/非 ACTIVE/不存在/租户不可确定）→ 新 DENY；不查缓存、不写缓存。
+  if (grantDenial) {
+    const decision: AuthzDecision = {
+      schemaVersion: DECISION_SCHEMA_VERSION,
+      effect: 'DENY',
+      reasonCode: grantDenial.reasonCode,
+      decisionId: `dec_${randomUUID()}`,
+      policyId: grantDenial.policyId,
+      policyVersion: snapshot.version,
+      policyDigest: snapshot.digest,
+      evaluatedAt: new Date().toISOString(),
+      resourceDigest: digestContent(resourceDigestInput),
+      requestHash: input.requestHash,
+      ...grantFields,
+      cacheKey: null,
+      cacheExpiresAt: null,
+      obligations: { ...OBLIGATIONS_PHASE_1 },
+    };
+    return { decision, filterScope: null, cache: { hit: false, key: null } };
+  }
+
   if (cache && !listEvaluation) {
-    const cached = cache.lookup({ principal, input, policyDigest: snapshot.digest });
+    const cached = cache.lookup({
+      principal,
+      input,
+      policyDigest: snapshot.digest,
+      policyVersion: snapshot.version,
+      grant: grantKey,
+    });
     if (cached) {
-      // 复用策略结论，但每次请求都是独立 Decision 证据。
+      // 复用策略结论，但每次请求都是独立 Decision 证据；Grant 字段始终以本次权威读取为准。
       const reused: AuthzDecision = {
         ...cached,
         decisionId: `dec_${randomUUID()}`,
         evaluatedAt: new Date().toISOString(),
         requestHash: input.requestHash,
+        policyId: cached.policyId ?? null,
+        ...grantFields,
         cacheKey: cached.cacheKey ?? null,
         cacheExpiresAt: cached.cacheExpiresAt ?? null,
       };
@@ -527,8 +677,9 @@ export async function evaluateDecision(
     effect = 'DENY';
     reasonCode = policySubjects.length > 0 ? 'NO_MATCHING_POLICY' : 'NO_ROLE_ASSIGNMENT';
   }
+  const decidingRow = denyRows[0] ?? allowRows[0] ?? null;
+  const policyId = policyIdOfRow(decidingRow);
 
-  const selectedTenantId = input.selectedTenantId ?? principal.selectedTenantId;
   const filterScope: FilterScope | null = effect === 'PERMIT' && listEvaluation
     ? {
         tenantIds: principal.tenantIds,
@@ -544,17 +695,13 @@ export async function evaluateDecision(
     effect,
     reasonCode,
     decisionId: `dec_${randomUUID()}`,
+    policyId,
     policyVersion: snapshot.version,
     policyDigest: snapshot.digest,
     evaluatedAt: new Date().toISOString(),
-    resourceDigest: digestContent({
-      resource,
-      action,
-      scope,
-      selectedTenantId,
-      context: input.context ?? null,
-    }),
+    resourceDigest: digestContent(resourceDigestInput),
     requestHash: input.requestHash,
+    ...grantFields,
     cacheKey: null,
     cacheExpiresAt: null,
     obligations: { ...OBLIGATIONS_PHASE_1 },
@@ -562,7 +709,14 @@ export async function evaluateDecision(
 
   // 只写缓存，不改判定：不可缓存的决定（DENY／R2/R3／列表／有义务）即使传了 cache 也保持 cacheKey=null。
   const stored = cache && !listEvaluation
-    ? cache.store({ principal, input, policyDigest: snapshot.digest, decision })
+    ? cache.store({
+        principal,
+        input,
+        policyDigest: snapshot.digest,
+        policyVersion: snapshot.version,
+        grant: grantKey,
+        decision,
+      })
     : null;
   if (stored) {
     decision.cacheKey = stored.cacheKey;

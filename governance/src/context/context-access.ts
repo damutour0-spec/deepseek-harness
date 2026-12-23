@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import { buildPrincipal, evaluateDecision, type AuthzPrincipal } from '../pdp.js';
+import { grantDenyPolicyIdOf } from '../grant-authority.js';
 import {
   CONTEXT_ERROR_CODES,
   CONTEXT_PROVIDER_REF_PATTERN,
@@ -149,6 +150,29 @@ function grantView(grant: any): Record<string, unknown> | null {
   };
 }
 
+/**
+ * GAPC-P0-05：把本模块既有 Grant 预检的拒绝证据补齐为与 PDP 同一可查询 environment 路径
+ * （`environment->>'grantId'` / `->>'revocationEpoch'` / `->>'policyId'`），并保持既有 reason/HTTP 码不变。
+ */
+function grantEvidenceOf(grant: any, code: string | null = null): Record<string, unknown> {
+  let policyReason: string | null = null;
+  if (grant) {
+    if (grant.status === 'REVOKED' || grant.revoked_at) policyReason = 'GRANT_REVOKED';
+    else if (code === 'GRANT_EXPIRED' || grant.status === 'EXPIRED') policyReason = 'GRANT_EXPIRED';
+    else if (code === 'GRANT_NOT_ACTIVE' || grant.status !== 'ACTIVE') policyReason = 'GRANT_NOT_ACTIVE';
+  } else if (code === 'GRANT_NOT_ACTIVE') {
+    policyReason = 'GRANT_NOT_FOUND';
+  }
+  return {
+    // 以实际读取到的 Grant 行 id 为准（session 绑定存在但请求体未带 grantId 时，顶层也可按 grantId 查询）。
+    ...(grant?.grant_id ? { grantId: grant.grant_id } : {}),
+    revocationEpoch: grant?.revocation_epoch ?? null,
+    grantStatus: code === 'GRANT_EXPIRED' ? 'EXPIRED' : (grant?.status ?? null),
+    grantRevision: grant?.revision ?? null,
+    policyId: grantDenyPolicyIdOf(policyReason),
+  };
+}
+
 function sessionView(session: any): Record<string, unknown> | null {
   if (!session) return null;
   return {
@@ -245,6 +269,11 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
     sessionId: isNonEmptyString(body?.sessionId) ? body.sessionId.trim() : null,
     taskId: isNonEmptyString(body?.taskId) ? body.taskId.trim() : null,
     grantId: isNonEmptyString(body?.grantId) ? body.grantId.trim() : null,
+    // GAPC-P0-05：顶层 Grant 证据字段（无 Grant/预检前保持 null，随后由 grantEvidenceOf 补齐）。
+    revocationEpoch: null,
+    grantStatus: null,
+    grantRevision: null,
+    policyId: null,
     sessionScoped,
   };
 
@@ -329,7 +358,7 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       const decision = await denyPrecheck(pool, {
         principal, action, resource, tenantId, requestId, code,
         reason: 'requested grant does not match the session grant',
-        environment: { ...baseEnvironment, session: sessionView(session) },
+        environment: { ...baseEnvironment, session: sessionView(session), ...grantEvidenceOf(null, code) },
       });
       checks.grant = 'denied';
       return result({ deniedCode: code, reason: 'grant/session mismatch', session: sessionView(session), decision, decisionId: decision.decisionId });
@@ -341,7 +370,7 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       const decision = await denyPrecheck(pool, {
         principal, action, resource, tenantId, requestId, code,
         reason: !grant ? 'grant not found' : 'grant tenant does not match session tenant',
-        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant) },
+        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant), ...grantEvidenceOf(grant, code) },
       });
       checks.grant = 'denied';
       return result({ deniedCode: code, reason: 'grant not active for this session', session: sessionView(session), decision, decisionId: decision.decisionId });
@@ -351,7 +380,7 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       const decision = await denyPrecheck(pool, {
         principal, action, resource, tenantId, requestId, code,
         reason: `grant status ${grant.status} is not ACTIVE`,
-        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant) },
+        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant), ...grantEvidenceOf(grant, code) },
       });
       checks.grant = 'denied';
       return result({ deniedCode: code, reason: 'grant is not active', session: sessionView(session), grant: grantView(grant), decision, decisionId: decision.decisionId });
@@ -361,7 +390,7 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       const decision = await denyPrecheck(pool, {
         principal, action, resource, tenantId, requestId, code,
         reason: 'grant expired before context resolve',
-        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant) },
+        environment: { ...baseEnvironment, session: sessionView(session), grant: grantView(grant), ...grantEvidenceOf(grant, code) },
       });
       checks.grant = 'expired';
       return result({ deniedCode: code, reason: 'grant expired', session: sessionView(session), grant: grantView(grant), decision, decisionId: decision.decisionId });
@@ -376,6 +405,8 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       action,
       resource,
       scope: tenantId,
+      // GAPC-P0-05：PDP 再次读取权威 Grant 行，把 grant_id + 当前 revocation_epoch 写入 Decision。
+      grantId: grant?.grant_id ?? null,
       requestHash: digestContent({
         action, resource, sessionId: baseEnvironment.sessionId, taskId: baseEnvironment.taskId,
         grantId: baseEnvironment.grantId, providerId: provider?.id ?? null,
@@ -399,6 +430,11 @@ export async function authorizeContextResolve(pool: Pool, request: ContextAccess
       ...baseEnvironment,
       session: sessionView(session),
       grant: grantView(grant),
+      ...grantEvidenceOf(grant, null),
+      revocationEpoch: decision.revocationEpoch ?? grant?.revocation_epoch ?? null,
+      grantStatus: decision.grantStatus ?? grant?.status ?? null,
+      grantRevision: decision.grantRevision ?? grant?.revision ?? null,
+      policyId: decision.policyId ?? null,
       checks,
       binding: { bound: binding.bound, assetVersionId: binding.assetVersionId, contentDigest: binding.contentDigest },
       pdp: { effect: decision.effect, reasonCode: decision.reasonCode },

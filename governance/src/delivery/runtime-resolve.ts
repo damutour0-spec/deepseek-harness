@@ -860,6 +860,9 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
         action,
         resource,
         scope: tenantId,
+        // GAPC-P0-05：PDP 再次读取权威 Grant 行（与上方 grantSnapshotForSession 预检同源），
+        // 把 grant_id + 当前 revocation_epoch 写入 Decision；撤权/过期竞态下 PDP 自身也会 DENY。
+        grantId: session.session.grantId,
         requestHash: digestContent({
           action, resource, sessionId: body.sessionId, taskId: body.taskId, grantId: session.session.grantId,
           entryRef: body.entryRef, assetVersionId: body.assetVersionId, indexBuildId: body.indexBuildId,
@@ -883,6 +886,10 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
         sessionId: body.sessionId,
         taskId: body.taskId,
         grantId: session.session.grantId,
+        revocationEpoch: decision.revocationEpoch ?? grant.revocationEpoch ?? null,
+        grantStatus: decision.grantStatus ?? grant.status ?? null,
+        grantRevision: decision.grantRevision ?? grant.revision ?? null,
+        policyId: decision.policyId ?? null,
         entryRef: body.entryRef,
         entryType: entry.type,
         assetVersionId: entry.assetVersionId ?? null,

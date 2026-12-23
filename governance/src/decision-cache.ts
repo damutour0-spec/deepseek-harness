@@ -26,7 +26,9 @@
 import { createHash } from 'node:crypto';
 import { actionEntry } from './action-registry.js';
 import { canonicalJson } from './compiler.js';
-import type { AuthzDecision, AuthzPrincipal, EvaluateInput } from './pdp.js';
+import type { AuthzDecision, AuthzPrincipal, DecisionCacheGrantKey, EvaluateInput } from './pdp.js';
+
+export type { DecisionCacheGrantKey };
 
 export const DECISION_CACHE_MODE_ENV = 'AUTHZ_DECISION_CACHE_MODE';
 export const DECISION_CACHE_TTL_ENV = 'AUTHZ_DECISION_CACHE_TTL_MS';
@@ -52,12 +54,19 @@ export function decisionCacheTtlMs(override?: number): number {
 }
 
 /** 缓存键版本：修改缓存输入集合时递增，避免旧进程／旧键混用。 */
-export const DECISION_CACHE_KEY_VERSION = 'decision-cache-v1';
+export const DECISION_CACHE_KEY_VERSION = 'decision-cache-v2';
 
 export interface DecisionCacheLookup {
   principal: AuthzPrincipal;
   input: EvaluateInput;
   policyDigest: string;
+  /**
+   * GAPC-P0-05：策略版本。`loadPolicySnapshot` 的 `policyVersion` 由 `policyDigest` 确定性派生
+   * （`pol_<digest16>`），缺省时按同一规则回算，因此直接以 digest 调用的旧用例仍命中同一键。
+   */
+  policyVersion?: string | null;
+  /** GAPC-P0-05：Grant 维度（tenant_id / grant_id / 当前 revocation_epoch / 状态 / revision / 期限）。 */
+  grant?: DecisionCacheGrantKey | null;
 }
 
 export interface DecisionCacheStoredKeys {
@@ -70,6 +79,9 @@ type Entry = {
   subjectId: string;
   tenantId: string | null;
   policyDigest: string;
+  grantId: string | null;
+  grantTenantId: string | null;
+  grantEpoch: number | null;
   decision: AuthzDecision;
   expiresAtMs: number;
 };
@@ -103,10 +115,21 @@ function shortHash(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex').slice(0, 40);
 }
 
-/** 缓存键：身份三版本 + 撤销 epoch + 策略摘要 + 动作／资源／范围 + 请求摘要。 */
+/** 由 policyDigest 派生策略版本（与 `loadPolicySnapshot` 的 `pol_<digest16>` 同规则）。 */
+function policyVersionOfDigest(policyDigest: string): string | null {
+  if (typeof policyDigest !== 'string' || !policyDigest.startsWith('sha256:')) return null;
+  const hex = policyDigest.slice('sha256:'.length);
+  return hex.length >= 16 ? `pol_${hex.slice(0, 16)}` : null;
+}
+
+/**
+ * 缓存键：身份三版本 + 主体撤销 epoch + 策略摘要/策略版本 + 动作／资源／范围 + 请求摘要
+ * + GAPC-P0-05 Grant 维度（tenant_id / grant_id / revocation_epoch / 状态 / revision / 期限）。
+ */
 export function decisionCacheKey(lookup: DecisionCacheLookup): string {
   const { principal, input, policyDigest } = lookup;
   const tenantIds = Array.isArray(principal.tenantIds) ? [...principal.tenantIds].sort() : [];
+  const grant = lookup.grant ?? null;
   return `dc_${shortHash({
     version: DECISION_CACHE_KEY_VERSION,
     kind: principal.kind,
@@ -124,6 +147,15 @@ export function decisionCacheKey(lookup: DecisionCacheLookup): string {
     context: input.context ?? null,
     requestHash: input.requestHash,
     policyDigest,
+    policyVersion: lookup.policyVersion ?? policyVersionOfDigest(policyDigest),
+    grant: grant ? {
+      tenantId: grant.tenantId,
+      grantId: grant.grantId,
+      revocationEpoch: grant.revocationEpoch,
+      status: grant.status ?? null,
+      revision: grant.revision ?? null,
+      expiresAt: grant.expiresAt ?? null,
+    } : null,
   })}`;
 }
 
@@ -139,6 +171,8 @@ export interface DecisionCacheOptions {
  */
 export class DecisionCache {
   private readonly entries = new Map<string, Entry>();
+  /** GAPC-P0-05：已观察到的 Grant 当前 epoch（`tenantId\u0000grantId` → epoch）。 */
+  private readonly grantEpochs = new Map<string, number>();
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private readonly now: () => number;
@@ -193,6 +227,9 @@ export class DecisionCache {
       subjectId: lookup.principal.subjectId,
       tenantId: lookup.input.selectedTenantId ?? lookup.principal.selectedTenantId ?? null,
       policyDigest: lookup.policyDigest,
+      grantId: lookup.grant?.grantId ?? null,
+      grantTenantId: lookup.grant?.tenantId ?? null,
+      grantEpoch: lookup.grant?.revocationEpoch ?? null,
       decision: stamped,
       expiresAtMs,
     });
@@ -215,6 +252,55 @@ export class DecisionCache {
       }
     }
     return removed;
+  }
+
+  /**
+   * GAPC-P0-05：观察到权威 Grant 的当前 `revocation_epoch`。
+   * 更大的 epoch 到达后丢弃该 `(tenant, grant)` 的更小 epoch 缓存条目（旧 ALLOW 不再可命中）；
+   * 返回被清除的条目数。同一/更小 epoch 不降级、不清除。
+   */
+  observeGrant(grant: { tenantId?: string | null; grantId: string; revocationEpoch: number }): number {
+    const grantId = typeof grant?.grantId === 'string' ? grant.grantId.trim() : '';
+    const epoch = Number(grant?.revocationEpoch);
+    if (!grantId || !Number.isInteger(epoch)) return 0;
+    const tenantId = typeof grant?.tenantId === 'string' && grant.tenantId.trim() ? grant.tenantId.trim() : null;
+    const registryKey = `${tenantId ?? ''}\u0000${grantId}`;
+    const seen = this.grantEpochs.get(registryKey);
+    if (seen !== undefined && epoch <= seen) return 0;
+    this.grantEpochs.set(registryKey, epoch);
+    let removed = 0;
+    for (const [key, entry] of this.entries) {
+      if (entry.grantId !== grantId) continue;
+      if (tenantId !== null && entry.grantTenantId !== tenantId) continue;
+      if ((entry.grantEpoch ?? -1) < epoch) {
+        this.entries.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  /** GAPC-P0-05：显式撤权/事件驱动失效（按 grant_id，可选 tenant 收窄）；返回清除条数。 */
+  invalidateGrant(grantId: string, tenantId?: string | null): number {
+    const normalizedGrant = typeof grantId === 'string' ? grantId.trim() : '';
+    if (!normalizedGrant) return 0;
+    const normalizedTenant = typeof tenantId === 'string' && tenantId.trim() ? tenantId.trim() : null;
+    let removed = 0;
+    for (const [key, entry] of this.entries) {
+      if (entry.grantId !== normalizedGrant) continue;
+      if (normalizedTenant !== null && entry.grantTenantId !== normalizedTenant) continue;
+      this.entries.delete(key);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /** 已观察到的 Grant epoch（测试/诊断用；未观察过返回 null）。 */
+  grantEpochObserved(grantId: string, tenantId?: string | null): number | null {
+    const normalizedGrant = typeof grantId === 'string' ? grantId.trim() : '';
+    if (!normalizedGrant) return null;
+    const normalizedTenant = typeof tenantId === 'string' && tenantId.trim() ? tenantId.trim() : null;
+    return this.grantEpochs.get(`${normalizedTenant ?? ''}\u0000${normalizedGrant}`) ?? null;
   }
 
   /** 租户级失效：清除该租户（selectedTenantId）的全部条目。 */
@@ -277,6 +363,7 @@ export function decisionCacheServeEnabled(mode: DecisionCacheMode = decisionCach
 const shadowCache: import('./pdp.js').DecisionCacheLike = {
   lookup: () => null,
   store: (input) => routeDecisionCache()?.store(input) ?? null,
+  observeGrant: (grant) => { routeDecisionCache()?.observeGrant(grant); },
 };
 
 /** 路由 PEP 按模式取缓存：off → null；shadow → 只写；on → 读写。 */

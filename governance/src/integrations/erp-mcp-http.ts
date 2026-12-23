@@ -363,7 +363,10 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
 
     try {
       const runtimeActor: RuntimeActor | null = authorization.runtimeActor;
-      const response = await active.server.handle(req.body, { actor, requestId, runtimeActor });
+      // GAPC-P0-05：Grant 上下文来自已验证的 RIT 会话绑定（`identity.session.grantId`），
+      // 不取请求体自报；工具门 PDP 每次据此读取权威 Grant 行。
+      const grantId = authorization.identity?.session?.grantId ?? runtimeActor?.grantId ?? null;
+      const response = await active.server.handle(req.body, { actor, requestId, runtimeActor, grantId });
       if (response === null) return reply.code(202).send();
       reply.header('cache-control', 'no-store');
       return reply.code(200).send(response);

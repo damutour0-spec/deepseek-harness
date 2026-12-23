@@ -142,6 +142,8 @@ function createFakeQmsDb(options = {}) {
   const state = {
     policyRows: options.policyRows ?? DEFAULT_POLICY_ROWS,
     manifest: options.manifest ?? sessionManifestFixture(),
+    // GAPC-P0-05：工具门每次读取 `market_grant` 权威行（该夹具与 manifest.authorization.grantId 同源）。
+    grantRow: null,
     manifestRow: null,
     sessionRow: null,
     leaseRow: null,
@@ -198,6 +200,31 @@ function createFakeQmsDb(options = {}) {
     lease: { leaseId: 'lease.qms.p116', sessionManifestDigest: MANIFEST_DIGEST, status: 'ISSUED', sequence: 1 },
   };
   state.taskRow = { id: TASK_RUN_ID, session_id: SESSION_ID, tenant_id: TENANT };
+  state.grantRow = {
+    grant_id: GRANT_ID,
+    tenant_id: TENANT,
+    status: 'ACTIVE',
+    subject_type: 'ORG_POSITION',
+    subject_json: { orgPositionIds: ['pos.qms'] },
+    subject_digest: digestContent({ subject: 'pos.qms' }),
+    release_id: 'rel.qms.p116',
+    release_content_digest: digestContent({ release: 1 }),
+    allowed_capabilities: {
+      skills: [],
+      tools: [{ toolId: QMS_TOOL_ID, version: TOOL_VERSION, schemaDigest: TOOL_CONTENT_DIGEST, executionMode: 'GATEWAY' }],
+      contexts: [],
+      dataScopes: ['qms.quality.read'],
+    },
+    capability_digest: digestContent({ capability: 'qms' }),
+    effective_at: new Date(Date.now() - 3600_000).toISOString(),
+    expires_at: futureIso(),
+    revoked_at: null,
+    revoked_by: null,
+    revoke_reason: null,
+    revocation_epoch: 1,
+    revision: 1,
+    ...(options.grantRow ?? {}),
+  };
   state.assetVersionRow = {
     id: TOOL_VERSION_ID,
     asset_id: QMS_TOOL_ID,
@@ -239,6 +266,7 @@ function createFakeQmsDb(options = {}) {
       }
       if (/runtime_identity_revocation/i.test(sql)) return { rows: [] };
       if (/FROM market_session WHERE session_id=\$1/i.test(sql)) return { rows: [state.sessionRow] };
+      if (/FROM market_grant WHERE grant_id=\$1 AND tenant_id=\$2/i.test(sql)) return { rows: [state.grantRow] };
       if (/FROM market_session_manifest WHERE session_id=\$1/i.test(sql)) return { rows: [state.manifestRow] };
       if (/FROM market_lease WHERE session_id=\$1/i.test(sql)) return { rows: [state.leaseRow] };
       if (/FROM task_run WHERE id=\$1/i.test(sql)) return { rows: [state.taskRow] };
