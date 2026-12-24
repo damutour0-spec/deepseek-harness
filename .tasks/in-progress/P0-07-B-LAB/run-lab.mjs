@@ -954,21 +954,24 @@ async function caseCascade(adminToken) {
       decisionId: decision.id, taskRunId: ids.runId,
     });
     const afterReplay = await snapshot(ids.sessionId, ids.leaseId, [ids.runId]);
+    // PR-C #156 后：C 撤权只写 Grant 授权状态，不再级联写 session/lease；由 B 消费新 DENY 终止。
     const ok = revoked.idempotentReplay === false
-      && afterCascade.session?.status === 'TERMINATED'
-      && afterCascade.lease?.status === 'REVOKED'
-      && Number(afterCascade.lease?.lease_generation) === 1
-      && consumed.body?.cascadeCompatibility === true
+      && grant.status === 'REVOKED'
+      && Number(grant.revocation_epoch) === 2
+      && afterCascade.session?.status === 'READY'
+      && afterCascade.lease?.status === 'ACTIVE'
+      && consumed.body?.cascadeCompatibility === false
       && consumed.body?.auditWritten === true
       && after.runs[0]?.status === 'TERMINATION_REQUESTED'
-      && Number(after.session?.revocation_epoch) === Number(afterCascade.session?.revocation_epoch)
-      && Number(after.lease?.lease_generation) === 1
+      && Number(after.session?.revocation_epoch) === 2
+      && Number(after.lease?.lease_generation) === 2
       && JSON.stringify(after.runs[0]?.result) === JSON.stringify(beforeRun.result)
       && after.runs[0]?.assembly_digest === beforeRun.assembly_digest
       && replay.body?.idempotentReplay === true
+      && replay.body?.cascadeCompatibility === true
       && Number(afterReplay.session?.revocation_epoch) === Number(after.session?.revocation_epoch)
       && audit.some((row) => row.event === 'SESSION_GRANT_DECISION_TERMINATED');
-    record('q4-c-cascade', 'C revokeGrant 级联后再消费：补审计、提交 RUN、不二次递增、不改历史 result/digest', ok ? 'PASS' : 'FAIL', {
+    record('q4-c-cascade', 'PR-C 后 C revokeGrant 只写授权状态；B 消费新 DENY 终止/释放/提交 RUN、幂等、不改历史 result/digest', ok ? 'PASS' : 'FAIL', {
       grant, afterCascade, consumed, after, replay, audit: audit.map(publicAudit),
     });
   } catch (error) {

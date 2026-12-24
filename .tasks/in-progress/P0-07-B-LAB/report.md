@@ -1,13 +1,13 @@
 # P0-07 B 联合 LAB 报告
 
-- 执行树：PR-B `fb8c226`（不修改、不推回 PR #151）。已 `git fetch` 主线 `4f9d9b3`。
-- 主线比 PR-B 多的提交是文档和 P11 UI，本 LAB 的治理路径在 `fb8c226` 上已经包含 P0-05/P0-06/P0-07 RUN 与 v82。未把主线并入执行树，避免把产品差异混进证据。
+- 执行树：mainline `01a6461`（含 P0-05 #143、P0-06 #146、P0-07 RUN #147、PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159；本次 B 线 ACX-B-M3 复核）。
+- 本次将 q4 断言更新为 PR-C 后语义：C `revokeGrant` 只写 Grant 授权状态、不再级联；B 消费新 DENY 终止/释放/提交 RUN；旧历史 result/digest 不改写。
 - 认证：`AUTH_DISABLED=false`。QMS 走生产装配 `buildGovernanceApp` → `registerQmsMcpRoutes`（未注入 createRuntime）。
-- 数据库：docker-postgres:18 / PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-- embedded Postgres 未用：当前 Windows 用户名不是 ASCII，`initdb` 无法创建或修改数据目录权限。LAB 改在一次性 Docker `postgres:18` 上完成。
+- 数据库：embedded-postgres / PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
 - 迁移：88 个文件，末项 `migration-v82-runtime-assignment-grant-unique.sql`。
 - 路由注册：`/api/v1/integrations/qms/mcp` registered=true。
-- 结论计数：PASS 12 / FAIL 1 / NOT RUN 0。
+- 结论计数：PASS 13 / FAIL 0 / NOT RUN 0。
 
 | id | verdict | title |
 |---|---|---|
@@ -22,8 +22,8 @@
 | q3-cross-tenant-qms | PASS | 跨租户 / 未认证 QMS：401/403，无 tool invocation，会话不变 |
 | q3-no-policy-subject | PASS | 同租户无 qms policy 的节点：PDP/工具门拒绝，不执行工具，不终止 |
 | q3-cross-tenant-session | PASS | 跨租户 human 读 Manifest 404；无 mkt.session.read 的 viewer 拒绝 |
-| q3-non-grantee-position | FAIL | 探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS |
-| q4-c-cascade | PASS | C revokeGrant 级联后再消费：补审计、提交 RUN、不二次递增、不改历史 result/digest |
+| q3-non-grantee-position | PASS | 探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS |
+| q4-c-cascade | PASS | PR-C 后 C revokeGrant 只写授权状态；B 消费新 DENY 终止/释放/提交 RUN、幂等、不改历史 result/digest |
 
 原始请求/响应与库快照：`evidence/results.json`（nonce/token 已脱敏）。
 
