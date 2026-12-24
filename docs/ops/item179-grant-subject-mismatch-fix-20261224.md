@@ -1,6 +1,7 @@
 # item 179 修复：Grant 主体核对（P0-05 evaluateGrantAuthority / 工具门）
 
 - 分支：`fix/item179-grant-subject-20261224`；基线 `9b4322b`（含 PR-B #151）
+- PR：**#155**（https://github.com/damutour0-spec/deepseek-harness/pull/155）
 - 目的：修复 A/C LAB `q3-non-grantee-position`（同租户、持 `qms.tool.invoke` allow policy 的非 Grant 岗位节点可调用 Grant 会话）
 - 范围：P0-05/PDP/工具门（QMS/ERP）主体核对；不改 Grant/Assignment/TaskRun 写入；不改 STOP 撤权语义；不部署/不碰生产/不改开关/无迁移
 
@@ -36,6 +37,13 @@
 | `gapc-p0-07-b-session-decision.test.mjs` | 11/11 PASS（PR-B 行为未回退） |
 | `tsc --noEmit` / `git diff --check` | PASS |
 | 完整 batch（P0-05 DB/P0-06/P0-07 RUN/P0-04/Release/TD-02 等） | 见 PR 检查/追加记录；A/C 复验以 `.tasks/in-progress/P0-07-B-LAB/run-lab.mjs q3-non-grantee-position` 为准 |
+
+### 3.1 B 线本地 LAB 实跑（2026-12-24 11:11 CST）
+- 命令：`node --import tsx .tasks/in-progress/P0-07-B-LAB/run-lab.mjs`（embedded PostgreSQL 18.4；`AUTH_DISABLED=false`；QMS 默认 STOP hook；不连生产/不使用真实 QMS）
+- 结果：**13 PASS / 0 FAIL**，其中 **`q3-non-grantee-position` PASS**（持 policy 但不在 Grant 岗位的节点被拒绝）
+- 同批：q1-permit/STOP/DENY_ONLY/non-terminating、q2-human-read/hook-failure/skipped、q3-cross-tenant-qms/no-policy/cross-tenant-session、q4-c-cascade 全部 PASS
+- 该次运行生成的 `.tasks/.../results.json` / `report.md` 已还原，不入 PR；A/C 复验以 A/C 环境为准
+- 其余回归：`gapc-p0-05-grant-decisions-db` + `gapc-p0-06-assignment-grant-snapshot` + `gapc-p0-07-run-revocation` + `gapc-p0-07-b-session-decision` + `gapc-p0-04-grant-authority` + `acx-run-td-02-task-definition` + `p07-erp-mcp-decisions-db` + `p17-rit-pep`：**75/75 PASS**
 
 ## 4. A/C 复验入口
 - 用 `P0-07-B-LAB/run-lab.mjs` 的 `q3-non-grantee-position`：
