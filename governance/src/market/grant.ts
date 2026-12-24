@@ -11,7 +11,9 @@
  *   - 固定版本：listing/revisionDigest + rolePackage/release/digests 全部来自 ListingRevision 服务端值（GR-INV-03）；
  *   - 能力只减不增：四维能力必须是 revision capabilityManifest 的精确子集，空 = 无能力（GR-INV-02）；
  *   - 审批绑定 payloadHash：MKT 用 SEC 导出的 approvalPayloadHash 生成 proposal hash，提交时与 SEC 同事务创建审批（GR-INV-04）；
- *   - 撤销即终止：ACTIVE → REVOKED、revocationEpoch+1、写 outbox，供 DELIV/RUN 终止会话（GR-INV-06）；
+ *   - 撤销只写 C 授权状态（GAPC-P0-07 C 侧）：ACTIVE → REVOKED、revocationEpoch+1、审计 + outbox
+ *     `market.grant.revoked.v1`；不再级联写 `market_session`/`market_lease`/`task_run`，会话/Lease 由 B
+ *     消费新的 DENY Decision 后经既有路径终止（GR-INV-06 / AC-M3 §2.1/§2.2）；
  *   - 审批通过后不直接 ACTIVE：只有本模块校验收据事实（审批 APPROVED + payloadHash 重算一致 + 岗位仍有效）后才 CAS 置 ACTIVE（契约 §10）。
  *
  * P1-3c（2026-11-27，Human 授权 B2）：能力模型扩为**五维**，追加 `knowledge`（契约
@@ -26,7 +28,8 @@
  *   - SUPERSEDED 自动取代、到期扫描器、批量撤权（SEC bulk ADR 仍 PROPOSED_NOT_REGISTERED）；
  *   - 组织岗位投影同步作业（OQ-28）、会话终止（DELIV/RUN）、G-07/G-08/G-09。
  *
- * 边界：只写 market_grant / market_org_position_projection / outbox_events / authz_log；
+ * 边界：只写 market_grant / market_subscription（C 自有授权投影）/ market_org_position_projection /
+ *   outbox_events / authz_log；不写 market_session / market_lease / task_run / task_run_lease_binding；
  *   SEC 的 approvals 表只读（contract-rework E-8；test/sec-approvals-boundary.test.mjs 机读校验写语句）。
  */
 import { randomUUID } from 'node:crypto';
@@ -1282,10 +1285,17 @@ export async function activateGrant(
 export type RevokeGrantInput = { tenantId: string; grantId: string; reason: string };
 
 /**
- * GR-INV-06：撤销即终止。状态 CAS 到 REVOKED + revocationEpoch+1 + outbox；
- * 同一事务内级联终止该 Grant 下的运行中会话（→TERMINATED，epoch+1）与租约（→REVOKED），
- * 因此终止立即生效，outbox 事件仅用于对外通知与异步对账。
- * 幂等：已 REVOKED 返回首次结果，不重复触发终止。
+ * GR-INV-06 / GAPC-P0-07 C 侧：撤权只写 C 授权状态（单一事务，失败关闭）。
+ *
+ * - CAS `market_grant`：`ACTIVE → REVOKED`、`revocationEpoch+1`、`revision+1`；
+ *   撤权审计（`authz_log`）与 outbox `market.grant.revoked.v1` 与 Grant 变更同事务；
+ * - 可更新 C 自有授权投影 `market_subscription`（P1-6 / 契约 §2.5：Grant REVOKED → Subscription REVOKED）；
+ * - **不再写** `market_session` / `market_lease` / `task_run` / `task_run_lease_binding`：会话与 Lease
+ *   由 B 消费新的 DENY Decision 后经既有单一写入路径终止（AC-M3 §2.1/§2.2），C 不选择收尾策略；
+ * - B10：订阅投影更新与 Grant/审计/outbox 同一事务；订阅更新失败会使整笔事务回滚（Grant 保持 ACTIVE、
+ *   无审计/无 outbox、订阅不变），调用方收到错误后可重试；不会出现「Grant 已撤但无补偿/无审计」。
+ * - 幂等：已 REVOKED 返回首次结果（`idempotentReplay: true`），不二次递增 epoch/revision、不重复
+ *   写审计/outbox、不重复更新订阅；非 ACTIVE 按既有语义（EXPIRED → 403，其他 → 409 `GRANT_NOT_ACTIVE`）。
  */
 export async function revokeGrant(
   pool: Pool,
@@ -1320,30 +1330,8 @@ export async function revokeGrant(
     const next = revoked.rows[0];
     if (!next) throw grantFail(409, 'GRANT_CONCURRENT_STATE', 'grant changed concurrently during revoke');
 
-    // GR-INV-06 撤销即终止：在同一事务内级联终止该 Grant 下的运行中会话与租约，
-    // 使 E-02/E-03 与租约续期立刻 fail-closed，不依赖 outbox 消费者的投递时延。
-    const terminated = await tx.query(
-      `UPDATE market_session
-          SET status='TERMINATED', revocation_epoch=revocation_epoch+1, updated_at=now()
-        WHERE tenant_id=$1 AND grant_id=$2 AND status <> 'TERMINATED'
-        RETURNING session_id`,
-      [input.tenantId, input.grantId],
-    );
-    const terminatedSessionIds: string[] = terminated.rows.map((row: any) => String(row.session_id));
-    let revokedLeaseCount = 0;
-    if (terminatedSessionIds.length) {
-      const leases = await tx.query(
-        `UPDATE market_lease
-            SET status='REVOKED', revocation_epoch=GREATEST(revocation_epoch, $2)
-          WHERE session_id = ANY($1::text[]) AND status <> 'REVOKED'
-          RETURNING lease_id`,
-        [terminatedSessionIds, Number(next.revocation_epoch ?? 0)],
-      );
-      revokedLeaseCount = leases.rows.length;
-    }
-
     // P1-6 / 契约 §2.5 不变量 3：Grant REVOKED → Subscription REVOKED（P1 冻结选择 REVOKED 而非 SUSPENDED）。
-    // 与上面的会话/租约终止同一事务：撤销即时性优先于可用性，不依赖 outbox 投递。
+    // 与 Grant 变更/审计/outbox 同一事务（B10）：订阅更新失败则整笔回滚，不产生「Grant 已撤但无审计/无 outbox」。
     // 直接写 market_subscription（MKT 自有表），因此此处不引入 market/subscription.ts 的反向依赖。
     const revokedSubscriptions = await tx.query(
       `UPDATE market_subscription SET
@@ -1355,14 +1343,15 @@ export async function revokeGrant(
     );
     const revokedSubscriptionIds: string[] = revokedSubscriptions.rows.map((row: any) => String(row.subscription_id));
 
+    // GAPC-P0-07 C 侧：撤权事务只写 C 授权状态；会话/Lease/TaskRun 的终止由 B/RUN 消费 Decision 执行。
     await grantAudit(tx, {
       actor: ctx.principalId, action: 'mkt.grant.revoke', resource: `market:grant:${input.grantId}`,
       requestId: ctx.requestId ?? 'market-grant', reason: 'GRANT_REVOKED',
       dataScope: {
         grantId: input.grantId, tenantId: input.tenantId, reason: input.reason.trim(),
         revocationEpoch: next.revocation_epoch, subjectDigest: next.subject_digest,
-        terminatedSessions: terminatedSessionIds.length, revokedLeases: revokedLeaseCount,
         revokedSubscriptions: revokedSubscriptionIds,
+        cascadeRemoved: true,
       },
     });
     await enqueueOutbox(tx, 'market_grant', input.grantId, 'market.grant.revoked.v1', {
