@@ -1,0 +1,128 @@
+{
+  "id": "c4-subject-mismatch",
+  "title": "同租户非 Grant 岗位节点自有 policy：GRANT_SUBJECT_MISMATCH DENY_ONLY，不终止",
+  "verdict": "PASS",
+  "callerNode": "node-other",
+  "grantPosition": "pos.only-grantee",
+  "sessionPosition": "pos.p007c.lab",
+  "response": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "isError": true,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)\",\"details\":{\"reasonCode\":\"GRANT_SUBJECT_MISMATCH\",\"decisionId\":\"dec_917748d4-d333-404f-b3e5-301205d7deb0\",\"authorizationDecisionId\":\"ad_tool_bf0d0c7176ba01e3bac5320e6077081a\",\"invocationId\":\"tinv_291aef4477919524d1b26732cdb77f87\",\"policyId\":\"pol.grant.subject_mismatch.deny\",\"policyVersion\":\"pol_49389ef2f03339a1\",\"grantId\":\"agr.lab.c4sub\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+          }
+        ],
+        "structuredContent": {
+          "error": {
+            "code": "TOOL_DENIED",
+            "message": "tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)",
+            "details": {
+              "reasonCode": "GRANT_SUBJECT_MISMATCH",
+              "decisionId": "dec_917748d4-d333-404f-b3e5-301205d7deb0",
+              "authorizationDecisionId": "ad_tool_bf0d0c7176ba01e3bac5320e6077081a",
+              "invocationId": "tinv_291aef4477919524d1b26732cdb77f87",
+              "policyId": "pol.grant.subject_mismatch.deny",
+              "policyVersion": "pol_49389ef2f03339a1",
+              "grantId": "agr.lab.c4sub",
+              "revocationEpoch": 1,
+              "grantStatus": "ACTIVE"
+            }
+          },
+          "adapterMode": "mock",
+          "fixture": "qms-quality-records",
+          "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+          "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+          "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+          "_meta": {
+            "adapterMode": "mock",
+            "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+          }
+        }
+      }
+    }
+  },
+  "before": {
+    "session": {
+      "session_id": "ses.lab.c4sub",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.lab.c4sub"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c4sub",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c4sub",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 0,
+      "total": 0
+    }
+  },
+  "after": {
+    "session": {
+      "session_id": "ses.lab.c4sub",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.lab.c4sub"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c4sub",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c4sub",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 1,
+      "total": 1
+    }
+  },
+  "decision": {
+    "id": "ad_tool_bf0d0c7176ba01e3bac5320e6077081a",
+    "decision": "DENY",
+    "reason": "GRANT_SUBJECT_MISMATCH",
+    "action": "qms.tool.invoke",
+    "tenant_id": "tenant-a",
+    "decided_at": {},
+    "policy_id": "pol.grant.subject_mismatch.deny",
+    "grant_id": "agr.lab.c4sub",
+    "revocation_epoch": "1",
+    "grant_status": "ACTIVE"
+  }
+}

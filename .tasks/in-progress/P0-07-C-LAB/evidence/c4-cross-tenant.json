@@ -1,0 +1,123 @@
+{
+  "id": "c4-cross-tenant",
+  "title": "跨租户/未认证 QMS 与 Manifest 失败关闭，无 tool invocation，不终止",
+  "verdict": "PASS",
+  "anonymous": {
+    "status": 401,
+    "body": {
+      "error": "unauthorized"
+    }
+  },
+  "crossTenantQms": {
+    "status": 403,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32001,
+        "message": "runtime identity tenant does not match the session tenant",
+        "data": {
+          "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+          "details": {
+            "tokenTenantId": "tenant-b",
+            "sessionTenantId": "tenant-a",
+            "sessionId": "ses.lab.c4xt"
+          },
+          "requestId": "req-8"
+        }
+      }
+    }
+  },
+  "manifestCross": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "SESSION_NOT_FOUND",
+        "message": "session not found",
+        "requestId": "req-9"
+      }
+    }
+  },
+  "manifestViewer": {
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "AUTHZ_DENIED",
+        "message": "policy decision point denied this request (NO_MATCHING_POLICY)",
+        "requestId": "req-a",
+        "details": {
+          "reasonCode": "NO_MATCHING_POLICY",
+          "routeId": "mkt.session.manifest"
+        }
+      }
+    }
+  },
+  "invocationsBefore": 0,
+  "invocationsAfter": 0,
+  "before": {
+    "session": {
+      "session_id": "ses.lab.c4xt",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.lab.c4xt"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c4xt",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c4xt",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 0,
+      "total": 0
+    }
+  },
+  "after": {
+    "session": {
+      "session_id": "ses.lab.c4xt",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.lab.c4xt"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c4xt",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c4xt",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 0,
+      "total": 0
+    }
+  }
+}
