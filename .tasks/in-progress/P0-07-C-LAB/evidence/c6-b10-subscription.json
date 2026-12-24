@@ -1,0 +1,30 @@
+{
+  "id": "c6-b10-subscription",
+  "title": "订阅更新失败整笔回滚，解除后重试成功且再次调用幂等",
+  "verdict": "PASS",
+  "failure": "TEST_P0_07_C_SUBSCRIPTION_FAILURE",
+  "writes": [],
+  "outboxDuringFailure": 0,
+  "auditDuringFailure": 0,
+  "grantDuringFailure": {
+    "status": "ACTIVE",
+    "revocation_epoch": 1
+  },
+  "retried": {
+    "idempotentReplay": false,
+    "revocationEpoch": 2
+  },
+  "replay": {
+    "idempotentReplay": true
+  },
+  "grantAfter": {
+    "status": "REVOKED",
+    "revocation_epoch": 2,
+    "revision": 2
+  },
+  "subscriptionAfter": {
+    "status": "REVOKED",
+    "revision": 2
+  },
+  "sessionStatus": "READY"
+}

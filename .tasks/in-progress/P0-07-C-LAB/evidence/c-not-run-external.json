@@ -1,0 +1,6 @@
+{
+  "id": "c-not-run-external",
+  "title": "真实 RIT/QMS/ERP、生产、PG16、UI、完整 npm test、GRANT_TENANT_REQUIRED 工具门",
+  "verdict": "NOT RUN",
+  "note": "这些项不在本次本地 lab 的执行范围内。"
+}

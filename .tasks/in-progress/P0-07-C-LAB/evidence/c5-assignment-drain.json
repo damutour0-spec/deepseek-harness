@@ -1,0 +1,41 @@
+{
+  "id": "c5-assignment-drain",
+  "title": "受影响 Assignment 投影 draining 且新 TaskRun 0 行；另一 Grant 仍可创建 TaskRun",
+  "verdict": "PASS",
+  "rejected": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "ASSIGNMENT_GRANT_REVOKED",
+        "message": "authoritative grant is revoked",
+        "details": {
+          "grantId": "agr.lab.c5a",
+          "status": "REVOKED",
+          "revocationEpoch": 2
+        }
+      }
+    }
+  },
+  "accepted": {
+    "status": 200,
+    "id": "run.lab.c5b",
+    "code": null
+  },
+  "affectedAssignment": {
+    "state": "draining",
+    "accept_new_tasks": false,
+    "observed_grant_status": "REVOKED",
+    "grant_revision_at_create": 1
+  },
+  "otherAssignment": {
+    "state": "ready",
+    "accept_new_tasks": true,
+    "observed_grant_status": "ACTIVE"
+  },
+  "counts": {
+    "affectedBefore": 0,
+    "affectedAfterReject": 0,
+    "otherBefore": 0,
+    "otherAfter": 1
+  }
+}

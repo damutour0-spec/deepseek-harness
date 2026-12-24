@@ -1,0 +1,1220 @@
+{
+  "tree": "ec8e35077882d0721b390c05c9774b13ab73f979",
+  "pr156": "f5c7acc15cd51e87d685d181b6730016ee5b3cdf",
+  "mainline": "efb2849f4812ea5773c7597a69a233f2594f9e47",
+  "authDisabled": "false",
+  "qmsPath": "/api/v1/integrations/qms/mcp",
+  "qmsRouteRegisteredByBuildGovernanceApp": true,
+  "recordToolDecisionCalled": false,
+  "migrations": {
+    "count": 88,
+    "last": "migration-v82-runtime-assignment-grant-unique.sql"
+  },
+  "databaseMode": "docker-postgres:18",
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "toolDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+  "counts": {
+    "pass": 8,
+    "fail": 0,
+    "notRun": 1
+  },
+  "results": [
+    {
+      "id": "c1-revoke-c-only",
+      "title": "C revokeGrant 只写 Grant/订阅/审计/outbox，会话租约 TaskRun 零更新，重放不二次递增",
+      "verdict": "PASS",
+      "revoked": {
+        "status": "REVOKED",
+        "revocationEpoch": 2,
+        "revision": 2,
+        "idempotentReplay": false
+      },
+      "grant": {
+        "status": "REVOKED",
+        "revocation_epoch": 2,
+        "revision": 2
+      },
+      "subscription": {
+        "status": "REVOKED",
+        "revision": 2
+      },
+      "writes": [],
+      "outbox": [
+        {
+          "event_type": "market.grant.revoked.v1",
+          "payload": {
+            "reason": "lab C revoke authority only",
+            "grantId": "agr.lab.c1",
+            "tenantId": "tenant-a",
+            "revokedAt": "2026-12-24T03:56:20.790Z",
+            "revokedBy": "c.lab.c1",
+            "orgPositionIds": [
+              "pos.p007c.lab"
+            ],
+            "revocationEpoch": 2
+          }
+        }
+      ],
+      "audit": [
+        {
+          "user_id": "c.lab.c1",
+          "action": "mkt.grant.revoke",
+          "scope": {
+            "requestId": "lab-c1-c1",
+            "reason": "GRANT_REVOKED",
+            "dataScope": {
+              "grantId": "agr.lab.c1",
+              "tenantId": "tenant-a",
+              "reason": "lab C revoke authority only",
+              "revocationEpoch": 2,
+              "subjectDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "revokedSubscriptions": [
+                "sub.lab.c1"
+              ],
+              "cascadeRemoved": true
+            }
+          }
+        }
+      ],
+      "replay": {
+        "idempotentReplay": true
+      },
+      "sessionStatus": "READY",
+      "runStatus": "RUNNING",
+      "releaseDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "artifactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "id": "c2-real-deny",
+      "title": "撤权后真实 QMS 工具门新 DENY，B 消费终止会话/租约/TaskRun，旧 ALLOW 不重放",
+      "verdict": "PASS",
+      "permit": {
+        "status": 200,
+        "isError": false
+      },
+      "oldAllow": {
+        "id": "ad_tool_513edc5c20e39402a5aec955247ec6bb",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW",
+        "action": "qms.tool.invoke",
+        "tenant_id": "tenant-a",
+        "decided_at": {},
+        "policy_id": "policy:1",
+        "grant_id": "agr.lab.c2",
+        "revocation_epoch": "1",
+        "grant_status": "ACTIVE"
+      },
+      "writesDuringRevoke": [],
+      "oldAllowReplay": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "applied": false,
+          "action": "DECISION_NOT_DENY",
+          "decisionId": "ad_tool_513edc5c20e39402a5aec955247ec6bb",
+          "effect": "PERMIT",
+          "reasonCode": "EXPLICIT_ALLOW",
+          "policyId": "policy:1",
+          "policyVersion": "pol_9602ae74ec34b3ba",
+          "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+          "consumerGuidance": null,
+          "grantId": "agr.lab.c2",
+          "revocationEpoch": 1,
+          "pdpDecisionId": "dec_bde84c51-98ca-4cf0-9b53-98d4b9a17f9b",
+          "tenantId": "tenant-a",
+          "sessionId": "ses.lab.c2",
+          "origin": "session-api",
+          "session": {
+            "beforeStatus": null,
+            "afterStatus": null,
+            "changed": false,
+            "revocationEpochBefore": null,
+            "revocationEpochAfter": null
+          },
+          "leases": [],
+          "runSubmission": {
+            "attempted": false,
+            "ok": true,
+            "transport": "in_process_helper",
+            "submitted": [],
+            "failed": []
+          },
+          "idempotentReplay": false,
+          "auditWritten": false,
+          "outboxEventWritten": false,
+          "cascadeCompatibility": false,
+          "skipCode": "DECISION_EFFECT_NOT_DENY"
+        }
+      },
+      "denied": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "isError": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_REVOKED)\",\"details\":{\"reasonCode\":\"GRANT_REVOKED\",\"decisionId\":\"dec_77b4103b-eeed-4618-879a-dca38bd49cee\",\"authorizationDecisionId\":\"ad_tool_cbed555dbf0ab4046a327b7422b8580b\",\"invocationId\":\"tinv_848c0e57dbdc4fecf48a9ab0a35cd6f5\",\"policyId\":\"pol.grant.revoked.stop\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.lab.c2\",\"revocationEpoch\":2,\"grantStatus\":\"REVOKED\",\"sessionDecision\":{\"ok\":true,\"action\":\"TERMINATE_SESSION_AND_LEASE\",\"applied\":true,\"decisionId\":\"ad_tool_cbed555dbf0ab4046a327b7422b8580b\",\"sessionId\":\"ses.lab.c2\",\"consumerGuidance\":\"STOP_SESSION_AND_REVOKE_LEASE\",\"runSubmission\":{\"attempted\":true,\"ok\":true,\"transport\":\"in_process_helper\",\"submitted\":1,\"failed\":0}}}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+              }
+            ],
+            "structuredContent": {
+              "error": {
+                "code": "TOOL_DENIED",
+                "message": "tool qms.search_quality_records was not authorized (GRANT_REVOKED)",
+                "details": {
+                  "reasonCode": "GRANT_REVOKED",
+                  "decisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee",
+                  "authorizationDecisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+                  "invocationId": "tinv_848c0e57dbdc4fecf48a9ab0a35cd6f5",
+                  "policyId": "pol.grant.revoked.stop",
+                  "policyVersion": "pol_9602ae74ec34b3ba",
+                  "grantId": "agr.lab.c2",
+                  "revocationEpoch": 2,
+                  "grantStatus": "REVOKED",
+                  "sessionDecision": {
+                    "ok": true,
+                    "action": "TERMINATE_SESSION_AND_LEASE",
+                    "applied": true,
+                    "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+                    "sessionId": "ses.lab.c2",
+                    "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+                    "runSubmission": {
+                      "attempted": true,
+                      "ok": true,
+                      "transport": "in_process_helper",
+                      "submitted": 1,
+                      "failed": 0
+                    }
+                  }
+                }
+              },
+              "adapterMode": "mock",
+              "fixture": "qms-quality-records",
+              "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+              "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "_meta": {
+                "adapterMode": "mock",
+                "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+              }
+            }
+          }
+        }
+      },
+      "hook": {
+        "ok": true,
+        "action": "TERMINATE_SESSION_AND_LEASE",
+        "applied": true,
+        "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+        "sessionId": "ses.lab.c2",
+        "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+        "runSubmission": {
+          "attempted": true,
+          "ok": true,
+          "transport": "in_process_helper",
+          "submitted": 1,
+          "failed": 0
+        }
+      },
+      "stop": {
+        "id": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+        "decision": "DENY",
+        "reason": "GRANT_REVOKED",
+        "action": "qms.tool.invoke",
+        "tenant_id": "tenant-a",
+        "decided_at": {},
+        "policy_id": "pol.grant.revoked.stop",
+        "grant_id": "agr.lab.c2",
+        "revocation_epoch": "2",
+        "grant_status": "REVOKED"
+      },
+      "sessionApi": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "applied": false,
+          "action": "TERMINATE_SESSION_AND_LEASE",
+          "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+          "effect": "DENY",
+          "reasonCode": "GRANT_REVOKED",
+          "policyId": "pol.grant.revoked.stop",
+          "policyVersion": "pol_9602ae74ec34b3ba",
+          "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+          "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+          "grantId": "agr.lab.c2",
+          "revocationEpoch": 2,
+          "pdpDecisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee",
+          "tenantId": "tenant-a",
+          "sessionId": "ses.lab.c2",
+          "origin": "session-api",
+          "session": {
+            "beforeStatus": "TERMINATED",
+            "afterStatus": "TERMINATED",
+            "changed": false,
+            "revocationEpochBefore": 2,
+            "revocationEpochAfter": 2
+          },
+          "leases": [
+            {
+              "leaseId": "lease.lab.c2",
+              "beforeStatus": "REVOKED",
+              "afterStatus": "REVOKED",
+              "generationBefore": 2,
+              "generationAfter": 2,
+              "revocationEpochBefore": 2,
+              "revocationEpochAfter": 2,
+              "changed": false
+            }
+          ],
+          "runSubmission": {
+            "attempted": true,
+            "ok": true,
+            "transport": "in_process_helper",
+            "submitted": [
+              {
+                "taskRunId": "run.lab.c2",
+                "action": "TERMINATE_TASKRUNS",
+                "fromStatus": "TERMINATION_REQUESTED",
+                "toStatus": "TERMINATION_REQUESTED",
+                "changed": false,
+                "skippedReason": "ALREADY_TERMINATING_OR_FINAL"
+              }
+            ],
+            "failed": []
+          },
+          "idempotentReplay": true,
+          "auditWritten": false,
+          "outboxEventWritten": false,
+          "cascadeCompatibility": true
+        }
+      },
+      "before": {
+        "session": {
+          "session_id": "ses.lab.c2",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c2"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c2",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c2",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      },
+      "afterPermit": {
+        "session": {
+          "session_id": "ses.lab.c2",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c2"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c2",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c2",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 1,
+          "denied": 0,
+          "total": 1
+        }
+      },
+      "sessionStillReady": {
+        "session": {
+          "session_id": "ses.lab.c2",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c2"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c2",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c2",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 1,
+          "denied": 0,
+          "total": 1
+        }
+      },
+      "afterDeny": {
+        "session": {
+          "session_id": "ses.lab.c2",
+          "status": "TERMINATED",
+          "revocation_epoch": 2,
+          "grant_id": "agr.lab.c2"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c2",
+          "status": "REVOKED",
+          "lease_generation": 2,
+          "revocation_epoch": 2
+        },
+        "runs": [
+          {
+            "id": "run.lab.c2",
+            "status": "TERMINATION_REQUESTED",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_REVOKED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.lab.c2",
+              "decision": {
+                "id": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+                "effect": "DENY",
+                "grantId": "agr.lab.c2",
+                "policyId": "pol.grant.revoked.stop",
+                "reasonCode": "GRANT_REVOKED",
+                "grantStatus": "REVOKED",
+                "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+                "grantRevision": 2,
+                "pdpDecisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee",
+                "policyVersion": "pol_9602ae74ec34b3ba",
+                "revocationEpoch": 2
+              },
+              "policyId": "pol.grant.revoked.stop",
+              "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+              "reasonCode": "GRANT_REVOKED",
+              "requestedAt": "2026-12-24T03:56:20.932Z",
+              "requestedBy": "node.node-a",
+              "revocationEpoch": 2,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        ],
+        "invocations": {
+          "succeeded": 1,
+          "denied": 1,
+          "total": 2
+        }
+      },
+      "afterReplay": {
+        "session": {
+          "session_id": "ses.lab.c2",
+          "status": "TERMINATED",
+          "revocation_epoch": 2,
+          "grant_id": "agr.lab.c2"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c2",
+          "status": "REVOKED",
+          "lease_generation": 2,
+          "revocation_epoch": 2
+        },
+        "runs": [
+          {
+            "id": "run.lab.c2",
+            "status": "TERMINATION_REQUESTED",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_REVOKED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.lab.c2",
+              "decision": {
+                "id": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+                "effect": "DENY",
+                "grantId": "agr.lab.c2",
+                "policyId": "pol.grant.revoked.stop",
+                "reasonCode": "GRANT_REVOKED",
+                "grantStatus": "REVOKED",
+                "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+                "grantRevision": 2,
+                "pdpDecisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee",
+                "policyVersion": "pol_9602ae74ec34b3ba",
+                "revocationEpoch": 2
+              },
+              "policyId": "pol.grant.revoked.stop",
+              "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+              "reasonCode": "GRANT_REVOKED",
+              "requestedAt": "2026-12-24T03:56:20.932Z",
+              "requestedBy": "node.node-a",
+              "revocationEpoch": 2,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        ],
+        "invocations": {
+          "succeeded": 1,
+          "denied": 1,
+          "total": 2
+        }
+      },
+      "consumeTables": [
+        "authorization_decisions",
+        "market_lease",
+        "market_session",
+        "task_run"
+      ],
+      "stopAudits": [
+        {
+          "action": "mkt.session.terminate",
+          "allowed": true,
+          "event": "SESSION_GRANT_DECISION_TERMINATED",
+          "origin": "qms-tool-gate",
+          "scope": {
+            "systemReason": "GRANT_DECISION_TERMINATION",
+            "event": "SESSION_GRANT_DECISION_TERMINATED",
+            "source": "GAPC_P0_07_GRANT_DECISION",
+            "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+            "policyId": "pol.grant.revoked.stop",
+            "grantId": "agr.lab.c2",
+            "revocationEpoch": 2,
+            "reasonCode": "GRANT_REVOKED",
+            "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+            "decision": {
+              "id": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+              "effect": "DENY",
+              "reasonCode": "GRANT_REVOKED",
+              "policyId": "pol.grant.revoked.stop",
+              "policyVersion": "pol_9602ae74ec34b3ba",
+              "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+              "grantId": "agr.lab.c2",
+              "grantStatus": "REVOKED",
+              "revocationEpoch": 2,
+              "grantRevision": 2,
+              "pdpDecisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee"
+            },
+            "sessionId": "ses.lab.c2",
+            "tenantId": "tenant-a",
+            "fromStatus": "READY",
+            "toStatus": "TERMINATED",
+            "sessionChanged": true,
+            "sessionRevocationEpochBefore": 1,
+            "sessionRevocationEpochAfter": 2,
+            "leases": [
+              {
+                "leaseId": "lease.lab.c2",
+                "beforeStatus": "ACTIVE",
+                "afterStatus": "REVOKED",
+                "generationBefore": 1,
+                "generationAfter": 2,
+                "revocationEpochBefore": 1,
+                "revocationEpochAfter": 2,
+                "changed": true
+              }
+            ],
+            "leasesChanged": true,
+            "taskRunIds": [
+              "run.lab.c2"
+            ],
+            "skippedTaskRuns": [],
+            "cascadeCompatibility": false,
+            "origin": "qms-tool-gate",
+            "consumedAt": "2026-12-24T03:56:20.932Z"
+          }
+        },
+        {
+          "action": "run.task.control",
+          "allowed": true,
+          "event": null,
+          "origin": null,
+          "scope": {
+            "systemReason": "GRANT_DECISION",
+            "taskRunId": "run.lab.c2",
+            "fromStatus": "RUNNING",
+            "reason": "GRANT_REVOKED",
+            "chain": [
+              "RUNNING",
+              "TERMINATION_REQUESTED"
+            ],
+            "source": "GAPC_P0_07_GRANT_DECISION",
+            "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+            "policyId": "pol.grant.revoked.stop",
+            "grantId": "agr.lab.c2",
+            "revocationEpoch": 2,
+            "reasonCode": "GRANT_REVOKED",
+            "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+            "decision": {
+              "id": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+              "effect": "DENY",
+              "reasonCode": "GRANT_REVOKED",
+              "policyId": "pol.grant.revoked.stop",
+              "policyVersion": "pol_9602ae74ec34b3ba",
+              "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
+              "grantId": "agr.lab.c2",
+              "grantStatus": "REVOKED",
+              "revocationEpoch": 2,
+              "grantRevision": 2,
+              "pdpDecisionId": "dec_77b4103b-eeed-4618-879a-dca38bd49cee"
+            }
+          }
+        },
+        {
+          "action": "mkt.session.terminate",
+          "allowed": true,
+          "event": "SESSION_GRANT_DECISION_RUN_SUBMITTED",
+          "origin": "qms-tool-gate",
+          "scope": {
+            "systemReason": "GRANT_DECISION_TERMINATION",
+            "event": "SESSION_GRANT_DECISION_RUN_SUBMITTED",
+            "decisionId": "ad_tool_cbed555dbf0ab4046a327b7422b8580b",
+            "sessionId": "ses.lab.c2",
+            "tenantId": "tenant-a",
+            "taskRunId": "run.lab.c2",
+            "runTransport": "in_process_helper",
+            "runAction": "TERMINATE_TASKRUNS",
+            "fromStatus": "RUNNING",
+            "toStatus": "TERMINATION_REQUESTED",
+            "changed": true,
+            "skippedReason": null,
+            "errorCode": null,
+            "errorMessage": null,
+            "retryable": null,
+            "origin": "qms-tool-gate"
+          }
+        }
+      ],
+      "oldAllowRow": {
+        "decision": "PERMIT",
+        "epoch": "1"
+      }
+    },
+    {
+      "id": "c3-deny-only-not-found",
+      "title": "GRANT_NOT_FOUND DENY_ONLY：拒绝本次调用，不终止，无成功执行",
+      "verdict": "PASS",
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "isError": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)\",\"details\":{\"reasonCode\":\"GRANT_NOT_FOUND\",\"decisionId\":\"dec_92e5e2fc-2bcf-47d5-8093-461a2b6a68a2\",\"authorizationDecisionId\":\"ad_tool_f7ea8b4067a3c35dd2000e891990d575\",\"invocationId\":\"tinv_2bae676fca2e1f1d13990af04a26e62a\",\"policyId\":\"pol.grant.not_found.deny\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.missing.c3nf\",\"revocationEpoch\":null,\"grantStatus\":null}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+              }
+            ],
+            "structuredContent": {
+              "error": {
+                "code": "TOOL_DENIED",
+                "message": "tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)",
+                "details": {
+                  "reasonCode": "GRANT_NOT_FOUND",
+                  "decisionId": "dec_92e5e2fc-2bcf-47d5-8093-461a2b6a68a2",
+                  "authorizationDecisionId": "ad_tool_f7ea8b4067a3c35dd2000e891990d575",
+                  "invocationId": "tinv_2bae676fca2e1f1d13990af04a26e62a",
+                  "policyId": "pol.grant.not_found.deny",
+                  "policyVersion": "pol_9602ae74ec34b3ba",
+                  "grantId": "agr.missing.c3nf",
+                  "revocationEpoch": null,
+                  "grantStatus": null
+                }
+              },
+              "adapterMode": "mock",
+              "fixture": "qms-quality-records",
+              "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+              "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "_meta": {
+                "adapterMode": "mock",
+                "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+              }
+            }
+          }
+        }
+      },
+      "before": {
+        "session": {
+          "session_id": "ses.lab.c3nf",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.missing.c3nf"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c3nf",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c3nf",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      },
+      "after": {
+        "session": {
+          "session_id": "ses.lab.c3nf",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.missing.c3nf"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c3nf",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c3nf",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 1,
+          "total": 1
+        }
+      },
+      "decision": {
+        "id": "ad_tool_f7ea8b4067a3c35dd2000e891990d575",
+        "decision": "DENY",
+        "reason": "GRANT_NOT_FOUND",
+        "action": "qms.tool.invoke",
+        "tenant_id": "tenant-a",
+        "decided_at": {},
+        "policy_id": "pol.grant.not_found.deny",
+        "grant_id": "agr.missing.c3nf",
+        "revocation_epoch": null,
+        "grant_status": null
+      },
+      "invocationsBefore": 0
+    },
+    {
+      "id": "c4-subject-mismatch",
+      "title": "同租户非 Grant 岗位节点自有 policy：GRANT_SUBJECT_MISMATCH DENY_ONLY，不终止",
+      "verdict": "PASS",
+      "callerNode": "node-other",
+      "grantPosition": "pos.only-grantee",
+      "sessionPosition": "pos.p007c.lab",
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "isError": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)\",\"details\":{\"reasonCode\":\"GRANT_SUBJECT_MISMATCH\",\"decisionId\":\"dec_917748d4-d333-404f-b3e5-301205d7deb0\",\"authorizationDecisionId\":\"ad_tool_bf0d0c7176ba01e3bac5320e6077081a\",\"invocationId\":\"tinv_291aef4477919524d1b26732cdb77f87\",\"policyId\":\"pol.grant.subject_mismatch.deny\",\"policyVersion\":\"pol_49389ef2f03339a1\",\"grantId\":\"agr.lab.c4sub\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+              }
+            ],
+            "structuredContent": {
+              "error": {
+                "code": "TOOL_DENIED",
+                "message": "tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)",
+                "details": {
+                  "reasonCode": "GRANT_SUBJECT_MISMATCH",
+                  "decisionId": "dec_917748d4-d333-404f-b3e5-301205d7deb0",
+                  "authorizationDecisionId": "ad_tool_bf0d0c7176ba01e3bac5320e6077081a",
+                  "invocationId": "tinv_291aef4477919524d1b26732cdb77f87",
+                  "policyId": "pol.grant.subject_mismatch.deny",
+                  "policyVersion": "pol_49389ef2f03339a1",
+                  "grantId": "agr.lab.c4sub",
+                  "revocationEpoch": 1,
+                  "grantStatus": "ACTIVE"
+                }
+              },
+              "adapterMode": "mock",
+              "fixture": "qms-quality-records",
+              "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+              "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "_meta": {
+                "adapterMode": "mock",
+                "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+              }
+            }
+          }
+        }
+      },
+      "before": {
+        "session": {
+          "session_id": "ses.lab.c4sub",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c4sub"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c4sub",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c4sub",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      },
+      "after": {
+        "session": {
+          "session_id": "ses.lab.c4sub",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c4sub"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c4sub",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c4sub",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 1,
+          "total": 1
+        }
+      },
+      "decision": {
+        "id": "ad_tool_bf0d0c7176ba01e3bac5320e6077081a",
+        "decision": "DENY",
+        "reason": "GRANT_SUBJECT_MISMATCH",
+        "action": "qms.tool.invoke",
+        "tenant_id": "tenant-a",
+        "decided_at": {},
+        "policy_id": "pol.grant.subject_mismatch.deny",
+        "grant_id": "agr.lab.c4sub",
+        "revocation_epoch": "1",
+        "grant_status": "ACTIVE"
+      }
+    },
+    {
+      "id": "c4-cross-tenant",
+      "title": "跨租户/未认证 QMS 与 Manifest 失败关闭，无 tool invocation，不终止",
+      "verdict": "PASS",
+      "anonymous": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      },
+      "crossTenantQms": {
+        "status": 403,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "error": {
+            "code": -32001,
+            "message": "runtime identity tenant does not match the session tenant",
+            "data": {
+              "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+              "details": {
+                "tokenTenantId": "tenant-b",
+                "sessionTenantId": "tenant-a",
+                "sessionId": "ses.lab.c4xt"
+              },
+              "requestId": "req-8"
+            }
+          }
+        }
+      },
+      "manifestCross": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "SESSION_NOT_FOUND",
+            "message": "session not found",
+            "requestId": "req-9"
+          }
+        }
+      },
+      "manifestViewer": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "AUTHZ_DENIED",
+            "message": "policy decision point denied this request (NO_MATCHING_POLICY)",
+            "requestId": "req-a",
+            "details": {
+              "reasonCode": "NO_MATCHING_POLICY",
+              "routeId": "mkt.session.manifest"
+            }
+          }
+        }
+      },
+      "invocationsBefore": 0,
+      "invocationsAfter": 0,
+      "before": {
+        "session": {
+          "session_id": "ses.lab.c4xt",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c4xt"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c4xt",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c4xt",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      },
+      "after": {
+        "session": {
+          "session_id": "ses.lab.c4xt",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c4xt"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c4xt",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c4xt",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      }
+    },
+    {
+      "id": "c5-assignment-drain",
+      "title": "受影响 Assignment 投影 draining 且新 TaskRun 0 行；另一 Grant 仍可创建 TaskRun",
+      "verdict": "PASS",
+      "rejected": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "ASSIGNMENT_GRANT_REVOKED",
+            "message": "authoritative grant is revoked",
+            "details": {
+              "grantId": "agr.lab.c5a",
+              "status": "REVOKED",
+              "revocationEpoch": 2
+            }
+          }
+        }
+      },
+      "accepted": {
+        "status": 200,
+        "id": "run.lab.c5b",
+        "code": null
+      },
+      "affectedAssignment": {
+        "state": "draining",
+        "accept_new_tasks": false,
+        "observed_grant_status": "REVOKED",
+        "grant_revision_at_create": 1
+      },
+      "otherAssignment": {
+        "state": "ready",
+        "accept_new_tasks": true,
+        "observed_grant_status": "ACTIVE"
+      },
+      "counts": {
+        "affectedBefore": 0,
+        "affectedAfterReject": 0,
+        "otherBefore": 0,
+        "otherAfter": 1
+      }
+    },
+    {
+      "id": "c6-b10-subscription",
+      "title": "订阅更新失败整笔回滚，解除后重试成功且再次调用幂等",
+      "verdict": "PASS",
+      "failure": "TEST_P0_07_C_SUBSCRIPTION_FAILURE",
+      "writes": [],
+      "outboxDuringFailure": 0,
+      "auditDuringFailure": 0,
+      "grantDuringFailure": {
+        "status": "ACTIVE",
+        "revocation_epoch": 1
+      },
+      "retried": {
+        "idempotentReplay": false,
+        "revocationEpoch": 2
+      },
+      "replay": {
+        "idempotentReplay": true
+      },
+      "grantAfter": {
+        "status": "REVOKED",
+        "revocation_epoch": 2,
+        "revision": 2
+      },
+      "subscriptionAfter": {
+        "status": "REVOKED",
+        "revision": 2
+      },
+      "sessionStatus": "READY"
+    },
+    {
+      "id": "c6-pdp-unreachable",
+      "title": "PDP policy 表不可读：无成功执行、无新业务结果、会话不终止",
+      "verdict": "PASS",
+      "injection": "ALTER TABLE policy RENAME TO policy_p007c_hidden",
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "isError": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (AUTHORIZATION_UNAVAILABLE)\",\"details\":{\"reasonCode\":\"AUTHORIZATION_UNAVAILABLE\",\"decisionId\":null,\"authorizationDecisionId\":\"ad_tool_c89e106685a56da6395dac4deb431cd5\",\"invocationId\":\"tinv_7d1fe17d8ed8f06cb71f7b1dfc19f226\",\"policyId\":null,\"policyVersion\":null,\"grantId\":\"agr.lab.c6pdp\",\"revocationEpoch\":null,\"grantStatus\":null}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+              }
+            ],
+            "structuredContent": {
+              "error": {
+                "code": "TOOL_DENIED",
+                "message": "tool qms.search_quality_records was not authorized (AUTHORIZATION_UNAVAILABLE)",
+                "details": {
+                  "reasonCode": "AUTHORIZATION_UNAVAILABLE",
+                  "decisionId": null,
+                  "authorizationDecisionId": "ad_tool_c89e106685a56da6395dac4deb431cd5",
+                  "invocationId": "tinv_7d1fe17d8ed8f06cb71f7b1dfc19f226",
+                  "policyId": null,
+                  "policyVersion": null,
+                  "grantId": "agr.lab.c6pdp",
+                  "revocationEpoch": null,
+                  "grantStatus": null
+                }
+              },
+              "adapterMode": "mock",
+              "fixture": "qms-quality-records",
+              "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+              "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+              "_meta": {
+                "adapterMode": "mock",
+                "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+              }
+            }
+          }
+        }
+      },
+      "reason": "AUTHORIZATION_UNAVAILABLE",
+      "before": {
+        "session": {
+          "session_id": "ses.lab.c6pdp",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c6pdp"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c6pdp",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c6pdp",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 0,
+          "total": 0
+        }
+      },
+      "after": {
+        "session": {
+          "session_id": "ses.lab.c6pdp",
+          "status": "READY",
+          "revocation_epoch": 1,
+          "grant_id": "agr.lab.c6pdp"
+        },
+        "lease": {
+          "lease_id": "lease.lab.c6pdp",
+          "status": "ACTIVE",
+          "lease_generation": 1,
+          "revocation_epoch": 1
+        },
+        "runs": [
+          {
+            "id": "run.lab.c6pdp",
+            "status": "RUNNING",
+            "result": {
+              "fixture": "historical",
+              "digestMarker": "do-not-touch"
+            },
+            "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "termination": null
+          }
+        ],
+        "invocations": {
+          "succeeded": 0,
+          "denied": 1,
+          "total": 1
+        }
+      },
+      "businessBefore": 0,
+      "businessAfter": 0
+    },
+    {
+      "id": "c-not-run-external",
+      "title": "真实 RIT/QMS/ERP、生产、PG16、UI、完整 npm test、GRANT_TENANT_REQUIRED 工具门",
+      "verdict": "NOT RUN",
+      "note": "这些项不在本次本地 lab 的执行范围内。"
+    }
+  ]
+}

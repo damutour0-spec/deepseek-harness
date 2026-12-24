@@ -1,0 +1,65 @@
+{
+  "id": "c1-revoke-c-only",
+  "title": "C revokeGrant 只写 Grant/订阅/审计/outbox，会话租约 TaskRun 零更新，重放不二次递增",
+  "verdict": "PASS",
+  "revoked": {
+    "status": "REVOKED",
+    "revocationEpoch": 2,
+    "revision": 2,
+    "idempotentReplay": false
+  },
+  "grant": {
+    "status": "REVOKED",
+    "revocation_epoch": 2,
+    "revision": 2
+  },
+  "subscription": {
+    "status": "REVOKED",
+    "revision": 2
+  },
+  "writes": [],
+  "outbox": [
+    {
+      "event_type": "market.grant.revoked.v1",
+      "payload": {
+        "reason": "lab C revoke authority only",
+        "grantId": "agr.lab.c1",
+        "tenantId": "tenant-a",
+        "revokedAt": "2026-12-24T03:56:20.790Z",
+        "revokedBy": "c.lab.c1",
+        "orgPositionIds": [
+          "pos.p007c.lab"
+        ],
+        "revocationEpoch": 2
+      }
+    }
+  ],
+  "audit": [
+    {
+      "user_id": "c.lab.c1",
+      "action": "mkt.grant.revoke",
+      "scope": {
+        "requestId": "lab-c1-c1",
+        "reason": "GRANT_REVOKED",
+        "dataScope": {
+          "grantId": "agr.lab.c1",
+          "tenantId": "tenant-a",
+          "reason": "lab C revoke authority only",
+          "revocationEpoch": 2,
+          "subjectDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "revokedSubscriptions": [
+            "sub.lab.c1"
+          ],
+          "cascadeRemoved": true
+        }
+      }
+    }
+  ],
+  "replay": {
+    "idempotentReplay": true
+  },
+  "sessionStatus": "READY",
+  "runStatus": "RUNNING",
+  "releaseDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "artifactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

@@ -1,0 +1,126 @@
+{
+  "id": "c3-deny-only-not-found",
+  "title": "GRANT_NOT_FOUND DENY_ONLY：拒绝本次调用，不终止，无成功执行",
+  "verdict": "PASS",
+  "response": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "isError": true,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)\",\"details\":{\"reasonCode\":\"GRANT_NOT_FOUND\",\"decisionId\":\"dec_92e5e2fc-2bcf-47d5-8093-461a2b6a68a2\",\"authorizationDecisionId\":\"ad_tool_f7ea8b4067a3c35dd2000e891990d575\",\"invocationId\":\"tinv_2bae676fca2e1f1d13990af04a26e62a\",\"policyId\":\"pol.grant.not_found.deny\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.missing.c3nf\",\"revocationEpoch\":null,\"grantStatus\":null}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+          }
+        ],
+        "structuredContent": {
+          "error": {
+            "code": "TOOL_DENIED",
+            "message": "tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)",
+            "details": {
+              "reasonCode": "GRANT_NOT_FOUND",
+              "decisionId": "dec_92e5e2fc-2bcf-47d5-8093-461a2b6a68a2",
+              "authorizationDecisionId": "ad_tool_f7ea8b4067a3c35dd2000e891990d575",
+              "invocationId": "tinv_2bae676fca2e1f1d13990af04a26e62a",
+              "policyId": "pol.grant.not_found.deny",
+              "policyVersion": "pol_9602ae74ec34b3ba",
+              "grantId": "agr.missing.c3nf",
+              "revocationEpoch": null,
+              "grantStatus": null
+            }
+          },
+          "adapterMode": "mock",
+          "fixture": "qms-quality-records",
+          "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
+          "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+          "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
+          "_meta": {
+            "adapterMode": "mock",
+            "toolVersionId": "tool.qms.search_quality_records@1.0.1"
+          }
+        }
+      }
+    }
+  },
+  "before": {
+    "session": {
+      "session_id": "ses.lab.c3nf",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.missing.c3nf"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c3nf",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c3nf",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 0,
+      "total": 0
+    }
+  },
+  "after": {
+    "session": {
+      "session_id": "ses.lab.c3nf",
+      "status": "READY",
+      "revocation_epoch": 1,
+      "grant_id": "agr.missing.c3nf"
+    },
+    "lease": {
+      "lease_id": "lease.lab.c3nf",
+      "status": "ACTIVE",
+      "lease_generation": 1,
+      "revocation_epoch": 1
+    },
+    "runs": [
+      {
+        "id": "run.lab.c3nf",
+        "status": "RUNNING",
+        "result": {
+          "fixture": "historical",
+          "digestMarker": "do-not-touch"
+        },
+        "role_package_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "assembly_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "termination": null
+      }
+    ],
+    "invocations": {
+      "succeeded": 0,
+      "denied": 1,
+      "total": 1
+    }
+  },
+  "decision": {
+    "id": "ad_tool_f7ea8b4067a3c35dd2000e891990d575",
+    "decision": "DENY",
+    "reason": "GRANT_NOT_FOUND",
+    "action": "qms.tool.invoke",
+    "tenant_id": "tenant-a",
+    "decided_at": {},
+    "policy_id": "pol.grant.not_found.deny",
+    "grant_id": "agr.missing.c3nf",
+    "revocation_epoch": null,
+    "grant_status": null
+  },
+  "invocationsBefore": 0
+}
