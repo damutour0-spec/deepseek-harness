@@ -360,6 +360,7 @@ export type GrantDenialReason =
   | 'GRANT_REVOKED'
   | 'GRANT_EXPIRED'
   | 'GRANT_NOT_ACTIVE'
+  | 'GRANT_SUBJECT_MISMATCH'
   | 'GRANT_NOT_FOUND'
   | 'GRANT_TENANT_REQUIRED';
 
@@ -367,6 +368,7 @@ export const GRANT_DENY_POLICY_IDS = Object.freeze({
   GRANT_REVOKED: 'pol.grant.revoked.stop',
   GRANT_EXPIRED: 'pol.grant.expired.stop',
   GRANT_NOT_ACTIVE: 'pol.grant.not_active.stop',
+  GRANT_SUBJECT_MISMATCH: 'pol.grant.subject_mismatch.deny',
   GRANT_NOT_FOUND: 'pol.grant.not_found.deny',
   GRANT_TENANT_REQUIRED: 'pol.grant.tenant_required.deny',
 } as const);
@@ -409,6 +411,13 @@ export const GRANT_DENY_POLICY_CATALOG: readonly GrantDenyPolicyDescriptor[] = O
     description: 'Grant 非有效 ACTIVE（DRAFT/PENDING_APPROVAL/REJECTED/SUPERSEDED，或尚未到 effective_at）。',
   }),
   Object.freeze({
+    policyId: GRANT_DENY_POLICY_IDS.GRANT_SUBJECT_MISMATCH,
+    reasonCode: 'GRANT_SUBJECT_MISMATCH',
+    effect: 'DENY',
+    consumerGuidance: 'DENY_ONLY',
+    description: 'Grant 主体（ORG_POSITION 岗位集合）不包含调用者/会话主体岗位：仅拒绝本次调用，不终止 Grant 持有者会话。',
+  }),
+  Object.freeze({
     policyId: GRANT_DENY_POLICY_IDS.GRANT_NOT_FOUND,
     reasonCode: 'GRANT_NOT_FOUND',
     effect: 'DENY',
@@ -447,7 +456,17 @@ export interface GrantAuthorityEvaluation {
  */
 export function evaluateGrantAuthority(
   snapshot: GrantAuthoritySnapshot | null,
-  options: { expectedTenantId?: string | null; now?: Date } = {},
+  options: {
+    expectedTenantId?: string | null;
+    now?: Date;
+    /**
+     * item 179：调用者/会话主体岗位集合（来自服务端已验证的 SessionManifest principal /
+     * runtime identity 会话；不接受请求体自报）。提供时（含空数组）必须非空且 Grant 的全部
+     * ORG_POSITION 岗位均在其中；缺失/不一致 → GRANT_SUBJECT_MISMATCH / DENY_ONLY。
+     * 未提供时保持既有 P0-05 调用方（assignment/dispatch/fleet 等仅做 Grant 有效性判定）行为。
+     */
+    callerOrgPositionIds?: readonly string[] | null;
+  } = {},
 ): GrantAuthorityEvaluation {
   const expectedTenantId = isNonEmptyString(options.expectedTenantId) ? options.expectedTenantId.trim() : null;
   const now = options.now instanceof Date && !Number.isNaN(options.now.getTime()) ? options.now : new Date();
@@ -508,6 +527,30 @@ export function evaluateGrantAuthority(
       policyId: GRANT_DENY_POLICY_IDS.GRANT_NOT_ACTIVE,
       detail: `grant is not yet effective (effectiveAt=${snapshot.effectiveAt ?? 'null'})`,
     };
+  }
+  // item 179：Grant 主体核对。撤权/过期/非 ACTIVE 的 STOP 判定保持优先；仅在 Grant 有效时
+  // 做主体核对，避免把“已撤权”误报成 DENY_ONLY 而漏掉终止会话/释放租约。
+  if (options.callerOrgPositionIds !== undefined) {
+    const callerPositions = Array.isArray(options.callerOrgPositionIds)
+      ? [...new Set(options.callerOrgPositionIds.filter(isNonEmptyString).map((value) => value.trim()))]
+      : [];
+    const grantPositions = [...new Set((snapshot.subject?.orgPositionIds ?? [])
+      .filter(isNonEmptyString).map((value) => value.trim()))];
+    const subjectType = String(snapshot.subjectType ?? '').trim();
+    const subjectDigest = String(snapshot.subjectDigest ?? '').trim();
+    const mismatch = subjectType !== 'ORG_POSITION'
+      || !subjectDigest
+      || grantPositions.length === 0
+      || callerPositions.length === 0
+      || grantPositions.some((position) => !callerPositions.includes(position));
+    if (mismatch) {
+      return {
+        valid: false,
+        reasonCode: 'GRANT_SUBJECT_MISMATCH',
+        policyId: GRANT_DENY_POLICY_IDS.GRANT_SUBJECT_MISMATCH,
+        detail: `grant subject (${subjectType || 'unknown'}; ${grantPositions.length} position(s)) is not bound by the caller/caller-session positions (${callerPositions.length})`,
+      };
+    }
   }
   return { valid: true, reasonCode: 'GRANT_ACTIVE', policyId: null, detail: 'grant is active and within its validity window' };
 }

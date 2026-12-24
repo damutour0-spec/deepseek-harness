@@ -262,6 +262,8 @@ export interface RuntimeSessionBinding {
   resourceId: string;
   tenantId: string;
   revocationEpoch: number;
+  /** item 179：会话主体岗位集合（Manifest principal / session.orgPositionId）；用于 Grant 主体核对。 */
+  orgPositionIds: string[];
 }
 
 export interface RuntimeIdentityContext {
@@ -444,6 +446,11 @@ async function bindRuntimeSession(
     resourceId: sessionView.resourceId,
     tenantId: sessionView.tenantId,
     revocationEpoch: manifestEpoch,
+    orgPositionIds: Array.isArray(manifest?.principal?.orgPositionIds)
+      ? [...new Set((manifest.principal.orgPositionIds as unknown[])
+        .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        .map((value) => value.trim()))]
+      : (nonEmpty(sessionView.orgPositionId) ? [sessionView.orgPositionId] : []),
   };
 }
 

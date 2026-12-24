@@ -42,6 +42,8 @@ export interface ToolActor {
   } | null;
   /** 审计/诊断用运行身份（`runtime:node:<id>`）；不参与角色匹配。 */
   runtimeIdentity?: string | null;
+  /** item 179：服务端派生的调用者/会话主体岗位集合（RIT 会话 Manifest principal / auth）；用于 Grant 主体核对。 */
+  orgPositionIds?: string[] | null;
 }
 
 export interface ToolDecisionEvaluation {
@@ -204,6 +206,8 @@ export async function evaluateToolDecision(
      * 权威 Grant 行并把 grant_id + 当前 revocation_epoch 写入 Decision。
      */
     grantId?: string | null;
+    /** item 179：服务端派生的调用者/会话主体岗位集合；提供时（含空数组）强制 Grant 主体核对。 */
+    orgPositionIds?: readonly string[] | null;
   },
 ): Promise<ToolDecisionEvaluation> {
   const actor = input.actor;
@@ -214,6 +218,9 @@ export async function evaluateToolDecision(
       ...(actor.kind === 'service' ? { serviceId: actor.subjectId, serviceTenantId: actor.tenantId } : {}),
       ...(actor.kind === 'runtime' ? { userId: actor.subjectId, kind: 'runtime', tenantIds: [actor.tenantId] } : {}),
       ...(actor.kind === 'human' ? { userId: actor.subjectId, tenantIds: [actor.tenantId] } : {}),
+      ...((input.orgPositionIds ?? actor.orgPositionIds ?? undefined) !== undefined
+        ? { orgPositionIds: [...(input.orgPositionIds ?? actor.orgPositionIds ?? [])] }
+        : {}),
       defaultTenantId: actor.tenantId,
       roles: actor.roles,
       // P1-16：RIT 路径把 runtimeBinding/runtimeIdentity 带进 Principal（与 erp-write.ts 的
@@ -231,6 +238,7 @@ export async function evaluateToolDecision(
     };
   }
   try {
+    const subjectPositions = input.orgPositionIds ?? actor.orgPositionIds ?? undefined;
     const { decision } = await evaluateDecision(db, principal, {
       action: input.action,
       resource: input.resource,
@@ -238,6 +246,7 @@ export async function evaluateToolDecision(
       selectedTenantId: actor.tenantId,
       scope: actor.tenantId,
       grantId,
+      ...(subjectPositions !== undefined ? { subjectOrgPositionIds: [...subjectPositions] } : {}),
     });
     return {
       effect: decision.effect,

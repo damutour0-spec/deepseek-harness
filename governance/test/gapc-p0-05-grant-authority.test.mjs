@@ -265,10 +265,73 @@ test('Grant 判定：ACTIVE/过期/撤销/非 ACTIVE/未生效/不存在/无租�
   assert.equal(grantDenyPolicyIdOf('SOMETHING_ELSE'), null);
   assert.deepEqual(
     GRANT_DENY_POLICY_CATALOG.map((entry) => entry.reasonCode).sort(),
-    ['GRANT_EXPIRED', 'GRANT_NOT_ACTIVE', 'GRANT_NOT_FOUND', 'GRANT_REVOKED', 'GRANT_TENANT_REQUIRED'],
+    ['GRANT_EXPIRED', 'GRANT_NOT_ACTIVE', 'GRANT_NOT_FOUND', 'GRANT_REVOKED', 'GRANT_SUBJECT_MISMATCH', 'GRANT_TENANT_REQUIRED'],
   );
   assert.equal(GRANT_DENY_POLICY_CATALOG.find((entry) => entry.reasonCode === 'GRANT_REVOKED').policyId, 'pol.grant.revoked.stop');
   assert.equal(GRANT_DENY_POLICY_CATALOG.find((entry) => entry.reasonCode === 'GRANT_REVOKED').consumerGuidance, 'STOP_SESSION_AND_REVOKE_LEASE');
+  assert.equal(GRANT_DENY_POLICY_CATALOG.find((entry) => entry.reasonCode === 'GRANT_SUBJECT_MISMATCH').policyId, 'pol.grant.subject_mismatch.deny');
+  assert.equal(GRANT_DENY_POLICY_CATALOG.find((entry) => entry.reasonCode === 'GRANT_SUBJECT_MISMATCH').consumerGuidance, 'DENY_ONLY');
+});
+
+test('item 179：Grant 主体核对——Grant 岗位 ∈ 调用者/会话岗位集合；不匹配 DENY_ONLY；撤权/过期仍优先 STOP', () => {
+  const now = new Date();
+  const snapshot = projectAuthoritativeGrant(ertRow(), now);
+  // Grant 岗位 ['pos.a','pos.b']；调用者岗位集合需包含全部 Grant 岗位。
+  assert.equal(evaluateGrantAuthority(snapshot, { expectedTenantId: TENANT, now, callerOrgPositionIds: ['pos.a', 'pos.b'] }).valid, true);
+  assert.equal(evaluateGrantAuthority(snapshot, { expectedTenantId: TENANT, now, callerOrgPositionIds: ['pos.a', 'pos.b', 'pos.c'] }).valid, true);
+  for (const caller of [[], ['pos.a'], ['pos.c'], ['pos.other']]) {
+    const result = evaluateGrantAuthority(snapshot, { expectedTenantId: TENANT, now, callerOrgPositionIds: caller });
+    assert.equal(result.valid, false, JSON.stringify(caller));
+    assert.equal(result.reasonCode, 'GRANT_SUBJECT_MISMATCH');
+    assert.equal(result.policyId, 'pol.grant.subject_mismatch.deny');
+  }
+  // 非 ORG_POSITION / 空 subject_digest / 空 Grant 岗位 → fail-closed。
+  for (const row of [
+    ertRow({ subject_type: 'USER' }),
+    ertRow({ subject_digest: '' }),
+    ertRow({ subject_json: { orgPositionIds: [] } }),
+  ]) {
+    const result = evaluateGrantAuthority(projectAuthoritativeGrant(row, now), {
+      expectedTenantId: TENANT, now, callerOrgPositionIds: ['pos.a', 'pos.b'],
+    });
+    assert.equal(result.reasonCode, 'GRANT_SUBJECT_MISMATCH');
+    assert.equal(result.policyId, 'pol.grant.subject_mismatch.deny');
+  }
+  // 撤权/过期优先于主体核对：不能因主体不匹配误报 DENY_ONLY 而漏掉 STOP。
+  const revoked = evaluateGrantAuthority(projectAuthoritativeGrant(ertRow({ status: 'REVOKED', revoked_at: now.toISOString() }), now), {
+    expectedTenantId: TENANT, now, callerOrgPositionIds: ['pos.other'],
+  });
+  assert.equal(revoked.reasonCode, 'GRANT_REVOKED');
+  assert.equal(revoked.policyId, 'pol.grant.revoked.stop');
+  const expired = evaluateGrantAuthority(projectAuthoritativeGrant(ertRow({ expires_at: new Date(now.getTime() - 1000).toISOString() }), now), {
+    expectedTenantId: TENANT, now, callerOrgPositionIds: ['pos.other'],
+  });
+  assert.equal(expired.reasonCode, 'GRANT_EXPIRED');
+  assert.equal(expired.policyId, 'pol.grant.expired.stop');
+});
+
+test('item 179：工具门（evaluateToolDecision）Grant 主体不匹配 → DENY GRANT_SUBJECT_MISMATCH；匹配仍 PERMIT', async () => {
+  const policies = [
+    { id: 31, subject: 'erp-operator', resource: 'erp-tool:*', action: 'erp.tool.invoke', data_scope: null, effect: 'allow' },
+  ];
+  const pool = makePool({ grant: ertRow(), policies });
+  const base = {
+    action: 'erp.tool.invoke', resource: 'erp-tool:erp.query_work_order', requestHash: D('f'), grantId: GRANT_ID,
+  };
+  const mismatch = await evaluateToolDecision(pool, {
+    ...base,
+    actor: { subjectId: 'u1', tenantId: TENANT, kind: 'human', roles: ['erp-operator'], orgPositionIds: ['pos.other'] },
+  });
+  assert.equal(mismatch.effect, 'DENY');
+  assert.equal(mismatch.reasonCode, 'GRANT_SUBJECT_MISMATCH');
+  assert.equal(mismatch.policyId, 'pol.grant.subject_mismatch.deny');
+  assert.equal(mismatch.grantId, GRANT_ID);
+  assert.equal(mismatch.revocationEpoch, 2);
+  const permit = await evaluateToolDecision(pool, {
+    ...base,
+    actor: { subjectId: 'u1', tenantId: TENANT, kind: 'human', roles: ['erp-operator'], orgPositionIds: ['pos.a', 'pos.b'] },
+  });
+  assert.equal(permit.effect, 'PERMIT');
 });
 
 test('parity：Grant effectiveStatus / capabilities 规范化与 C 的 market/grant.ts 同口径（防漂移）', () => {
