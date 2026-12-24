@@ -1,0 +1,26 @@
+{
+  "tree": "af8459bf715064b735732d03d864c5ef6040657f",
+  "comparedTo": "fb8c226180ee2483e3820a88e66fb88447618a82",
+  "authDisabled": false,
+  "database": "docker-postgres:18 / PostgreSQL 18.7",
+  "verdict": "FAIL",
+  "sameAsPrB": true,
+  "introducedByPrB": false,
+  "decision": {
+    "id": "ad_tool_bcc81cd4ed6c174dc5c51d930ae77f8a",
+    "decision": "PERMIT",
+    "reason": "EXPLICIT_ALLOW",
+    "policyId": "policy:2",
+    "grantId": "agr.lab.nongrantee",
+    "revocationEpoch": 1,
+    "grantStatus": "ACTIVE"
+  },
+  "httpStatus": 200,
+  "isError": false,
+  "sessionStatus": "READY",
+  "unchangedBetweenBaselineAndPrB": [
+    "governance/src/pdp.ts",
+    "governance/src/grant-authority.ts",
+    "governance/src/tools/tool-invocation.ts"
+  ]
+}
