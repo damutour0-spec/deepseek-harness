@@ -2,7 +2,8 @@
 
 - Owner 确认：**窗口 12-25 20:00–23:00 CST + CONDITIONAL GO + 21:30 止损 + T-2h 盘点/新 dump 门禁**
 - **Owner 最终确认（2026-12-23）**：操作人 **刘国良（B/ops）**；回滚责任人 **B/ops**（与见证分离）；**12-25 16:00 T-4h 放行预检**；**18:00 看 T-2h preflight Go/NoGo**；21:30 止损/回滚（旧镜像 `rollback-eb1681d1-20261223` + 窗口前新 dump 恢复）确认
-- 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；不含 PR-B #151 / PR-C / 联合 LAB / `MARKET_*` / console / node-agent / compose / env
+- 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；`MARKET_*`/console/node-agent/compose/env 不变；**不含写业务/联合 LAB 验证**
+- **冻结 commit（待 Owner 最终确认，A/C 2026-12-24 建议）**：mainline **`c86e597`** 已合入 PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159 → 建议冻结 `c86e597` 并扩展只读验证矩阵；若 Owner 坚持旧范围（不含 PR-B/PR-C），T-4h 必须 pin 旧提交，不能部署 `c86e597`
 - 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
 - T-4h 提醒：`schedule-4220c807-5e26-4d52-9b43-1f10e442f163`（12-25 16:00 CST）
 - T-2h 提醒：`schedule-15963da4-1ddf-43b8-8ac8-1d84bddd9667`（12-25 18:00 CST）
@@ -60,6 +61,7 @@
 - 部署源：冻结 commit 净源 + 新 tag 镜像；**仅** `governance` 服务；`--no-build` 使用新 tag
 - 迁移：`migrate-and-start` 应用 v65–v82；期望日志 `applied=18 skipped=70 total=88`
 - 健康门/只读验证：health 200；5xx 0；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；epoch=2；policy 20/21/22；ledger 88/末项 v82；v82 旧键退役+新键存在；旧行 NULL 不回填/不授权；`grantSnapshot`（LAB/代码证据）；C-A 只读冒烟（不写、不开 MARKET）
+- **扩展只读冒烟（若冻结 c86e597）**：P0-07 三边（C/B/RUN）只读核对；item179 主体核对/LEASE-M3 只读/无写探针（真实 RIT/QMS 写验证不入 window1）；P0-05/06/07/LEASE-M3 代码版本核对
 - **21:30 止损**：未过 → 回滚；回滚步骤：停 governance → 恢复窗口前 dump（`pg_restore --no-owner --no-privileges --exit-on-error`）→ 镜像 `rollback-eb1681d1-20261223` → 仅启动 governance → health/AUTHZ/MARKET/epoch/5xx 核对 → 记录 RTO/证据
 - 禁止：窗口内向前硬修、开 `MARKET_*`、改 `AUTHZ_PEP_MODE`、捆绑 PR-B/PR-C/console/node-agent
 - 证据目录：`/opt/eaagp/evidence/P0-06-WINDOW-20261225/`（新 dump/恢复/日志/health/ledger/policy/校验/时间线）
