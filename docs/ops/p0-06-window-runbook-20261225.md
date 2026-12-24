@@ -2,8 +2,9 @@
 
 - Owner 确认：**窗口 12-25 20:00–23:00 CST + CONDITIONAL GO + 21:30 止损 + T-2h 盘点/新 dump 门禁**
 - **Owner 最终确认（2026-12-23）**：操作人 **刘国良（B/ops）**；回滚责任人 **B/ops**（与见证分离）；**12-25 16:00 T-4h 放行预检**；**18:00 看 T-2h preflight Go/NoGo**；21:30 止损/回滚（旧镜像 `rollback-eb1681d1-20261223` + 窗口前新 dump 恢复）确认
+- **Owner 确认（2026-12-24 晚，按 B 建议）**：**冻结 `407bc56`**（当前 mainline；`c86e597` 之后仅 ACX-B-M3 证据/docs，governance 代码与 `c86e597` 一致；含 PR-B #151、PR-C #156、179 #155、LEASE-M3 #159）并**扩展只读验证矩阵**；R4 刷新安排在 **window1 后**由 B 执行、A/C 只读复核；真实外部 QMS/ERP/RIT 联合 LAB 12-25 10:00–12:00 若环境就绪则做、否则 window1 后另排（不入 window1）；followup 161/164/117 B 12-26 起排
 - 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；`MARKET_*`/console/node-agent/compose/env 不变；**不含写业务/联合 LAB 验证**
-- **冻结 commit（待 Owner 最终确认，A/C 2026-12-24 建议）**：mainline **`c86e597`** 已合入 PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159 → 建议冻结 `c86e597` 并扩展只读验证矩阵；若 Owner 坚持旧范围（不含 PR-B/PR-C），T-4h 必须 pin 旧提交，不能部署 `c86e597`
+- **冻结 commit（Owner 已确认）**：**`407bc56`**（含 PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159；`c86e597` 之后仅证据/docs）；从净源 archive 构建新 tag；不覆盖旧 tag
 - 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
 - T-4h 提醒：`schedule-4220c807-5e26-4d52-9b43-1f10e442f163`（12-25 16:00 CST）
 - T-2h 提醒：`schedule-15963da4-1ddf-43b8-8ac8-1d84bddd9667`（12-25 18:00 CST）
@@ -21,9 +22,9 @@
 
 ### 已确认人选（A/C 2026-12-23 回复）
 - **独立见证人 = manager agent 2（A/C 经理）**：非操作人、无生产 SSH、只读复核共享输出/证据；在线 **12-25 16:00 T-4h、18:00 T-2h、20:00–23:00 全程**；A/C 已设 15:45/17:45 提醒（item 176）
-- **操作人**：B 线/ops 刘国良（待 Owner 确认）
-- **回滚责任人**：B 线/ops（与见证分离；待 Owner 确认）
-- 21:30 止损/回滚步骤、三方到场、冻结 commit/tag 不含 PR-B/PR-C 均为 T-4h 确认项
+- **操作人**：B 线/ops 刘国良（Owner 已确认）
+- **回滚责任人**：B 线/ops（与见证分离；Owner 已确认）
+- 21:30 止损/回滚步骤、三方到场、冻结 `407bc56`/新 tag 均为 T-4h 确认项
 
 ### A/C 见证核对清单（任一不符 → No-Go/立即止损回滚）
 - 基线：health 200、镜像 `eb1681d`、migrations 70/末项 v64、`AUTHZ_PEP_MODE` unset、`MARKET_*` absent、`AUTH_DISABLED=false`、`RUNTIME_IDENTITY_MODE=enforce`、epoch=2、5xx 0、policy 20/21/22、node 在线
@@ -31,14 +32,14 @@
 - **新 dump**（独立目录、不覆盖准备 dump）+ sha256 + TOC；隔离 `postgres:16 --network none` 恢复（计数/孤儿/策略/RTO）——**不用 12-21 旧 dump**
 - 回滚包：`rollback-eb1681d1-20261223` 可用、`a038` tag 保留；env/compose/policy/ledger 指纹
 - **K-3** 旧约束名 `runtime_assignments_runtime_instance_id_role_id_key` 存在；**K-4** 旧 Assignment fail-closed 可接受；**K-2** 回滚=旧镜像+窗口前新 dump 恢复
-- 冻结 commit/tag 不含 PR-B/PR-C；三方到场；21:30 止损/回滚步骤确认
+- 冻结 `407bc56`/新 tag（含 PR-B/PR-C/179/LEASE-M3；不含未决定变更）；三方到场；21:30 止损/回滚步骤确认
 
-> PR-B #151 / 12-24 联合 LAB 不进入本次发布；A/C 若发现 12-24 LAB 延期/风险，在 12-25 16:00 前告知。
+> window1 不含写业务/联合 LAB 写验证；P0-07/179/LEASE-M3 仅做**只读冒烟**（无写探针、不开 MARKET）；A/C 若发现风险在 12-25 16:00 前告知。
 
 ## 2. 时间线（CST）
 | 时间 | 动作 |
 |---|---|
-| T-4h 16:00 | 三方确认；冻结目标 commit/新 tag；确认 PR-B/PR-C 不进入本次发布；确认无新业务写入；Owner 放行预检 |
+| T-4h 16:00 | 三方确认；冻结 `407bc56`/新 tag；确认扩展只读矩阵；确认无新业务写入；Owner 放行预检 |
 | **T-2h 18:00** | 执行 preflight（见 §3）；刷新 dump + 隔离恢复；重盘旧行；向 Owner/A/C 报 Go/NoGo |
 | T-30m 19:30 | 最终基线核对；Owner 最终 Go；窗口开始前不再变更生产 |
 | **T-0 20:00** | 开始：停/限写 → 迁移 v65–v82 → 启动 → 健康门/只读验证 |
@@ -54,18 +55,20 @@
 5. **回滚包**：旧镜像 tag `deploy-governance:rollback-eb1681d1-20261223` 可用；更早 `rollback-a038-20261223` 保留；`pre-v65-v82.dump` 保留；env/compose/policy/ledger 指纹
 6. **K-3**：核对 `runtime_assignments_runtime_instance_id_role_id_key` 默认名存在；不符 → No-Go
 7. **K-4**：确认旧 Assignment 业务依赖可接受 fail-closed；首轮新 Grant 同 Release 约束已知
-8. **目标源/tag**：冻结 commit（建议 T-4h 取 mainline；本次不含 PR-B/PR-C）；净源 archive sha；构建新 tag；不覆盖旧 tag
+8. **目标源/tag**：冻结 `407bc56`；净源 archive sha；构建新 tag；不覆盖旧 tag；核对 `407bc56` 与已记录一致
 9. **三方/止损/回滚步骤**确认；向 Owner/A/C 发 preflight 结果
 
 ## 4. 窗口执行/验证
 - 部署源：冻结 commit 净源 + 新 tag 镜像；**仅** `governance` 服务；`--no-build` 使用新 tag
 - 迁移：`migrate-and-start` 应用 v65–v82；期望日志 `applied=18 skipped=70 total=88`
 - 健康门/只读验证：health 200；5xx 0；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；epoch=2；policy 20/21/22；ledger 88/末项 v82；v82 旧键退役+新键存在；旧行 NULL 不回填/不授权；`grantSnapshot`（LAB/代码证据）；C-A 只读冒烟（不写、不开 MARKET）
-- **扩展只读冒烟（若冻结 c86e597）**：P0-07 三边（C/B/RUN）只读核对；item179 主体核对/LEASE-M3 只读/无写探针（真实 RIT/QMS 写验证不入 window1）；P0-05/06/07/LEASE-M3 代码版本核对
+- **扩展只读冒烟（冻结 407bc56）**：P0-07 三边（C/B/RUN）只读核对；item179 主体核对/LEASE-M3 只读/无写探针（真实 RIT/QMS 写验证不入 window1）；P0-05/06/07/LEASE-M3 代码版本核对
 - **21:30 止损**：未过 → 回滚；回滚步骤：停 governance → 恢复窗口前 dump（`pg_restore --no-owner --no-privileges --exit-on-error`）→ 镜像 `rollback-eb1681d1-20261223` → 仅启动 governance → health/AUTHZ/MARKET/epoch/5xx 核对 → 记录 RTO/证据
-- 禁止：窗口内向前硬修、开 `MARKET_*`、改 `AUTHZ_PEP_MODE`、捆绑 PR-B/PR-C/console/node-agent
+- 禁止：窗口内向前硬修、开 `MARKET_*`、改 `AUTHZ_PEP_MODE`、写业务/写探针、更新 console/node-agent/compose/env
 - 证据目录：`/opt/eaagp/evidence/P0-06-WINDOW-20261225/`（新 dump/恢复/日志/health/ledger/policy/校验/时间线）
 
 ## 5. 当前状态
 - **未部署**；生产 `eb1681d`、migrations 70 不变；准备证据 `P0-06-DEPLOY-PREP-20261223` 保留
-- PR-B #151 等 QA/LAB；不在本次窗口；T-4h 再确认是否影响（不进入）
+- 本窗口冻结 `407bc56`（含 PR-B/PR-C/179/LEASE-M3；只读冒烟，不含写验证）
+- **R4**：Owner 已同意 window1 后 B 刷新当前备份 + 隔离恢复，A/C 只读复核；3 条 digest 差异由 Owner/QA 判定
+- **真实外部 LAB**（item 182/LEASE-M3 残余）：12-25 10:00–12:00 若受控环境就绪则做，否则 window1 后另排；不入 window1
