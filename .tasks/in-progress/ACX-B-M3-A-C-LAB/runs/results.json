@@ -1,0 +1,849 @@
+{
+  "generatedAt": "2026-12-24T05:58:57.886Z",
+  "base": "01a6461cd525ec5e27e373db3a6f5f3feb7ac4c1",
+  "authDisabled": "false",
+  "counts": {
+    "PASS": 11,
+    "NOT RUN": 2
+  },
+  "items": [
+    {
+      "id": "ENV",
+      "title": "隔离库 / AUTH_DISABLED=false / 迁移",
+      "status": "PASS",
+      "evidence": {
+        "serverVersion": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "lastMigration": "migration-v82-runtime-assignment-grant-unique.sql",
+        "authDisabled": "false",
+        "leaseEnforcement": "enforce",
+        "toolGrantRelation": null,
+        "tenants": [
+          "tenant-a",
+          "tenant-b"
+        ]
+      }
+    },
+    {
+      "id": "M1",
+      "title": "Active Grant 受保护工具 PERMIT，会话不终止",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m1-f2472fd8",
+          "assignmentId": "asg.ac.m1-f2472fd8",
+          "sessionId": "ses.ac.m1-f2472fd8",
+          "leaseId": "lease.ac.m1-f2472fd8",
+          "runId": "run.ac.m1-f2472fd8",
+          "position": "pos.grant.m1-f2472fd8",
+          "taskDef": "td.ac.m1-f2472fd8@v1"
+        },
+        "before": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "after": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "calls": 1,
+        "decision": {
+          "id": "ad_erp_a5ab280e45243abcbc0bb78428c13c5a",
+          "decision": "PERMIT",
+          "reason": "EXPLICIT_ALLOW",
+          "grant_id": "agr.ac.m1-f2472fd8",
+          "revocation_epoch": 1,
+          "grant_status": "ACTIVE",
+          "policy_id": "policy:1",
+          "pdp_decision_id": "dec_01f89548-5ee3-4aed-bf2c-2a33a8a9763e",
+          "session_id": "ses.ac.m1-f2472fd8",
+          "task_run_id": "run.ac.m1-f2472fd8"
+        },
+        "isError": false,
+        "adapterMode": "mock"
+      }
+    },
+    {
+      "id": "M2",
+      "title": "撤权后新 DENY 终止；旧 ALLOW 不重放；旧 epoch/旧 DENY 409",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m2-d78c5ebc",
+          "assignmentId": "asg.ac.m2-d78c5ebc",
+          "sessionId": "ses.ac.m2-d78c5ebc",
+          "leaseId": "lease.ac.m2-d78c5ebc",
+          "runId": "run.ac.m2-d78c5ebc",
+          "position": "pos.grant.m2-d78c5ebc",
+          "taskDef": "td.ac.m2-d78c5ebc@v1"
+        },
+        "allow": {
+          "decisionId": "ad_erp_0d28503dba0c3f6ecdd84faac5e9949e",
+          "effect": "PERMIT",
+          "calls": 1
+        },
+        "staleWhileActive": {
+          "http": 409,
+          "code": "AUTHORIZATION_DECISION_STALE",
+          "runHttp": 409,
+          "runCode": "AUTHORIZATION_DECISION_STALE"
+        },
+        "cRevoke": {
+          "idempotentReplay": false,
+          "grantStatus": "REVOKED",
+          "epoch": 2,
+          "sessionBefore": "READY",
+          "sessionAfterRevoke": "READY",
+          "leaseAfterRevoke": "ACTIVE",
+          "taskAfterRevoke": "RUNNING",
+          "forbiddenCountsUnchanged": true
+        },
+        "oldAllow": {
+          "http": 200,
+          "action": "DECISION_NOT_DENY"
+        },
+        "oldEpoch": {
+          "http": 409,
+          "code": "AUTHORIZATION_DECISION_EPOCH_STALE",
+          "runCode": "AUTHORIZATION_DECISION_EPOCH_STALE"
+        },
+        "epochMismatch": {
+          "http": 409,
+          "code": "AUTHORIZATION_DECISION_EPOCH_MISMATCH"
+        },
+        "newDeny": {
+          "decisionId": "ad_erp_ecfb5338ccfeaa0c8c03c2dc4d9b97c5",
+          "reason": "GRANT_REVOKED",
+          "policyId": "pol.grant.revoked.stop",
+          "epoch": 2,
+          "calls": 1
+        },
+        "after": {
+          "session": {
+            "status": "TERMINATED",
+            "revocationEpoch": 2,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "REVOKED",
+            "revocationEpoch": 2,
+            "leaseGeneration": 2,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "TERMINATION_REQUESTED",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_REVOKED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.ac.m2-d78c5ebc",
+              "decision": {
+                "id": "ad_erp_ecfb5338ccfeaa0c8c03c2dc4d9b97c5",
+                "effect": "DENY",
+                "grantId": "agr.ac.m2-d78c5ebc",
+                "policyId": "pol.grant.revoked.stop",
+                "reasonCode": "GRANT_REVOKED",
+                "grantStatus": "REVOKED",
+                "policyDigest": "sha256:14bd004df5e96aa553557bbb8039527f024e25c86071cb1c5f508f0083d91b7e",
+                "grantRevision": 2,
+                "pdpDecisionId": "dec_624d5abf-4d07-45ad-b0b4-0d60b1f98faf",
+                "policyVersion": "pol_14bd004df5e96aa5",
+                "revocationEpoch": 2
+              },
+              "policyId": "pol.grant.revoked.stop",
+              "decisionId": "ad_erp_ecfb5338ccfeaa0c8c03c2dc4d9b97c5",
+              "reasonCode": "GRANT_REVOKED",
+              "requestedAt": "2026-12-24T05:58:57.324Z",
+              "requestedBy": "human.u.ac.operator",
+              "revocationEpoch": 2,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "M9",
+      "title": "Release/Digest/TaskRun 历史列未改写",
+      "status": "PASS",
+      "evidence": {
+        "releaseBefore": {
+          "id": "rel.acx.m3.ac",
+          "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "status": "APPROVED"
+        },
+        "releaseAfter": {
+          "id": "rel.acx.m3.ac",
+          "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "status": "APPROVED"
+        },
+        "artifactBefore": {
+          "id": "ba.acx.m3.ac",
+          "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "artifactAfter": {
+          "id": "ba.acx.m3.ac",
+          "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "taskDigestBefore": {
+          "artifact": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assembly": "sha256:25507cba134577c9fb3ba2a1f04e8852b52fb81bc6dbf617b79d845863b7f69c"
+        },
+        "taskResultBefore": null,
+        "taskResultAfter": null
+      }
+    },
+    {
+      "id": "M10",
+      "title": "PR-C 后 C 撤权不写 session/lease/task_run；终止由 B/RUN 完成",
+      "status": "PASS",
+      "evidence": {
+        "grantId": "agr.ac.m2-d78c5ebc",
+        "afterC": {
+          "session": "READY",
+          "lease": "ACTIVE",
+          "task": "RUNNING",
+          "grant": "REVOKED",
+          "epoch": 2
+        },
+        "afterB": {
+          "session": {
+            "status": "TERMINATED",
+            "revocationEpoch": 2,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "REVOKED",
+            "revocationEpoch": 2,
+            "leaseGeneration": 2,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "TERMINATION_REQUESTED",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_REVOKED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.ac.m2-d78c5ebc",
+              "decision": {
+                "id": "ad_erp_ecfb5338ccfeaa0c8c03c2dc4d9b97c5",
+                "effect": "DENY",
+                "grantId": "agr.ac.m2-d78c5ebc",
+                "policyId": "pol.grant.revoked.stop",
+                "reasonCode": "GRANT_REVOKED",
+                "grantStatus": "REVOKED",
+                "policyDigest": "sha256:14bd004df5e96aa553557bbb8039527f024e25c86071cb1c5f508f0083d91b7e",
+                "grantRevision": 2,
+                "pdpDecisionId": "dec_624d5abf-4d07-45ad-b0b4-0d60b1f98faf",
+                "policyVersion": "pol_14bd004df5e96aa5",
+                "revocationEpoch": 2
+              },
+              "policyId": "pol.grant.revoked.stop",
+              "decisionId": "ad_erp_ecfb5338ccfeaa0c8c03c2dc4d9b97c5",
+              "reasonCode": "GRANT_REVOKED",
+              "requestedAt": "2026-12-24T05:58:57.324Z",
+              "requestedBy": "human.u.ac.operator",
+              "revocationEpoch": 2,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "M3",
+      "title": "Expired Grant 新 DENY GRANT_EXPIRED 同链终止",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m3-19ee5a7c",
+          "assignmentId": "asg.ac.m3-19ee5a7c",
+          "sessionId": "ses.ac.m3-19ee5a7c",
+          "leaseId": "lease.ac.m3-19ee5a7c",
+          "runId": "run.ac.m3-19ee5a7c",
+          "position": "pos.grant.m3-19ee5a7c",
+          "taskDef": "td.ac.m3-19ee5a7c@v1"
+        },
+        "details": {
+          "toolName": "erp.query_work_order",
+          "reasonCode": "GRANT_EXPIRED",
+          "decisionId": "dec_532621ce-d981-4133-8573-8cfbc3640034",
+          "policyId": "pol.grant.expired.stop",
+          "grantId": "agr.ac.m3-19ee5a7c",
+          "revocationEpoch": 1,
+          "grantStatus": "EXPIRED",
+          "authorizationDecisionId": "ad_erp_e085a4540c65e5d1cda0c923f894af23",
+          "sessionDecision": {
+            "ok": true,
+            "action": "TERMINATE_SESSION_AND_LEASE",
+            "applied": true,
+            "decisionId": "ad_erp_e085a4540c65e5d1cda0c923f894af23",
+            "sessionId": "ses.ac.m3-19ee5a7c",
+            "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+            "runSubmission": {
+              "attempted": true,
+              "ok": true,
+              "transport": "in_process_helper",
+              "submitted": 1,
+              "failed": 0
+            }
+          },
+          "adapterMode": "mock"
+        },
+        "decision": {
+          "id": "ad_erp_e085a4540c65e5d1cda0c923f894af23",
+          "decision": "DENY",
+          "reason": "GRANT_EXPIRED",
+          "grant_id": "agr.ac.m3-19ee5a7c",
+          "revocation_epoch": 1,
+          "grant_status": "EXPIRED",
+          "policy_id": "pol.grant.expired.stop",
+          "pdp_decision_id": "dec_532621ce-d981-4133-8573-8cfbc3640034",
+          "session_id": "ses.ac.m3-19ee5a7c",
+          "task_run_id": "run.ac.m3-19ee5a7c"
+        },
+        "after": {
+          "session": {
+            "status": "TERMINATED",
+            "revocationEpoch": 2,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "REVOKED",
+            "revocationEpoch": 1,
+            "leaseGeneration": 2,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "TERMINATION_REQUESTED",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_EXPIRED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.ac.m3-19ee5a7c",
+              "decision": {
+                "id": "ad_erp_e085a4540c65e5d1cda0c923f894af23",
+                "effect": "DENY",
+                "grantId": "agr.ac.m3-19ee5a7c",
+                "policyId": "pol.grant.expired.stop",
+                "reasonCode": "GRANT_EXPIRED",
+                "grantStatus": "EXPIRED",
+                "policyDigest": "sha256:14bd004df5e96aa553557bbb8039527f024e25c86071cb1c5f508f0083d91b7e",
+                "grantRevision": 1,
+                "pdpDecisionId": "dec_532621ce-d981-4133-8573-8cfbc3640034",
+                "policyVersion": "pol_14bd004df5e96aa5",
+                "revocationEpoch": 1
+              },
+              "policyId": "pol.grant.expired.stop",
+              "decisionId": "ad_erp_e085a4540c65e5d1cda0c923f894af23",
+              "reasonCode": "GRANT_EXPIRED",
+              "requestedAt": "2026-12-24T05:58:57.400Z",
+              "requestedBy": "human.u.ac.operator",
+              "revocationEpoch": 1,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        },
+        "calls": 0
+      }
+    },
+    {
+      "id": "M4",
+      "title": "DENY_ONLY：GRANT_NOT_FOUND 不终止；GRANT_TENANT_REQUIRED 工具门不可构造",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m4-e4b9da2f",
+          "assignmentId": "asg.ac.m4-e4b9da2f",
+          "sessionId": "ses.ac.m4-e4b9da2f",
+          "leaseId": "lease.ac.m4-e4b9da2f",
+          "runId": "run.ac.m4-e4b9da2f",
+          "position": "pos.grant.m4-e4b9da2f",
+          "taskDef": "td.ac.m4-e4b9da2f@v1"
+        },
+        "details": {
+          "toolName": "erp.query_work_order",
+          "reasonCode": "GRANT_NOT_FOUND",
+          "decisionId": "dec_7e42a907-3aad-4dbe-af7f-3b21d1afc399",
+          "policyId": "pol.grant.not_found.deny",
+          "grantId": "agr.ac.missing-b1c80322",
+          "revocationEpoch": null,
+          "grantStatus": null,
+          "authorizationDecisionId": "ad_erp_635cb74b98c368a8beea0ea5da7dd796",
+          "adapterMode": "mock"
+        },
+        "decisionId": "ad_erp_635cb74b98c368a8beea0ea5da7dd796",
+        "manual": {
+          "http": 200,
+          "action": "DENY_ONLY"
+        },
+        "before": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "after": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "calls": 0,
+        "grantTenantRequired": {
+          "toolGate": "NOT RUN",
+          "reason": "ERP actor.tenantId 在进入 PDP 前必填，工具门路径无法构造空租户",
+          "authorityFunction": {
+            "reasonCode": "GRANT_TENANT_REQUIRED",
+            "policyId": "pol.grant.tenant_required.deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "M5",
+      "title": "179 同租户非 Grant 岗位节点 DENY_ONLY，会话保持 READY",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m5-39a8e4e1",
+          "assignmentId": "asg.ac.m5-39a8e4e1",
+          "sessionId": "ses.ac.m5-39a8e4e1",
+          "leaseId": "lease.ac.m5-39a8e4e1",
+          "runId": "run.ac.m5-39a8e4e1",
+          "position": "pos.grant.m5-39a8e4e1",
+          "taskDef": "td.ac.m5-39a8e4e1@v1"
+        },
+        "details": {
+          "toolName": "erp.query_work_order",
+          "reasonCode": "GRANT_SUBJECT_MISMATCH",
+          "decisionId": "dec_72291fea-0a7c-4e3b-98a9-b1e99f94ee66",
+          "policyId": "pol.grant.subject_mismatch.deny",
+          "grantId": "agr.ac.m5-39a8e4e1",
+          "revocationEpoch": 1,
+          "grantStatus": "ACTIVE",
+          "authorizationDecisionId": "ad_erp_8c4f10b6e2bb10c8fa82d329badc84a8",
+          "adapterMode": "mock"
+        },
+        "decision": {
+          "id": "ad_erp_8c4f10b6e2bb10c8fa82d329badc84a8",
+          "decision": "DENY",
+          "reason": "GRANT_SUBJECT_MISMATCH",
+          "grant_id": "agr.ac.m5-39a8e4e1",
+          "revocation_epoch": 1,
+          "grant_status": "ACTIVE",
+          "policy_id": "pol.grant.subject_mismatch.deny",
+          "pdp_decision_id": "dec_72291fea-0a7c-4e3b-98a9-b1e99f94ee66",
+          "session_id": "ses.ac.m5-39a8e4e1",
+          "task_run_id": "run.ac.m5-39a8e4e1"
+        },
+        "sessionBefore": {
+          "status": "READY",
+          "revocationEpoch": 1,
+          "leaseGeneration": null,
+          "result": null,
+          "termination": null
+        },
+        "sessionAfter": {
+          "status": "READY",
+          "revocationEpoch": 1,
+          "leaseGeneration": null,
+          "result": null,
+          "termination": null
+        },
+        "calls": 0,
+        "allowPolicy": "node-operator erp-tool:* erp.tool.invoke allow"
+      }
+    },
+    {
+      "id": "M6",
+      "title": "跨租户/未认证/无权限 401/403/404，不终止，Decision 保留",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m8-b4c4eaee",
+          "assignmentId": "asg.ac.m8-b4c4eaee",
+          "sessionId": "ses.ac.m8-b4c4eaee",
+          "leaseId": "lease.ac.m8-b4c4eaee",
+          "runId": "run.ac.m8-b4c4eaee",
+          "position": "pos.grant.m8-b4c4eaee",
+          "taskDef": "td.ac.m8-b4c4eaee@v1"
+        },
+        "decisionId": "ad_erp_76302b644ce6418f11545c3068d46a3d",
+        "unauthenticated": {
+          "http": 401,
+          "code": "AUTHENTICATION_REQUIRED"
+        },
+        "noPermission": {
+          "http": 403,
+          "code": "AUTHZ_DENIED"
+        },
+        "crossTenant": {
+          "http": 404,
+          "code": "SESSION_NOT_FOUND"
+        },
+        "sessionAfter": "READY",
+        "calls": 1
+      }
+    },
+    {
+      "id": "M8",
+      "title": "503/502 映射可构造项",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m8-b4c4eaee",
+          "assignmentId": "asg.ac.m8-b4c4eaee",
+          "sessionId": "ses.ac.m8-b4c4eaee",
+          "leaseId": "lease.ac.m8-b4c4eaee",
+          "runId": "run.ac.m8-b4c4eaee",
+          "position": "pos.grant.m8-b4c4eaee",
+          "taskDef": "td.ac.m8-b4c4eaee@v1"
+        },
+        "decisionId": "ad_erp_76302b644ce6418f11545c3068d46a3d",
+        "before503": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "decisionStore": {
+          "ok": false,
+          "status": 503,
+          "code": "AUTHORIZATION_DECISION_UNAVAILABLE",
+          "reason": "DECISION_STORE_UNAVAILABLE",
+          "message": "authorization decision store is unavailable; no session or lease was changed"
+        },
+        "bGrantStore": {
+          "ok": false,
+          "status": 503,
+          "code": "AUTHORIZATION_DECISION_GRANT_UNAVAILABLE",
+          "reason": "GRANT_STORE_UNAVAILABLE",
+          "message": "authoritative grant storage is unavailable; no session or lease was changed"
+        },
+        "runGrantStore": {
+          "ok": false,
+          "status": 503,
+          "code": "AUTHORIZATION_DECISION_UNAVAILABLE",
+          "reason": "GRANT_STORE_UNAVAILABLE",
+          "message": "authoritative grant storage is unavailable; no TaskRun was changed"
+        },
+        "afterUnavailable": {
+          "session": {
+            "status": "READY",
+            "revocationEpoch": 1,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "ACTIVE",
+            "revocationEpoch": 1,
+            "leaseGeneration": 1,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "RUNNING",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          }
+        },
+        "runSubmitFailed": {
+          "http": 502,
+          "code": "AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED",
+          "retryable": true,
+          "auditEvents": [
+            "SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED"
+          ],
+          "looseAuditHits": 0
+        },
+        "retry": {
+          "http": 200,
+          "action": "TERMINATE_SESSION_AND_LEASE"
+        },
+        "afterRetry": {
+          "session": {
+            "status": "TERMINATED",
+            "revocationEpoch": 2,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": null
+          },
+          "lease": {
+            "status": "REVOKED",
+            "revocationEpoch": 2,
+            "leaseGeneration": 2,
+            "result": null,
+            "termination": null
+          },
+          "task": {
+            "status": "TERMINATION_REQUESTED",
+            "revocationEpoch": null,
+            "leaseGeneration": null,
+            "result": null,
+            "termination": {
+              "chain": [
+                "RUNNING",
+                "TERMINATION_REQUESTED"
+              ],
+              "reason": "GRANT_REVOKED",
+              "source": "GAPC_P0_07_GRANT_DECISION",
+              "status": "TERMINATION_REQUESTED",
+              "grantId": "agr.ac.m8-b4c4eaee",
+              "decision": {
+                "id": "ad_erp_76302b644ce6418f11545c3068d46a3d",
+                "effect": "DENY",
+                "grantId": "agr.ac.m8-b4c4eaee",
+                "policyId": "pol.grant.revoked.stop",
+                "reasonCode": "GRANT_REVOKED",
+                "grantStatus": "REVOKED",
+                "policyDigest": "sha256:14bd004df5e96aa553557bbb8039527f024e25c86071cb1c5f508f0083d91b7e",
+                "grantRevision": 2,
+                "pdpDecisionId": "dec_f040cca5-c2ba-4b0f-8c14-1d9a5805e4f5",
+                "policyVersion": "pol_14bd004df5e96aa5",
+                "revocationEpoch": 2
+              },
+              "policyId": "pol.grant.revoked.stop",
+              "decisionId": "ad_erp_76302b644ce6418f11545c3068d46a3d",
+              "reasonCode": "GRANT_REVOKED",
+              "requestedAt": "2026-12-24T05:58:57.636Z",
+              "requestedBy": "user.u.ac.admin",
+              "revocationEpoch": 2,
+              "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
+              "requestedSafePoint": "SP1_AFTER_CURRENT_TOOL"
+            }
+          }
+        },
+        "notRun": [
+          "真实 RIT/QMS MySQL/ERP DB HTTP 故障注入不在本窗口"
+        ]
+      }
+    },
+    {
+      "id": "M7",
+      "title": "Lease≠Decision：无新 Decision 不执行；Lease 失效不进 RUNNING",
+      "status": "PASS",
+      "evidence": {
+        "ids": {
+          "grantId": "agr.ac.m7-f060a20d",
+          "assignmentId": "asg.ac.m7-f060a20d",
+          "sessionId": "ses.ac.m7-f060a20d",
+          "leaseId": "lease.ac.m7-f060a20d",
+          "runId": "run.ac.m7-f060a20d",
+          "position": "pos.grant.m7-f060a20d",
+          "taskDef": "td.ac.m7-f060a20d@v1"
+        },
+        "allowDecisionId": "ad_erp_1c6b8f8bf96db7bbb5501d95664e6b8f",
+        "pdpDown": {
+          "reasonCode": "AUTHORIZATION_UNAVAILABLE",
+          "decisionId": "ad_erp_300c5f1f9778503d5673a0766d2a15a7",
+          "calls": 1
+        },
+        "noDecision": {
+          "http": 400,
+          "code": "AUTHORIZATION_DECISION_REQUIRED"
+        },
+        "oldAllow": {
+          "http": 200,
+          "action": "DECISION_NOT_DENY"
+        },
+        "taskStill": "RUNNING",
+        "negatives": [
+          {
+            "key": "expired",
+            "expected": "LEASE_EXPIRED",
+            "create": 200,
+            "dispatch": 200,
+            "start": 409,
+            "code": "LEASE_EXPIRED",
+            "taskStatus": "DISPATCHING",
+            "newRows": 1
+          },
+          {
+            "key": "revoked",
+            "expected": "LEASE_NOT_ACTIVE",
+            "create": 200,
+            "dispatch": 200,
+            "start": 409,
+            "code": "LEASE_NOT_ACTIVE",
+            "taskStatus": "DISPATCHING",
+            "newRows": 1
+          },
+          {
+            "key": "stale",
+            "expected": "LEASE_GENERATION_STALE",
+            "create": 200,
+            "dispatch": 200,
+            "start": 409,
+            "code": "LEASE_GENERATION_STALE",
+            "taskStatus": "DISPATCHING",
+            "newRows": 1
+          },
+          {
+            "key": "nobinding",
+            "expected": "TASK_LEASE_BINDING_REQUIRED",
+            "create": 200,
+            "dispatch": 200,
+            "start": 409,
+            "code": "TASK_LEASE_BINDING_REQUIRED",
+            "taskStatus": "DISPATCHING",
+            "newRows": 1
+          }
+        ],
+        "lateComplete": {
+          "http": 409,
+          "code": "LEASE_GENERATION_STALE",
+          "status": "RUNNING",
+          "result": null
+        },
+        "newAfterTerminated": {
+          "http": 409,
+          "code": "SESSION_TERMINATED",
+          "taskRunDelta": 0,
+          "bindingDelta": 0
+        }
+      }
+    },
+    {
+      "id": "TOOLGRANT",
+      "title": "字面 ToolGrant（tool_grant / TOOL_GRANT_INVALID）撤权",
+      "status": "NOT RUN",
+      "evidence": {
+        "reason": "public.tool_grant 不存在；ADR-0010 目标态无签发/撤销端点。真实 RIT/节点不在本窗口。未用 mock 冒充。Market Grant 撤权链见 M2/M8/M10。",
+        "relation": null
+      }
+    },
+    {
+      "id": "QMS",
+      "title": "真实 QMS MySQL / DB HTTP 工具门",
+      "status": "NOT RUN",
+      "evidence": {
+        "reason": "本窗口没有受控 QMS/ERP 外部库。ERP 路径使用 mock adapter（输出带 adapterMode=mock），只证明治理门，不证明外部系统。"
+      }
+    }
+  ]
+}
