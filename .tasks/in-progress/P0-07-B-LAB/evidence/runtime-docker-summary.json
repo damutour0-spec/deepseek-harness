@@ -1,0 +1,50 @@
+{
+  "migrations": 88,
+  "scripts": [
+    {
+      "script": "scripts/asset-production-smoke.mjs",
+      "code": 0,
+      "tail": [
+        "  ✓ Schema 下游影响可追溯",
+        "",
+        "结果: 24 通过, 0 失败"
+      ]
+    },
+    {
+      "script": "scripts/domain-studios-smoke.mjs",
+      "code": 0,
+      "tail": [
+        "PASS Modeling 人工评审后物化六个真实 AssetDraft",
+        "",
+        "Domain studio regression: 11/11 passed"
+      ]
+    },
+    {
+      "script": "scripts/context-studio-smoke.mjs",
+      "code": 0,
+      "tail": [
+        "PASS 稳定上下文超预算时安全失败",
+        "",
+        "Context studio regression: 12/12 passed"
+      ]
+    },
+    {
+      "script": "scripts/chain-smoke.mjs",
+      "code": 0,
+      "tail": [
+        "  ✓ 查询证据时间线",
+        "",
+        "结果: 39 通过, 0 失败"
+      ]
+    },
+    {
+      "script": "scripts/fleet-smoke.mjs",
+      "code": 0,
+      "tail": [
+        "  ✓ L2 治理安全聚合",
+        "",
+        "结果: 19 通过, 0 失败"
+      ]
+    }
+  ]
+}
