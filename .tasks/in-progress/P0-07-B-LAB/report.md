@@ -36,4 +36,3 @@
 - 真实 RIT 设备证书与真实 QMS/MySQL（本 LAB 的 QMS 适配器是 `QMS_DB_MODE=mock`）。
 - 生产、12-25 部署窗口、PG16、UI、完整 `npm test`。
 - 不构成 M3 或生产准入。
-
