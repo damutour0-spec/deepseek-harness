@@ -1,6 +1,6 @@
 # GAPC-P0-07 C 侧：`grant.ts` 撤权只写 C 授权状态 + 移除旧 session/lease/task_run 级联契约
 
-- 状态：**实现与契约同 PR 提交（独立 QA / Owner 批准 / 联合 LAB 复核前不合并）**；PR：待开（push 后回填）；分支 `feat/gapc-p0-07-c-grant-revocation-20261225`，基线主线 `feat/eaagp001-ontology-skill` @ `9b4322b`（P0-05 #143、P0-06 #146、P0-07 RUN #147、P0-07 B #151 已合；联合 LAB 证据 PR #154 已合）
+- 状态：**实现与契约同 PR 提交（独立 QA / Owner 批准 / 联合 LAB 复核前不合并）**；PR **#156** — https://github.com/damutour0-spec/deepseek-harness/pull/156（**不合并**；合并需独立 QA + Owner 批准 + 联合 LAB 复核）；分支 `feat/gapc-p0-07-c-grant-revocation-20261225`，基线主线 `feat/eaagp001-ontology-skill` @ `9b4322b`（P0-05 #143、P0-06 #146、P0-07 RUN #147、P0-07 B #151 已合；联合 LAB 证据 PR #154 已合）
 - 主责：C 线（`governance/src/market/grant.ts` 的 `revokeGrant` 撤权路径；`market/subscription.ts` 无需改动，`grant-api.ts` 路由沿用）
 - 依据：`.tasks/in-progress/AC-M3-CONTRACT/contract.md` §2.1/§2.2/§2.3/§2.4、§4.1 B4/B5/B7/B8/B10/B11；`docs/contracts/gapc-p0-07-b-session-decision-consumption.md`；`docs/contracts/gapc-p0-07-run-revocation.md`
 - 证据：`.tasks/in-progress/GAPC-P0-07-C/evidence.md`

@@ -5,7 +5,7 @@
 - 契约：`docs/contracts/gapc-p0-07-c-grant-revocation-authority-only.md`
 - 依据：`.tasks/in-progress/AC-M3-CONTRACT/contract.md` §2.1/§2.2/§2.3/§2.4、§4.1 B4/B5/B7/B8/B10/B11；`.tasks/in-progress/P0-07-B-LAB/` 联合 LAB 证据
 - 边界声明：只改 C 侧 `governance/src/market/grant.ts`（`revokeGrant` 撤权路径 + 注释）、新增 C 测试/契约/证据、`governance/README.md` 不变量说明；**未改** `market/subscription.ts`、`market/grant-api.ts`、`delivery/session-api.ts`、`pdp.ts`、`route-security.ts`、`runtime-identity/pep.ts`（B）、`fleet-v1.ts`/`assignment-grant.ts`/`task-run-revocation.ts`/`automation/dispatch.ts`（RUN）、v72–v82 迁移文本/`migrations.mjs`、`node-agent`、生产配置；不写 `release.CONSUMABLE`；不称 M3/生产准入；**不合并**（合并需独立 QA + Owner 批准 + 联合 LAB 复核）。
-- PR：待开（push 后回填；**不合并**）
+- PR：**#156** — https://github.com/damutour0-spec/deepseek-harness/pull/156（**不合并**；合并需独立 QA + Owner 批准 + 联合 LAB 复核）
 - 运行环境：Windows；Node `v24.19.0`；npm `11.17.0`；隔离库 **embedded PostgreSQL 18.4 (Windows x64)**（动态端口/独立数据目录/全量真实迁移）。本机无可用 Docker daemon / PG16，**外部 PG16 / Docker PG16 = NOT RUN**。本地 Windows 沙箱低完整性标签导致 `governance/` 子目录对 embedded `initdb` 不可写；回归测试使用各测试已支持的 `*_PGDATA_DIR` 覆盖到仓库根运行，`p17-rit-migration`/`s3-s6-migrations`/`asset-v2-migration` 在仓库根下临时带标签 worktree（同代码树）运行；测试产物 `.pgdata-test-*` 已清理/不提交。这是本地测试环境限制，不是产品改动。
 - 依赖：`governance/node_modules` 与根 `node_modules` 为指向主仓库已安装依赖的 junction（不提交）。
 
