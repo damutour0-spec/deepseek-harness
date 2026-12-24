@@ -5,6 +5,7 @@
 - **Owner 确认（2026-12-24 晚，按 B 建议）**：**冻结 `407bc56`**（当前 mainline；`c86e597` 之后仅 ACX-B-M3 证据/docs，governance 代码与 `c86e597` 一致；含 PR-B #151、PR-C #156、179 #155、LEASE-M3 #159）并**扩展只读验证矩阵**；R4 刷新安排在 **window1 后**由 B 执行、A/C 只读复核；真实外部 QMS/ERP/RIT 联合 LAB 12-25 10:00–12:00 若环境就绪则做、否则 window1 后另排（不入 window1）；followup 161/164/117 B 12-26 起排
 - 范围：**window1 仅 governance**（v65–v82 共 18 个迁移；账本 70→88）；`MARKET_*`/console/node-agent/compose/env 不变；**不含写业务/联合 LAB 验证**
 - **冻结 commit（Owner 已确认）**：**`407bc56`**（含 PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159；`c86e597` 之后仅证据/docs）；从净源 archive 构建新 tag；不覆盖旧 tag
+- **已预构建（2026-12-24 19:07）**：`deploy-governance:window1-407bc56-20261225` = `sha256:830ec81cf13f…`；archive sha `48597e13…`；T-4h 复核 archive/镜像 ID；详见 `p0-06-window1-image-build-20261225.md`
 - 生产现状（12-23 17:30）：镜像 `eb1681d`；migrations 70/v64；health 200；C-A PASS；无 ACTIVE Grant/PUBLISHED Listing/live Session/ACTIVE Lease；旧 Assignment 5（1 ready 测试行）、TaskRun 50（22 AWAITING_REVIEW 历史、**0 in-flight**）
 - T-4h 提醒：`schedule-4220c807-5e26-4d52-9b43-1f10e442f163`（12-25 16:00 CST）
 - T-2h 提醒：`schedule-15963da4-1ddf-43b8-8ac8-1d84bddd9667`（12-25 18:00 CST）
@@ -55,11 +56,11 @@
 5. **回滚包**：旧镜像 tag `deploy-governance:rollback-eb1681d1-20261223` 可用；更早 `rollback-a038-20261223` 保留；`pre-v65-v82.dump` 保留；env/compose/policy/ledger 指纹
 6. **K-3**：核对 `runtime_assignments_runtime_instance_id_role_id_key` 默认名存在；不符 → No-Go
 7. **K-4**：确认旧 Assignment 业务依赖可接受 fail-closed；首轮新 Grant 同 Release 约束已知
-8. **目标源/tag**：冻结 `407bc56`；净源 archive sha；构建新 tag；不覆盖旧 tag；核对 `407bc56` 与已记录一致
+8. **目标源/tag**：冻结 `407bc56`；重新计算 archive sha 须为 `48597e13…`；核对新 tag 镜像 ID `830ec81c…`；不覆盖旧 tag
 9. **三方/止损/回滚步骤**确认；向 Owner/A/C 发 preflight 结果
 
 ## 4. 窗口执行/验证
-- 部署源：冻结 commit 净源 + 新 tag 镜像；**仅** `governance` 服务；`--no-build` 使用新 tag
+- 部署源：预构建 `deploy-governance:window1-407bc56-20261225`（`830ec81c…`）；**仅** `governance` 服务；`--no-build` 使用新 tag；不覆盖旧 tag
 - 迁移：`migrate-and-start` 应用 v65–v82；期望日志 `applied=18 skipped=70 total=88`
 - 健康门/只读验证：health 200；5xx 0；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；epoch=2；policy 20/21/22；ledger 88/末项 v82；v82 旧键退役+新键存在；旧行 NULL 不回填/不授权；`grantSnapshot`（LAB/代码证据）；C-A 只读冒烟（不写、不开 MARKET）
 - **扩展只读冒烟（冻结 407bc56）**：P0-07 三边（C/B/RUN）只读核对；item179 主体核对/LEASE-M3 只读/无写探针（真实 RIT/QMS 写验证不入 window1）；P0-05/06/07/LEASE-M3 代码版本核对
