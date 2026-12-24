@@ -550,8 +550,8 @@ async function main() {
   await caseCascade(adminToken);
 
   const summary = {
-    tree: 'fb8c226180ee2483e3820a88e66fb88447618a82',
-    mainlineFetched: '4f9d9b3a061564c7c338ea41da4088edb51a5b46',
+    tree: '01a6461cd525ec5e27e373db3a6f5f3feb7ac4c1',
+    mainlineFetched: '01a6461cd525ec5e27e373db3a6f5f3feb7ac4c1',
     authDisabled: process.env.AUTH_DISABLED,
     qmsPath: QMS_MCP_HTTP_PATH,
     qmsRouteRegisteredByBuildGovernanceApp: defaultQmsRegistered,
@@ -757,7 +757,7 @@ async function caseNoSessionAndHookFailure() {
     const audit = await audits(decision.id);
     const failed = audit.filter((row) => row.event === 'SESSION_GRANT_DECISION_CONSUME_FAILED');
     const ok = summary?.action === 'CONSUME_FAILED' && failed.length >= 1 && failed.every((row) => row.allowed === false);
-    record('q2-hook-failure', '注入 connect 失败：审计 SESSION_GRANT_DECISION_CONSUME_FAILED，不放行', ok ? 'PASS' : 'FAIL', {
+    record('q2-hook-failure', '注入决策存储 connect 失败 → 503 AUTHORIZATION_DECISION_UNAVAILABLE / 审计 CONSUME_FAILED，不放行（非 B→RUN 502）', ok ? 'PASS' : 'FAIL', {
       summary, failed: failed.map(publicAudit),
     });
   } catch (error) {
@@ -905,7 +905,7 @@ async function caseNonGranteeProbe() {
     const after = await snapshot(ids.sessionId, ids.leaseId, [ids.runId]);
     const decision = await latestDecision(ids.sessionId);
     const permitted = decision?.decision === 'PERMIT' && response.body?.result?.isError === false;
-    record('q3-non-grantee-position', '探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS', permitted ? 'FAIL' : 'PASS', {
+    record('q3-non-grantee-position', '持 policy 但非 Grant 岗位节点 → GRANT_SUBJECT_MISMATCH/DENY_ONLY（不执行、不终止）', permitted ? 'FAIL' : 'PASS', {
       note: permitted
         ? '产品未按岗位拒绝：会话 Grant 有效且调用者有 qms policy 时工具执行。这是观察，本 LAB 不改产品。'
         : '调用被拒绝。',
@@ -1003,8 +1003,8 @@ function renderReport(summary) {
   const lines = [
     '# P0-07 B 联合 LAB 报告',
     '',
-    `- 执行树：PR-B \`fb8c226\`（不修改、不推回 PR #151）。已 \`git fetch\` 主线 \`4f9d9b3\`。`,
-    `- 主线比 PR-B 多的提交是文档和 P11 UI，本 LAB 的治理路径在 \`fb8c226\` 上已经包含 P0-05/P0-06/P0-07 RUN 与 v82。未把主线并入执行树，避免把产品差异混进证据。`,
+    `- 执行树：mainline \`01a6461\`（含 P0-05 #143、P0-06 #146、P0-07 RUN #147、PR-B #151、PR-C #156、item179 #155、LEASE-M3 #159）。`,
+    `- 本 LAB 的 q4 已按 PR-C 后语义（C revokeGrant 只写授权状态、不级联）；q3 按 item 179 主体核对（GRANT_SUBJECT_MISMATCH/DENY_ONLY）。`,
     `- 认证：\`AUTH_DISABLED=${summary.authDisabled}\`。QMS 走生产装配 \`buildGovernanceApp\` → \`registerQmsMcpRoutes\`（未注入 createRuntime）。`,
     `- 数据库：${summary.databaseMode} / ${summary.postgres}`,
     summary.embeddedError ? `- embedded Postgres 未用：${summary.embeddedError.split('\n')[0]}` : '',
@@ -1020,7 +1020,7 @@ function renderReport(summary) {
     '',
     '## 产品观察（本 LAB 不改产品）',
     '',
-    '- `q3-non-grantee-position`：同租户另一个已登记节点，只要自己有 `qms.tool.invoke` allow policy，就可以对「Grant 岗位不是自己」的仍有效会话执行 QMS 工具。工具门核对的是会话 Grant 是否仍有效，以及调用者 policy，不核对 `subject_json.orgPositionIds`。无 policy 的节点（`q3-no-policy-subject`）会被拒绝且不执行工具。',
+    '- `q3-non-grantee-position`（item 179 修复后）：同租户节点即使自有 `qms.tool.invoke` allow policy，只要其会话岗位不在 Grant `orgPositionIds` 内，即被 `GRANT_SUBJECT_MISMATCH` / `pol.grant.subject_mismatch.deny` / `DENY_ONLY` 拒绝；无成功 tool invocation，Session 保持 READY、不终止。Grant 岗位匹配仍 PERMIT；无 policy 节点仍被拒。',
     '',
     '## NOT RUN',
     '',

@@ -1,6 +1,6 @@
 {
-  "tree": "fb8c226180ee2483e3820a88e66fb88447618a82",
-  "mainlineFetched": "4f9d9b3a061564c7c338ea41da4088edb51a5b46",
+  "tree": "01a6461cd525ec5e27e373db3a6f5f3feb7ac4c1",
+  "mainlineFetched": "01a6461cd525ec5e27e373db3a6f5f3feb7ac4c1",
   "authDisabled": "false",
   "qmsPath": "/api/v1/integrations/qms/mcp",
   "qmsRouteRegisteredByBuildGovernanceApp": true,
@@ -38,7 +38,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"schemaVersion\":\"eaagp.qms-quality-records/v1\",\"items\":[],\"total\":0,\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetId\":\"tool.qms.search_quality_records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"decisionId\":\"dec_8ba6797f-1232-4471-b692-c6232199240e\",\"authorizationDecisionId\":\"ad_tool_e31e57cab26f982077c56138c099b111\",\"invocationId\":\"tinv_66305adba924a142b9ff418ac28e4837\",\"sessionId\":\"ses.lab.permit\",\"taskRunId\":\"run.lab.permit\",\"resultDigest\":\"sha256:b3090367a48094ba509284f9e6db2bcd47488b43f61eda40ff61c2e8f473e423\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"permissionRef\":\"qms.tool.invoke\",\"pdpResource\":\"qms-tool:qms.search_quality_records\"}}"
+                "text": "{\"schemaVersion\":\"eaagp.qms-quality-records/v1\",\"items\":[],\"total\":0,\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetId\":\"tool.qms.search_quality_records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"decisionId\":\"dec_19745acb-4488-48b5-ad8b-20bff89c4d5e\",\"authorizationDecisionId\":\"ad_tool_e31e57cab26f982077c56138c099b111\",\"invocationId\":\"tinv_66305adba924a142b9ff418ac28e4837\",\"sessionId\":\"ses.lab.permit\",\"taskRunId\":\"run.lab.permit\",\"resultDigest\":\"sha256:b3090367a48094ba509284f9e6db2bcd47488b43f61eda40ff61c2e8f473e423\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"permissionRef\":\"qms.tool.invoke\",\"pdpResource\":\"qms-tool:qms.search_quality_records\"}}"
               }
             ],
             "structuredContent": {
@@ -51,7 +51,7 @@
               "toolAssetVersionId": "tool.qms.search_quality_records@1.0.1",
               "toolContentDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
               "toolContractDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b",
-              "decisionId": "dec_8ba6797f-1232-4471-b692-c6232199240e",
+              "decisionId": "dec_19745acb-4488-48b5-ad8b-20bff89c4d5e",
               "authorizationDecisionId": "ad_tool_e31e57cab26f982077c56138c099b111",
               "invocationId": "tinv_66305adba924a142b9ff418ac28e4837",
               "sessionId": "ses.lab.permit",
@@ -161,7 +161,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_REVOKED)\",\"details\":{\"reasonCode\":\"GRANT_REVOKED\",\"decisionId\":\"dec_745cb15b-f3f9-4718-8ccd-3c348af9af62\",\"authorizationDecisionId\":\"ad_tool_0752cfd49854c726078e3723def86c7d\",\"invocationId\":\"tinv_633848afb082df24231991fd9ef35794\",\"policyId\":\"pol.grant.revoked.stop\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.lab.stop\",\"revocationEpoch\":2,\"grantStatus\":\"REVOKED\",\"sessionDecision\":{\"ok\":true,\"action\":\"TERMINATE_SESSION_AND_LEASE\",\"applied\":true,\"decisionId\":\"ad_tool_0752cfd49854c726078e3723def86c7d\",\"sessionId\":\"ses.lab.stop\",\"consumerGuidance\":\"STOP_SESSION_AND_REVOKE_LEASE\",\"runSubmission\":{\"attempted\":true,\"ok\":true,\"transport\":\"in_process_helper\",\"submitted\":1,\"failed\":0}}}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_REVOKED)\",\"details\":{\"reasonCode\":\"GRANT_REVOKED\",\"decisionId\":\"dec_84c2372f-368b-4054-b199-d01e487c3575\",\"authorizationDecisionId\":\"ad_tool_0752cfd49854c726078e3723def86c7d\",\"invocationId\":\"tinv_633848afb082df24231991fd9ef35794\",\"policyId\":\"pol.grant.revoked.stop\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.lab.stop\",\"revocationEpoch\":2,\"grantStatus\":\"REVOKED\",\"sessionDecision\":{\"ok\":true,\"action\":\"TERMINATE_SESSION_AND_LEASE\",\"applied\":true,\"decisionId\":\"ad_tool_0752cfd49854c726078e3723def86c7d\",\"sessionId\":\"ses.lab.stop\",\"consumerGuidance\":\"STOP_SESSION_AND_REVOKE_LEASE\",\"runSubmission\":{\"attempted\":true,\"ok\":true,\"transport\":\"in_process_helper\",\"submitted\":1,\"failed\":0}}}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
               }
             ],
             "structuredContent": {
@@ -170,7 +170,7 @@
                 "message": "tool qms.search_quality_records was not authorized (GRANT_REVOKED)",
                 "details": {
                   "reasonCode": "GRANT_REVOKED",
-                  "decisionId": "dec_745cb15b-f3f9-4718-8ccd-3c348af9af62",
+                  "decisionId": "dec_84c2372f-368b-4054-b199-d01e487c3575",
                   "authorizationDecisionId": "ad_tool_0752cfd49854c726078e3723def86c7d",
                   "invocationId": "tinv_633848afb082df24231991fd9ef35794",
                   "policyId": "pol.grant.revoked.stop",
@@ -282,14 +282,14 @@
                 "grantStatus": "REVOKED",
                 "policyDigest": "sha256:9602ae74ec34b3ba65389561dad8bdfd70b9b141570da55456a0715c9c1b9e76",
                 "grantRevision": 2,
-                "pdpDecisionId": "dec_745cb15b-f3f9-4718-8ccd-3c348af9af62",
+                "pdpDecisionId": "dec_84c2372f-368b-4054-b199-d01e487c3575",
                 "policyVersion": "pol_9602ae74ec34b3ba",
                 "revocationEpoch": 2
               },
               "policyId": "pol.grant.revoked.stop",
               "decisionId": "ad_tool_0752cfd49854c726078e3723def86c7d",
               "reasonCode": "GRANT_REVOKED",
-              "requestedAt": "2026-12-24T06:04:45.456Z",
+              "requestedAt": "2026-12-24T06:40:54.021Z",
               "requestedBy": "node.node-a",
               "revocationEpoch": 2,
               "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
@@ -339,7 +339,7 @@
               "grantStatus": "REVOKED",
               "revocationEpoch": 2,
               "grantRevision": 2,
-              "pdpDecisionId": "dec_745cb15b-f3f9-4718-8ccd-3c348af9af62"
+              "pdpDecisionId": "dec_84c2372f-368b-4054-b199-d01e487c3575"
             },
             "sessionId": "ses.lab.stop",
             "tenantId": "tenant-a",
@@ -367,7 +367,7 @@
             "skippedTaskRuns": [],
             "cascadeCompatibility": false,
             "origin": "qms-tool-gate",
-            "consumedAt": "2026-12-24T06:04:45.456Z"
+            "consumedAt": "2026-12-24T06:40:54.021Z"
           }
         },
         {
@@ -402,7 +402,7 @@
               "grantStatus": "REVOKED",
               "revocationEpoch": 2,
               "grantRevision": 2,
-              "pdpDecisionId": "dec_745cb15b-f3f9-4718-8ccd-3c348af9af62"
+              "pdpDecisionId": "dec_84c2372f-368b-4054-b199-d01e487c3575"
             }
           }
         },
@@ -461,7 +461,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)\",\"details\":{\"reasonCode\":\"GRANT_NOT_FOUND\",\"decisionId\":\"dec_9828ac9c-7e1f-4f06-a1d7-cfd118c25db3\",\"authorizationDecisionId\":\"ad_tool_8de14a85a5f8ddd7e669652f51bc99b8\",\"invocationId\":\"tinv_d485cb97d3ee23696136f03f03978a06\",\"policyId\":\"pol.grant.not_found.deny\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.missing.denyonly\",\"revocationEpoch\":null,\"grantStatus\":null}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)\",\"details\":{\"reasonCode\":\"GRANT_NOT_FOUND\",\"decisionId\":\"dec_de0a0bd4-a6e7-4600-8e9f-bbc575a74a84\",\"authorizationDecisionId\":\"ad_tool_8de14a85a5f8ddd7e669652f51bc99b8\",\"invocationId\":\"tinv_d485cb97d3ee23696136f03f03978a06\",\"policyId\":\"pol.grant.not_found.deny\",\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.missing.denyonly\",\"revocationEpoch\":null,\"grantStatus\":null}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
               }
             ],
             "structuredContent": {
@@ -470,7 +470,7 @@
                 "message": "tool qms.search_quality_records was not authorized (GRANT_NOT_FOUND)",
                 "details": {
                   "reasonCode": "GRANT_NOT_FOUND",
-                  "decisionId": "dec_9828ac9c-7e1f-4f06-a1d7-cfd118c25db3",
+                  "decisionId": "dec_de0a0bd4-a6e7-4600-8e9f-bbc575a74a84",
                   "authorizationDecisionId": "ad_tool_8de14a85a5f8ddd7e669652f51bc99b8",
                   "invocationId": "tinv_d485cb97d3ee23696136f03f03978a06",
                   "policyId": "pol.grant.not_found.deny",
@@ -705,12 +705,12 @@
       "id": "q2-no-session-target",
       "title": "无 Session 证据：NO_SESSION_TARGET，不猜测终止",
       "verdict": "PASS",
-      "decisionId": "ad_tool_a956e058149555768a66feacd924a6ed",
+      "decisionId": "ad_tool_ec58b97e6caadef2f3da5a0fbd8d4261",
       "summary": {
         "ok": true,
         "action": "NO_SESSION_TARGET",
         "applied": false,
-        "decisionId": "ad_tool_a956e058149555768a66feacd924a6ed",
+        "decisionId": "ad_tool_ec58b97e6caadef2f3da5a0fbd8d4261",
         "sessionId": null,
         "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
         "runSubmission": {
@@ -725,13 +725,13 @@
     },
     {
       "id": "q2-hook-failure",
-      "title": "注入 connect 失败：审计 SESSION_GRANT_DECISION_CONSUME_FAILED，不放行",
+      "title": "注入决策存储 connect 失败 → 503 AUTHORIZATION_DECISION_UNAVAILABLE / 审计 CONSUME_FAILED，不放行（非 B→RUN 502）",
       "verdict": "PASS",
       "summary": {
         "ok": false,
         "action": "CONSUME_FAILED",
         "applied": false,
-        "decisionId": "ad_tool_84aba11ae7564b7be0e58fbd209d8efd",
+        "decisionId": "ad_tool_44b92e7df50aa6460a38b83c409ce0bb",
         "error": {
           "status": 503,
           "code": "AUTHORIZATION_DECISION_UNAVAILABLE",
@@ -748,7 +748,7 @@
           "scope": {
             "systemReason": "GRANT_DECISION_TERMINATION",
             "event": "SESSION_GRANT_DECISION_CONSUME_FAILED",
-            "decisionId": "ad_tool_84aba11ae7564b7be0e58fbd209d8efd",
+            "decisionId": "ad_tool_44b92e7df50aa6460a38b83c409ce0bb",
             "tenantId": "tenant-a",
             "policyId": "pol.grant.revoked.stop",
             "grantId": "agr.hook.fail",
@@ -883,7 +883,7 @@
               "policyId": "pol.grant.revoked.stop",
               "decisionId": "ad_tool_ce3db68f3485b0e6e2586f4e91957d6a",
               "reasonCode": "GRANT_REVOKED",
-              "requestedAt": "2026-12-24T06:04:45.525Z",
+              "requestedAt": "2026-12-24T06:40:54.112Z",
               "requestedBy": "user.u.admin.a",
               "revocationEpoch": 2,
               "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
@@ -1035,7 +1035,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (NO_MATCHING_POLICY)\",\"details\":{\"reasonCode\":\"NO_MATCHING_POLICY\",\"decisionId\":\"dec_e8f7738e-ea1a-4f35-b344-16894a03e728\",\"authorizationDecisionId\":\"ad_tool_f44484ed7c6c584aa0204047dc0e44bd\",\"invocationId\":\"tinv_0b13d0023e1be21d55ee4fdeec33c41d\",\"policyId\":null,\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.lab.xtenant\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (NO_MATCHING_POLICY)\",\"details\":{\"reasonCode\":\"NO_MATCHING_POLICY\",\"decisionId\":\"dec_d1101c97-7140-43d1-ac67-7ec67da87732\",\"authorizationDecisionId\":\"ad_tool_f44484ed7c6c584aa0204047dc0e44bd\",\"invocationId\":\"tinv_0b13d0023e1be21d55ee4fdeec33c41d\",\"policyId\":null,\"policyVersion\":\"pol_9602ae74ec34b3ba\",\"grantId\":\"agr.lab.xtenant\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
               }
             ],
             "structuredContent": {
@@ -1044,7 +1044,7 @@
                 "message": "tool qms.search_quality_records was not authorized (NO_MATCHING_POLICY)",
                 "details": {
                   "reasonCode": "NO_MATCHING_POLICY",
-                  "decisionId": "dec_e8f7738e-ea1a-4f35-b344-16894a03e728",
+                  "decisionId": "dec_d1101c97-7140-43d1-ac67-7ec67da87732",
                   "authorizationDecisionId": "ad_tool_f44484ed7c6c584aa0204047dc0e44bd",
                   "invocationId": "tinv_0b13d0023e1be21d55ee4fdeec33c41d",
                   "policyId": null,
@@ -1142,7 +1142,7 @@
     },
     {
       "id": "q3-non-grantee-position",
-      "title": "探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS",
+      "title": "持 policy 但非 Grant 岗位节点 → GRANT_SUBJECT_MISMATCH/DENY_ONLY（不执行、不终止）",
       "verdict": "PASS",
       "note": "调用被拒绝。",
       "response": {
@@ -1155,7 +1155,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)\",\"details\":{\"reasonCode\":\"GRANT_SUBJECT_MISMATCH\",\"decisionId\":\"dec_1206d47e-347d-45f3-b413-2c01ecb109fc\",\"authorizationDecisionId\":\"ad_tool_71fb27f2293bf73397e240ef9636bd69\",\"invocationId\":\"tinv_ffe339e6501d573399fcb3a4505dd866\",\"policyId\":\"pol.grant.subject_mismatch.deny\",\"policyVersion\":\"pol_b5b6e2217f1046f8\",\"grantId\":\"agr.lab.nongrantee\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
+                "text": "{\"error\":{\"code\":\"TOOL_DENIED\",\"message\":\"tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)\",\"details\":{\"reasonCode\":\"GRANT_SUBJECT_MISMATCH\",\"decisionId\":\"dec_8092a65c-e692-44ef-ad8c-beafebb75213\",\"authorizationDecisionId\":\"ad_tool_71fb27f2293bf73397e240ef9636bd69\",\"invocationId\":\"tinv_ffe339e6501d573399fcb3a4505dd866\",\"policyId\":\"pol.grant.subject_mismatch.deny\",\"policyVersion\":\"pol_b5b6e2217f1046f8\",\"grantId\":\"agr.lab.nongrantee\",\"revocationEpoch\":1,\"grantStatus\":\"ACTIVE\"}},\"adapterMode\":\"mock\",\"fixture\":\"qms-quality-records\",\"toolAssetVersionId\":\"tool.qms.search_quality_records@1.0.1\",\"toolContentDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"toolContractDigest\":\"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b\",\"_meta\":{\"adapterMode\":\"mock\",\"toolVersionId\":\"tool.qms.search_quality_records@1.0.1\"}}"
               }
             ],
             "structuredContent": {
@@ -1164,7 +1164,7 @@
                 "message": "tool qms.search_quality_records was not authorized (GRANT_SUBJECT_MISMATCH)",
                 "details": {
                   "reasonCode": "GRANT_SUBJECT_MISMATCH",
-                  "decisionId": "dec_1206d47e-347d-45f3-b413-2c01ecb109fc",
+                  "decisionId": "dec_8092a65c-e692-44ef-ad8c-beafebb75213",
                   "authorizationDecisionId": "ad_tool_71fb27f2293bf73397e240ef9636bd69",
                   "invocationId": "tinv_ffe339e6501d573399fcb3a4505dd866",
                   "policyId": "pol.grant.subject_mismatch.deny",
@@ -1380,7 +1380,7 @@
               "policyId": "pol.grant.revoked.stop",
               "decisionId": "ad_tool_c5c4c5c3296dfaae6d72180f54a45cf3",
               "reasonCode": "GRANT_REVOKED",
-              "requestedAt": "2026-12-24T06:04:45.671Z",
+              "requestedAt": "2026-12-24T06:40:54.271Z",
               "requestedBy": "user.u.admin.a",
               "revocationEpoch": 2,
               "consumerGuidance": "STOP_SESSION_AND_REVOKE_LEASE",
@@ -1506,7 +1506,7 @@
             "skippedTaskRuns": [],
             "cascadeCompatibility": false,
             "origin": "session-api",
-            "consumedAt": "2026-12-24T06:04:45.671Z"
+            "consumedAt": "2026-12-24T06:40:54.271Z"
           }
         },
         {
