@@ -25,6 +25,8 @@
 import type { Pool } from 'pg';
 import {
   GRANT_DENY_POLICY_CATALOG,
+  evaluateGrantAuthority,
+  readAuthoritativeGrant,
   type GrantDenyPolicyDescriptor,
 } from './grant-authority.js';
 import { assertTaskRunTransition } from './task-run-state.js';
@@ -349,6 +351,58 @@ export async function applyGrantDecisionToTaskRun(
         [evidence.grantId, effectiveTenant, GRANT_DECISION_IN_FLIGHT_STATUSES],
       );
       targets = rows;
+    }
+
+    // ACX-RUN-LEASE-M3：STOP Decision 新鲜度（旧 epoch / 旧 DENY 不重放）。
+    // 只对**将要变更的在途目标**复核：Decision 的 grantId/revocationEpoch 必须等于当前权威
+    // market_grant 行，且该 Grant 当前确实无效（非有效 ACTIVE / 未过期）；Grant 读取失败失败关闭。
+    // 与 B session-api 的新鲜度判定同口径，但 RUN 直连入口不依赖调用方已做预检（fail-closed）。
+    const mutableTargets = targets.filter((row) => GRANT_DECISION_IN_FLIGHT_STATUSES
+      .includes(String(row.status) as (typeof GRANT_DECISION_IN_FLIGHT_STATUSES)[number]));
+    if (mutableTargets.length) {
+      const tenants = new Set<string>();
+      for (const row of mutableTargets) {
+        const tenantId = String(row.node_tenant_id ?? effectiveTenant ?? evidence.tenantId ?? '').trim();
+        if (tenantId) tenants.add(tenantId);
+      }
+      if (!tenants.size) {
+        throw failure(409, 'AUTHORIZATION_DECISION_GRANT_MISMATCH',
+          'tenant cannot be resolved for the authoritative grant freshness check; no TaskRun was changed');
+      }
+      for (const tenantId of tenants) {
+        let currentGrant;
+        try {
+          currentGrant = await readAuthoritativeGrant(client, { grantId: evidence.grantId, tenantId, now });
+        } catch {
+          throw failure(503, 'AUTHORIZATION_DECISION_UNAVAILABLE',
+            'authoritative grant storage is unavailable; no TaskRun was changed', { reason: 'GRANT_STORE_UNAVAILABLE' });
+        }
+        if (!currentGrant) {
+          throw failure(409, 'AUTHORIZATION_DECISION_GRANT_MISMATCH',
+            'authoritative grant row was not found for the Decision grantId in the target tenant; no TaskRun was changed', {
+              decisionGrantId: evidence.grantId,
+              tenantId,
+            });
+        }
+        if (currentGrant.revocationEpoch !== evidence.revocationEpoch) {
+          const stale = currentGrant.revocationEpoch > (evidence.revocationEpoch ?? -1);
+          throw failure(409, stale ? 'AUTHORIZATION_DECISION_EPOCH_STALE' : 'AUTHORIZATION_DECISION_EPOCH_MISMATCH',
+            'Decision revocationEpoch does not match the current authoritative grant epoch; a fresh Decision is required', {
+              decisionGrantId: evidence.grantId,
+              decisionRevocationEpoch: evidence.revocationEpoch,
+              currentGrantRevocationEpoch: currentGrant.revocationEpoch,
+            });
+        }
+        const evaluation = evaluateGrantAuthority(currentGrant, { expectedTenantId: tenantId, now });
+        if (evaluation.valid) {
+          throw failure(409, 'AUTHORIZATION_DECISION_STALE',
+            'authoritative grant is currently valid again; a stale DENY Decision cannot terminate TaskRuns', {
+              decisionGrantId: evidence.grantId,
+              currentGrantStatus: currentGrant.effectiveStatus,
+              decisionPolicyId: policy.policyId,
+            });
+        }
+      }
     }
 
     for (const row of targets) {

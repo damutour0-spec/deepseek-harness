@@ -1,0 +1,10 @@
+=== tsc --noEmit (governance) ===
+command: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+tsc exit=0
+
+=== git diff --check ===
+git diff --check exit=0
+
+=== node --check ===
+command: node --check governance/test/acx-run-lease-m3.test.mjs
+node --check exit=0
