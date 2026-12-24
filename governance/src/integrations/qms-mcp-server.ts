@@ -34,6 +34,10 @@ import {
   type QmsQualityRecordAdapter,
   type QmsSearchResult,
 } from './qms-tool-adapter.js';
+import {
+  invokeGrantStopDecisionHook,
+  type GrantStopDecisionHook,
+} from '../delivery/session-grant-decision.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
 
@@ -106,6 +110,8 @@ export interface QmsMcpServerOptions {
   /** 冻结后的 Tool 版本绑定（由 loadToolRuntimeBinding 读取，默认来自 DB）。 */
   binding: ToolRuntimeBinding;
   adapter: QmsQualityRecordAdapter;
+  /** GAPC-P0-07 B 侧：工具门 STOP DENY → Session/Lease 终止 + 提交 RUN（默认 null）。 */
+  onGrantStopDecision?: GrantStopDecisionHook | null;
   serverInfo?: { name?: string; version?: string };
 }
 
@@ -168,6 +174,7 @@ export function qmsMcpToolListing(binding: ToolRuntimeBinding): QmsMcpToolListin
 
 export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
   const { db, binding, adapter } = options;
+  const grantStopHook = options.onGrantStopDecision ?? null;
   const serverInfo = {
     name: options.serverInfo?.name ?? 'qms',
     version: options.serverInfo?.version ?? '1.0.0',
@@ -444,6 +451,19 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
       });
     }
     if (decision.effect !== 'PERMIT') {
+      // GAPC-P0-07 B 侧：STOP DENY 走与 `session-api` 相同的消费路径；非 STOP/旧 ALLOW/DENY_ONLY
+      // 不终止，消费失败不改写工具门拒绝语义。
+      const sessionDecision = await invokeGrantStopDecisionHook(grantStopHook, {
+        decisionId: authorizationDecisionId ?? '',
+        effect: decision.effect,
+        reasonCode: decision.reasonCode,
+        policyId: decision.policyId ?? null,
+        grantId: decision.grantId ?? grantId,
+        revocationEpoch: decision.revocationEpoch ?? null,
+        tenantId: actor.tenantId,
+        actor: `${actor.kind}.${actor.subjectId}`,
+        origin: 'qms-tool-gate',
+      });
       const invocationId = await safeInvocation(context, {
         status: 'DENIED',
         decisionId: authorizationDecisionId,
@@ -460,6 +480,7 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         grantId: decision.grantId ?? grantId,
         revocationEpoch: decision.revocationEpoch ?? null,
         grantStatus: decision.grantStatus ?? null,
+        ...(sessionDecision ? { sessionDecision } : {}),
       });
     }
 

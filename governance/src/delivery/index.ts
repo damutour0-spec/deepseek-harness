@@ -6,6 +6,7 @@ export * from './session-lease.js';
 export * from './ready-evidence.js';
 export * from './session-store.js';
 export * from './session-api.js';
+export * from './session-grant-decision.js';
 export * from './lease-renewal.js';
 export * from './session-artifact-content.js';
 // P1-5：Manifest KNOWLEDGE/CONTEXT REFERENCE（Entry 扩展 / 生产者映射 / Grant 第 5 维 / Runtime Provider Resolve）。

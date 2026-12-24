@@ -47,6 +47,11 @@ import {
   SESSION_CREATE_ACTION,
   SESSION_CREATE_ALLOW_REASON,
 } from './session-authz-decision.js';
+import {
+  consumeGrantDecisionForSession,
+  SESSION_DECISION_CONSUME_ACTION,
+  type GrantDecisionRunSubmitter,
+} from './session-grant-decision.js';
 
 /** E-02 终止或关闭中的状态（取自 SESSION_STATUSES，不新增状态名）：不再下发 Manifest。 */
 export const CLOSED_SESSION_STATUSES = Object.freeze([
@@ -64,7 +69,15 @@ export const SESSION_PATHS = {
   manifest: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/manifest`,
   ready: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/ready`,
   detail: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}`,
+  // GAPC-P0-07 B 侧：消费新的 DENY Decision → 终止 Session/释放 Lease + 提交 RUN 收尾。
+  authorizationDecision: (sessionId: string) =>
+    `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/authorization-decision`,
 } as const;
+
+export type DeliverySessionRouteOptions = {
+  /** 测试/嵌入注入：B→RUN 提交器；生产默认调用 RUN 既有 helper `applyGrantDecisionToTaskRun`。 */
+  runSubmitter?: GrantDecisionRunSubmitter;
+};
 
 /**
  * B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现专用路径。
@@ -417,6 +430,51 @@ async function assertResourceGate(
   }
 }
 
+/**
+ * GAPC-P0-07 B 侧：手工 Decision 消费入口的调用者授权（与 item 160 同口径：租户隔离在 handler）。
+ *   - node/service：必须与 Session 同租户，且通过会话绑定资源门禁（`evaluateSessionResourceAccess`）；
+ *   - human：必须持有已注册 Action `mkt.session.terminate`（admin 规则与既有 `hasAction` 一致）且是
+ *     Session 所属租户成员；跨租户按 404 防枚举（不泄露他租户会话存在性）；
+ *   - `AUTH_DISABLED=true`：仅跳过身份/成员校验，Decision 策略与状态变更仍按契约失败关闭。
+ * 不在本函数内铸造 Decision，也不改变 Decision 引用的 `pol.grant.*` 策略。
+ */
+async function authorizeSessionDecisionConsumer(
+  pool: Pool,
+  req: FastifyRequest,
+  session: SessionView,
+): Promise<{ tenantId: string; actor: string }> {
+  if (authDisabled()) return { tenantId: session.tenantId, actor: 'dev' };
+  const auth = authOf(req);
+  if (auth.nodeId) {
+    const tenantId = auth.tenantId ?? '';
+    if (!tenantId || tenantId !== session.tenantId) {
+      fail(403, 'AUTHZ_DENIED', 'node identity is not bound to the session tenant');
+    }
+    const identity = resourceIdentityForSession(req, session);
+    if (!identity) fail(403, 'NODE_IDENTITY_REQUIRED', 'session-bound node identity is required');
+    await assertResourceGate(pool, req, identity!, new Date());
+    return { tenantId, actor: `node.${auth.nodeId}` };
+  }
+  if (auth.serviceId) {
+    const tenantId = auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? '';
+    if (!tenantId || tenantId !== session.tenantId) {
+      fail(403, 'AUTHZ_DENIED', 'service identity is not bound to the session tenant');
+    }
+    const identity = resourceIdentityForSession(req, session);
+    if (!identity) fail(403, 'SERVICE_IDENTITY_REQUIRED', 'session-bound service identity is required');
+    await assertResourceGate(pool, req, identity!, new Date());
+    return { tenantId, actor: `service.${auth.serviceId}` };
+  }
+  if (!auth.userId) fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated principal is required');
+  if (!hasAction(req, SESSION_DECISION_CONSUME_ACTION)) {
+    fail(403, 'AUTHZ_DENIED', `missing action ${SESSION_DECISION_CONSUME_ACTION}`);
+  }
+  if (!humanTenantIdsOf(req).includes(session.tenantId)) {
+    fail(404, 'SESSION_NOT_FOUND', 'session not found');
+  }
+  return { tenantId: session.tenantId, actor: `user.${auth.userId}` };
+}
+
 function readyHttpStatus(code: string | null): number {
   if (!code) return 422;
   if ([
@@ -560,7 +618,11 @@ async function recordCreateDecisionSafely(
   }
 }
 
-export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void {
+export function registerDeliverySessions(
+  app: FastifyInstance,
+  pool: Pool,
+  options: DeliverySessionRouteOptions = {},
+): void {
   // E-01：唯一会话启动入口。
   app.post(SESSION_PATHS.base, async (req, reply) => {
     const decisionRequestId = requestIdOf(req);
@@ -1022,6 +1084,67 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         leaseToken: null,
         sessionStatus: result.sessionStatus,
       });
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+
+  // GAPC-P0-07 B 侧：手工消费新的 DENY Decision（`STOP_SESSION_AND_REVOKE_LEASE`）。
+  // 由 tool gate / 运维/受控调用方在得到新 DENY Decision 后调用；终止对应 Session/Lease，并把同一
+  // Decision ID（`authorization_decisions.id`）提交给 RUN 收尾在途 TaskRun（默认同进程 helper，
+  // 等价 RUN `POST /api/v1/task-runs/:id/authorization-decision` 逻辑；不直接改 TaskRun）。
+  // 失败关闭：无 Decision / 旧 ALLOW / 错误策略 / DENY_ONLY / 不匹配 Session/TaskRun/Grant /
+  // 旧 epoch 均不终止；RUN 提交失败返回 502 且不回滚已终止的 Session/Lease。
+  app.post(`${SESSION_PATHS.base}/:sessionId/authorization-decision`, async (req, reply) => {
+    try {
+      if (!authDisabled()) {
+        const auth = authOf(req);
+        if (!auth.nodeId && !auth.serviceId && !auth.userId) {
+          fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated principal is required');
+        }
+        if (!auth.nodeId && !auth.serviceId && !hasAction(req, SESSION_DECISION_CONSUME_ACTION)) {
+          fail(403, 'AUTHZ_DENIED', `missing action ${SESSION_DECISION_CONSUME_ACTION}`);
+        }
+      }
+      const { sessionId } = req.params as { sessionId: string };
+      const body = bodyOf(req);
+      const decisionId = typeof body.decisionId === 'string' && body.decisionId.trim() ? body.decisionId.trim() : '';
+      if (!decisionId) {
+        fail(
+          400,
+          'AUTHORIZATION_DECISION_REQUIRED',
+          'decisionId is required; session-api does not choose termination without a Decision',
+        );
+      }
+      const taskRunId = typeof body.taskRunId === 'string' && body.taskRunId.trim() ? body.taskRunId.trim() : null;
+      const session = await loadSession(pool, sessionId);
+      if (!session) fail(404, 'SESSION_NOT_FOUND', 'session not found');
+      const authorized = await authorizeSessionDecisionConsumer(pool, req, session!);
+      const result = await consumeGrantDecisionForSession(pool, {
+        decisionId,
+        sessionId,
+        taskRunId,
+        tenantId: authorized.tenantId,
+        actor: authorized.actor,
+        origin: 'session-api',
+        ...(options.runSubmitter ? { runSubmitter: options.runSubmitter } : {}),
+      });
+      if (!result.ok) {
+        fail(
+          502,
+          'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+          'session/lease were terminated but the RUN decision submission failed; retry with the same decisionId',
+          {
+            decisionId: result.decisionId,
+            sessionId: result.sessionId,
+            sessionTerminated: result.session.afterStatus === 'TERMINATED',
+            leaseRevoked: result.leases.some((lease) => lease.changed),
+            retryable: true,
+            runSubmission: result.runSubmission,
+          },
+        );
+      }
+      return result;
     } catch (error) {
       return respondFailure(reply, req, error);
     }
