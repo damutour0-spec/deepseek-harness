@@ -115,6 +115,8 @@ export interface QmsResolvedSession {
   grantId: string | null;
   tenantId: string;
   manifest: Record<string, any>;
+  /** item 179：会话主体岗位集合（Manifest principal / session.orgPositionId）；用于 Grant 主体核对。 */
+  orgPositionIds: string[];
   grantedTools: string[];
   grantedDataScopes: string[];
 }
@@ -188,6 +190,9 @@ export async function loadQmsSessionContext(
     grantId: readString(isRecord(manifest.authorization) ? manifest.authorization.grantId : '') || null,
     tenantId: input.tenantId,
     manifest,
+    orgPositionIds: Array.isArray(manifest?.principal?.orgPositionIds)
+      ? manifest.principal.orgPositionIds.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0).map((value: string) => value.trim())
+      : (typeof session.orgPositionId === 'string' && session.orgPositionId.trim() ? [session.orgPositionId.trim()] : []),
     grantedTools: capabilityList(manifest, 'tools'),
     grantedDataScopes: capabilityList(manifest, 'dataScopes'),
   };
@@ -203,6 +208,7 @@ export function toQmsServerSession(session: QmsResolvedSession | null): QmsMcpSe
     // GAPC-P0-05：把签名 Manifest 的权威 grant_id 传给工具门 PDP（不接受请求体自报）。
     grantId: session.grantId,
     sessionManifest: session.manifest,
+    orgPositionIds: session.orgPositionIds,
     grantedTools: session.grantedTools,
     grantedDataScopes: session.grantedDataScopes,
   };
@@ -226,12 +232,15 @@ export function qmsActorFromAuth(auth: unknown): ToolActor | null {
   if (!tenantId) return null;
   const roles = Array.isArray(auth.roles) ? auth.roles.filter((role: unknown): role is string => typeof role === 'string') : [];
   const nodeId = readString(auth.nodeId);
-  if (nodeId) return { subjectId: nodeId, tenantId, kind: 'node', roles };
+  const orgPositionIds = Array.isArray(auth.orgPositionIds)
+    ? auth.orgPositionIds.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0).map((value: string) => value.trim())
+    : undefined;
+  if (nodeId) return { subjectId: nodeId, tenantId, kind: 'node', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
   const serviceId = readString(auth.serviceId);
-  if (serviceId) return { subjectId: serviceId, tenantId, kind: 'service', roles };
+  if (serviceId) return { subjectId: serviceId, tenantId, kind: 'service', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
   const userId = readString(auth.userId);
   if (!userId) return null;
-  return { subjectId: userId, tenantId, kind: auth.kind === 'runtime' ? 'runtime' : 'human', roles };
+  return { subjectId: userId, tenantId, kind: auth.kind === 'runtime' ? 'runtime' : 'human', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
 }
 
 /**
@@ -247,6 +256,7 @@ export function qmsActorFromRuntimeIdentity(identity: RuntimeIdentityContext): T
     tenantId: identity.tenantId,
     kind: identity.kind,
     roles: [],
+    ...(identity.session?.orgPositionIds ? { orgPositionIds: [...identity.session.orgPositionIds] } : {}),
     runtimeBinding: runtimeBindingOf(identity),
     runtimeIdentity: identity.runtimeIdentity,
   };

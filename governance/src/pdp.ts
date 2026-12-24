@@ -483,6 +483,12 @@ export type EvaluateInput = {
    * `grant_id` / 当前 `revocation_epoch` 写入 Decision；撤权/过期/非 ACTIVE → 新 DENY。
    */
   grantId?: string | null;
+  /**
+   * item 179：服务端已验证的调用者/会话主体岗位集合（会话 principal / runtime identity session）。
+   * 提供时（含空数组）Grant 主体必须全部落在该集合内；否则 DENY GRANT_SUBJECT_MISMATCH。
+   * 不接受请求体自报；缺省时回退 principal.attributes.orgPositionIds。
+   */
+  subjectOrgPositionIds?: readonly string[] | null;
 };
 
 /** DB `policy` 行 / 内置基线的稳定 Policy ID（Decision.policyId 与 TD-02 bPolicySnapshot.policyIds 同源）。 */
@@ -525,6 +531,11 @@ export async function evaluateDecision(
   const expectedTenantId = isNonEmptyString(input.selectedTenantId) ? input.selectedTenantId.trim()
     : isNonEmptyString(principal.selectedTenantId) ? principal.selectedTenantId.trim() : null;
   const now = new Date();
+  const callerOrgPositionIds: string[] | undefined = Array.isArray(input.subjectOrgPositionIds)
+    ? uniqueStrings(input.subjectOrgPositionIds.filter(isNonEmptyString))
+    : Array.isArray((principal.attributes as Record<string, unknown> | undefined)?.orgPositionIds)
+      ? uniqueStrings(((principal.attributes as Record<string, unknown>).orgPositionIds as unknown[]).filter(isNonEmptyString))
+      : undefined;
   let grantSnapshot: GrantAuthoritySnapshot | null = null;
   let grantDenial: { reasonCode: GrantDenialReason; policyId: string } | null = null;
   if (requestedGrantId) {
@@ -532,7 +543,11 @@ export async function evaluateDecision(
       grantDenial = { reasonCode: 'GRANT_TENANT_REQUIRED', policyId: GRANT_DENY_POLICY_IDS.GRANT_TENANT_REQUIRED };
     } else {
       grantSnapshot = await readAuthoritativeGrant(db, { grantId: requestedGrantId, tenantId: expectedTenantId, now });
-      const grantEvaluation = evaluateGrantAuthority(grantSnapshot, { expectedTenantId, now });
+      const grantEvaluation = evaluateGrantAuthority(grantSnapshot, {
+        expectedTenantId,
+        now,
+        ...(callerOrgPositionIds !== undefined ? { callerOrgPositionIds } : {}),
+      });
       if (!grantEvaluation.valid) {
         grantDenial = {
           reasonCode: grantEvaluation.reasonCode as GrantDenialReason,

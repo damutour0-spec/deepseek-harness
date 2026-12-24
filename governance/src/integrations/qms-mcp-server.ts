@@ -93,6 +93,8 @@ export interface QmsMcpSessionContext {
   grantId?: string | null;
   /** SessionManifest（至少含 entries[]）；Entry type=TOOL, ref=toolAssetId, version, digest。 */
   sessionManifest?: Record<string, any> | null;
+  /** item 179：会话主体岗位集合（Manifest principal / session.orgPositionId）；用于 Grant 主体核对。 */
+  orgPositionIds?: string[];
   /** Grant 的工具能力精确版本 `<assetId>@<version>`；缺省/空 = 无 Grant。 */
   grantedTools?: string[];
   /** Grant 的 dataScopes 投影；Tool 内容声明的 dataScopes 必须 ⊆ 该集合。 */
@@ -418,7 +420,22 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
     // 4) PDP 工具门（读工具同样必须授权）。GAPC-P0-05：每次传入服务端派生的 Grant id，
     //    PDP 读取权威 Grant 行并把 grant_id + 当前 revocation_epoch 写入 Decision；撤权/过期 → 新 DENY。
     const grantId = grantIdOfContext(context);
-    const decision = await evaluateToolDecision(db, { actor, action: pdp.action, resource: pdp.resource, requestHash, grantId });
+    const sessionOrgPositionIds = Array.isArray(context.session?.orgPositionIds)
+      ? context.session.orgPositionIds
+      : (Array.isArray((context.session?.sessionManifest as any)?.principal?.orgPositionIds)
+        ? ((context.session?.sessionManifest as any).principal.orgPositionIds as unknown[])
+          .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+          .map((value) => value.trim())
+        : []);
+    const decision = await evaluateToolDecision(db, {
+      actor,
+      action: pdp.action,
+      resource: pdp.resource,
+      requestHash,
+      grantId,
+      // item 179：Grant 主体必须属于会话主体岗位集合；缺失/空集合按 fail-closed（仅拒本次调用，不终止会话）。
+      orgPositionIds: sessionOrgPositionIds,
+    });
     let authorizationDecisionId: string | null = null;
     try {
       const recorded = await recordToolDecision(db, {

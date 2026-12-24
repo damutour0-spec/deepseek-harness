@@ -36,6 +36,8 @@ export interface ErpActor {
   } | null;
   /** P1-7：审计 `runtimeIdentity`（`runtime:<kind>:<id>`）；仅 RIT 路径有值。 */
   runtimeIdentity?: string | null;
+  /** item 179：服务端派生的调用者/会话主体岗位集合（RIT 会话 Manifest principal / auth）；用于 Grant 主体核对。 */
+  orgPositionIds?: string[];
 }
 
 /** 工单头（sfb_file 映射；Q1 生产订单 = sfb_file）。 */

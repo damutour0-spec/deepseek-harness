@@ -150,13 +150,18 @@ export function erpActorFromAuth(auth: unknown): ErpActor | null {
   ];
   const tenantId = tenantCandidates.find((value) => value.length > 0) ?? '';
   if (!tenantId) return null;
+  const orgPositionIds = Array.isArray(context.orgPositionIds)
+    ? (context.orgPositionIds as unknown[])
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      .map((value) => value.trim())
+    : undefined;
   const nodeId = readString('nodeId');
-  if (nodeId) return { subjectId: nodeId, tenantId, kind: 'node', roles };
+  if (nodeId) return { subjectId: nodeId, tenantId, kind: 'node', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
   const serviceId = readString('serviceId');
-  if (serviceId) return { subjectId: serviceId, tenantId, kind: 'service', roles };
+  if (serviceId) return { subjectId: serviceId, tenantId, kind: 'service', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
   const userId = readString('userId');
   if (!userId) return null;
-  return { subjectId: userId, tenantId, kind: context.kind === 'runtime' ? 'runtime' : 'human', roles };
+  return { subjectId: userId, tenantId, kind: context.kind === 'runtime' ? 'runtime' : 'human', roles, ...(orgPositionIds ? { orgPositionIds } : {}) };
 }
 
 /**
@@ -172,6 +177,7 @@ export function erpActorFromRuntimeIdentity(identity: RuntimeIdentityContext): E
     kind: identity.kind,
     tenantId: identity.tenantId,
     roles: [],
+    orgPositionIds: identity.session?.orgPositionIds ? [...identity.session.orgPositionIds] : [],
     // 契约 §4：P1-7 起运行侧 PDP Principal 的 runtimeBinding 必须非空。
     runtimeBinding: runtimeBindingOf(identity),
     runtimeIdentity: identity.runtimeIdentity,

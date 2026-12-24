@@ -306,6 +306,10 @@ export function createPdpErpToolAuthorizer(options: ErpPdpToolAuthorizerOptions)
           scope: request.actor.tenantId,
           // GAPC-P0-05：工具门每次读取权威 Grant 行；撤权/过期/非 ACTIVE → 新 DENY。
           grantId,
+          // item 179：RIT 会话主体岗位集合随 actor 传入；Grant 主体不匹配 → DENY_ONLY。
+          ...(Array.isArray(request.actor.orgPositionIds)
+            ? { subjectOrgPositionIds: request.actor.orgPositionIds }
+            : {}),
         });
         return {
           effect: decision.effect,

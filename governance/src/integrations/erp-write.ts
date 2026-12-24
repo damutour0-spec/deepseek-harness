@@ -122,6 +122,8 @@ export function principalAuthContext(actor: ErpActor): Record<string, unknown> {
   const runtime = {
     ...(actor.runtimeBinding ? { runtimeBinding: actor.runtimeBinding } : {}),
     ...(actor.runtimeIdentity ? { runtimeIdentity: actor.runtimeIdentity } : {}),
+    // item 179：Grant 主体核对用的主体岗位集合（只来自服务端 actor 投影，不接受请求体自报）。
+    ...(Array.isArray(actor.orgPositionIds) ? { orgPositionIds: [...actor.orgPositionIds] } : {}),
   };
   if (actor.kind === 'node') return { nodeId: actor.subjectId, tenantId: actor.tenantId, roles: actor.roles ?? [], ...runtime };
   if (actor.kind === 'service') return { serviceId: actor.subjectId, serviceTenantId: actor.tenantId, roles: actor.roles ?? [], ...runtime };

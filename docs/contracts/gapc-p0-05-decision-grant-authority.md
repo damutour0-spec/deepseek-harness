@@ -304,3 +304,19 @@ loadDecisionPolicySnapshot(db): Promise<DecisionPolicySnapshot>
 1. P0-07 消费方引用哪个「Decision ID」（`authorization_decisions.id` 还是 `environment.pdpDecisionId`）——本契约两者都保留并可查，建议以证据行 `id` 为主、`pdpDecisionId` 关联 PDP 签发；请 A/C 在 P0-07 契约中确认。
 2. `pol.grant.*` 的 `consumerGuidance`（`STOP_SESSION_AND_REVOKE_LEASE`）是否与 P0-07 的实际终止策略一致；B 只声明建议语义，实际终止/释放/收尾由 P0-07 按 Decision 执行。
 3. 是否需要在 P0-06 合入后追加 v83 表达式索引（`environment->>'grantId'`）——本卡不占 v83；按实际查询量再评估。
+
+## 12. item 179 补丁：Grant 主体核对（2026-12-24）
+
+- 适用：带 `grantId` 的受保护调用（PDP / QMS 工具门 / ERP 工具门）；**责任人**：`evaluateGrantAuthority` + 调用者岗位传递链。
+- 规则（在撤权/过期/非 ACTIVE/未生效判定**之后**、有效返回之前）：
+  1. Grant `subject_type` 必须为 `ORG_POSITION`；`subject_digest` 非空；Grant `subject_json.orgPositionIds` 非空；
+  2. 调用者/会话主体岗位集合（`callerOrgPositionIds`，服务端派生：SessionManifest principal / RIT session / auth）非空；
+  3. **Grant 的全部岗位 ∈ 调用者岗位集合**（多岗位；允许调用者有额外岗位）；
+  4. 不一致 → `reasonCode=GRANT_SUBJECT_MISMATCH`、`policyId=pol.grant.subject_mismatch.deny`、`consumerGuidance=DENY_ONLY`；保留 Decision（Decision ID/Policy ID/grant_id/当前 epoch/reason）与审计；**只拒本次调用，不终止会话、不释放 Lease**；
+  5. 撤权/过期/非 ACTIVE 仍返回原 STOP 策略（`pol.grant.*.stop`），优先于主体核对，避免漏终止。
+- 调用链：
+  - `EvaluateInput.subjectOrgPositionIds`（服务端）→ PDP `evaluateDecision` → `evaluateGrantAuthority({callerOrgPositionIds})`；
+  - QMS：`QmsResolvedSession/QmsMcpSessionContext.orgPositionIds`（Manifest principal / session.orgPositionId）→ `evaluateToolDecision`；缺省 `[]` → fail-closed；
+  - ERP：`RuntimeSessionBinding.orgPositionIds` → `ErpActor.orgPositionIds` → `principalAuthContext` + `erp-decisions` → `evaluateDecision`；
+  - 未提供 `callerOrgPositionIds` 的内部 `evaluateGrantAuthority`（assignment/dispatch/fleet 仅判 Grant 有效性）保持原行为；生产工具门路径传岗位。
+- 回滚：revert 本补丁；无迁移/无数据变更；STOP 路径与 `DENY_ONLY` 消费语义不变。
