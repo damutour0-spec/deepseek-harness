@@ -1,0 +1,188 @@
+{
+  "meta": {
+    "tree": "fb8c226180ee2483e3820a88e66fb88447618a82",
+    "mainlineFetched": "4f9d9b3a061564c7c338ea41da4088edb51a5b46",
+    "authDisabled": "false",
+    "databaseMode": "embedded-postgres",
+    "embeddedError": null,
+    "postgres": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+    "counts": {
+      "pass": 13,
+      "fail": 0,
+      "notRun": 0
+    },
+    "migrations": {
+      "count": 88,
+      "last": "migration-v82-runtime-assignment-grant-unique.sql"
+    },
+    "qms": true,
+    "toolDigest": "sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b"
+  },
+  "ids": [
+    {
+      "id": "q1-permit",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q1-stop",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q1-deny-only",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q1-non-terminating",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q2-no-session-target",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q2-hook-failure",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q2-skipped-task-runs",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q2-human-read",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q3-cross-tenant-qms",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q3-no-policy-subject",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q3-cross-tenant-session",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q3-non-grantee-position",
+      "verdict": "PASS"
+    },
+    {
+      "id": "q4-c-cascade",
+      "verdict": "PASS"
+    }
+  ],
+  "q1": {
+    "verdict": "PASS",
+    "decision": "DENY",
+    "reason": "GRANT_REVOKED",
+    "policy": "pol.grant.revoked.stop",
+    "pdp": "dec_8d8ded84-c284-4bb3-bf94-1d1527f41826",
+    "after": {
+      "session": "TERMINATED",
+      "epoch": 2,
+      "lease": "REVOKED",
+      "gen": 2,
+      "run": "TERMINATION_REQUESTED"
+    }
+  },
+  "q2": {
+    "verdict": "PASS",
+    "status": 503,
+    "code": "AUTHORIZATION_DECISION_UNAVAILABLE",
+    "event": "SESSION_GRANT_DECISION_CONSUME_FAILED"
+  },
+  "q3": {
+    "verdict": "PASS",
+    "note": "调用被拒绝。",
+    "isError": true,
+    "reason": "GRANT_SUBJECT_MISMATCH",
+    "policy": "pol.grant.subject_mismatch.deny",
+    "decision": "DENY",
+    "session": "READY",
+    "denied": 1,
+    "succeeded": 0
+  },
+  "q4": {
+    "verdict": "PASS",
+    "grant": {
+      "status": "REVOKED",
+      "revocation_epoch": 2,
+      "revision": 2
+    },
+    "afterCascade": {
+      "session": "READY",
+      "epoch": 1,
+      "lease": "ACTIVE",
+      "gen": 1,
+      "run": "RUNNING",
+      "result": {
+        "fixture": "historical",
+        "digestMarker": "do-not-touch"
+      },
+      "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "consumed": {
+      "action": "TERMINATE_SESSION_AND_LEASE",
+      "audit": true,
+      "outbox": true,
+      "cascade": false,
+      "pdp": null,
+      "origin": "session-api",
+      "policy": "pol.grant.revoked.stop",
+      "reason": "GRANT_REVOKED",
+      "session": {
+        "beforeStatus": "READY",
+        "afterStatus": "TERMINATED",
+        "changed": true,
+        "revocationEpochBefore": 1,
+        "revocationEpochAfter": 2
+      },
+      "lease": {
+        "leaseId": "lease.lab.cascade",
+        "beforeStatus": "ACTIVE",
+        "afterStatus": "REVOKED",
+        "generationBefore": 1,
+        "generationAfter": 2,
+        "revocationEpochBefore": 1,
+        "revocationEpochAfter": 2,
+        "changed": true
+      },
+      "run": {
+        "attempted": true,
+        "ok": true,
+        "transport": "in_process_helper",
+        "submitted": [
+          {
+            "taskRunId": "run.lab.cascade",
+            "action": "TERMINATE_TASKRUNS",
+            "fromStatus": "RUNNING",
+            "toStatus": "TERMINATION_REQUESTED",
+            "changed": true
+          }
+        ],
+        "failed": []
+      }
+    },
+    "after": {
+      "session": "TERMINATED",
+      "epoch": 2,
+      "lease": "REVOKED",
+      "gen": 2,
+      "run": "TERMINATION_REQUESTED",
+      "result": {
+        "fixture": "historical",
+        "digestMarker": "do-not-touch"
+      },
+      "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "replay": {
+      "idempotent": true,
+      "cascade": true,
+      "outbox": false,
+      "epoch": 2
+    }
+  },
+  "secretHits": [],
+  "nonceKeyPresent": false
+}
