@@ -1,0 +1,70 @@
+(node:39376) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/lanternfish/.tasks/in-progress/P0-07-B-LAB/.pgdata-39376-309abfbf ...
+ok
+
+
+creating subdirectories ...
+ok
+
+
+selecting dynamic shared memory implementation ...
+ windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\lanternfish^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\lanternfish^\^.tasks^\in^-progress^\P0^-07^-B^-LAB^\^.pgdata^-39376^-309abfbf^" -l logfile start
+
+
+2026-12-24 14:18:54.409 CST [9992] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 14:18:54.419 CST [9992] LOG:  listening on IPv6 address "::1", port 61357
+
+2026-12-24 14:18:54.419 CST [9992] LOG:  listening on IPv4 address "127.0.0.1", port 61357
+
+2026-12-24 14:18:54.823 CST [34572] LOG:  database system was shut down at 2026-12-24 14:18:47 CST
+
+2026-12-24 14:18:54.855 CST [9992] LOG:  database system is ready to accept connections
+
+[PASS] q1-permit ACTIVE Grant + policy allow：QMS 工具执行，会话不终止
+[PASS] q1-stop QMS 工具门 Grant STOP DENY：会话终止、Lease REVOKED、TaskRun TERMINATION_REQUESTED
+[PASS] q1-deny-only DENY_ONLY（Grant 不存在）：拒绝本次调用，不终止
+[PASS] q1-non-terminating 策略不匹配 / 旧 ALLOW / 无 Decision：不终止
+[PASS] q2-no-session-target 无 Session 证据：NO_SESSION_TARGET，不猜测终止
+[PASS] q2-hook-failure 注入 connect 失败：审计 SESSION_GRANT_DECISION_CONSUME_FAILED，不放行
+[PASS] q2-skipped-task-runs grant 不匹配的在途 TaskRun 进入 skippedTaskRuns，不提交终止
+[PASS] q2-human-read 认证开启：human admin 列/读会话 200；未认证 401；viewer 与跨租户拒绝
+[PASS] q3-cross-tenant-qms 跨租户 / 未认证 QMS：401/403，无 tool invocation，会话不变
+[PASS] q3-no-policy-subject 同租户无 qms policy 的节点：PDP/工具门拒绝，不执行工具，不终止
+[PASS] q3-cross-tenant-session 跨租户 human 读 Manifest 404；无 mkt.session.read 的 viewer 拒绝
+[PASS] q3-non-grantee-position 探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS
+[PASS] q4-c-cascade PR-C 后 C revokeGrant 只写授权状态；B 消费新 DENY 终止/释放/提交 RUN、幂等、不改历史 result/digest
+{"pass":13,"fail":0,"notRun":0}
