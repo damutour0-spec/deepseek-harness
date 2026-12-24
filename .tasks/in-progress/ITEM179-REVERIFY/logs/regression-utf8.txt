@@ -1,0 +1,718 @@
+﻿node : (node:10152) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+所在位置 C:\Users\刘国良\AppData\Local\Temp\ps-script-1440ad5d-982f-4322-8cca-f5689e8b7a1d.ps1:706 字符: 1
++ node --import tsx --test --test-reporter=spec test/gapc-p0-07-b-sessi ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:10152) Wa... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:49212) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-acx-run-td-02-49212-df9a8783 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-acx^-run^-td^-02^-49212^-df9a8783^" -l logfile start
+
+
+2026-12-24 11:25:42.955 CST [59764] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:42.979 CST [59764] LOG:  listening on IPv6 address "::1", port 50066
+2026-12-24 11:25:42.979 CST [59764] LOG:  listening on IPv4 address "127.0.0.1", port 50066
+
+2026-12-24 11:25:43.716 CST [58732] LOG:  database system was shut down at 2026-12-24 11:23:58 CST
+
+2026-12-24 11:25:43.810 CST [59764] LOG:  database system is ready to accept connections
+
+✔ 迁移 v80：Task Definition 表/状态枚举/TaskRun 固定列，不回填，不改 v72–v79；顺序 v78→v79→v80 (152265.6089ms)
+✔ 负向：未装配/缺 Task Definition → create 失败关闭 TASK_DEFINITION_NOT_ASSEMBLED，0 新行 (48.5849ms)
+✔ 正向：装配成功冻结 Release/Digest、资源绑定、授权与策略快照（P0-01/P0-02 回读） (778.5238ms)
+ℹ ACX-RUN-TD-02-EVIDENCE {"taskDefinitionId":"td.acx.td02","taskDefinitionVersionId":"td.acx.td02@v1","status":"ASSEMBLED","assemblyDigest":"sha256:586c7ad5d6a1f8001f5c8644182395beb2a2d595e74a44883d0e72cc3ff6046f","rolePackageReleaseId":"rel.acx.td02","rolePackageReleaseDigest":"sha256:b05fba826026cdaa2053132cf1cd8d79be41a708e811ccddef57215bfff326d5","rolePackageDigest":"sha256:40d2fb90df1ee0f5d7ec7efa2acfc98ee64395ad1a79aba662bf57b2f5b2cf78","artifactId":"ba.acx.td02","artifactDigest":"sha256:b05fba826026cdaa2053132cf1cd8d79be41a708e811ccddef57215bfff326d5","policySnapshotDigest":"sha256:acc96775b0a312a5eacda66c1b1614610ae65c7b9db20ed1290ea26589026562","authorizationSnapshotDigest":"sha256:0a13b292adf0680e2ac795c20918f833876e0904d387756d5a5ae2752dab55b8","skillReleaseId":"skill.acx.td02@1.0.0","skillDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ontologyReleaseId":"assetv_acx_td02_ontology_1","ontologyDigest":"sha256:f8c4b091230f09396d414b4cc88c9e7cf00ce09c1398f9ead918b476c84a41a5"}
+✔ 正向：装配后 TaskRun 创建成功，PENDING 并固定 Assignment/Release/Artifact/Digest/Lease (645.7107ms)
+ℹ ACX-RUN-TD-02-TASKRUN {"taskRunId":"run.acx.td02.ok","statusAfterCreate":"PENDING","statusAfterStart":"RUNNING","task_definition_version_id":"td.acx.td02@v1","assignment_id":"asg.acx.td02","package_release_id":"rel.acx.td02","role_package_id":"role.acx.td02@1.0.0","artifact_id":"ba.acx.td02","assembly_digest":"sha256:586c7ad5d6a1f8001f5c8644182395beb2a2d595e74a44883d0e72cc3ff6046f","lease_binding":{"lease_id":"lease.acx.td02","session_id":"ses.acx.td02","lease_generation":3,"status":"ACTIVE"}}
+✔ 负向：装配失败（缺 Release / 缺 Digest / 非可部署 / 未就绪）不产生可调度对象 (2606.8329ms)
+✔ 负向：RolePackage 未按 P0-02 钉住 / 权威 Digest 失配 → 装配失败，不产生可调度对象 (137.5518ms)
+✔ 负向：装配后与 Assignment 不一致 / 摘要被篡改 → 创建失败关闭；派发也失败关闭 (1649.568ms)
+ℹ ACX-RUN-TD-02-NEGATIVE {"assignmentMismatch":"TASK_DEFINITION_ASSIGNMENT_MISMATCH","tampered":"TASK_DEFINITION_NOT_ASSEMBLED","legacyBoundDispatch":"TASK_DEFINITION_NOT_ASSEMBLED","legacyUnboundDispatch":"TASK_LEASE_BINDING_REQUIRED","runningTaskRunsFromFailedCases":0}
+✔ 既有 Lease 门禁仍生效：无 Lease/过期 Lease 均拒绝，不产生无 Task Definition 的调度 (546.8199ms)
+✔ P0-06 集成：既有 Assignment 有 grant_id 时 grantSnapshot 必须完整一致；旧无 grant_id 行拒绝装配 (1321.8915ms)
+ℹ ACX-RUN-TD-02-P006 {"cases":[["no grant_id","ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED"],["incomplete snapshot","TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE"],["mismatch tenant","TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH"],["mismatch release-id","TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH"],["mismatch release-digest","TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_MISMATCH"]],"assembledRows":0}
+✔ 边界：不改 A 资产表、不写 release.CONSUMABLE、不重造 B 的 Policy/Decision (2.9027ms)
+(node:54320) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-gapc-p0-04-54320-c5ff91e2 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-gapc^-p0^-04^-54320^-c5ff91e2^" -l logfile start
+
+
+2026-12-24 11:25:42.902 CST [57032] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:42.956 CST [57032] LOG:  listening on IPv6 address "::1", port 50068
+
+2026-12-24 11:25:42.957 CST [57032] LOG:  listening on IPv4 address "127.0.0.1", port 50068
+
+2026-12-24 11:25:43.804 CST [46000] LOG:  database system was shut down at 2026-12-24 11:23:58 CST
+
+2026-12-24 11:25:43.911 CST [57032] LOG:  database system is ready to accept connections
+
+▶ GAPC-P0-04 grant pin
+  ✔ no new migration, and the grant module does not write consumable or call this admission (19.2585ms)
+  ✔ four eyes then ACTIVE, and the grant columns equal the server read (986.0587ms)
+  ✔ an unreconciled revision is not pinned and does not become ACTIVE (4.8112ms)
+  ✔ a changed digest is rejected and the request digest is not stored (7.8163ms)
+  ✔ clearing authority_reconciled before submit leaves the grant DRAFT (25.4127ms)
+  ✔ one approver does not activate, even if the approval row is marked APPROVED (48.607ms)
+  ✔ the requester cannot approve the grant into ACTIVE (43.5607ms)
+  ✔ changing the authoritative digest after approval does not activate or rewrite the grant (69.3332ms)
+  ✔ a historical ACTIVE grant keeps its digest, and a revoked grant is not put back to ACTIVE (10.0552ms)
+✔ GAPC-P0-04 grant pin (149164.0457ms)
+(node:56348) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-gapc-p0-05-56348-06261990 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-gapc^-p0^-05^-56348^-06261990^" -l logfile start
+
+
+2026-12-24 11:25:43.113 CST [43200] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.120 CST [43200] LOG:  listening on IPv6 address "::1", port 50071
+
+2026-12-24 11:25:43.120 CST [43200] LOG:  listening on IPv4 address "127.0.0.1", port 50071
+
+2026-12-24 11:25:44.156 CST [19656] LOG:  database system was shut down at 2026-12-24 11:24:05 CST
+
+2026-12-24 11:25:44.272 CST [43200] LOG:  database system is ready to accept connections
+
+✔ P0-05 不占用 v81/v82，也没有自己的迁移 (146676.0801ms)
+✔ Grant 权威读取（真实 market_grant）：字段/有效状态/租户隔离/只读不改行 (411.8685ms)
+✔ ActionRegistry/PolicySnapshot 只读快照在真实库上与 TD-02 形状一致 (12.4715ms)
+✔ 真实受保护调用：ACTIVE → PERMIT；撤权/epoch+1 → 新 DENY；旧 ALLOW 不重放；证据按 environment 路径可查 (83.1108ms)
+✔ 过期 / 非 ACTIVE / 不存在 / 跨租户 Grant → 新 DENY 且不执行工具；epoch 来自权威行 (36.2374ms)
+✔ PDP/Grant 不可达 → fail-closed：无执行、无新业务结果；DENY AUTHORIZATION_UNAVAILABLE 留证 (15.8321ms)
+(node:21492) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-gapc-p0-06-21492-a485e899 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-gapc^-p0^-06^-21492^-a485e899^" -l logfile start
+
+
+2026-12-24 11:25:43.116 CST [7444] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.122 CST [7444] LOG:  listening on IPv6 address "::1", port 50067
+
+2026-12-24 11:25:43.122 CST [7444] LOG:  listening on IPv4 address "127.0.0.1", port 50067
+
+2026-12-24 11:25:44.823 CST [52692] LOG:  database system was shut down at 2026-12-24 11:24:01 CST
+
+2026-12-24 11:25:45.015 CST [7444] LOG:  database system is ready to accept connections
+
+✔ R5 状态词表：PENDING/READY/DRAINING/RETIRED 与旧值读兼容且 DRAINING/RETIRED 不接新任务 (150542.6881ms)
+✔ 迁移 v81/v82：可重放、不回填、列可空、新唯一键替换旧约束（含旧行统计） (1743.1475ms)
+ℹ GAPC-P0-06-MIGRATION {"oldConstraint":"retired","newUniqueIndex":true,"oldRowsWithNullGrantId":0}
+✔ 正向：ACTIVE Grant 创建快照逐项一致；scope_digest 为子集规范摘要且不混用 capability_digest (3062.8539ms)
+ℹ GAPC-P0-06-POSITIVE {"assignmentId":"asg.p006.main","grantId":"agr.p006.main","grantRevisionAtCreate":7,"grantEpochAtCreate":3,"releaseId":"rel.p006.main","releaseContentDigest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","scopeDigest":"sha256:e24885787163e5d9907d4cbeced847dda9a5e54eb2e34d896111b02e527bac53","capabilityDigestTampered":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}
+✔ 正向：v82 后同实例不同 grant_id / subject_id 多行成功；多岗位每岗位一行；同三元组重复被拒 (828.2088ms)
+✔ 负向：非 ACTIVE/过期/未生效/跨租户/Release/Digest/A 闭包/主体/范围/缺字段 → 0 新行 (3139.4911ms)
+ℹ GAPC-P0-06-NEGATIVE {"cases":[["missing grantId","ASSIGNMENT_GRANT_REQUIRED"],["self-reported status","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported tenantId","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported releaseContentDigest","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported subjectId","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported positionId","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported subjectDigest","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported scopeDigest","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported capabilityDigest","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported effectiveAt","ASSIGNMENT_FIELD_NOT_ALLOWED"],["self-reported expiresAt","ASSIGNMENT_FIELD_NOT_ALLOWED"],["status DRAFT","ASSIGNMENT_GRANT_NOT_ACTIVE"],["status PENDING_APPROVAL","ASSIGNMENT_GRANT_NOT_ACTIVE"],["status REVOKED","ASSIGNMENT_GRANT_REVOKED"],["status EXPIRED","ASSIGNMENT_GRANT_EXPIRED"],["status SUPERSEDED","ASSIGNMENT_GRANT_NOT_ACTIVE"],["status REJECTED","ASSIGNMENT_GRANT_NOT_ACTIVE"],["expired ACTIVE","ASSIGNMENT_GRANT_EXPIRED"],["not yet effective","ASSIGNMENT_GRANT_NOT_ACTIVE"],["cross-tenant grant","ASSIGNMENT_GRANT_NOT_FOUND"],["release digest mismatch","ASSIGNMENT_RELEASE_DIGEST_MISMATCH"],["missing C Release","ASSIGNMENT_RELEASE_NOT_FOUND"],["A Release closure tamper","ASSIGNMENT_RELEASE_AUTHORITY_MISMATCH"],["C Release tenant mismatch","ASSIGNMENT_RELEASE_AUTHORITY_MISMATCH"],["non-deployable C Release","ASSIGNMENT_RELEASE_NOT_DEPLOYABLE"],["empty grant subject","ASSIGNMENT_SUBJECT_INVALID"],["missing grant subject digest","ASSIGNMENT_SUBJECT_INVALID"],["scope widening","ASSIGNMENT_SCOPE_EXCEEDS_GRANT"],["scope invalid","ASSIGNMENT_SCOPE_INVALID"],["role mismatch","ASSIGNMENT_ROLE_RELEASE_MISMATCH"],["release candidate mismatch","ASSIGNMENT_RELEASE_MISMATCH"]],"assignmentsInserted":0}
+✔ T1/T2：READY 仅当观测 digest 一致 + scope 匹配 + Grant 当前有效 ACTIVE；撤权后 DRAINING 且快照不变 (2619.1258ms)
+ℹ GAPC-P0-06-READY {"scopeDigest":"sha256:e24885787163e5d9907d4cbeced847dda9a5e54eb2e34d896111b02e527bac53","readyState":"ready","readyObservedAccept":true,"revokedState":"draining","revokedObservedGrantStatus":"REVOKED","revokedObservedGrantEpoch":6,"snapshotStable":true,"expiredState":"draining"}
+✔ TaskRun 创建/调度当次回读权威 Grant：撤权/过期即使未跑心跳也被拒 0 行；其他 Grant 正常 (1099.3457ms)
+ℹ GAPC-P0-06-TASKRUN-RECHECK {"revokedCreate":"ASSIGNMENT_GRANT_REVOKED","revokedDispatch":"ASSIGNMENT_GRANT_REVOKED","expiredCreate":"ASSIGNMENT_GRANT_EXPIRED","expiredDispatch":"ASSIGNMENT_GRANT_EXPIRED","otherGrantGate":"TASK_DEFINITION_NOT_ASSEMBLED","newTaskRunRowsOnRejected":0}
+✔ 心跳同时提供 scope 与 scopeDigest：校验规范摘要一致且 scope ⊆ Grant 当前 allowed_capabilities；仅合法可 READY (37.6324ms)
+ℹ GAPC-P0-06-SCOPE-BOTH {"forbiddenScope":"SCOPE_EXCEEDS_GRANT","digestMismatch":"SCOPE_DIGEST_MISMATCH","widerAllowedNotSnapshot":"SCOPE_MISMATCH","valid":"ready","digestOnly":"ready"}
+✔ 旧无 grant_id 行：新 TaskRun / dispatch / TD-02 / 心跳全部拒绝 ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED；不当作已授权 (328.6533ms)
+ℹ GAPC-P0-06-LEGACY {"legacyGrantId":null,"legacyRevision":null,"taskRunCreate":"ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED","dispatch":"ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED","tdAssemble":"ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED","heartbeat":"ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED","legacyRowStillNull":true,"retiredRowKept":true}
+(node:52808) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-gapc-p0-06-mig-52808-0e2b9067 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-gapc^-p0^-06^-mig^-52808^-0e2b9067^" -l logfile start
+
+
+2026-12-24 11:25:42.890 CST [23060] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:42.918 CST [23060] LOG:  listening on IPv6 address "::1", port 50065
+
+2026-12-24 11:25:42.918 CST [23060] LOG:  listening on IPv4 address "127.0.0.1", port 50065
+
+2026-12-24 11:25:43.622 CST [61012] LOG:  database system was shut down at 2026-12-24 11:23:58 CST
+
+2026-12-24 11:25:43.720 CST [23060] LOG:  database system is ready to accept connections
+
+✔ registry：v72..v82 连续、无空号/重复/乱序；不过度依赖 migrations.at(-1) (120562.6332ms)
+✔ v1..v82 顺序重放（从空库）：全部成功，最终表含新列/新唯一索引且旧约束退役 (27497.0283ms)
+2026-12-24 11:26:57.576 CST [63124] ERROR:  duplicate key value violates unique constraint "runtime_assignments_runtime_instance_id_role_id_key"
+2026-12-24 11:26:57.576 CST [63124] DETAIL:  Key (runtime_instance_id, role_id)=(dsh.mig.new, role.mig.new) already exists.
+2026-12-24 11:26:57.576 CST [63124] STATEMENT:  INSERT INTO runtime_assignments (id, runtime_instance_id, role_id, desired_release_id, state, accept_new_tasks, observed_accept_new_tasks,
+	      grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest,
+	      tenant_id, subject_type, subject_id, subject_digest, scope_digest)
+	         VALUES ('asg.mig.b','dsh.mig.new','role.mig.new','rel.mig.a','ready',true,true,
+	           'grant.mig.b',1,1,'rel.mig.a','sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','tenant-mig','ORG_POSITION','pos.mig.a','sha256:1111111111111111111111111111111111111111111111111111111111111111','sha256:2222222222222222222222222222222222222222222222222222222222222222')
+
+2026-12-24 11:26:58.487 CST [63124] ERROR:  duplicate key value violates unique constraint "runtime_assignments_instance_grant_subject_uq"
+2026-12-24 11:26:58.487 CST [63124] DETAIL:  Key (runtime_instance_id, grant_id, subject_id)=(dsh.mig.new, grant.mig.a, pos.mig.a) already exists.
+2026-12-24 11:26:58.487 CST [63124] STATEMENT:  INSERT INTO runtime_assignments (id, runtime_instance_id, role_id, desired_release_id, state, accept_new_tasks, observed_accept_new_tasks,
+	      grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest,
+	      tenant_id, subject_type, subject_id, subject_digest, scope_digest)
+	         VALUES ('asg.mig.dup','dsh.mig.new','role.mig.new','rel.mig.a','ready',true,true,
+	           'grant.mig.a',1,1,'rel.mig.a','sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','tenant-mig','ORG_POSITION','pos.mig.a','sha256:1111111111111111111111111111111111111111111111111111111111111111','sha256:2222222222222222222222222222222222222222222222222222222222222222')
+
+✔ v82 前旧约束阻止同实例同 role 第二行；v82 后新三元组允许同实例多行、拒绝同三元组；旧行保持 NULL 不回填 (34691.0752ms)
+(node:44364) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/.pgdata-test-gapc-p0-07-b-44364-0565ce90 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\^.pgdata^-test^-gapc^-p0^-07^-b^-44364^-0565ce90^" -l logfile start
+
+
+2026-12-24 11:25:43.208 CST [59540] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.214 CST [59540] LOG:  listening on IPv6 address "::1", port 50079
+
+2026-12-24 11:25:43.214 CST [59540] LOG:  listening on IPv4 address "127.0.0.1", port 50079
+
+2026-12-24 11:25:44.664 CST [44924] LOG:  database system was shut down at 2026-12-24 11:24:08 CST
+
+2026-12-24 11:25:44.838 CST [59540] LOG:  database system is ready to accept connections
+
+✔ 纯函数：Decision 目标 Session/TaskRun 解析与证据冲突失败关闭 (146308.6484ms)
+✔ B11 STOP：撤权 → 工具门新 DENY → Session TERMINATED + Lease REVOKED + RUN TERMINATION_REQUESTED；旧 ALLOW 不重放；幂等；历史不改写 (1223.8318ms)
+ℹ GAPC-P0-07-B-STOP {"grantId":"agr.p007b.g.87794170","oldAllowDecisionId":"ad_erp_e9abe951c1d740e7e0511c34daed25b2","newDenyDecisionId":"ad_erp_da1be6da7feb3fedea919948dd15c0b1","policyId":"pol.grant.revoked.stop","consumerGuidance":"STOP_SESSION_AND_REVOKE_LEASE","session":{"id":"ses.p007b.g.87794170","before":"READY","after":"TERMINATED","epoch":2},"lease":{"id":"lease.p007b.g.87794170","before":"ACTIVE","after":"REVOKED","generation":2,"epoch":2},"taskRun":{"id":"run.p007b.g.87794170.a","before":"RUNNING","after":"TERMINATION_REQUESTED","chain":["RUNNING","TERMINATION_REQUESTED"]},"oldAllowNotReplayed":true,"idempotentReplay":true,"historyColumnsUnchanged":true,"grantAssignmentUnchanged":true,"otherGrantUnaffected":true}
+✔ B11 STOP 补：EXPIRED / 非 ACTIVE Grant → 新 DENY（STOP）→ Session 终止 + Lease 失效 + RUN 收尾 (153.7117ms)
+ℹ GAPC-P0-07-B-EXPIRED {"grantId":"agr.p007b.expired.6600b82c","decisionId":"ad_erp_b42805b81406200d37734432633c135a","reasonCode":"GRANT_EXPIRED","policyId":"pol.grant.expired.stop","session":"TERMINATED","lease":"REVOKED","taskRun":"TERMINATION_REQUESTED"}
+ℹ GAPC-P0-07-B-NOT-ACTIVE {"grantId":"agr.p007b.superseded.6600b82c","decisionId":"ad_erp_5ee1daa786b4af88e7cf5b615ec1ad31","reasonCode":"GRANT_NOT_ACTIVE","policyId":"pol.grant.not_active.stop","session":"TERMINATED","lease":"REVOKED","taskRun":"TERMINATION_REQUESTED"}
+✔ B11 DENY_ONLY：只拒绝不终止；手工入口同样不终止；无 Decision/未知 Decision 不变更状态 (83.0292ms)
+✔ B11 失败关闭：错误策略/缺 Grant 证据/grant 不匹配/旧 epoch/旧 DENY 恢复/任务不匹配 → 不终止；随后正确 STOP 可消费 (328.6854ms)
+✔ B11 手工入口联合路径：工具门产生新 DENY（未接 hook）→ 手工 POST session authorization-decision → Session/Lease 终止 + RUN 收尾 (114.4859ms)
+✔ B11 联合收尾：AWAITING_REVIEW 在途任务 → B STOP → RUN 终止链 + task_run_lease_binding RELEASED（不投递结果） (70.9526ms)
+ℹ GAPC-P0-07-B-AWAITING {"grantId":"agr.p007b.await.5ae52f2b","decisionId":"ad_erp_5a05cfe82a7baf9799107be9d69aaafb","session":"TERMINATED","lease":"REVOKED","taskRun":"TERMINATED","binding":"RELEASED","deliveries":0}
+✔ B11 与 C 旧级联兼容（双终止）：C 已置 session=TERMINATED/lease=REVOKED → B 幂等确认+补审计+提交 RUN，不二次递增、不恢复 ACTIVE (89.4984ms)
+ℹ GAPC-P0-07-B-CASCADE {"grantId":"agr.p007b.cascade.261aae32","decisionId":"ad_erp_a96f6d259088fcef4552d6cbfe59126a","cascade":{"sessionEpochBefore":2,"sessionEpochAfter":2,"leaseGenerationBefore":1,"leaseGenerationAfter":1},"auditBackfilled":true,"taskRun":{"before":"RUNNING","after":"TERMINATION_REQUESTED"},"cascadeCompatibility":true}
+✔ B11 失败补偿/重试：Session/Lease 终止后 RUN 提交失败 → 502 + 失败审计，不回滚、不重复递增；同一 decisionId 重试成功 (233.2577ms)
+ℹ GAPC-P0-07-B-RETRY {"grantId":"agr.p007b.retry.1535d227","decisionId":"ad_erp_8af51b2ad8e3b26cd6f3e44e3f64210a","firstAttempt":{"http":502,"session":"TERMINATED","lease":"REVOKED","taskRun":"RUNNING","failureAudit":true},"retry":{"http":200,"sessionEpoch":2,"leaseGeneration":2,"taskRun":"TERMINATION_REQUESTED"},"noDoubleIncrement":true}
+✔ CA-2/item169 负向：跨租户/无权限主体 → 401/403/404 且不终止；Decision/审计保留；node 绑定校验 (117.6687ms)
+ℹ GAPC-P0-07-B-CA2 {"sessionId":"ses.p007b.authz.8d7b4e27","negatives":{"unauthenticated":401,"noAction":403,"crossTenantHuman":404,"crossTenantDecision":403,"wrongNode":"403/SHR_ATTESTATION_INVALID","crossTenantNode":403},"stateUnchangedAfterNegatives":true,"decisionsMinted":0,"boundNodePositive":200,"decisionPreserved":true}
+✔ 边界静态核对：B 不复制 RUN helper、不写 market_grant/runtime_assignments/task_run/task_run_lease_binding；B→RUN 调用 RUN-owned helper (13.9559ms)
+(node:40892) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/.pgdata-test-gapc-p0-07-40892-8708b5aa ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\^.pgdata^-test^-gapc^-p0^-07^-40892^-8708b5aa^" -l logfile start
+
+
+2026-12-24 11:25:43.198 CST [59416] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.204 CST [59416] LOG:  listening on IPv6 address "::1", port 50078
+
+2026-12-24 11:25:43.204 CST [59416] LOG:  listening on IPv4 address "127.0.0.1", port 50078
+
+2026-12-24 11:25:44.951 CST [25240] LOG:  database system was shut down at 2026-12-24 11:24:07 CST
+
+2026-12-24 11:25:45.055 CST [59416] LOG:  database system is ready to accept connections
+
+✔ 纯函数：Decision 引用策略解析（STOP / DENY_ONLY / 缺失或不一致 fail-closed） (147320.3071ms)
+✔ 五件事 #1/#2/#4：Grant 失效 → Assignment DRAINING（心跳/fleet 报告/派发前检查/同步触发，快照不变）；新 TaskRun 拒绝 0 新行；其他 Grant 仍可接 (1477.3796ms)
+ℹ GAPC-P0-07-DRAIN {"triggers":{"heartbeat":"asg.p007.a1+a2","fleetReport":"asg.p007.d","sync":"asg.p007.f","preDispatch":"asg.p007.e"},"revokedGrant":"agr.p007.a","before":{"state":"ready","accept_new_tasks":true,"observed_grant_status":"ACTIVE","observed_grant_epoch":3},"after":{"state":"draining","accept_new_tasks":false,"observed_grant_status":"REVOKED","observed_grant_epoch":4},"snapshotColumnsStable":true,"newTaskRunsForRevokedGrant":0,"otherGrantTaskRun":1}
+✔ 五件事 #1 补：EXPIRED / NOT_ACTIVE（DRAFT、未生效）Grant → Assignment 投影 DRAINING/accept_new_tasks=false（快照不变，集成） (53.2299ms)
+ℹ GAPC-P0-07-EXPIRED-NOTACTIVE {"expired":{"grantId":"agr.p007.expired.9c99ad14","state":"draining","accept_new_tasks":false,"observed_grant_status":"EXPIRED","observed_grant_epoch":3},"draft":{"grantId":"agr.p007.draft.9c99ad14","state":"draining","accept_new_tasks":false,"observed_grant_status":"DRAFT","observed_grant_epoch":2},"notYetEffective":{"grantId":"agr.p007.future.9c99ad14","state":"draining","accept_new_tasks":false,"last_error":"GRANT_NOT_ACTIVE","observed_grant_epoch":1},"snapshotColumnsStable":true,"newTaskRuns":0}
+✔ 五件事 #3/#5：在途 TaskRun 下一次受保护调用得到新 DENY Decision → RUN 按 pr.grant.* STOP 策略收尾并记录 Decision 证据；旧 ALLOW 不重放；DENY_ONLY 不终止；历史不改写 (794.774ms)
+ℹ GAPC-P0-07-DECISION {"grantId":"agr.p007.g.4422e346","revoke":{"before":{"status":"ACTIVE","revocation_epoch":1},"after":{"status":"REVOKED","revocation_epoch":2}},"oldAllowDecisionId":"ad_erp_ba104d7fa9664d8847a2b293d86c92fd","newDenyDecisionId":"ad_erp_078d90ef6dba4762f8a690a58c4cdd0f","policyId":"pol.grant.revoked.stop","consumerGuidance":"STOP_SESSION_AND_REVOKE_LEASE","taskRun":{"id":"run.p007.g.4422e346.a","before":"RUNNING","after":"TERMINATION_REQUESTED"},"oldAllowNotReplayed":true,"denyOnlyNoTermination":true,"pdpUnavailableFailClosed":true,"historyColumnsUnchanged":true,"sessionLeaseWritesByRun":0}
+✔ 五件事 #3 补：AWAITING_REVIEW 在途任务按 STOP Decision 走完终止链并释放占用（不投递结果） (552.1217ms)
+ℹ GAPC-P0-07-AWAITING {"grantId":"agr.p007.j.6236278b","taskRun":"run.p007.j.6236278b","before":"AWAITING_REVIEW","after":"TERMINATED","chain":["AWAITING_REVIEW","TERMINATION_REQUESTED","TERMINATING","TERMINATED"],"deliveries":0,"binding":"RELEASED"}
+✔ 五件事 #4：Lease 失效（REVOKED/EXPIRED/generation 陈旧/无 ACTIVE binding）→ 不进入 RUNNING、状态不变；有 Lease 无新 Decision 不终止 (1249.9758ms)
+ℹ GAPC-P0-07-LEASE {"cases":[{"case":"revoked","error":"LEASE_NOT_ACTIVE","statusAfter":"DISPATCHING"},{"case":"expired","error":"LEASE_EXPIRED","statusAfter":"DISPATCHING"},{"case":"generation","error":"LEASE_GENERATION_STALE","statusAfter":"DISPATCHING"},{"case":"no-binding","error":"TASK_LEASE_BINDING_REQUIRED","statusAfter":"DISPATCHING"}],"withLeaseNoNewDecision":"not terminated"}
+✔ 自动化派发（automation/dispatch.ts）：实例 Assignment 的权威 Grant 失效 → 新 TaskRun 拒绝 0 新行（并投影 DRAINING）；legacy 无 Assignment 形态保持 (2732.7489ms)
+ℹ GAPC-P0-07-AUTOMATION {"grantId":"agr.p007.auto.b9a8d090","dispatchRejected":"ASSIGNMENT_GRANT_REVOKED","newTaskRunRows":0,"assignmentAfter":{"state":"draining","accept_new_tasks":false,"observed_grant_epoch":2},"mixedOrder":{"first":"asg.p007.auto.b9a8d090.1.healthy","second":"asg.p007.auto.b9a8d090.2.revoked"},"mixedProjection":{"healthy":{"state":"ready","accept_new_tasks":true},"revoked":{"state":"draining","accept_new_tasks":false,"observed_grant_epoch":2}},"mixedDispatchedTaskRuns":1,"snapshotColumnsStable":true}
+(node:42504) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+
+The database cluster will be initialized with this locale configuration:
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-p07-erp-mcp-42504 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-p07^-erp^-mcp^-42504^" -l logfile start
+
+
+2026-12-24 11:25:43.180 CST [60908] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.187 CST [60908] LOG:  listening on IPv6 address "::1", port 50075
+
+2026-12-24 11:25:43.187 CST [60908] LOG:  listening on IPv4 address "127.0.0.1", port 50075
+
+2026-12-24 11:25:44.830 CST [22420] LOG:  database system was shut down at 2026-12-24 11:24:07 CST
+
+2026-12-24 11:25:45.014 CST [60908] LOG:  database system is ready to accept connections
+
+✔ 读工具 allow → authorization_decisions 真库行（PERMIT；tenant/subject/action/reason/policy/requestId） (146701.6674ms)
+✔ 读工具 deny（显式 deny 优先）→ DENY 行；不触达 Adapter (13.2199ms)
+✔ F-03 读/计算工具审计 decision_id 可 join 工具门决策行（4 工具各 join=1） (44.4489ms)
+✔ 写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 decisionId 与 ERP 审计事件一致 (74.1904ms)
+✔ 写工具审批缺失：两行 PERMIT 决策已落库，ERP_WRITE_APPROVAL_REQUIRED，不写 ERP (17.8135ms)
+✔ 内容寻址 id + ON CONFLICT：同请求重放返回 inserted=false 且不新增行（真库唯一约束） (13.5672ms)
+✔ F-04 E2E 身份：stdio actor = service/erp-operator（无 DB policy）→ 基线 PERMIT 且决策行落库 (4688.3638ms)
+✔ stdio 真入口 + 真 DB：initialize/tools/list 发现 5 工具，tools/call 成功且决策行落库（mcp-stdio request_id） (1898.0432ms)
+(node:34772) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-p1-tool-asset-34772 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-p1^-tool^-asset^-34772^" -l logfile start
+
+
+2026-12-24 11:25:43.181 CST [42664] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.188 CST [42664] LOG:  listening on IPv6 address "::1", port 50076
+
+2026-12-24 11:25:43.188 CST [42664] LOG:  listening on IPv4 address "127.0.0.1", port 50076
+
+2026-12-24 11:25:44.927 CST [48736] LOG:  database system was shut down at 2026-12-24 11:24:08 CST
+
+2026-12-24 11:25:45.055 CST [42664] LOG:  database system is ready to accept connections
+
+✔ v58 迁移：context/mcp-server 类型 + 四类 schema 版本 + P0 骨架只读 + KB→KNOWLEDGE (147552.3788ms)
+✔ v58 迁移可重入：重复应用两次不重复种子、不覆盖 P0 行、KB 不复活 (43.2689ms)
+✔ MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影 + digest 复算 (936.0651ms)
+✔ asset-types/:code/validate：Tool v2 / MCP Server v1 走真校验（skeleton=false） (11.5116ms)
+[evidence] dependency_manifest.tools = [{"digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","assetId":"tool.qms.search_quality_records","version":"1.0.0","protocol":"MCP","namespace":"qms","executionMode":"gateway","permissionRef":"qms.tool.invoke","assetVersionId":"tool.qms.search_quality_records@1.0.0","runtimeToolName":"qms.search_quality_records"}]
+[evidence] ReleaseManifest TOOL entry = {"type":"TOOL","ref":"tool.qms.search_quality_records","assetVersionId":"tool.qms.search_quality_records@1.0.0","version":"1.0.0","digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","delivery":"GATEWAY","mandatory":true,"metadata":{"runtimeToolName":"qms.search_quality_records","schemaDigest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","executionMode":"gateway","riskClass":"READ","namespace":"qms","paramConstraintsDigest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}}
+[evidence] SessionManifest TOOL entry = {"type":"TOOL","ref":"tool.qms.search_quality_records","version":"1.0.0","digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","delivery":"GATEWAY","mandatory":true,"metadata":{"runtimeToolName":"qms.search_quality_records","schemaDigest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","executionMode":"gateway","riskClass":"READ","namespace":"qms","paramConstraintsDigest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}}
+✔ mock 全链：RolePackage 精确版本 → BuildArtifact dependency_manifest.tools → ReleaseManifest/SessionManifest TOOL Entry (74.5827ms)
+[evidence] tool_invocations row = {"id":"tinv_bf20f3dc3d74a001d8c4a3fd0a0d8aaa","tenant_id":"tenant-a","session_id":"ses.qms.1","task_run_id":"run.qms.1","tool_asset_id":"tool.qms.search_quality_records","tool_version_id":"tool.qms.search_quality_records@1.0.0","runtime_tool_name":"qms.search_quality_records","authz_decision_id":"ad_tool_b0a1d8b2487e3c2dec4c130c5978bd88","status":"SUCCEEDED","tool_content_digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","result_digest":"sha256:ce3bf3f76a835924e86f2a6717f9043e9e7c5d5d3c044fb32e6e260171f97ed3","result_status":"SUCCEEDED"}
+✔ QMS mock 运行时：tools/list 可见 + tools/call 经 PDP 放行 + authorization_decisions + tool_invocations 落行 (77.5507ms)
+✔ 权限负向：无 Grant / 无 permissionRef / 跨租户 / PDP 显式 DENY / Manifest 无 Entry 全部 DENY (39.1391ms)
+✔ ERP 兼容：permissionRef→PDP 映射对 erp 逐字不变；qms 资源不与 erp 串台 (1.5899ms)
+✔ 新产物门：KB/MEMORY 只读历史别名，新构建断言 MF_LEGACY_ENTRY_TYPE_FORBIDDEN (0.6698ms)
+✔ QMS Adapter：mock 固定输出；真实 QMS 模式 fail-closed；非法参数不触达 Adapter (1.0741ms)
+✔ tool_invocations 缺口关闭：P0 0 行 → P1 全链后至少 1 行 SUCCEEDED（P0 表结构兼容） (6.0597ms)
+(node:58648) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory F:/orca-workspaces/deepseek harness/deepseek harness/albatross/governance/.pgdata-test-p17-rit-pep-58648-74caf616 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"F^:^\orca^-workspaces^\deepseek^ harness^\deepseek^ harness^\albatross^\governance^\^.pgdata^-test^-p17^-rit^-pep^-58648^-74caf616^" -l logfile start
+
+
+2026-12-24 11:25:43.125 CST [47636] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-24 11:25:43.131 CST [47636] LOG:  listening on IPv6 address "::1", port 50077
+
+2026-12-24 11:25:43.131 CST [47636] LOG:  listening on IPv4 address "127.0.0.1", port 50077
+
+2026-12-24 11:25:44.552 CST [54036] LOG:  database system was shut down at 2026-12-24 11:24:07 CST
+
+2026-12-24 11:25:44.641 CST [47636] LOG:  database system is ready to accept connections
+
+✔ POST /runtime/identity/token issues a RIT for the enrolled node and audits it (147920.0205ms)
+✔ human admin cannot mint a RIT by default (admin JWT is not a runtime identity) (110.4852ms)
+✔ GET /runtime/identity/keys publishes public keys only (69.1047ms)
+✔ RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny) (61.6274ms)
+✔ RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes (87.939ms)
+✔ RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event (167.0541ms)
+✔ RI-12: runtime audit storage unavailable fails the gateway check closed (503) (131.407ms)
+✔ gateway MCP check accepts a valid RIT and writes runtime_audit_event (49.7523ms)
+✔ RI-04: a tenant-b RIT cannot select tenant-a on the gateway check (98.4227ms)
+✔ RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch) (80.234ms)
+✔ RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited (95.3255ms)
+✔ RI-05: revoked jti and stale epoch are rejected on the gateway check (35.7523ms)
+✔ enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED (41.9265ms)
+✔ POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1) (134.128ms)
+✔ non-admin cannot revoke; tenant admin is limited to its own tenant (99.5306ms)
+ℹ tests 89
+ℹ suites 1
+ℹ pass 89
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 186241.9112

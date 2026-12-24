@@ -1,0 +1,14 @@
+[PASS] q1-permit ACTIVE Grant + policy allow：QMS 工具执行，会话不终止
+[PASS] q1-stop QMS 工具门 Grant STOP DENY：会话终止、Lease REVOKED、TaskRun TERMINATION_REQUESTED
+[PASS] q1-deny-only DENY_ONLY（Grant 不存在）：拒绝本次调用，不终止
+[PASS] q1-non-terminating 策略不匹配 / 旧 ALLOW / 无 Decision：不终止
+[PASS] q2-no-session-target 无 Session 证据：NO_SESSION_TARGET，不猜测终止
+[PASS] q2-hook-failure 注入 connect 失败：审计 SESSION_GRANT_DECISION_CONSUME_FAILED，不放行
+[PASS] q2-skipped-task-runs grant 不匹配的在途 TaskRun 进入 skippedTaskRuns，不提交终止
+[PASS] q2-human-read 认证开启：human admin 列/读会话 200；未认证 401；viewer 与跨租户拒绝
+[PASS] q3-cross-tenant-qms 跨租户 / 未认证 QMS：401/403，无 tool invocation，会话不变
+[PASS] q3-no-policy-subject 同租户无 qms policy 的节点：PDP/工具门拒绝，不执行工具，不终止
+[PASS] q3-cross-tenant-session 跨租户 human 读 Manifest 404；无 mkt.session.read 的 viewer 拒绝
+[PASS] q3-non-grantee-position 探针：持 policy 但不在 Grant orgPosition 的节点调用 QMS
+[PASS] q4-c-cascade C revokeGrant 级联后再消费：补审计、提交 RUN、不二次递增、不改历史 result/digest
+{"pass":13,"fail":0,"notRun":0}

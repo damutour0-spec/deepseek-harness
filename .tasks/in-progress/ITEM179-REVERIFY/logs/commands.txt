@@ -1,0 +1,10 @@
+HEAD c27fdcca16c6c286872fd55c878b8490fac4ee8d
+node v24.19.0
+npm ci --ignore-scripts (governance) exit 0
+node --import tsx --test --test-reporter=spec test/gapc-p0-05-grant-authority.test.mjs => tests 19 pass 19 fail 0
+node --import tsx --test --test-reporter=spec test/p1-16-qms-mcp-http.test.mjs => tests 19 pass 19 fail 0
+node governance/node_modules/typescript/bin/tsc --noEmit -p governance/tsconfig.json => exit 0
+git diff --check => exit 0
+P007B_FORCE_DOCKER=1 node --import tsx .tasks/in-progress/P0-07-B-LAB/run-lab.mjs => exit 0; docker-postgres:18; PostgreSQL 18.7; pass 13 fail 0
+embedded postgres 18.4 also pass 13 fail 0 (not the requested runtime)
+regression 10 files => tests 89 pass 89 fail 0 skipped 0 duration_ms 186241.9112
