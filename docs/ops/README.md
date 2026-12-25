@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-25
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-25 | [handover-signoff-20261225.md](handover-signoff-20261225.md) | **B 线交接签署（docs-only；item 192 / b-line-m4）**：交接依据 `handover-20261225.md` @ `cf32c11`；交接后主线 `4311dd9`（PR #166 已合并）；交接方 B 线 Manager/Lead 刘国良（B/ops），接收方 b-line-m4（Orca bot，dsh），A/C 独立见证 manager agent 2（A/C item 187），Owner 授权见 item 188；逐项核对 §5 检查表（凭据/访问边界、生产只读基线、主线与 PR、提醒归属、跟踪归属、确认边界）；明确不称 M4 PASS/准入转正/item 182 已验证，M3 PASS 仅带明示残余 item 182；`MARKET_*` 关闭、`AUTHZ_PEP_MODE` unset、未执行 = NOT RUN |
+
 ## Post-P1：2026-12-23
 
 | 日期 | 文档 | 内容 |
