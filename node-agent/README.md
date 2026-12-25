@@ -556,19 +556,22 @@ P0-7（task-64）起治理面编译器在 `assets.ontologies` 非空时把
 | off（默认） | Manifest 不含 ONTOLOGY → 行为不变 | Manifest 不含 ONTOLOGY → 行为与基线一致（`ontologies=[]`，无额外 artifact） |
 | on（`EAAGP_ONTOLOGY_DELIVERY=1/true/on/enabled/yes/v1/v2`） | 收到未知 `ONTOLOGY` Entry → 旧包 fail-closed（`MF_ENTRY_TYPE_UNSUPPORTED`），不静默忽略 | 下载/校验/落盘/上报；版本/digest/schema/size 任一不符 → fail-closed |
 
-**节点能力上报（P0-5b / P1-5 已实现）**：每个节点心跳 `POST /api/v1/nodes/:id/heartbeat` 携带
-`{ "capabilities": ["ontology.artifact.v1", "knowledge.reference.v1"] }`（additive、无内容/秘密）。治理面规范化后写入
-`node.capabilities`，并按节点能力决定是否下发 ONTOLOGY / KNOWLEDGE Entry：
+**节点能力上报（P0-5b / P1-5 / item 117 / item 201 已实现）**：每个节点心跳 `POST /api/v1/nodes/:id/heartbeat` 携带
+`{ "capabilities": ["ontology.artifact.v1", "knowledge.reference.v1", "context.provider.v1"] }`（additive、无内容/秘密）。治理面规范化后写入
+`node.capabilities`，并按节点能力决定是否下发 ONTOLOGY / KNOWLEDGE / CONTEXT Entry：
 
 - 节点已上报且包含 `ontology.artifact.v1` → 下发 ONTOLOGY（资源→节点映射取 `flt_dsh_resource.node_id`）；
 - 节点已上报且包含 `knowledge.reference.v1` → 下发 KNOWLEDGE（P1-5；`required=true` 被能力门裁掉时治理面**签发失败**
   `409 SM_REQUIRED_ENTRY_UNAVAILABLE`，非 required 则裁掉并记 `limitations`）；
+- 节点已上报且包含 `context.provider.v1` → 下发 CONTEXT（item 117 / item 201；`required=true` 被能力门裁掉时治理面
+  **签发失败** `409 SM_REQUIRED_ENTRY_UNAVAILABLE`，非 required 则裁掉并记 `limitations`）；
 - 节点已上报但未声明（含历史节点 `capabilities=[]`）→ **不下发**（旧节点兜底，即使治理面
   `EAAGP_ONTOLOGY_DELIVERY=on`）；
 - 资源→节点映射不可解析（无 `node`/`flt_dsh_resource` 行）→ 回退 `EAAGP_ONTOLOGY_DELIVERY`
   （默认关闭，保留 P0-4 兼容路径）。
 - `capabilities` 是**硬编码常量**（`NODE_CAPABILITIES`），改声明必须出新包；它只是「节点具备该代码路径」的声明，
-  不是授权，不放宽 PDP/工具权限。
+  不是授权，不放宽 PDP/工具权限（`knowledge.reference.v1` / `context.provider.v1` 仅表示 REFERENCE 登记路径，
+  正文检索仍须走 `runtime/resolve` 的 PDP + RIT）。
 
 ### Knowledge / Context 引用登记（P1-5，1.0.0-p1-23）
 
@@ -637,7 +640,7 @@ node --check node-agent.mjs
 npm test
 ```
 
-当前 296 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 82 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配），含 27 项 P0-5 ONTOLOGY 消费/校验/provider/兼容矩阵用例（`test/ontology-*.test.mjs`）、2 项 P0-5b capability 上报用例、8 项 P1-5 KNOWLEDGE/CONTEXT 引用登记用例（`test/knowledge-reference.test.mjs`：KNOWLEDGE accepted/未知类型 fail-closed/字段传递/结构校验/CONTEXT 同口径/可选降级/KB·MEMORY 兼容）与 5 项 P0-7 Agent 可读索引用例（`test/ontology-agent-index.test.mjs`：严格声明过滤/摘要复核 fail-closed/排序上限/prompt 字节兼容/按 path 读文件 digest 一致）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。BuildArtifact `contentDigest` 的 v2 门控由 `test/artifact-contract.test.mjs` 覆盖：仅当工件 `dependency_manifest.contentDigestSchema === 'eaagp.build-content-digest/v2'` 且 knowledge 非空时才把精确 knowledge 依赖（`assetId/assetVersionId/version/digest`，按 `assetVersionId` code-point 排序去重）纳入 payload；历史工件（无 marker）payload 逐字节不变、读取不重算。ADR-0024 新增 `eaagp.build-content-digest/v3`：仅在存在 `dependency_manifest.ontologies` 且工件声明 v3 时，把精确 ontology 依赖（`assetId/assetVersionId/version/compiledDigest`，按 `assetVersionId` code-point 排序去重）纳入 payload；`assertOntologyProjectionBound` 同时要求 v3 投影与唯一 `@mfg/ontology-provider` patch 行严格一致，历史 v1/v2 工件携带非空投影一律 fail-closed 并要求按 v3 重建。对应回归由 `test/artifact-contract.test.mjs` 与治理面 `governance/test/r4-01-ontology-digest.test.mjs` 覆盖。
+当前 296 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 82 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配），含 27 项 P0-5 ONTOLOGY 消费/校验/provider/兼容矩阵用例（`test/ontology-*.test.mjs`）、3 项 P0-5b capability 上报用例（含 `context.provider.v1` 声明）、8 项 P1-5 KNOWLEDGE/CONTEXT 引用登记用例（`test/knowledge-reference.test.mjs`：KNOWLEDGE accepted/未知类型 fail-closed/字段传递/结构校验/CONTEXT 同口径/可选降级/KB·MEMORY 兼容）与 5 项 P0-7 Agent 可读索引用例（`test/ontology-agent-index.test.mjs`：严格声明过滤/摘要复核 fail-closed/排序上限/prompt 字节兼容/按 path 读文件 digest 一致）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。BuildArtifact `contentDigest` 的 v2 门控由 `test/artifact-contract.test.mjs` 覆盖：仅当工件 `dependency_manifest.contentDigestSchema === 'eaagp.build-content-digest/v2'` 且 knowledge 非空时才把精确 knowledge 依赖（`assetId/assetVersionId/version/digest`，按 `assetVersionId` code-point 排序去重）纳入 payload；历史工件（无 marker）payload 逐字节不变、读取不重算。ADR-0024 新增 `eaagp.build-content-digest/v3`：仅在存在 `dependency_manifest.ontologies` 且工件声明 v3 时，把精确 ontology 依赖（`assetId/assetVersionId/version/compiledDigest`，按 `assetVersionId` code-point 排序去重）纳入 payload；`assertOntologyProjectionBound` 同时要求 v3 投影与唯一 `@mfg/ontology-provider` patch 行严格一致，历史 v1/v2 工件携带非空投影一律 fail-closed 并要求按 v3 重建。对应回归由 `test/artifact-contract.test.mjs` 与治理面 `governance/test/r4-01-ontology-digest.test.mjs` 覆盖。
 
 ### 真实 DSH 只读联调
 
