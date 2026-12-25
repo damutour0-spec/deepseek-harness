@@ -108,6 +108,7 @@ v72 先对全库 `GRANT SELECT, INSERT, UPDATE, DELETE`，v75 再对上面 26 �
 ## 后续项
 
 - 运行时连接切换到 `eaagp_app` 仍是后续部署步骤。
+- 账号分离方案见 [item94-mfg-eaagp-app-account-separation-plan.md](item94-mfg-eaagp-app-account-separation-plan.md)，L3 切换与秒级回滚 runbook 见 [item94-l3-switch-rollback-runbook.md](item94-l3-switch-rollback-runbook.md)，隔离演练见 [item94-phase1-pg16-account-drill-20261225.md](item94-phase1-pg16-account-drill-20261225.md)。
 - `flt_resource_tool_event` 可按列级收口（保留两列同步失败标记的 `UPDATE`，撤 `DELETE` 与其他列 `UPDATE`），需要单独立卡。
 - `lease_usage` 是否属于只追加事实需 Owner 决定。
 - 新增审计 / 追加表必须在新增迁移里显式 `REVOKE`。

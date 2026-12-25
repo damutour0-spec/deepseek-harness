@@ -1,0 +1,284 @@
+{
+  "item": "item 94 ① / item 200 phase 1 isolated account-separation drill",
+  "generatedAt": "2026-12-25T06:59:10.907Z",
+  "isolationMarker": "item94-phase1-isolated-lab-nonproduction",
+  "database": {
+    "mode": "embedded-postgres",
+    "serverVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+    "host": "127.0.0.1",
+    "port": 62385,
+    "productionConnected": false,
+    "productionCredentialsRead": false
+  },
+  "pg16Docker": {
+    "status": "NOT RUN",
+    "detail": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/docker_engine; check if the path is correct and if the daemon is running: open //./pipe/docker_engine: The system cannot find the file specified."
+  },
+  "counts": {
+    "pass": 16,
+    "fail": 0,
+    "notRun": 1
+  },
+  "results": [
+    {
+      "id": "environment",
+      "title": "隔离环境：仅本地一次性数据库，无生产连接/生产凭据",
+      "verdict": "PASS",
+      "clearedEnvKeys": [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_VALUE_0"
+      ],
+      "isolationMarker": "item94-phase1-isolated-lab-nonproduction",
+      "node": "v24.19.0",
+      "platform": "win32/x64",
+      "commitSha": "12212f924cf94ae8ca7bc26e6a561f3d60bea2c4"
+    },
+    {
+      "id": "pg16-docker",
+      "title": "Docker postgres:16 演练（NOT RUN，回退到内嵌 PostgreSQL 18.4）",
+      "verdict": "NOT RUN",
+      "detail": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/docker_engine; check if the path is correct and if the daemon is running: open //./pipe/docker_engine: The system cannot find the file specified."
+    },
+    {
+      "id": "embedded-pg-18.4",
+      "title": "内嵌 PostgreSQL 18.4 隔离实例启动（Docker PG16 不可用时的既定回退）",
+      "verdict": "PASS",
+      "mode": "embedded-postgres",
+      "version": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit"
+    },
+    {
+      "id": "existing-audit-regression",
+      "title": "既有 gapa-r2-02-audit-revoke 回归（隔离集群先跑）：26 张审计表 INSERT 全部成功 + 78 次 42501 拒绝",
+      "verdict": "PASS",
+      "command": "node --import tsx --test test/gapa-r2-02-audit-revoke.test.mjs (ITEM110_AUDIT_DATABASE_URL=<isolated>)",
+      "status": 0,
+      "keyLines": [
+        "ITEM110 database=external",
+        "ITEM110 server=PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+        "ITEM110 migrations=applied",
+        "ITEM110 revoked_tables=26",
+        "ITEM110 role=eaagp_app nologin/non-superuser",
+        "ITEM110 42501 denial probes=78 (UPDATE/DELETE/TRUNCATE)",
+        "ITEM110 INSERT ok=26",
+        "ITEM110 asset_audit_event chain=2 asset_lifecycle_event=FROZEN projection=FROZEN",
+        "ITEM110 outbox_events relay UPDATE status=sent as eaagp_app",
+        "ITEM110 v75 replay x2 idempotent; privileges unchanged; rows unchanged",
+        "ITEM110 owner_bypass=mfg; owner tests not used as eaagp_app pass",
+        "ℹ pass 1",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "id": "migration-account",
+      "title": "迁移账号 mfg：所有者/超级用户，独立于运行账号",
+      "verdict": "PASS",
+      "currentUser": "mfg",
+      "sessionUser": "mfg",
+      "superuser": true,
+      "database": "mfg_item94_drill",
+      "host": "127.0.0.1",
+      "port": 62385,
+      "expectedMigrations": 88,
+      "lastMigration": "migration-v82-runtime-assignment-grant-unique.sql"
+    },
+    {
+      "id": "migrations-apply",
+      "title": "以 mfg 执行 migrate-up.mjs：首次应用全部迁移，第二次幂等跳过",
+      "verdict": "PASS",
+      "firstRun": "applied=88 skipped=0 total=88",
+      "secondRun": "applied=0 skipped=88 total=88",
+      "schemaMigrations": 88,
+      "migrationAccount": "mfg"
+    },
+    {
+      "id": "role-created-nologin",
+      "title": "迁移器确保的 eaagp_app（ensureEaagpAppRole）：NOLOGIN、无口令、非超级用户/建库/建角色/BYPASSRLS",
+      "verdict": "PASS",
+      "role": "eaagp_app",
+      "rolsuper": false,
+      "rolcanlogin": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolbypassrls": false,
+      "hasPassword": false,
+      "createdBy": "migrations.mjs ensureEaagpAppRole before v72 (same ensure mechanism; role may first be created by the pre-run audit-regression DB on this ephemeral cluster)"
+    },
+    {
+      "id": "ownership-separation",
+      "title": "对象所有权分离：eaagp_app 不拥有任何表/序列；表/序列归 mfg；eaagp_app 无 schema CREATE",
+      "verdict": "PASS",
+      "tablesOwnedByApp": 0,
+      "tablesOwnedByMfg": 176,
+      "sequencesOwnedByApp": 0,
+      "schemaUsage": true,
+      "schemaCreate": false,
+      "roleMemberships": 0
+    },
+    {
+      "id": "acl-matrix",
+      "title": "v72/v75/v77 权限矩阵：26 张审计/追加表仅 SELECT/INSERT，asset_version/skill 内容列收紧，outbox_events 保留 relay UPDATE",
+      "verdict": "PASS",
+      "auditTables": 26,
+      "auditTablesPrivileges": "SELECT/INSERT=true; UPDATE/DELETE/TRUNCATE=false",
+      "outboxEvents": {
+        "sel": true,
+        "ins": true,
+        "upd": true,
+        "del": true
+      },
+      "assetVersionContentColumnsRevoked": 9,
+      "assetVersionProjectionColumnsGranted": 10,
+      "skillContentDigestUpdate": false,
+      "skillOtherColumnsUpdate": true
+    },
+    {
+      "id": "mfg-owner-bypass",
+      "title": "所有者绕过（mfg）：仅作为边界证据，不计为 eaagp_app 通过",
+      "verdict": "PASS",
+      "owner": "mfg",
+      "assetVersionUpdate": true,
+      "assetAuditEventUpdate": true,
+      "skillUpdate": true,
+      "skillContentDigestUpdate": true,
+      "note": "owner/superuser bypasses GRANT/REVOKE; not used as eaagp_app pass condition"
+    },
+    {
+      "id": "lab-login-enabled",
+      "title": "隔离演练专用：为 eaagp_app 临时打开 LOGIN 并设置随机口令（仅内存，不入仓库/输出/证据）",
+      "verdict": "PASS",
+      "role": "eaagp_app",
+      "rolcanlogin": true,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolbypassrls": false,
+      "ephemeralPasswordInMemoryOnly": true,
+      "persistedToRepoOrEvidence": false,
+      "note": "production role remains NOLOGIN/no password per migrations; this LOGIN exists only in the isolated drill instance"
+    },
+    {
+      "id": "runtime-pool-login",
+      "title": "真实 pg.Pool 以 eaagp_app 登录：session_user=eaagp_app，非超级用户/非所有者",
+      "verdict": "PASS",
+      "currentUser": "eaagp_app",
+      "sessionUser": "eaagp_app",
+      "database": "mfg_item94_drill",
+      "superuser": false,
+      "canLogin": true,
+      "canCreateDb": false,
+      "canCreateRole": false,
+      "bypassRls": false,
+      "poolReuse": "PASS",
+      "note": "real login connection (not SET ROLE); session_user equals current_user"
+    },
+    {
+      "id": "runtime-ddl-and-role-escalation-denied",
+      "title": "eaagp_app 不能 DDL/建角色/切换为 mfg（均 42501）",
+      "verdict": "PASS",
+      "probes": {
+        "CREATE TABLE": "42501",
+        "CREATE ROLE": "42501",
+        "ALTER TABLE": "42501",
+        "DROP TABLE": "42501",
+        "SET ROLE mfg": "42501"
+      },
+      "deniedCount": 5
+    },
+    {
+      "id": "runtime-legit-writes-no-false-42501",
+      "title": "eaagp_app 运行池正常写路径（asset/skill/audit/outbox/audit-events）无 42501 误伤",
+      "verdict": "PASS",
+      "assetVersionInsert": 2,
+      "assetVersionProjectionUpdate": 1,
+      "skillInsert": 1,
+      "skillAllowedColumnUpdate": 1,
+      "assetAuditEventChain": "sequence 1 -> 2 (prevEventHash linked)",
+      "lifecycleEventIdempotentReplay": true,
+      "lifecycleProjection": "FROZEN",
+      "outboxEventsRelayUpdate": "status=sent (sent=1, subject=asset.version.frozen.v1)",
+      "runtimeEvidenceInserts": [
+        "runtime_audit_event",
+        "authorization_decisions",
+        "authz_log",
+        "run_ledger",
+        "normalized_run_event",
+        "artifact_release_pointer"
+      ]
+    },
+    {
+      "id": "expected-42501-still-enforced",
+      "title": "预期收紧仍返回 42501（非误伤）：内容列/身份列/DELETE/skill.content_digest/混合更新",
+      "verdict": "PASS",
+      "deniedProbes": {
+        "asset_version.content_digest UPDATE": "42501",
+        "asset_version.schema UPDATE": "42501",
+        "asset_version.created_by UPDATE": "42501",
+        "asset_version DELETE": "42501",
+        "asset_version mixed content+projection UPDATE": "42501",
+        "skill.content_digest UPDATE": "42501"
+      },
+      "deniedCount": 6,
+      "contentAndProjectionUnchanged": true
+    },
+    {
+      "id": "audit-tables-denial-under-real-login",
+      "title": "真实 eaagp_app 登录下 26 张审计/追加表 UPDATE/DELETE/TRUNCATE 共 78 次均为 42501，且不改变行数",
+      "verdict": "PASS",
+      "tables": 26,
+      "denialProbes": 78,
+      "sqlstate": "42501",
+      "rowsUnchanged": true,
+      "sessionUser": "eaagp_app"
+    },
+    {
+      "id": "runtime-pool-after-checks",
+      "title": "全部检查后运行池仍可用，无异常/掉线/未预期 42501",
+      "verdict": "PASS",
+      "currentUser": "eaagp_app",
+      "assetVersions": 2,
+      "assetAuditRows": 3,
+      "poolTotalCount": 1,
+      "poolIdleCount": 1,
+      "poolErrors": []
+    }
+  ],
+  "notRunItems": [
+    {
+      "id": "pg16-docker",
+      "reason": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/docker_engine; check if the path is correct and if the daemon is running: open //./pipe/docker_engine: The system cannot find the file specified."
+    },
+    {
+      "id": "production-phase2-switch-rollback",
+      "reason": "生产 phase ②（eaagp_app LOGIN、运行时切换与秒级回滚生产演练）未获授权且禁止在本任务执行"
+    },
+    {
+      "id": "production-pg16-42501-check",
+      "reason": "未连接生产、未读取生产凭据/dump，生产 42501 检查与切换均 NOT RUN"
+    },
+    {
+      "id": "docker-container-recreate-timing",
+      "reason": "本机 Docker daemon 不可用，生产/容器级 L3 切换与回滚耗时未实测"
+    },
+    {
+      "id": "full-npm-test",
+      "reason": "本 PR 仅新增演练脚本/证据/文档，不改产品代码；全量 npm test 未在本机运行（由 CI 判定）"
+    }
+  ],
+  "claims": {
+    "productionChanged": false,
+    "productCodeChanged": false,
+    "migrationsChanged": false,
+    "configChanged": false,
+    "switchesChanged": false,
+    "phase2ProductionRun": false
+  },
+  "env": {
+    "node": "v24.19.0",
+    "platform": "win32/x64",
+    "commitSha": "12212f924cf94ae8ca7bc26e6a561f3d60bea2c4",
+    "clearedEnvKeys": [
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_VALUE_0"
+    ]
+  },
+  "drillScope": "account separation + eaagp_app runtime pool 42501 false-positive check (isolated)"
+}
