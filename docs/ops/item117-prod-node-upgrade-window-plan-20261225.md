@@ -6,7 +6,7 @@
 - 角色：**B/ops** 执行与回滚；**A/C** 只读见证与 M4-B3 对账；**Owner** 授权窗口/范围并做最终书面授权；真实引擎（RAGFlow/ContextForge）入口/凭据由**环境 owner 通过安全渠道提供（A/C 无凭据）**；回滚责任人由 Owner 在窗口前指定（建议 B/ops，与见证分离）
 - 关系：本窗口独立于 **item 182 外部 QMS/ERP/RIT 联合 LAB**（`docs/ops/item182-external-lab-plan-20261225.md`），**不触碰 item 182 隔离栈**，不把本窗口结果当作 item 182 证据
 - 关系（补充引用）：**item 191**（item 182 外部 LAB / MARKET·M4 硬前置，独立于本窗口）；**PR #168**（已合并基线 merge `bdbc95793c52b16835eb03fcee88417a2fabf09f`；M4 B1/B2 验收矩阵草案 `docs/ops/m4-b1b2-matrix-20261225.md`，A/C 终核 PASS WITH OBSERVATIONS，DRAFT 基线，不称 M4 PASS）；**PR #178**（已合并 `ed05033a66843f471a412734c3a085280289a6af`；item 201 `context.provider.v1` 心跳能力声明）
-- 仓库基线：目标冻结 commit = **`ed05033a66843f471a412734c3a085280289a6af`**（PR #178 merge，2026-12-25T07:17:22Z）；核对时 `origin/feat/eaagp001-ontology-skill` tip = `e035c6aad04b5fbd4ad69d19f3b96d24cab2628c`（PR #176 仅 docs drill 合并，晚于 `ed05033`）；`node-agent` 子树在 `ed05033` 与 `e035c6a` 相同（`65ebbed47513b3e7f319f9be37cae640523f2f45`），且包含 PR #164 `96f2df1`、PR #166 `4311dd9`、PR #178 三能力声明。**`4311dd9`/`12212f9`/`25375c6` 仅作历史核对，不作为可执行目标包输入**
+- 仓库基线：目标冻结 commit = **`ed05033a66843f471a412734c3a085280289a6af`**（PR #178 merge，2026-12-25T07:17:22Z）；核对时 `origin/feat/eaagp001-ontology-skill` tip = `e035c6aad04b5fbd4ad69d19f3b96d24cab2628c`（PR #176 仅 docs drill 合并，晚于 `ed05033`）；`node-agent` 子树在 `ed05033` 与 `e035c6a` 相同（`65ebbed47513b3e7f319f9be37cae640523f2f45`），且包含 PR #164 `96f2df1`、PR #166 `4311dd9`、PR #178 三能力声明。**`4311dd9`/`12212f9`/`25375c6` 仅作历史核对，不作为可执行目标包输入**。（A/C 本轮告知：当前 origin tip 已推进至 `6182282f6d67785b00d245ffb7491a295467acab`（PR #179，2026-12-25T07:46:48Z），`node-agent` 子树 `39a3d36e51b678875936b693915e401d53d073cd`（含 deploy 导出 1 行 + 2 测试文件）；**本窗口目标仍冻结 `ed05033`，不随 tip 变更**）
 - 既有证据：隔离 LAB PR #171（merge `822ff75f54c89a5f219e75298c516a2eb9ddc91f`）**15 PASS / 0 FAIL / 7 NOT RUN**；A/C 逐项互核 PR #175（@`70faca0`，merge `12212f9`）**PASS**。以上仅为**隔离 LAB** 证据，不代表生产节点/真实引擎已验证
 - A/C 评审意见已并入本 DRAFT：`msg_2581d0ece030`（第一轮要点）+ `msg_80b6ec240b10`（f177rev/f177sup：B1-B4 与高优先补项）+ `msg_d0de87905146`（E-12 见证渠道/脱敏模板确认；PR #168 合并 `bdbc957`）+ `msg_1fef328fc3bb`（PR #178 合并 `ed05033` 与目标包冻结要求）。**目标包冻结已完成并写入 §2.3**；Owner 已确认窗口时段 12-26 14:00–18:00 CST，但 **E-00 执行授权仍待窗口前书面确认**；**全部仍 DRAFT/NOT RUN，待 A/C 对修订新 head 按行复核 blocking 关闭**
 - **明确不声称**：不称 M4 PASS、不称准入转正、不称 item 182 已验证、不称生产节点已升级、不称真实引擎/mTLS/外部 RIT 已完成（详见 §7）
@@ -73,7 +73,15 @@
 ```powershell
 $ErrorActionPreference = 'Stop'
 $E = 'C:\eaagp\evidence\item117-node-WINDOW'   # 窗口前把 WINDOW 替换为实际窗口标识并创建；仅存脱敏文本
+$opsAccount = 'WINDOW-OPS-ACCOUNT'   # 窗口前填 B/ops 运行账户（DOMAIN\user）；证据目录与备份目录使用同一账户
+if ($opsAccount -like 'WINDOW-*') { throw 'P0_OPS_ACCOUNT_NOT_SET' }
 New-Item -ItemType Directory -Force $E | Out-Null
+# 独立证据目录 ACL 收缩（与 §2.7/§5.2 配套）：禁用继承，仅 B/ops 账户可读写；校验无其他主体
+icacls $E /inheritance:r /grant "${opsAccount}:(OI)(CI)F" | Out-Null
+$extraEvidenceAcl = @((Get-Acl -LiteralPath $E).Access | Where-Object { $_.IdentityReference.Value -ne $opsAccount })
+if ($extraEvidenceAcl.Count -gt 0) { throw "P0_EVIDENCE_ACL_EXTRA=$($extraEvidenceAcl.IdentityReference.Value -join ',')" }
+(Get-Acl -LiteralPath $E).Access | Select-Object IdentityReference,FileSystemRights,IsInherited |
+  Out-String | Tee-Object "$E\p0-evidence-acl.txt"
 
 # 1) 计划任务/进程（只读）
 $tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' })
@@ -116,7 +124,7 @@ $keyReport | Tee-Object "$E\p0-config-keys.txt"
 # 只读文件 ACL（不输出内容）
 icacls $cfg | Tee-Object "$E\p0-config-acl.txt"
 
-# 3) 节点包身份（只读；注意旧 p1-24 同样有 b1 标记且 package.json 仍标 1.0.0-p1-24，不能只靠版本/标记判身份）
+# 3) 节点包身份（只读；旧 p1-24 包 2026-11-30 构建于 9cdcdf0，早于 2026-12-08 加入 nodeSessions/pendingRoute，b1 标记匹配应为 0；p1-25-b1 与旧 p1-24 的 package.json 同为 1.0.0-p1-24；唯一判据为 p1-25-b1 MANIFEST 逐文件 sha/size）
 $pkg = Get-Content 'C:\eaagp\node-agent\package.json' -Raw | ConvertFrom-Json
 "package.json.version=$($pkg.version) (仅作参考；p1-25-b1 与旧 p1-24 均标 1.0.0-p1-24，非判据)" | Tee-Object "$E\p0-pkg-version.txt"
 $hashReport = foreach ($f in @('session-protocol.mjs','session-client.mjs','session-ready.mjs','node-agent.mjs','resident.mjs')) {
@@ -127,7 +135,7 @@ $hashReport | Tee-Object "$E\p0-file-sha256.txt"
 $item117 = (Select-String -Path 'C:\eaagp\node-agent\session-protocol.mjs' -Pattern 'verificationDigest|evaluationRunId' | Measure-Object).Count
 "item117_markers=$item117 (期望 0=旧包；>0 说明已是目标包，须停止并重新确认)" | Tee-Object -Append "$E\p0-file-sha256.txt"
 $b1 = (Select-String -Path 'C:\eaagp\node-agent\session-client.mjs' -Pattern 'nodeSessions|pendingRoute' | Measure-Object).Count
-"b1_markers=$b1 (期望 >0；注意旧 p1-24 也含 b1 标记，仅作辅助，不能替代下方 MANIFEST 比对)" | Tee-Object -Append "$E\p0-file-sha256.txt"
+"b1_markers=$b1 (期望 >0；旧 p1-24 构建早于 b1 标记引入，session-client 匹配应为 0；b1 标记仅作辅助，唯一判据为下方 p1-25-b1 MANIFEST 逐文件 sha/size 比对)" | Tee-Object -Append "$E\p0-file-sha256.txt"
 
 # 3b) 与 p1-25-b1 MANIFEST 期望哈希逐文件比对（只读；任何一个不符 → S0 中止）
 $expVersion = '1.0.0-p1-25-b1'
@@ -181,6 +189,17 @@ $logPath = 'C:\eaagp\logs\resident.log'   # 按 §2.2/P0 实测日志路径替�
 Get-RedactedLogTail -Path $logPath -Tail 80 | Tee-Object "$E\p0-log-tail.txt"
 ```
 
+**窗口前确认/创建脱敏证据主路径（由 B/ops 在开窗前执行；当前 NOT RUN）**：
+仓库侧脱敏证据主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 在冻结基线 `ed05033`/`e035c6a` 尚不存在；窗口前由 B/ops 在证据归档分支/工作区创建并校验（该目录只放脱敏证据，原始未脱敏日志不进入、不提交未脱敏内容；如改用其他约定路径须 W-0 记录并经 A/C 确认）：
+
+```powershell
+# 在工作区/证据归档分支根目录执行（窗口前；当前 NOT RUN）
+$repoEvidence = '.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence'
+New-Item -ItemType Directory -Force $repoEvidence | Out-Null
+if (-not (Test-Path -LiteralPath $repoEvidence -PathType Container)) { throw 'EVIDENCE_MAIN_DIR_MISSING' }
+"EVIDENCE_MAIN_DIR=$repoEvidence CHECKED_UTC=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+```
+
 治理面只读核对（由 Owner/ops 授权渠道，只读；当前 NOT RUN）：
 - **升级前 health 采集记录/时间戳**：记录采样 UTC/CST 时间戳；`GET https://eaagp.lcetron.com:4433/healthz` → **200**；确认容器未重启/镜像未变（只读 `docker ps`/`docker inspect` 如授权）；采集结果写入 E-01/E-04（含采样时间、状态码、镜像/restart、节点心跳时间）；
 - 节点心跳新鲜：`node.win.1` 的 `last_seen` 在近 1 分钟内，`enrollment_status='enrolled'`；`runtime_instance` 状态符合现状；`flt_dsh_resource`（`dshres.tenant-a.node.win.1.dsh.win.1`）`attestation_state=VALID`；
@@ -189,7 +208,7 @@ Get-RedactedLogTail -Path $logPath -Tail 80 | Tee-Object "$E\p0-log-tail.txt"
 - 无 RUNNING TaskRun（如有 → 停止，另行安排）。
 
 **P0 判定**：
-- 期望现网节点包为 **`1.0.0-p1-25-b1`**（zip sha `da353ff1…67ccb`，size 207,318 B，fileCount 72，`payloadDigest` `sha256:8e97ac33…1d385`）；P0 必须完成 §2.1 3b 的 **MANIFEST 逐文件期望哈希比对**（72/72 文件 sha256+size 全部匹配，覆盖 `node-agent/` 与 `bundles/` 完整文件清单），**`session-protocol.mjs`/`node-agent.mjs` 等文件 hash 与 manifest 不一致、或旧 p1-24 混入（即使有 b1 标记/package.json 同为 1.0.0-p1-24）→ S0 中止**，不更新/不替换、重新报批。**不能用 `package.json` 版本或 b1 标记区分新旧包**（R-4 回滚身份同样如此）。
+- 期望现网节点包为 **`1.0.0-p1-25-b1`**（zip sha `da353ff1…67ccb`，size 207,318 B，fileCount 72，`payloadDigest` `sha256:8e97ac33…1d385`）；P0 必须完成 §2.1 3b 的 **MANIFEST 逐文件期望哈希比对**（72/72 文件 sha256+size 全部匹配，覆盖 `node-agent/` 与 `bundles/` 完整文件清单），**`session-protocol.mjs`/`node-agent.mjs` 等文件 hash 与 manifest 不一致、或旧 p1-24 混入（旧 p1-24 构建早于 b1 标记引入，session-client 匹配为 0，但 `package.json` 同为 `1.0.0-p1-24`；唯一判据是 MANIFEST 逐文件 sha/size）→ S0 中止**，不更新/不替换、重新报批。**不能用 `package.json` 版本或 b1 标记区分新旧包**（R-4 回滚身份同样如此）。
 - 期望 `SESSION_PENDING_ROUTE=nodes`，`RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`；P0 固化的实际唯一活跃任务名（`p0-task-name.txt`）已记录；若现场不是该基线（例如已被升级或包被替换）→ **S0 停止**。
 - 期望 `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE`、`SESSION_PROTOCOL_ENABLED=true`、`SESSION_RESOURCE_ID`、`SESSION_TRUSTED_PUBLIC_KEYS_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`NODE_ID=node.win.1`、`INSTANCE_ID=dsh.win.1` 均已存在且非空；具体值只记录存在性/枚举型非密值，不输出密钥/证书内容。若任一缺失 → **S0 停止**，本窗口不补配置（需另行授权）。
 
@@ -286,7 +305,7 @@ full node-agent tests (observation only, not freeze criterion): tests 332 / pass
 > ```
 
 **W-0 开窗确认（只读 + 记录）**
-1. 记录窗口 ID、UTC/本地时间、B/ops 执行人、A/C 见证人、回滚负责人；确认 **Owner 窗口前最终书面授权 E-00**（含范围/回滚负责人/冻结目标包 `ed05033` 记录确认/停止条件）已到位（**窗口时段确认 ≠ E-00 执行授权**）；确认 `MARKET_*` 保持 absent、`AUTHZ_PEP_MODE` unset、无 RUNNING TaskRun、治理面 healthz 200 并记录时间戳。
+1. 记录窗口 ID、UTC/本地时间、B/ops 执行人、A/C 见证人、回滚负责人；确认 **Owner 窗口前最终书面授权 E-00**（含范围/回滚负责人/冻结目标包 `ed05033` 记录确认/停止条件）已到位（**窗口时段确认 ≠ E-00 执行授权**）；确认仓库侧脱敏证据主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 已由 B/ops 窗口前创建并校验（§2.1）且节点证据目录 `$E` ACL 仅 B/ops；确认 `MARKET_*` 保持 absent、`AUTHZ_PEP_MODE` unset、无 RUNNING TaskRun、治理面 healthz 200 并记录时间戳。
 2. 停止条件确认：任一 P0 不符、意外生产变更、窗口外变更 → **S0 停止**。
 
 **W-1 下载/解包目标包（不覆盖现网）**
@@ -492,7 +511,7 @@ if ($taskAfter.State -ne 'Running' -or $resCount -ne 1 -or $agentCount -lt 1) {
 | 旧包 p1-25-b1 zip / 发布物 | 既有静态工具目录/本地基线（sha256 `da353ff1…67ccb`，207,318 B） | **不覆盖、不删除**；至少保留至 Owner/A/C 确认关闭窗口，作为回滚点 |
 | 解包目录 `C:\eaagp\nodepkg-<frozen-version>` | 窗口内由 `Expand-Archive` 创建（W-1） | 验收通过且 Owner/A/C 确认后可清理；清理前记录路径与文件清单（不含任何配置/密钥内容）；回滚场景保留至回滚完成/确认；不得与备份目录混放 |
 | 下载的目标 zip | `$E\eaagp-node-pkg-<frozen-version>.zip` | 保留至验收/回滚确认（复核来源，记录 sha256）；关闭后按 Owner/A/C 确认清理/归档并记录；不删除旧包 zip |
-| 脱敏证据目录 `$E` | `C:\eaagp\evidence\item117-node-WINDOW` | 保留并收紧 ACL（Administrators/SYSTEM 或 Owner/A/C 认可等价）；生成 `SHA256SUMS.txt`；仅放脱敏文本；原始日志/密钥配置不得进入；如日志脱敏校验失败，不写原文 |
+| 脱敏证据目录 `$E` | `C:\eaagp\evidence\item117-node-WINDOW` | 保留并收紧 ACL（**默认仅 B/ops 账户可读写**；P0 用 `icacls /inheritance:r` + `Get-Acl` 校验无其他主体；如需 Administrators/SYSTEM 仅只读或例外，须窗口前 A/C 确认并记录）；生成 `SHA256SUMS.txt`；仅放脱敏文本；原始日志/密钥配置不得进入；如日志脱敏校验失败，不写原文 |
 | 临时脚本/临时文件 | 不落生产脚本；任何临时文件不得遗留生产目录或进入证据目录 | 关窗前清点；不遗留凭据副本 |
 
 **清理执行原则**：清理动作仅在 Owner/A/C 确认后由 B/ops 执行并留证；**备份目录与旧包 p1-25-b1 不得在未获确认前清理**；清理前先记录对象清单/sha；清理结果写入 E-10/E-16；如回滚发生，先完成回滚与 E-RBACK 记录，再按同一策略处理临时目录。
@@ -597,13 +616,14 @@ if (Test-Path -LiteralPath $pkgDir) {
 
 | 步骤 | 动作 | 预计耗时 | 校验/输出 |
 |---|---|---|---|
-| R-1 | 读 P0 固化任务名并 `Stop-ScheduledTask` | ~5 s | 记录 `R1_STOP_BEGIN`/T_ROLLBACK_START UTC |
+| R-1 | 读 P0 固化任务名；**仅当任务 State=Running 时** `Stop-ScheduledTask`，并等待 ≤15 s 确认非 Running（超时抛 `RB_STOP_NOT_CONFIRMED`） | ~5–20 s | 记录 `R1_STOP_BEGIN`/`R1_STOP_CONFIRMED`/T_ROLLBACK_START UTC |
 | R-2 | `node stop-resident.mjs`（`RESIDENT_CONFIG` 指向实际配置；supervisor 停止并上报 offline，最多等待 20 s）；残留 `resident.mjs`/`node-agent.mjs` 强制清理并复核 | ≤20 s + ~5 s | 无残留进程；记录 `R2_STOP_SUPERVISOR_OK` |
 | R-3 | **先清后拷（copy-over）**：按冻结目标 embedded MANIFEST 的 `files[]` 删除 `C:\eaagp` 下属于目标包的残留文件（`node-agent/`、`bundles/`，不碰配置/artifacts/其他）；再从 `RBK-*` 备份还原 `node-agent/` 与 `bundles/`（**不覆盖配置**） | ~5–15 s | 记录 `R3_RESTORE_PROGRAM_OK`；旧包无目标包残留文件 |
 | R-4 | 核对配置 sha：等于停前值 → 通过；不等于 → **配置异常恢复分支**从备份还原 `resident.env`/`config.env` 并复核；仍不等 → 中止升级 Owner/A/C | ~5–15 s | 记录 `R4_CONFIG_OK`/`R4_CONFIG_ANOMALY`；失败抛 `RB_CONFIG_RESTORE_FAILED` |
 | R-5 | 复核旧包身份：**不以 `package.json` 区分新旧包**；核对 `item117_markers=0`、`b1_markers≥1`、`context.provider.v1` 标记=0、关键运行时文件与备份 sha 一致（旧包应为旧两能力） | ~5 s | 记录 `R5_PACKAGE_IDENTITY_OK`（`package_json_version` 仅参考） |
 | R-6 | `Start-ScheduledTask` 原任务并等待 20 s；检查任务 Running、resident 1 个、agent ≥1 个；只读核对心跳 `node.capabilities` **回到旧两能力**（`ontology.artifact.v1`、`knowledge.reference.v1`；无 `context.provider.v1`） | ~15–30 s | 记录 `T_RESTORE_START_UTC`/`R6_START_OK`；失败抛 `RB_START_FAILED` |
-| R-7 | 只读验证（日志脱敏 tail + 治理面只读 healthz 200/心跳新鲜/attestation VALID/容器未变；**PEP/路由/授权不回归**：mTLS 路由响应与窗口前基线一致、policy 未变、`AUTHZ_PEP_MODE` 仍 unset、无异常 `authorization_decisions`/DB 写入；**能力回到旧两能力**；旧包对 CONTEXT metadata 未知键丢弃、`materialized=false` 语义不变）；保留备份/旧包/证据；记录 `ROLLBACK_RESULT` 并通知 Owner/A/C | ~15–60 s | 写 `$E\rollback-<stamp>.txt`、`rollback-log-tail.txt`、E-RBACK；不写 DB/不改 schema/MARKET |
+| R-7 | 节点侧只读验证：日志脱敏 tail、任务/进程、旧包日志无 `digest mismatch`/`MF_*`；**仅写 `ROLLBACK_RESULT=PENDING_READONLY_BACKFILL`（不提前写 SUCCEEDED）**；保留备份/旧包/证据 | ~15–60 s | 写 `$E\rollback-<stamp>.txt`、`rollback-log-tail.txt`；不写 DB/不改 schema/MARKET |
+| R-7b | **治理面只读回填/核对（先核对再写结果）**：healthz 200、心跳新鲜、attestation VALID、容器/镜像/restart 未变、**能力回到旧两能力**、**PEP/路由/授权不回归**（mTLS 路由响应与窗口前基线一致、policy 未变、`AUTHZ_PEP_MODE` 仍 unset、无异常 `authorization_decisions`/DB 写入）；B/ops 只读采集 + A/C 见证；全部通过后追加 `R7_READONLY_BACKFILL_OK` 与 `ROLLBACK_RESULT=SUCCEEDED` | ~15–60 s | 写 `$E\r7-readonly-backfill.json`；任一缺失/不符抛 `RB_READONLY_BACKFILL_INCOMPLETE_OR_FAIL`，不写 SUCCEEDED；E-RBACK 记录 |
 
 **独立可复跑回滚脚本（窗口前冻结/填参数；本文件未执行；应在同一管理员 PowerShell 会话中按 W-2 后执行；变量可复用但不依赖 W-1/W-2 的内存变量）**：
 
@@ -631,10 +651,21 @@ function Write-RbLog([string]$m) {
 }
 $rbResult = 'FAILED'
 try {
-  # R-1 停任务
+  # R-1 停任务（仅当任务为 Running 时停；并等待非 Running 确认）
   Write-RbLog "R1_STOP_BEGIN task=$taskName rollback_point=$(Split-Path -Leaf $backup) started_utc=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
-  Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
-  Start-Sleep -Seconds 5
+  $taskBeforeStop = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  if ($taskBeforeStop.State -eq 'Running') {
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
+  } else {
+    Write-RbLog "R1_TASK_NOT_RUNNING state=$($taskBeforeStop.State) (skip Stop-ScheduledTask)"
+  }
+  $stopConfirmed = $false
+  for ($i = 0; $i -lt 15; $i++) {
+    Start-Sleep -Seconds 1
+    $st = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    if ($st.State -ne 'Running') { $stopConfirmed = $true; Write-RbLog "R1_STOP_CONFIRMED state=$($st.State) waited=$($i+1)s"; break }
+  }
+  if (-not $stopConfirmed) { throw "RB_STOP_NOT_CONFIRMED task=$taskName" }
 
   # R-2 停 supervisor/清理残留进程
   Write-RbLog 'R2_STOP_SUPERVISOR_BEGIN'
@@ -751,10 +782,13 @@ try {
   # 治理面只读回填项（由授权只读渠道/见证人补充到 E-RBACK）：healthz 200、心跳新鲜、attestation VALID、容器/镜像/restart 未变；
   # 能力回到旧两能力（ontology.artifact.v1 / knowledge.reference.v1；无 context.provider.v1）；
   # PEP/路由/授权不回归：mTLS 路由响应与窗口前基线一致、policy 未变、AUTHZ_PEP_MODE 仍 unset、无异常 authorization_decisions/DB 写入（只读对比；rollback 本身不写 DB）
-  Write-RbLog 'R7_EXPECT capabilities=ontology.artifact.v1,knowledge.reference.v1 (context.provider.v1 absent); PEP/route/policy/AUTHZ_PEP_MODE unchanged (read-only backfill)'
+  Write-RbLog 'R7_EXPECT capabilities=ontology.artifact.v1,knowledge.reference.v1 (context.provider.v1 absent); PEP/route/policy/AUTHZ_PEP_MODE unchanged (read-only backfill required before final result)'
   # 旧包对 CONTEXT metadata 中 verificationDigest/evaluationRunId 应作为未知键丢弃（不报错/不回显）；materialized=false 语义不变
-  $rbResult = 'SUCCEEDED'
-  Write-RbLog 'R7_VERIFY_OK (补全治理面只读回填与 E-RBACK 后由 A/C 见证)'
+  # 注意：此处只完成节点侧恢复；治理面只读回填/核对尚未完成，禁止提前写 SUCCEEDED。
+  # 必须完成下方 R-7b：审计/见证人按只读渠道核对 healthz/心跳/attestation/容器/能力旧两能力/PEP/路由/policy/AUTHZ_PEP_MODE/无异常 Decision/DB 写入，
+  # 全部通过后由 R-7b 追加 R7_READONLY_BACKFILL_OK 与 ROLLBACK_RESULT=SUCCEEDED。
+  $rbResult = 'PENDING_READONLY_BACKFILL'
+  Write-RbLog 'R7_NODE_VERIFY_OK_PENDING_READONLY_BACKFILL (governance read-only backfill required before final result; see R-7b)'
 } catch {
   Write-RbLog "ROLLBACK_RESULT=FAILED reason=$($_.Exception.Message)"
   # 回滚失败/中止（失败判定/联系人/时限/停止范围/证据保留见 §4.4）：不扩大改动、不删除备份；5 分钟内通知 Owner/A/C 与回滚负责人；保留现场与脱敏证据
@@ -765,6 +799,30 @@ try {
 }
 ```
 
+**R-7b 治理面只读回填/核对（B/ops 在授权只读渠道采集、A/C 见证；先核对再写最终结果；当前 NOT RUN）**：
+
+```powershell
+# 在 R-1..R-7 节点侧恢复完成（ROLLBACK_RESULT=PENDING_READONLY_BACKFILL）后执行；不得提前写 SUCCEEDED
+$E = 'C:\eaagp\evidence\item117-node-WINDOW'
+$rbFile = Get-ChildItem -LiteralPath $E -Filter 'rollback-*.txt' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $rbFile) { throw 'R7B_ROLLBACK_LOG_MISSING' }
+$backfill = [ordered]@{
+  healthz_200 = $false; heartbeat_fresh = $false; attestation_valid = $false; containers_unchanged = $false;
+  capabilities_old_two_no_context = $false; mtls_route_baseline = $false; policy_unchanged = $false;
+  authz_pep_mode_unset = $false; no_abnormal_decisions_or_db_writes = $false
+}
+# 逐项按授权只读渠道的实际核对结果赋值为 $true，并在证据中附命令/输出摘要/时间戳/见证人；不得照抄占位 true，任一不为 $true 即不得写 SUCCEEDED
+# 例：$backfill.healthz_200 = $true   # 仅当实测 200 且输出摘要已落盘
+if (@($backfill.Values | Where-Object { $_ -ne $true }).Count -gt 0) {
+  $backfill | ConvertTo-Json | Set-Content -LiteralPath "$E\r7-readonly-backfill.json" -Encoding UTF8
+  throw 'RB_READONLY_BACKFILL_INCOMPLETE_OR_FAIL'
+}
+$backfill | ConvertTo-Json | Set-Content -LiteralPath "$E\r7-readonly-backfill.json" -Encoding UTF8
+"$( [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') ) R7_READONLY_BACKFILL_OK healthz=200 heartbeat=fresh attestation=VALID capabilities=old-two(no context.provider.v1) PEP/route/policy/AUTHZ_PEP_MODE unchanged" |
+  Tee-Object -Append -FilePath $rbFile.FullName
+"$( [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') ) ROLLBACK_RESULT=SUCCEEDED" | Tee-Object -Append -FilePath $rbFile.FullName
+```
+
 - 总操作时间：正常情况下约 **1–2 分钟**（不含观察）；观察 1–2 分钟后决定恢复窗口或终止。
 - 回滚后不修改生产 DB/schema/MARKET/治理面容器；如需回滚窗口前准备阶段发布的静态包文件，由 B/ops 在 Owner 授权范围内按同样证据方式处理（保留旧包不删）。
 - 回滚失败/中止时：按 §4.4 失败判定/升级联系人与时限/停止范围/证据保留执行；保留原样与证据，不删除备份、不扩大改动；由 Owner/回滚负责人决定下一步；E-RBACK 记录原因与状态。
@@ -773,7 +831,7 @@ try {
 
 | 项 | 明确规定 |
 |---|---|
-| **失败判定** | 任一情况即判失败：任一 R 步骤抛错/非零退出；`ROLLBACK_RESULT ≠ SUCCEEDED`；配置恢复后 sha ≠ 停前值（`RB_CONFIG_RESTORE_FAILED`）；任务非 Running 或 resident≠1/agent<1（`RB_START_FAILED`）；旧包身份校验失败或存在目标包残留文件；回滚后 `node.capabilities` 未回到旧两能力；`healthz ≠ 200`、心跳 >2 分钟断档/持续 401、`digest mismatch`/`MF_*`/`SHR_ATTESTATION_INVALID`；备份/旧包丢失或 ACL 异常；出现未授权 DB/schema/MARKET/policy/容器变更；A/C 见证人判定异常 |
+| **失败判定** | 任一情况即判失败：任一 R 步骤抛错/非零退出；`ROLLBACK_RESULT ≠ SUCCEEDED`（含仍为 `PENDING_READONLY_BACKFILL` 未完成 R-7b 只读回填/核对）；配置恢复后 sha ≠ 停前值（`RB_CONFIG_RESTORE_FAILED`）；任务非 Running 或 resident≠1/agent<1（`RB_START_FAILED`）；旧包身份校验失败或存在目标包残留文件；回滚后 `node.capabilities` 未回到旧两能力；`healthz ≠ 200`、心跳 >2 分钟断档/持续 401、`digest mismatch`/`MF_*`/`SHR_ATTESTATION_INVALID`；备份/旧包丢失或 ACL 异常；出现未授权 DB/schema/MARKET/policy/容器变更；A/C 见证人判定异常 |
 | **升级联系人** | **Owner**（决策/授权）、**A/C 见证（manager agent 2，只读复核/见证）**、**回滚负责人（E-00 指定；B/ops）**；通过既定安全渠道/Orca 联系；联系人名单与渠道写入 E-00；不通过聊天/仓库发送凭据 |
 | **时限** | 发现失败起 **10 分钟内**决定并开始回滚；回滚/中止发生后 **5 分钟内**升级通知 Owner/A/C 与回滚负责人；Owner/回滚负责人在 **15 分钟内**决定“重试一次已失败的安全步骤（仅启动/等待）/转人工恢复另批/终止窗口并保持现状”；窗口最晚 **18:00 CST** 停止，不延长 |
 | **停止范围** | 立即停止当前步骤与后续所有操作；不扩大改动、不重试升级/发布、不删除备份/旧包、不改目标包/不改配置键值、不碰生产 DB/schema/MARKET/治理面/其他节点/Caddy/policy；仅保留现场、备份、旧包与脱敏证据；等待 Owner/A/C 指示（人工恢复另批处理） |
@@ -811,7 +869,7 @@ try {
 1. **禁止进入证据/聊天/仓库**：JWT/SSH/sudo/DB/API Key/token、客户端/CA 私钥内容、证书私钥、`resident.env`/`config.env` 全文、`Authorization` 头、真实 nonce 原值、签名原值、完整证书 PEM、真实用户凭证。
 2. **可记录**：sha256/文件指纹、证书指纹（脱敏前缀或明确允许时）、HTTP 状态码、错误码/原因码、`requestId`/`sessionId`/`manifestDigest`（如非敏感，按既有文档口径）、时间戳、任务/进程状态、日志匹配行（已确认不含秘密）。
 3. **日志裁剪**：只保留匹配行/脱敏片段；输出前对 token/密钥/Authorization 关键词做扫描，命中即剔除并重做。
-4. **目录与权限**：节点证据目录限制为 `Administrators` + `SYSTEM`（或 Owner/A/C 认可的等价收紧 ACL）；生成 `SHA256SUMS.txt`；治理面证据目录沿用 `700 root:root` / 文件 `600`（如需落盘）。
+4. **目录与权限**：节点证据目录 `$E` 默认**仅 B/ops 账户可读写**（P0 命令：`icacls $E /inheritance:r /grant "${opsAccount}:(OI)(CI)F"` + `Get-Acl` 校验无其他主体；如需 `Administrators`/`SYSTEM` 仅只读或例外，须窗口前 A/C 确认并记录）；仓库脱敏证据主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 由 B/ops 窗口前创建并校验（§2.1），仅放脱敏证据、供 A/C 只读核对；生成 `SHA256SUMS.txt`；治理面证据目录沿用 `700 root:root` / 文件 `600`（如需落盘）。
 5. **A/C 见证（渠道已确认，见 §5.4）**：**主渠道** B/ops 执行、窗口内按模板（§5.3）即时落盘脱敏证据到约定目录（`.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 或约定路径）供 A/C 只读复核；**实时观察可选**，否则按步骤间门控输出先落盘再 A/C 读；见证记录包含窗口时间、参与人（manager agent 2 + 必要时一名只读复核 worker）、冻结 commit/包 SHA256、命令、输出摘要、版本 hash（E-12）；不代签、不改证据；原始未脱敏日志仅 B/ops 本地留存不发布。
 6. **状态口径**：每项只记 **PASS / FAIL / NOT RUN**；未执行/不可用/未授权 = **NOT RUN**；不得用“无异常”替代未执行项，不得把部分成功写成 PASS。
 
@@ -859,8 +917,25 @@ $postCapCtx = (Select-String -LiteralPath 'C:\eaagp\node-agent\node-agent.mjs' -
 $postB1 = (Select-String -LiteralPath 'C:\eaagp\node-agent\session-client.mjs' -Pattern 'nodeSessions|pendingRoute' | Measure-Object).Count
 "item117_markers=$postItem117 (期望 >=2); three_capability_markers=$postCapOnt/$postCapKnow/$postCapCtx (期望 each >=1); b1_markers=$postB1 (期望 >=1)" |
   Tee-Object -Append "$E\post-file-sha256.txt"
-# 升级后同样需按 §2.3 冻结的目标 manifest 逐文件比对已安装文件（含 node-agent/ 与 bundles/ 完整清单；按 P0 3b 同一逻辑；不一致即按 §4 回滚）
-# 并只读核对心跳回显 node.capabilities 三能力（ontology.artifact.v1 / knowledge.reference.v1 / context.provider.v1）
+# 升级后全量 MANIFEST 比对（可运行命令模板；冻结目标包；含 node-agent/ 与 bundles/ 完整清单；不一致即按 §4 回滚）
+$frozenManifestPath = Join-Path $E 'eaagp-node-pkg-1.0.0-p1-26-item117.embedded-manifest.json'
+if (-not (Test-Path -LiteralPath $frozenManifestPath)) { throw 'POST_FROZEN_MANIFEST_MISSING' }
+$frozenManifest = Get-Content -LiteralPath $frozenManifestPath -Raw | ConvertFrom-Json
+if ([int]$frozenManifest.fileCount -ne 72) { throw "POST_FROZEN_MANIFEST_FILECOUNT=$($frozenManifest.fileCount)" }
+$postMismatch = @()
+foreach ($f in @($frozenManifest.files)) {
+  $p = Join-Path 'C:\eaagp' ($f.path -replace '/', '\')
+  if (-not (Test-Path -LiteralPath $p)) { $postMismatch += "$($f.path):MISSING"; continue }
+  $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower()
+  $sz = (Get-Item -LiteralPath $p).Length
+  if ($h -ne $f.sha256 -or [int64]$sz -ne [int64]$f.size) { $postMismatch += "$($f.path):sha=$h size=$sz" }
+}
+if ($postMismatch.Count -gt 0) {
+  $postMismatch | Tee-Object "$E\post-manifest-mismatch.txt"
+  throw "POST_MANIFEST_MISMATCH=$($postMismatch.Count)"
+}
+"POST_MANIFEST_MATCH files=$($frozenManifest.files.Count)" | Tee-Object "$E\post-manifest-match.txt"
+# 并只读核对心跳回显 node.capabilities 三能力（ontology.artifact.v1 / knowledge.reference.v1 / context.provider.v1）；由治理面只读渠道采集并写入 E-04（本脚本不替代）
 # 日志脱敏：复用 §2.1 Get-RedactedLogTail 定义（新会话请重贴函数）；原始日志不得直接入证据
 # Get-RedactedLogTail -Path '<实测日志路径>' -Tail 80 | Tee-Object "$E\post-log-tail.txt"
 ```
@@ -869,7 +944,7 @@ $postB1 = (Select-String -LiteralPath 'C:\eaagp\node-agent\session-client.mjs' -
 
 ### 5.4 A/C 只读见证渠道与脱敏模板（已确认，2026-12-25 `msg_d0de87905146`）
 
-1. **主渠道（必需）**：窗口内 B/ops 按本文模板执行并**即时落盘脱敏证据**到约定证据目录（建议 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/`，或 PR #177 约定路径；脱敏后才提交/发布），A/C 通过该目录/只读链接只读核对；每步记录：**时间戳、操作人（B/ops）、命令、退出码、输出摘要/关键行、版本/包 SHA256、判定**。原始未脱敏日志由 B/ops 本地留存**不发布**；不得含 token/私钥/nonce/签名原值/真实凭据。节点本机 `$E`（`C:\eaagp\evidence\item117-node-WINDOW`）与发布目录之间由 B/ops 人工脱敏复制（发布前扫描 0 命中），不自动同步原始目录。
+1. **主渠道（必需）**：窗口内 B/ops 按本文模板执行并**即时落盘脱敏证据**到约定证据目录（主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/`，**该路径在 `ed05033`/`e035c6a` 尚不存在，窗口前由 B/ops 创建并校验（§2.1）**；或经 A/C 确认的其他约定路径；脱敏后才提交/发布），A/C 通过该目录/只读链接只读核对；每步记录：**时间戳、操作人（B/ops）、命令、退出码、输出摘要/关键行、版本/包 SHA256、判定**。原始未脱敏日志由 B/ops 本地留存**不发布**；不得含 token/私钥/nonce/签名原值/真实凭据。节点本机 `$E`（`C:\eaagp\evidence\item117-node-WINDOW`）与发布目录之间由 B/ops 人工脱敏复制（发布前扫描 0 命中），不自动同步原始目录。
 2. **实时观察（接受但非必需，条件允许更好）**：B/ops 可提供只读共享终端/会话输出供 A/C 实时观看；A/C 只看不写，不需要也不接受生产写权限、SSH 写或凭据。若不能实时，按**步骤间门控**：P0/升级前基线证据 → A/C 只读核对 → 升级 → 升级后 health/回显 → A/C 只读核对 → 判定/回滚；关键步骤（升级前、升级后、回滚）输出**先落盘再由 A/C 读**。
 3. **A/C 见证记录**：由 A/C 只读整理（窗口时间、参与人、冻结 commit/包 SHA256、命令/输出摘要、逐项 PASS/FAIL/NOT RUN、偏差/异常、回滚记录），记入 PR #177 证据或 A/C item 202 并回复 B；A/C 仅只读见证，**不执行部署/重启/SSH/DB 写**，不签字背书超范围结论（真实引擎不可用即 NOT RUN、§2.6 默认 NOT RUN、非 M4 PASS/准入）。
 4. **不接受的渠道**：把生产凭据/SSH key/明文 secrets 发到聊天或仓库；由 A/C 代执行生产命令/持写权限；从生产环境整目录挂载或导出未脱敏数据。
@@ -911,5 +986,5 @@ $postB1 = (Select-String -LiteralPath 'C:\eaagp\node-agent\session-client.mjs' -
 - 关联项：**item 191**（item 182 外部 LAB / MARKET·M4 硬前置，独立于本窗口）；**PR #168**（已合并基线 `bdbc95793c52b16835eb03fcee88417a2fabf09f`；M4 B1/B2 验收矩阵草案 `docs/ops/m4-b1b2-matrix-20261225.md`；A/C 终核 PASS WITH OBSERVATIONS，DRAFT 基线，不称 M4 PASS）；**PR #178**（已合并 `ed05033a66843f471a412734c3a085280289a6af`；item 201 `context.provider.v1` 心跳能力声明，已冻结纳入目标包）
 - 节点包/部署/回滚先例：`docs/ops/b-1-deploy-package.md`、`docs/ops/b-1-node-side-ops-card.md`、`docs/ops/node-task-0010-knowledge-entry-support.md`、`docs/ops/node-task-0011-build-content-digest-v2.md`、`docs/ops/node-task-0008-machine-resident-config.md`、`docs/ops/node-cert-rotation-confirmation-20261212.md`、`docs/ops/node-token-hygiene.md`
 - 真实引擎：`docs/ops/p1-13-ragflow-remote-runbook.md`、`docs/ops/p1-4-context-provider-runbook.md`、`docs/ops/p1-5-manifest-knowledge-context-runbook.md`、`docs/contracts/phase2-p1-context-implementation-notes.md`、`docs/adr/0019-context-provider-vs-context-forge.md`
-- 源码核对点：`node-agent/session-protocol.mjs`（CONTEXT 白名单/校验/错误码）、`node-agent/session-loader.mjs`（REFERENCE 登记、`materialized=false`）、`node-agent/node-agent.mjs:218`（`NODE_CAPABILITIES`）、`node-agent/resident.mjs` + `node-agent/stop-resident.mjs`（监督与停止）、`node-agent/transport.mjs`（mTLS 配置）、`node-agent/rit.mjs`（RIT 配置/状态）、`governance/src/delivery/capabilities.ts`（capability gate）、`governance/src/delivery/session-manifest.ts`（CONTEXT metadata 校验）、`governance/src/delivery/session-api.ts`（E-01 human-only/资源门禁）、`governance/src/delivery/session-store.ts`（会话创建）、`governance/src/context/context-ragflow-provider.ts`、`governance/src/context/context-forge-adapter.ts`、`governance/src/context/context-reference-closure.ts`、`governance/src/delivery/knowledge-context-entry.ts`
+- 源码核对点：`node-agent/session-protocol.mjs`（CONTEXT 白名单/校验/错误码）、`node-agent/session-loader.mjs`（REFERENCE 登记、`materialized=false`）、`node-agent/node-agent.mjs:222`（`NODE_CAPABILITIES`；`ed05033`/`e035c6a` 行号；现 tip `6182282` 行号可能后移）、`node-agent/resident.mjs` + `node-agent/stop-resident.mjs`（监督与停止）、`node-agent/transport.mjs`（mTLS 配置）、`node-agent/rit.mjs`（RIT 配置/状态）、`governance/src/delivery/capabilities.ts`（capability gate）、`governance/src/delivery/session-manifest.ts`（CONTEXT metadata 校验）、`governance/src/delivery/session-api.ts`（E-01 human-only/资源门禁）、`governance/src/delivery/session-store.ts`（会话创建）、`governance/src/context/context-ragflow-provider.ts`、`governance/src/context/context-forge-adapter.ts`、`governance/src/context/context-reference-closure.ts`、`governance/src/delivery/knowledge-context-entry.ts`
 - 打包/校验：`deploy/pkg/build-node-pkg.mjs`、`deploy/pkg/verify-node-pkg.mjs`
