@@ -627,7 +627,12 @@ test('item 160 enforce（仅路由白名单 LAB）：admin 200 enforced=true；�
       assert.equal(operator.status, 403, operator.text);
       assert.equal(operator.body.error.code, 'ACTION_DENIED');
       assert.equal(auditCalls(pool, false).length, 1, 'PEP 拒绝写一条拒绝审计');
-      assert.equal(decisionCalls(pool).length, 1, 'PEP 拒绝路径只写拒绝审计，不写 PERMIT Decision');
+      const decisions = decisionCalls(pool);
+      assert.equal(decisions.length, 2, 'PEP 拒绝也写一条 DENY Decision（非 Grant enforce DENY 留证）');
+      assert.equal(decisions[1].args[6], 'DENY');
+      assert.equal(decisions[1].args[7], 'NO_MATCHING_POLICY');
+      assert.equal(decisionEnvironment(decisions[1]).enforced, true);
+      assert.equal(decisionEnvironment(decisions[1]).grantId, null);
 
       const cross = await inject(app, listUrl(RES_A, `&tenantId=${TENANT_A}`), ADMIN_B);
       assert.equal(cross.status, 403, cross.text);
