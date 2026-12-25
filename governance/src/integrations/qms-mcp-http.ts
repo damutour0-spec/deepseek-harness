@@ -614,6 +614,9 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
       }, 'QMS session context could not be loaded; the tool call will be denied');
       session = null;
     }
+    // M4-B2：服务端派生的六字段 actor 同时用于 `runtime_audit_event` 与工具门 Decision 的
+    // `environment.runtimeActor`（同链一致）；RIT 路径来自已验签身份/会话绑定，legacy 路径沿用
+    // 既有 `legacyRuntimeActorOf` 占位（delegatedBy 只取已验证 Manifest principal，缺失为 null，不伪造）。
     const auditActor: RuntimeActor = {
       ...(authorization.runtimeActor
         ?? legacyRuntimeActorOf((req as { auth?: unknown }).auth, { tenantId: actor.tenantId, label: 'qms-mcp-human' })),
@@ -723,6 +726,7 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
         actor,
         requestId,
         session: toQmsServerSession(session),
+        runtimeActor: auditActor,
       });
       if (response === null) return reply.code(202).send();
       const results = toolResultsOf(response);
