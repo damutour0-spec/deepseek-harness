@@ -66,7 +66,11 @@ export const MAX_REFERENCE_ENTRY_METADATA_BYTES = 8 * 1024;
 /** 契约 §1.5：允许的 metadata 键（白名单；其它键忽略且不参与 digest 语义）。 */
 export const REFERENCE_ENTRY_METADATA_KEYS = Object.freeze({
   KNOWLEDGE: Object.freeze(['schemaVersion', 'indexBuildDigest', 'retrievalMode', 'aclRef', 'contentLanguage', 'note']),
-  CONTEXT: Object.freeze(['schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'note']),
+  CONTEXT: Object.freeze([
+    'schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'note',
+    // item 117：CONTEXT 五项引用闭包的验证/评估回显（仅引用，不含正文）。
+    'verificationDigest', 'evaluationRunId',
+  ]),
 });
 /** 契约 §1.5 禁止项：正文 / chunk / endpoint / secret / 用户清单。命中即拒绝（fail-closed）。 */
 const FORBIDDEN_METADATA_KEYS = new Set([
@@ -351,6 +355,14 @@ function normalizeReferenceEntry(raw, index, type, mandatory) {
       if (allowed.includes(key)) metadata[key] = raw.metadata[key];
     }
     if (metadata.indexBuildDigest !== undefined) assertDigest(metadata.indexBuildDigest, `entries[${index}].metadata.indexBuildDigest`);
+    // item 117：CONTEXT metadata 回显验证结果；digest 形状校验、run id 非空字符串。
+    if (metadata.verificationDigest !== undefined) {
+      assertDigest(metadata.verificationDigest, `entries[${index}].metadata.verificationDigest`);
+    }
+    if (metadata.evaluationRunId !== undefined
+      && (typeof metadata.evaluationRunId !== 'string' || !metadata.evaluationRunId.trim())) {
+      fail('MF_INVALID_ENTRY', `entries[${index}].metadata.evaluationRunId must be a non-empty string`);
+    }
     if (Object.keys(metadata).length === 0) metadata = undefined;
   }
   return {

@@ -419,6 +419,8 @@ test('自报 frozen=true 但服务器未冻结：无新提交，拒绝体不采�
   assert.equal(scope.code, 'LISTING_AUTHORITY_NOT_FROZEN');
   assert.equal(scope.authorityReconciled, false);
   assert.equal(scope.claimedDigestAccepted, false);
+  assert.equal(scope.rolePackageId, OPEN_PACKAGE);
+  assert.equal(scope.selfReportedDigestRecorded, false);
   assert.equal(JSON.stringify(scope).includes(CLAIMED_DIGEST), false);
   assert.equal(JSON.stringify(scope).includes(OPEN_DIGEST), false);
   return { listingId: created.listingId, first: audit[0] };
@@ -514,6 +516,8 @@ test('同一 listing 连续两次自报 digest 对不上：两次都拒绝，审
   assert.equal(firstScope.authoritativePackageDigest, null);
   assert.equal(firstScope.authorityReconciled, false);
   assert.equal(firstScope.claimedDigestAccepted, false);
+  assert.equal(firstScope.rolePackageId, GOOD_PACKAGE);
+  assert.equal(firstScope.selfReportedDigestRecorded, false);
   assert.equal(JSON.stringify(firstScope).includes(CLAIMED_DIGEST), false);
   assert.equal(secondScope.event, 'listing.authority.reconcile.failed');
   assert.equal(secondScope.table, 'authz_log');
@@ -524,6 +528,8 @@ test('同一 listing 连续两次自报 digest 对不上：两次都拒绝，审
   assert.equal(secondScope.authoritativeDigest, null);
   assert.equal(secondScope.authorityReconciled, false);
   assert.equal(secondScope.claimedDigestAccepted, false);
+  assert.equal(secondScope.rolePackageId, GOOD_PACKAGE);
+  assert.equal(secondScope.selfReportedDigestRecorded, false);
   assert.equal(JSON.stringify(secondScope).includes(CLAIMED_PACKAGE), false);
   assert.notEqual(audit[0].data_scope, audit[1].data_scope);
   const again = (await pool.query('SELECT data_scope FROM authz_log WHERE id=$1', [audit[0].id])).rows[0];

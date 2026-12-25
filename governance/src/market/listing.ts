@@ -500,7 +500,7 @@ async function reconcileListingAuthority(
 /** 对账失败的审计在提交事务回滚之后另一次 INSERT。v75 起 eaagp_app 不能改 authz_log。 */
 async function recordListingAuthorityFailure(
   db: QueryDb,
-  input: { tenantId: string; listingId: string; revisionNo: string; actorId: string },
+  input: { tenantId: string; listingId: string; revisionNo: string; actorId: string; rolePackageId?: string | null },
   error: ListingFailure,
 ): Promise<void> {
   const details = (error.details && typeof error.details === 'object')
@@ -513,6 +513,8 @@ async function recordListingAuthorityFailure(
     listingId: input.listingId,
     tenantId: input.tenantId,
     revisionNo: input.revisionNo,
+    // item 161：审计定位到本次对账尝试的 rolePackageId（对象引用，非 digest）。
+    rolePackageId: textOrNull(input.rolePackageId),
     code: error.code,
     authoritativeReleaseId: textOrNull(details.releaseId),
     authoritativeDigest: textOrNull(details.authoritativeDigest),
@@ -520,6 +522,8 @@ async function recordListingAuthorityFailure(
     freezeStatus: textOrNull(details.freezeStatus),
     authorityReconciled: false,
     claimedDigestAccepted: false,
+    // item 161 口径：自报 digest 不写入审计/拒绝体；仅记录“未记录/未采纳”事实。
+    selfReportedDigestRecorded: false,
   };
   await db.query(
     'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,false)',
@@ -816,7 +820,20 @@ export async function submitListingRevision(
     return await withListingTransaction(db, (tx) => submitListingRevisionIn(tx, input));
   } catch (error) {
     if (isListingFailure(error) && AUTHORITY_FAILURE_CODES.has(error.code)) {
-      await recordListingAuthorityFailure(db, input, error);
+      // item 161：失败审计带上 rolePackageId；取自服务端已落库 draft（不取请求体回显）。
+      let rolePackageId: string | null = null;
+      try {
+        const failedDraft = await db.query(
+          `SELECT role_package_id FROM market_listing_revision
+            WHERE tenant_id=$1 AND listing_id=$2 AND revision_no=$3`,
+          [input.tenantId, input.listingId, input.revisionNo],
+        );
+        const raw = failedDraft.rows[0]?.role_package_id;
+        rolePackageId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+      } catch {
+        rolePackageId = null;
+      }
+      await recordListingAuthorityFailure(db, { ...input, rolePackageId }, error);
     }
     throw error;
   }
