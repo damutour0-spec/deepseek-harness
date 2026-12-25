@@ -1,0 +1,142 @@
+[
+  {
+    "label": "embedded-postgres-18.4.0-beta.17",
+    "status": "PASS",
+    "port": 55433,
+    "serverVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+    "migrations": {
+      "count": 88,
+      "last": "migration-v82-runtime-assignment-grant-unique.sql"
+    },
+    "error": null,
+    "note": null,
+    "items": [
+      {
+        "id": "positive-normalize-echo",
+        "status": "PASS"
+      },
+      {
+        "id": "positive-persist-verified-manifest",
+        "status": "PASS"
+      },
+      {
+        "id": "positive-node-load-reference-only",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-empty-evaluation-run-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-blank-evaluation-run-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-bad-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-uppercase-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-short-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-missing-index-build-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-missing-provider-ref",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-forbidden-content-key",
+        "status": "PASS"
+      },
+      {
+        "id": "observation-absent-evaluation-run-id-accepted",
+        "status": "PASS"
+      },
+      {
+        "id": "unknown-key-discarded-not-sufficient",
+        "status": "PASS"
+      },
+      {
+        "id": "full-governance-app-auth-does-not-echo-manifest",
+        "status": "PASS"
+      }
+    ]
+  },
+  {
+    "label": "postgres:16",
+    "status": "PASS",
+    "port": 55432,
+    "serverVersion": "postgres (PostgreSQL) 16.15 (Debian 16.15-1.pgdg13+2)",
+    "migrations": {
+      "count": 88,
+      "last": "migration-v82-runtime-assignment-grant-unique.sql"
+    },
+    "error": null,
+    "note": null,
+    "items": [
+      {
+        "id": "positive-normalize-echo",
+        "status": "PASS"
+      },
+      {
+        "id": "positive-persist-verified-manifest",
+        "status": "PASS"
+      },
+      {
+        "id": "positive-node-load-reference-only",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-empty-evaluation-run-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-blank-evaluation-run-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-bad-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-uppercase-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-short-verification-digest",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-missing-index-build-id",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-missing-provider-ref",
+        "status": "PASS"
+      },
+      {
+        "id": "negative-forbidden-content-key",
+        "status": "PASS"
+      },
+      {
+        "id": "observation-absent-evaluation-run-id-accepted",
+        "status": "PASS"
+      },
+      {
+        "id": "unknown-key-discarded-not-sufficient",
+        "status": "PASS"
+      },
+      {
+        "id": "full-governance-app-auth-does-not-echo-manifest",
+        "status": "PASS"
+      }
+    ]
+  }
+]

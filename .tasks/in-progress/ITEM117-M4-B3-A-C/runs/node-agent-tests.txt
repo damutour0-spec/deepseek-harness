@@ -1,0 +1,53 @@
+(node:53640) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:53980) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ INV-01 白名单：ENTRY_TYPES 含 KNOWLEDGE/CONTEXT，且只允许 REFERENCE 通道 [90m(1.2101ms)[39m[39m
+[32m✔ KNOWLEDGE accepted：契约 §1.2 冻结形状通过规范化，字段逐项保留 [90m(2.0334ms)[39m[39m
+[32m✔ 未知类型 fail-closed：不在白名单的类型仍 MF_ENTRY_TYPE_UNSUPPORTED（不静默忽略） [90m(1.4513ms)[39m[39m
+[32m✔ KNOWLEDGE 结构校验 fail-closed：等值约束/构建/Provider/范围/metadata 逐项拒绝 [90m(0.6839ms)[39m[39m
+[32m✔ CONTEXT 同口径：indexBuildId 必须显式为 null，非 null 拒绝 [90m(0.2783ms)[39m[39m
+[32m✔ item 117：CONTEXT metadata 回显 verificationDigest/evaluationRunId；未知键丢弃；坏 digest 拒绝 [90m(0.2641ms)[39m[39m
+[32m✔ 装载：KNOWLEDGE 只登记引用（不下载正文/不落盘），字段传递到 loaded[]/knowledgeRefs/Ready 证据 [90m(8.664ms)[39m[39m
+[32m✔ 装载：可选 KNOWLEDGE 的解析探针失败 → 显式 degraded（不静默） [90m(0.7599ms)[39m[39m
+[32m✔ 兼容：历史 KB / MEMORY Entry 仍可装载（不改 P0 只读语义） [90m(0.204ms)[39m[39m
+(node:65200) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ SessionManifest: 治理面签发的 manifest 通过 schema/digest/签名/audience/tenant/lease/nonce/entries 全部校验 [90m(2.4539ms)[39m[39m
+[32m✔ SessionManifest: 篡改 body（entry digest）后 contentDigest 与签名同时失败 [90m(0.5621ms)[39m[39m
+[32m✔ SessionManifest: 拒绝未知 schemaVersion，不降级解析 [90m(0.2292ms)[39m[39m
+[32m✔ SessionManifest: 伪造签名/未受信密钥一律 SM_SIGNATURE_INVALID [90m(1.0683ms)[39m[39m
+[32m✔ SessionManifest: body signingKeyId 与信封 keyId 不一致时拒绝，一致时通过 [90m(1.3723ms)[39m[39m
+[32m✔ SessionManifest v2: 替换 signedAt 破坏签名；v1 的 signedAt 仍不在签名内 (R4-01) [90m(1.1206ms)[39m[39m
+[32m✔ SessionManifest: audience 与 tenant 必须绑定本资源 [90m(1.4851ms)[39m[39m
+[32m✔ SessionManifest: 过期 Lease 与已用 nonce 拒绝装载 [90m(0.5749ms)[39m[39m
+[32m✔ SessionManifest: entries 类型/摘要/重复/delivery/TOOL 模式逐项 fail-closed [90m(0.7646ms)[39m[39m
+[32m✔ SessionManifest: assert 版本抛结构化错误，响应头 digest 必须与复算一致 [90m(0.4958ms)[39m[39m
+[32m✔ nonce store: 内存与文件存储都拒绝第二次使用，重启后仍能识别已用 nonce [90m(3.3968ms)[39m[39m
+[32m✔ resource identity: Ed25519 密钥持久化复用，签名/验签与 keyId 规则一致 [90m(5.9487ms)[39m[39m
+[32m✔ trusted keys: 未配置信任库返回空数组（装载侧必须 fail-closed） [90m(0.3393ms)[39m[39m
+(node:51108) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ Ready 证据：绑定 manifest/lease/resource，签名可用资源身份公钥验证 [90m(3.0552ms)[39m[39m
+[32m✔ Ready 预检：11 步全部通过，Lease 激活标记为服务端权威 [90m(1.7246ms)[39m[39m
+[32m✔ Ready 预检：缺 attestation/Grant 权威快照时第 4/10 步委托 E-03，其余仍本地校验 [90m(0.7809ms)[39m[39m
+[32m✔ Ready 预检：强制项未 LOADED → READY_MANDATORY_MISSING [90m(1.1254ms)[39m[39m
+[32m✔ Ready 预检：loaded[] 出现 Manifest 之外的条目 → READY_LOADED_UNKNOWN_ENTRY [90m(0.9711ms)[39m[39m
+[32m✔ Ready 预检：可选失败未显式 degraded → READY_OPTIONAL_UNDECLARED（禁止隐瞒） [90m(0.9585ms)[39m[39m
+[32m✔ Ready 预检：PEP 执行点未覆盖工具模式 → READY_PEP_NOT_INSTALLED [90m(1.829ms)[39m[39m
+[32m✔ Ready 预检：runtimeConfig 未应用 / executor 版本不符 → READY_RUNTIME_CONFIG_FAILED / READY_EXECUTOR_UNSUPPORTED [90m(1.5932ms)[39m[39m
+[32m✔ Ready 预检：装载超时与时钟偏差 → READY_TIMEOUT / READY_CLOCK_SKEW [90m(1.2676ms)[39m[39m
+[32m✔ Ready 预检：FAILED 结果与声明不一致分别拒绝 [90m(1.7526ms)[39m[39m
+[32m✔ Ready 预检：DD-31 策略可禁止 DEGRADED 进入 ACTIVE [90m(0.9337ms)[39m[39m
+[32m✔ Ready 预检：nonce 重放、会话绑定/撤销 → READY_REPLAY / READY_MANIFEST_MISMATCH / READY_SESSION_REVOKED [90m(0.7751ms)[39m[39m
+[32m✔ Ready 预检：签名密钥不是本资源身份 → READY_SIGNATURE_INVALID [90m(0.9241ms)[39m[39m
+[32m✔ Ready 证据：lease 绑定不一致时拒绝构造 [90m(0.3403ms)[39m[39m
+[32m✔ PEP 证据：只声明真实安装/启用的执行点，evidenceRef 绑定激活证据 [90m(0.1881ms)[39m[39m
+[34mℹ tests 37[39m
+[34mℹ suites 0[39m
+[34mℹ pass 37[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 199.7957[39m

@@ -1,0 +1,16 @@
+(node:16024) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS positive-normalize-echo
+PASS positive-persist-verified-manifest
+PASS positive-node-load-reference-only
+PASS negative-empty-evaluation-run-id
+PASS negative-blank-evaluation-run-id
+PASS negative-bad-verification-digest
+PASS negative-uppercase-verification-digest
+PASS negative-short-verification-digest
+PASS negative-missing-index-build-id
+PASS negative-missing-provider-ref
+PASS negative-forbidden-content-key
+PASS observation-absent-evaluation-run-id-accepted
+PASS unknown-key-discarded-not-sufficient
+NODE_AGENT_DONE pass=13 fail=0

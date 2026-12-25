@@ -1,0 +1,61 @@
+{
+  "item": "117",
+  "track": "M4-B3",
+  "lane": "A/C",
+  "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+  "branch": "damutour0-spec/item117-m4-b3-ac-lab",
+  "node": "v24.19.0",
+  "authDisabled": "false",
+  "runtimeIdentityMode": "enforce",
+  "authzPepMode": null,
+  "marketKeys": [],
+  "migrations": { "count": 88, "last": "migration-v82-runtime-assignment-grant-unique.sql" },
+  "engines": [
+    {
+      "label": "embedded-postgres-18.4.0-beta.17",
+      "status": "PASS",
+      "postgres": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+      "listen": "127.0.0.1:55433",
+      "database": "item117_ac"
+    },
+    {
+      "label": "postgres:16",
+      "status": "PASS",
+      "postgres": "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)",
+      "listen": "127.0.0.1:55432",
+      "database": "item117_ac"
+    }
+  ],
+  "cases": [
+    "positive-normalize-echo",
+    "positive-persist-verified-manifest",
+    "positive-node-load-reference-only",
+    "negative-empty-evaluation-run-id",
+    "negative-blank-evaluation-run-id",
+    "negative-bad-verification-digest",
+    "negative-uppercase-verification-digest",
+    "negative-short-verification-digest",
+    "negative-missing-index-build-id",
+    "negative-missing-provider-ref",
+    "negative-forbidden-content-key",
+    "observation-absent-evaluation-run-id-accepted",
+    "unknown-key-discarded-not-sufficient",
+    "full-governance-app-auth-does-not-echo-manifest"
+  ],
+  "caseStatus": "PASS on both engines",
+  "unitTests": {
+    "knowledge-reference": "9/9",
+    "session-manifest": "13/13",
+    "session-ready": "15/15"
+  },
+  "notRun": [
+    "production node.win.1",
+    "real RAGFlow / ContextForge",
+    "external QMS / ERP / RIT",
+    "external LAB",
+    "UI",
+    "E-03 Ready submit",
+    "Docker postgres:18 (embedded 18.4 and Docker PG16 both ran)"
+  ],
+  "admission": "not claimed"
+}

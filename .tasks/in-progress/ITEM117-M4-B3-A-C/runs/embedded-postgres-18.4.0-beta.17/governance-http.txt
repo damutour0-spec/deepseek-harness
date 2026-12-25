@@ -1,0 +1,3 @@
+(node:45604) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+READY port=18117 migrations=88 last=migration-v82-runtime-assignment-grant-unique.sql
