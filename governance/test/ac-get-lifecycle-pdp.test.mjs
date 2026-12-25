@@ -26,8 +26,11 @@ const LIFECYCLE_PATH = `/api/v1/asset-versions/${encodeURIComponent(VERSION_ID)}
 const ownerA = { userId: 'u.ac.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const observerA = { userId: 'u.ac.observer-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.ac.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
-// 空 tenantIds 的平台 admin：T1 未落地，本路由不得继承“租户无关”例外。
+// item 62 ③ / T1：空 tenantIds 的平台 admin 不再有“租户无关”例外。
 const adminNone = { userId: 'u.ac.admin-none', roles: ['admin'], tenantIds: [] };
+const adminDefault = { userId: 'u.ac.admin-default', roles: ['admin'], tenantIds: [], defaultTenantId: 'default' };
+const adminTenantA = { userId: 'u.ac.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const adminTenantB = { userId: 'u.ac.admin-b', roles: ['admin'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const emptyOperator = { userId: 'u.ac.empty-op', roles: ['operator'], tenantIds: [] };
 // 双租户成员，默认租户是 tenant-b；对象在 tenant-a。只有按对象租户求值才能命中 data_scope=tenant-a 的策略。
 const dualReader = { userId: 'u.ac.dual-reader', roles: ['dualreader'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
@@ -89,6 +92,7 @@ before(async () => {
   await runMigrations(client);
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
     ('operator','asset-version:*','ast.version.read',NULL,'allow'),
+    ('admin','asset-version:*','ast.version.read',NULL,'allow'),
     ('dualreader','asset-version:*','ast.version.read','tenant-a','allow')`);
   await client.query(
     `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
@@ -185,21 +189,73 @@ test('跨租户/非成员 404 不返回 decisionId 与事件；持有 ShareGrant
   assert.equal(missing.status, 404, JSON.stringify(missing.body));
   assert.equal(missing.body.error.code, 'ASSET_VERSION_NOT_FOUND');
 
-  // 非 admin 空租户仍按不可见对象 404；不得因 admin 例外放宽。
+  // 非 admin 空租户仍按不可见对象 404。
   const emptyMember = await call('GET', LIFECYCLE_PATH, { auth: emptyOperator });
   assert.equal(emptyMember.status, 404, JSON.stringify(emptyMember.body));
   assert.equal(emptyMember.body.error.code, 'ASSET_NOT_FOUND');
   assert.equal(emptyMember.body.error.decisionId, undefined);
 });
 
-test('空租户平台 admin：403 TENANT_MEMBERSHIP_REQUIRED，且不产生 PDP Decision', async () => {
-  const decisionsBefore = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+test('item 62 ③：空租户平台 admin 与非 admin 一样按不可见对象 404，拒绝写配对 DENY Decision/审计', async () => {
   const eventsBefore = await lifecycleEventCount();
+  const foreign = await call('GET', LIFECYCLE_PATH, { auth: memberB });
   const res = await call('GET', LIFECYCLE_PATH, { auth: adminNone });
-  assert.equal(res.status, 403, JSON.stringify(res.body));
-  assert.equal(res.body.error.code, 'TENANT_MEMBERSHIP_REQUIRED');
-  // 失败关闭发生在 PDP 求值之前：库内不得新增 authorization_decisions。
-  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), decisionsBefore);
+  assert.equal(res.status, 404, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'ASSET_NOT_FOUND');
+  assert.equal(res.body.error.decisionId, undefined);
+  assert.equal(res.body.events, undefined);
+  assert.equal(res.body.error.message, foreign.body.error.message);
+  const paired = (await rawPool.query(
+    `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+       FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+      WHERE d.subject=$1 AND d.action='ast.version.read' AND e.outcome='DENY'
+      ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+    [adminNone.userId],
+  )).rows;
+  assert.equal(paired.length, 1);
+  assert.equal(paired[0].decision, 'DENY');
+  assert.equal(paired[0].decision_tenant, 'tenant-a');
+  assert.equal(paired[0].audit_tenant, 'tenant-a');
+
+  // 写路径同样失败关闭：不产生事件、不改状态。
+  const stateBefore = (await rawPool.query('SELECT lifecycle_state FROM asset_version WHERE id=$1', [VERSION_ID])).rows[0].lifecycle_state;
+  const write = await call('POST', LIFECYCLE_PATH, { auth: adminNone, body: { to: 'DEPRECATED' } });
+  assert.equal(write.status, 404, JSON.stringify(write.body));
+  assert.equal(write.body.error.code, 'ASSET_NOT_FOUND');
+  assert.equal(write.body.error.decisionId, undefined);
+  assert.equal((await rawPool.query('SELECT lifecycle_state FROM asset_version WHERE id=$1', [VERSION_ID])).rows[0].lifecycle_state, stateBefore);
+  assert.equal(await lifecycleEventCount(), eventsBefore);
+});
+
+test('item 62 ③：显式 tenant-a 成员 admin 保持租户内能力；default 无 membership 与他租户 admin 失败关闭', async () => {
+  const eventsBefore = await lifecycleEventCount();
+  const allowed = await call('GET', LIFECYCLE_PATH, { auth: adminTenantA });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.equal(allowed.body.state, 'FROZEN');
+  const paired = (await rawPool.query(
+    `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+       FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+      WHERE d.subject=$1 AND d.action='ast.version.read' AND e.outcome='SUCCEEDED'
+      ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+    [adminTenantA.userId],
+  )).rows;
+  assert.equal(paired.length, 1);
+  assert.equal(paired[0].decision, 'PERMIT');
+  assert.equal(paired[0].decision_tenant, 'tenant-a');
+  assert.equal(paired[0].audit_tenant, 'tenant-a');
+
+  for (const deniedAuth of [adminDefault, adminTenantB]) {
+    const res = await call('GET', LIFECYCLE_PATH, { auth: deniedAuth });
+    assert.equal(res.status, 404, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'ASSET_NOT_FOUND');
+    assert.equal(res.body.error.decisionId, undefined);
+    assert.equal(res.body.events, undefined);
+  }
+  assert.ok(await count(
+    `SELECT count(*)::int AS n FROM asset_audit_event
+      WHERE actor_id=$1 AND action='ast.version.read' AND outcome='DENY' AND safe_reason_code='CROSS_TENANT_READ_DENIED'`,
+    [adminTenantB.userId],
+  ) >= 1);
   assert.equal(await lifecycleEventCount(), eventsBefore);
 });
 
