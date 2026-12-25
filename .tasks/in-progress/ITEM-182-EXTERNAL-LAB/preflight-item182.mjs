@@ -4,6 +4,8 @@
 // This script is read-only with respect to hosts/containers/databases: it validates the LAB
 // env/config/certs/keys/DB isolation and writes a redacted environment fingerprint to the
 // evidence directory. It never prints or persists secret values (tokens, passwords, private keys).
+// It also emits a redacted env presence section (explicit absent/unset) directly in the summary
+// and fingerprint (Owner window1 observation template requirement + A/C msg_e160004ad9a5).
 //
 // Exit codes: 0 = all checks pass; 1 = preflight failed (fail-closed); 2 = usage error.
 //
@@ -61,6 +63,42 @@ const FORBIDDEN_ENV_NAMES = Object.freeze([
   'ERP_SSH_PASSWORD_SECRET', 'ERP_SSH_HOST_KEY_SHA256',
   'ERP_SSH_READY_TIMEOUT_MS', 'ERP_SSH_EXEC_TIMEOUT_MS',
   'RUNTIME_IDENTITY_PRIVATE_KEY', 'RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE',
+]);
+
+const PRESENCE_ENV_NAMES = Object.freeze([
+  'COMPOSE_PROJECT_NAME', 'LAB_DEPLOYMENT_ENV',
+  'DEPLOYMENT_ENV', 'NODE_ENV', 'AUTH_DISABLED', 'LEASE_ENFORCEMENT',
+  'RUNTIME_IDENTITY_MODE', 'RUNTIME_IDENTITY_LEGACY_JWT', 'AUTHZ_PEP_MODE',
+  'RUNTIME_IDENTITY_PRIVATE_KEY_FILE', 'RUNTIME_IDENTITY_PRIVATE_KEY', 'RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE',
+  'QMS_DB_MODE', 'QMS_MYSQL_SECRET', 'QMS_TOOL_VERSION_ID',
+  'ERP_ADAPTER_MODE', 'ERP_BACKEND', 'ERP_DB_PASSWORD_SECRET', 'ERP_WRITE_BACKEND', 'ERP_DB_CLIENT_LIB_DIR',
+  'QMS_MCP_URL', 'QMS_MCP_TOKEN', 'QMS_MCP_TOKEN_FILE',
+  'ERP_MCP_URL', 'ERP_MCP_TOKEN', 'ERP_MCP_TOKEN_FILE',
+  'RIT_NODE_URL', 'RIT_NODE_CERT', 'RIT_NODE_KEY', 'RIT_CA',
+  'QMS_MYSQL_PASSWORD', 'QMS_MYSQL_HOST', 'QMS_MYSQL_PORT', 'QMS_MYSQL_DATABASE',
+  'ERP_DB_PASSWORD', 'ERP_ALLOW_MOCK_IN_PRODUCTION',
+  'ERP_SSH_HOST', 'ERP_SSH_PORT', 'ERP_SSH_USER', 'ERP_SSH_PASSWORD',
+  'ERP_SSH_PASSWORD_SECRET', 'ERP_SSH_HOST_KEY_SHA256',
+  'ERP_SSH_READY_TIMEOUT_MS', 'ERP_SSH_EXEC_TIMEOUT_MS',
+  'DSH_MCP_GATEWAY_TOKEN', 'DSH_MCP_GATEWAY_TOKEN_FILE', 'ENROLLMENT_TOKEN',
+  'LAB_RIT_KEY_KID', 'LAB_PG_DB_NAME', 'LAB_PG_PASSWORD', 'JWT_SECRET', 'LAB_ALLOWED_MARKET_FLAGS',
+  'MARKET_*', 'ERP_SSH_*',
+]);
+
+const SAFE_PRESENCE_ENV_NAMES = new Set([
+  'COMPOSE_PROJECT_NAME', 'LAB_DEPLOYMENT_ENV',
+  'DEPLOYMENT_ENV', 'NODE_ENV', 'AUTH_DISABLED', 'LEASE_ENFORCEMENT',
+  'RUNTIME_IDENTITY_MODE', 'RUNTIME_IDENTITY_LEGACY_JWT',
+  'RUNTIME_IDENTITY_PRIVATE_KEY_FILE',
+  'QMS_DB_MODE', 'QMS_MYSQL_SECRET', 'QMS_TOOL_VERSION_ID',
+  'ERP_ADAPTER_MODE', 'ERP_BACKEND', 'ERP_DB_PASSWORD_SECRET', 'ERP_WRITE_BACKEND', 'ERP_DB_CLIENT_LIB_DIR',
+  'LAB_RIT_KEY_KID', 'LAB_PG_DB_NAME', 'LAB_ALLOWED_MARKET_FLAGS',
+]);
+
+const ABSENCE_REQUIRED_ENV_NAMES = Object.freeze([
+  ...FORBIDDEN_ENV_NAMES,
+  'DSH_MCP_GATEWAY_TOKEN', 'DSH_MCP_GATEWAY_TOKEN_FILE', 'ENROLLMENT_TOKEN',
+  'MARKET_*', 'ERP_SSH_*',
 ]);
 
 const FORBIDDEN_PROD_TOKENS = Object.freeze([
@@ -188,26 +226,65 @@ function collectMarketFlags(env, processEnv) {
   const keys = new Set();
   for (const source of [env, processEnv]) {
     for (const key of Object.keys(source ?? {})) {
-      if (/^MARKET_/.test(key) && String(source[key] ?? '').trim() !== '') keys.add(key);
+      if (/^MARKET_/.test(key)) keys.add(key);
     }
   }
   return [...keys].sort();
 }
 
+export function buildEnvPresence(env, processEnv) {
+  const oneSource = (source) => {
+    const out = {};
+    for (const key of PRESENCE_ENV_NAMES) {
+      if (key === 'MARKET_*' || key === 'ERP_SSH_*') {
+        const prefix = key.slice(0, -1);
+        const names = Object.keys(source ?? {}).filter((name) => name.startsWith(prefix)).sort();
+        out[key] = names.length ? `present([REDACTED]) names=${names.join(',')}` : 'absent(unset)';
+        continue;
+      }
+      const hasKey = Object.prototype.hasOwnProperty.call(source ?? {}, key);
+      if (!hasKey) {
+        out[key] = 'absent(unset)';
+        continue;
+      }
+      const value = String(source[key] ?? '');
+      if (value.trim() === '') {
+        out[key] = 'present(empty)';
+      } else if (SAFE_PRESENCE_ENV_NAMES.has(key)) {
+        out[key] = `present(${value})`;
+      } else {
+        out[key] = 'present([REDACTED])';
+      }
+    }
+    return out;
+  };
+  const envFilePresence = oneSource(env);
+  const processEnvPresence = oneSource(processEnv);
+  const absenceFor = (presence) => [...new Set(ABSENCE_REQUIRED_ENV_NAMES)]
+    .sort()
+    .map((name) => `${name}=${presence[name] ?? 'absent(unset)'}`);
+  return {
+    envFile: envFilePresence,
+    processEnv: processEnvPresence,
+    explicitAbsentUnset: {
+      envFile: absenceFor(envFilePresence),
+      processEnv: absenceFor(processEnvPresence),
+    },
+  };
+}
+
 function checkEnvForbidden(env, processEnv) {
   const found = [];
   for (const name of FORBIDDEN_ENV_NAMES) {
-    if (String(env[name] ?? '').trim() !== '') found.push({ source: 'envFile', name });
-    if (String(processEnv[name] ?? '').trim() !== '') found.push({ source: 'processEnv', name });
+    if (Object.prototype.hasOwnProperty.call(env ?? {}, name)) found.push({ source: 'envFile', name });
+    if (Object.prototype.hasOwnProperty.call(processEnv ?? {}, name)) found.push({ source: 'processEnv', name });
   }
   const envFileKeys = Object.keys(env);
   for (const key of envFileKeys) {
     if (/^ERP_SSH_/.test(key)) found.push({ source: 'envFile', name: key });
   }
   for (const key of Object.keys(processEnv ?? {})) {
-    if (/^ERP_SSH_/.test(key) && String(processEnv[key] ?? '').trim() !== '') {
-      found.push({ source: 'processEnv', name: key });
-    }
+    if (/^ERP_SSH_/.test(key)) found.push({ source: 'processEnv', name: key });
   }
   const dedup = new Map();
   for (const item of found) dedup.set(`${item.source}:${item.name}`, item);
@@ -265,6 +342,8 @@ export async function runPreflight(options = {}) {
       'No LAB container/DB/network was started or modified by preflight',
       'No external QMS/ERP/RIT call was made by preflight',
       'No production host/secret/DB was accessed by preflight',
+      'baseline-prod-readonly.mjs is NOT RUN by preflight (separate runbook step)',
+      'Acceptance matrix P0-P4/N1-N7 is NOT RUN by preflight',
     ],
   };
 
@@ -291,6 +370,7 @@ export async function runPreflight(options = {}) {
     const placeholders = requiredNonPlaceholder.filter((key) => isPlaceholder(env[key]));
     add('env-no-placeholders', placeholders.length === 0, { placeholderKeys: placeholders });
   }
+  fingerprint.envPresence = buildEnvPresence(env, processEnv);
 
   // ---------- 2. compose project / ports / network ----------
   const composeOk = existsSync(composeFile);
@@ -627,7 +707,8 @@ export async function runPreflight(options = {}) {
     authDisabledFalse: envString('AUTH_DISABLED') === 'false',
     leaseEnforcement: envString('LEASE_ENFORCEMENT') === 'enforce',
     runtimeIdentityMode: envString('RUNTIME_IDENTITY_MODE') === 'enforce',
-    authzPepModeUnset: !('AUTHZ_PEP_MODE' in env) && String(processEnv.AUTHZ_PEP_MODE ?? '').trim() === '',
+    authzPepModeUnset: !Object.prototype.hasOwnProperty.call(env ?? {}, 'AUTHZ_PEP_MODE')
+      && !Object.prototype.hasOwnProperty.call(processEnv ?? {}, 'AUTHZ_PEP_MODE'),
     runtimeIdentityLegacyJwtDeny: ['', 'deny'].includes(envString('RUNTIME_IDENTITY_LEGACY_JWT')),
     qmsModeMysql: envString('QMS_DB_MODE') === 'mysql',
     qmsSecretRef: envString('QMS_MYSQL_SECRET') === 'file:/run/secrets/qms-mysql.json',
@@ -661,7 +742,8 @@ export async function runPreflight(options = {}) {
     leaseEnforcement: envString('LEASE_ENFORCEMENT') || null,
     runtimeIdentityMode: envString('RUNTIME_IDENTITY_MODE') || null,
     runtimeIdentityLegacyJwt: envString('RUNTIME_IDENTITY_LEGACY_JWT') || 'deny(default)',
-    authzPepModePresent: Boolean(('AUTHZ_PEP_MODE' in env) || String(processEnv.AUTHZ_PEP_MODE ?? '').trim()),
+    authzPepModePresent: Object.prototype.hasOwnProperty.call(env ?? {}, 'AUTHZ_PEP_MODE')
+      || Object.prototype.hasOwnProperty.call(processEnv ?? {}, 'AUTHZ_PEP_MODE'),
     runtimeIdentityKeyFile: envString('RUNTIME_IDENTITY_PRIVATE_KEY_FILE') || null,
     jwtSecretLength: envString('JWT_SECRET').length,
     jwtSecret: '[REDACTED]',
@@ -867,6 +949,84 @@ export async function runPreflight(options = {}) {
             lastMigration,
             policy202122Count: policy202122,
           });
+        // Restored baseline counts/orphans (current-20261225.dump; cross-checked with
+        // docs/ops/r4-current-restore-20261225.md and docs/ops/evidence/p0-06-window-20261225/window-restore-verify.txt).
+        const expectedRestoreCounts = {
+          market_listing: 19,
+          market_grant: 22,
+          market_session: 80,
+          market_lease: 80,
+          market_session_manifest: 80,
+          task_run: 50,
+          policy: 5,
+        };
+        const restoreCounts = {};
+        for (const table of Object.keys(expectedRestoreCounts)) {
+          const countRes = await client.query(`SELECT count(*)::int AS n FROM ${table}`);
+          restoreCounts[table] = Number(countRes.rows[0]?.n ?? -1);
+        }
+        const countsMatch = Object.entries(expectedRestoreCounts)
+          .every(([table, expected]) => restoreCounts[table] === expected);
+        add('db-restore-baseline-counts', countsMatch, { counts: restoreCounts, expected: expectedRestoreCounts });
+        const orphanQueries = {
+          'release_manifest->build_artifact':
+            'SELECT count(*)::int AS n FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM build_artifact ba WHERE ba.id = rm.artifact_id)',
+          'package_release->build_artifact':
+            'SELECT count(*)::int AS n FROM package_release pr WHERE NOT EXISTS (SELECT 1 FROM build_artifact ba WHERE ba.id = pr.artifact_id)',
+          'market_session_manifest->market_session':
+            'SELECT count(*)::int AS n FROM market_session_manifest msm WHERE NOT EXISTS (SELECT 1 FROM market_session ms WHERE ms.session_id = msm.session_id)',
+          'release_manifest->package_release':
+            'SELECT count(*)::int AS n FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM package_release pr WHERE pr.id = rm.release_id)',
+        };
+        const orphanCounts = {};
+        for (const [label, sql] of Object.entries(orphanQueries)) {
+          const orphanRes = await client.query(sql);
+          orphanCounts[label] = Number(orphanRes.rows[0]?.n ?? -1);
+        }
+        add('db-restore-zero-orphans', Object.values(orphanCounts).every((n) => n === 0), orphanCounts);
+        const writableRes = await client.query("SELECT current_setting('transaction_read_only') AS ro");
+        const transactionReadOnly = String(writableRes.rows[0]?.ro ?? '');
+        add('db-lab-writable', transactionReadOnly === 'off', { transactionReadOnly });
+        // A/C checklist 4: eaagp_app runtime-role 42501 precheck (combined with item 94 (1) drill).
+        // LAB governance connects as LAB_PG_USER (mfg/owner), so eaagp_app absence after
+        // `pg_restore --no-privileges` is recorded as an observation, never as verified.
+        const runtimeRoleRes = await client.query('SELECT current_user AS u');
+        const runtimeRole = String(runtimeRoleRes.rows[0]?.u ?? '');
+        const runtimePrivileges = {};
+        for (const table of ['schema_migrations', 'policy', 'node', 'asset_version', 'market_grant', 'market_session', 'market_lease', 'task_run']) {
+          const priv = await client.query("SELECT has_table_privilege($1::text, $2::text, 'SELECT') AS can_select", [runtimeRole, table]);
+          runtimePrivileges[table] = Boolean(priv.rows[0]?.can_select);
+        }
+        add('db-runtime-role-no-42501',
+          Boolean(runtimeRole) && Object.values(runtimePrivileges).every(Boolean),
+          { runtimeRole, privileges: runtimePrivileges });
+        const eaagpRoleRes = await client.query("SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname='eaagp_app'");
+        const eaagpRole = eaagpRoleRes.rows[0] ?? null;
+        let eaagpAppRole;
+        if (!eaagpRole) {
+          eaagpAppRole = {
+            present: false,
+            note: 'eaagp_app is a cluster-level role and is not restored by pg_restore --no-privileges; LAB runtime connects as LAB_PG_USER',
+            runtimeRole42501: 'NOT APPLICABLE (eaagp_app not used by LAB runtime)',
+          };
+          add('db-eaagp-app-role-precheck', true, eaagpAppRole);
+        } else {
+          const appPrivileges = {};
+          for (const table of ['schema_migrations', 'policy', 'node', 'asset_version', 'market_grant', 'market_session', 'market_lease', 'task_run']) {
+            const priv = await client.query("SELECT has_table_privilege($1::text, $2::text, 'SELECT') AS can_select", ['eaagp_app', table]);
+            appPrivileges[table] = Boolean(priv.rows[0]?.can_select);
+          }
+          eaagpAppRole = {
+            present: true,
+            rolcanlogin: Boolean(eaagpRole.rolcanlogin),
+            rolsuper: Boolean(eaagpRole.rolsuper),
+            selectPrivileges: appPrivileges,
+            note: 'if LAB runtime were switched to eaagp_app, missing SELECT table privilege would surface as SQLSTATE 42501',
+          };
+          add('db-eaagp-app-role-precheck',
+            Object.values(appPrivileges).every(Boolean) && !eaagpRole.rolsuper,
+            eaagpAppRole);
+        }
         fingerprint.database = {
           isolated: true,
           engine: 'PostgreSQL 16',
@@ -881,6 +1041,13 @@ export async function runPreflight(options = {}) {
           dumpSha256Prefix: `${REQUIRED_DUMP_SHA256.slice(0, 12)}…`,
           productionHostRefused: true,
           productionDbRefused: true,
+          restoreCounts,
+          expectedRestoreCounts,
+          orphans: orphanCounts,
+          labWritable: transactionReadOnly === 'off',
+          runtimeRole,
+          runtimeRoleNo42501: Boolean(runtimeRole) && Object.values(runtimePrivileges).every(Boolean),
+          eaagpAppRole,
         };
       } finally {
         await client.end().catch(() => {});
@@ -957,6 +1124,13 @@ async function main() {
     passed: result.checks.filter((c) => c.ok).length,
     failed: result.checks.filter((c) => !c.ok).map((c) => c.id),
     evidenceFingerprint: result.evidencePath ? basename(result.evidencePath) : null,
+    envPresence: result.fingerprint.envPresence ?? null,
+    dbRestoreBaseline: {
+      counts: result.fingerprint.database?.restoreCounts ?? null,
+      expectedCounts: result.fingerprint.database?.expectedRestoreCounts ?? null,
+      orphans: result.fingerprint.database?.orphans ?? null,
+      eaagpAppRole: result.fingerprint.database?.eaagpAppRole ?? null,
+    },
     notRun: ['No LAB execution matrix was run by preflight'],
   };
   console.log(JSON.stringify(summary));

@@ -1,6 +1,7 @@
 # item 182 真实外部 QMS/ERP/RIT 联合 LAB 计划（2026-12-25 启动）
 
 - 状态：**NOT RUN**；A/C 无外部环境/证书访问权限；需 **Owner/环境 owner** 提供独立受控环境入口/凭据/外部 RIT 节点与证书
+- 2026-12-25 后续更新：Owner 最终环境方案改为 **10.0.6.185 容器级隔离 LAB（复用只读后端 + 方式 A 恢复隔离 PG16 + SecretRef + node-agent mTLS→RIT）**；本文 §2 原列的静态 `QMS_MCP_URL/QMS_MCP_TOKEN/ERP_MCP_URL/ERP_MCP_TOKEN/RIT_NODE_URL/RIT_NODE_CERT/RIT_NODE_KEY/RIT_CA` **已废弃/不得使用**。当前草案契约以 [`item182-external-lab-acceptance-matrix-20261225.md`](item182-external-lab-acceptance-matrix-20261225.md) 与配套目录 `.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md` 为准；仍为 **DRAFT / NOT RUN**。
 - Owner 判定：item 182 为 **M3 残余后置**（不阻断 M3 PASS）；但为 **开启生产 `MARKET_*` / M4 退出前硬前置**；不关闭、不降级为已验证
 - 字面 ToolGrant（`public.tool_grant` / ADR-0010）已从 item 182 剥离，本计划不包含；当前消费链统一走 `market_grant`
 - 角色：B 线出脚本/隔离库；A/C 独立复核；Owner/环境 owner 提供环境与窗口；不接生产、不改生产开关
@@ -24,9 +25,11 @@
 | 隔离数据库 | 从生产备份/PG16 恢复的隔离库（或空库+迁移全量到 v82），不复用生产 DB |
 | 窗口/见证 | Owner 排期；操作人 B/ops、回滚 B、独立见证 A/C；窗口前准备回滚/清理 |
 
-**所需环境变量（脚本仅从环境读取，不落盘/不打印 secret）**：
-`QMS_MCP_URL`、`QMS_MCP_TOKEN`、`ERP_MCP_URL`、`ERP_MCP_TOKEN`、`RIT_NODE_URL`、`RIT_NODE_CERT`/`RIT_NODE_KEY`/`RIT_CA`（或已配置节点目录）、`DATABASE_URL`（隔离库）、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`MARKET_*` 仅 LAB 需要时按最小权限开启并记录。
-- 任一必需变量缺失 → 脚本 fail-closed 退出（不跑 mock 替代）；不打印 token/key。
+**环境变量口径（以 Owner 2026-12-25 最终契约为准；值脱敏，不落盘/不打印 secret）**：
+- Governance：`DEPLOYMENT_ENV=lab`、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`AUTHZ_PEP_MODE` **ABSENT/UNSET**、`QMS_DB_MODE=mysql` + `QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json`、`ERP_ADAPTER_MODE=real` + `ERP_BACKEND=oracle-db` + `ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json`、`ERP_WRITE_BACKEND=ssh-program`（无 `erp-ssh.json`/`ERP_SSH_*`）；`MARKET_*` 默认全部 absent，确需最小开关须登记在 `LAB_ALLOWED_MARKET_FLAGS`。
+- Node（mTLS→RIT）：独立目录 `config.env` 的 `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://127.0.0.1:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`MTLS_CLIENT_CERT_FILE`/`MTLS_CLIENT_KEY_FILE`/`MTLS_CA_FILE`（LAB 临时 CA/证书）、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`。
+- 显式 FORBIDDEN/ABSENT：`QMS_MCP_URL`/`QMS_MCP_TOKEN`/`ERP_MCP_URL`/`ERP_MCP_TOKEN`/`RIT_NODE_URL`/`RIT_NODE_CERT`/`RIT_NODE_KEY`/`RIT_CA`、`QMS_MYSQL_PASSWORD`、`ERP_DB_PASSWORD`、全部 `ERP_SSH_*`、`ENROLLMENT_TOKEN`；出现即 preflight fail-closed。preflight/runbook 模板直出脱敏 `envPresence`（explicit present/absent(unset)）。
+- 任一必需变量缺失或出现禁止项 → 脚本 fail-closed 退出（不跑 mock 替代）；不打印 token/key。
 
 ## 3. 建议执行步骤（环境就绪后）
 1. **环境预检**：确认独立 DB/URL/证书/节点/外部端点与窗口；核验 QMS/ERP endpoint 非 mock；记录环境指纹（不打印 secret）；A/C 复核。

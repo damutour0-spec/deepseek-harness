@@ -3,7 +3,7 @@
 - 状态：**DRAFT / NOT RUN**；本目录仅交付给 **A/C 复核**的脚本与清单草案，**不授权执行**；等待 A/C 评审后由 Owner 排半日窗口。
 - 标签：`lab` / `LAB182` / **not production** / **not admission** / **not M4 PASS** / **not item182 verified**。
 - 基线：`origin/feat/eaagp001-ontology-skill`（2026-12-25，PR #168 未合并）；分支 `docs/item182-external-lab-script-draft-20261225`。
-- 本草案**未**在 10.0.6.185 / 生产 / 任何 Docker/DB/外部系统执行；仅执行 `node --check`、YAML 解析与 `git diff --check`。详见「NOT RUN」。
+- 本草案**未**在 10.0.6.185 / 生产 / 任何 Docker/DB/外部系统执行；仅执行 `node --check`、`docker compose config --quiet`、示例模板占位符静态扫描与 `git diff --check`。详见「NOT RUN」。
 - 相关文档：
   - 验收矩阵：[`docs/ops/item182-external-lab-acceptance-matrix-20261225.md`](../../../docs/ops/item182-external-lab-acceptance-matrix-20261225.md)
   - 计划基线：[`docs/ops/item182-external-lab-plan-20261225.md`](../../../docs/ops/item182-external-lab-plan-20261225.md)
@@ -19,6 +19,7 @@
 | `node-agent.config.env.example` | 独立 node-agent 目录 `config.env` 模板（`node.lab.182`、真实 RIT/mTLS、无 legacy token） |
 | `preflight-item182.mjs` | fail-closed 预检；只读校验配置/证书/密钥/隔离；写脱敏环境指纹到 evidence 目录；默认只做预检 |
 | `run-item182-external-lab.mjs` | 验收矩阵 runner（DRAFT）；默认 preflight-only/NOT RUN；需 `--i-understand-lab-only` **且** `LAB182_CONFIRM=LAB-ONLY-182` 且 preflight 通过才执行；永不调用 ERP 写工具 |
+| `baseline-prod-readonly.mjs` | DRAFT/NOT RUN 只读生产基线 + LAB 隔离证明；默认 dry-run（不执行任何 docker/http/DB 命令）；`--capture --phase pre|mid|post` 需 `LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE`；仅允许 docker ps/inspect/network ls|inspect/volume ls|inspect、固定 SELECT-only psql、loopback HTTP GET |
 
 ## 2. Owner 2026-12-25 最终契约（已体现在草案中）
 
@@ -43,6 +44,49 @@
 
 > 与旧计划差异：旧计划中的 `QMS_MCP_URL/QMS_MCP_TOKEN/ERP_MCP_URL/ERP_MCP_TOKEN/RIT_NODE_*` 等错误/不存在的外部输入已全部移除；本草案以 Owner 最终契约为准。
 
+## 2.1 A/C 提前审阅要点逐条映射（msg_824924bff683 + msg_e160004ad9a5 checklist 1–7）
+
+> 来源：A/C 提前审阅要点（`msg_824924bff683`）与 Owner 2026-12-25 决策 + A/C 复核 checklist 1–7（`msg_e160004ad9a5`）。全部覆盖于本目录与 [`docs/ops/item182-external-lab-acceptance-matrix-20261225.md`](../../../docs/ops/item182-external-lab-acceptance-matrix-20261225.md)；仍为 **DRAFT / NOT RUN**。
+
+| A/C 要点 | 覆盖位置 | 状态 |
+|---|---|---|
+| 1) 隔离证明与基线：操作前后生产只读基线（`830ec81c` / migrations 88 / health 200 / `MARKET_*` absent / `node.win.1` 未动/未注册；docker ps/inspect 脱敏），LAB 容器/网络/端口/卷与生产完全分离 | `baseline-prod-readonly.mjs`（`pre` 基线、`mid` 窗口内分离证明、`post` 关窗后对比+LAB 清理证明；只读白名单+脱敏+`LAB182_BASELINE_CONFIRM` 门）；矩阵 §2.1/§3.0 G1–G3；`preflight-item182.mjs` compose/网络/端口/挂载检查；README §4/§5/§6 | DRAFT / NOT RUN（脚本未执行；仅 `node --check`） |
+| 2) 凭据/证书：isolated secrets 仅只读 `qms-mysql.json`、`erp-oracle.json` + 临时 LAB `rit-private.pem`；无生产目录/`erp-ssh.json`/生产私钥；临时独立 LAB CA（非生产 CA）；脱敏不打印；演练后清理/轮换 | compose 仅 `LAB_SECRETS_DIR:/run/secrets:ro` 与 `LAB_CERTS_DIR:/etc/caddy/certs:ro`；`preflight` 校验 3 文件集合/权限/Ed25519/CA `EAAGP LAB 182 CA`/`node.lab.182` clientAuth；`baseline` 校验挂载只读/文件名集合/无 `erp-ssh.json`；README §3/§4.1/§4.2/§6.1 清理/轮换 | DRAFT / NOT RUN |
+| 3) env 口径：列 env 变量名（值脱敏）；无静态 `QMS_MCP_TOKEN`/`ERP_MCP_TOKEN`/`RIT_NODE_URL` | 本 README §2.2（变量名清单+显式 ABSENT/UNSET）；`env.lab182.example` / `node-agent.config.env.example` 仅占位符+ABSENT/UNSET 段；`preflight` `envPresence` 直出（值脱敏）与 `FORBIDDEN_ENV_NAMES` fail-closed | DRAFT / NOT RUN；模板 grep 扫描无真实凭据/PEM |
+| 4) LAB DB：`current-20261225.dump`（sha `ab3c16b9…`）恢复；migrations 88/v82；计数/orphans/policy 20/21/22；`eaagp_app` 运行角色无 42501（与 item 94 ① 合并考虑，可做前置校验）；lab 内可写、生产后端只读 | `compose` `lab-postgres:16` + `lab-pg-restore`；`preflight` 校验 dump sha、PG16、migrations 88/v82、恢复基线计数（listing 19/grant 22/session 80/lease 80/manifest 80/task_run 50/policy 5）、4 项 orphans=0、policy 20/21/22、`transaction_read_only=off`、运行角色 SELECT 权限无 42501 预检 + `eaagp_app` 角色记录（`--no-privileges` 不恢复角色时记 observation，不称已验证）；矩阵 §2/§3.0/§3.1 | DRAFT / NOT RUN |
+| 5) ERP：`ssh-program` 写路径 fail-closed 负向证据 + 只读查询正向（`erp.query_work_order` 等）；QMS 只读查询正向；真实 HTTP 经 lab governance（真实路由/PDP） | 矩阵 P2/P3/P4/N7；runner 经 lab-caddy HTTPS/mTLS 调 `/api/v1/integrations/qms/mcp`、`/api/v1/integrations/erp/mcp`（真实 route/PDP/RIT）；N7 断言无写 allow policy/无写 PERMIT/无写审计/无 `erp-ssh.json`/无 `ERP_SSH_*`/`sshHostKeyPinned=false`，永不调用写工具 | DRAFT / NOT RUN |
+| 6) 用例：QMS/ERP 只读真实 HTTP、Grant revoke/expired/旧 ALLOW 不重放/旧 epoch 409、Lease≠Decision、503 映射（RUN vs B）、跨租户/无权限、Decision/审计/outbox/历史不改写；逐项 PASS/FAIL/NOT RUN；字面 ToolGrant 已剥离 | 矩阵 §3.1 P0–P4、§3.2 N1–N9；`run-item182-external-lab.mjs` 记录 `PASS/FAIL/NOT RUN`（N6 增加旧 epoch 401/403/409 记录、旧 PERMIT 保留、`task_run` 历史不可变断言；N8 503 映射与 N9 Lease≠Decision 在矩阵映射，故障注入 **NOT RUN**，不伪造）；不改写历史行；字面 `public.tool_grant` 不在范围 | DRAFT / NOT RUN |
+| 7) 证据：脱敏请求响应/DB 行/命令/可复现脚本 + A/C 独立复跑/抽查；闭环 + A/C 复核 PASS + Owner/A/C 记录前 item 182 保持 NOT RUN、不关闭不降级；`MARKET_` 关闭、M4 退出 HOLD | 矩阵 §3.3/§4 脱敏规则与标签；runner 写 `results.json`/`report.md`（脱敏、label）；模板/脚本本身可复现；A/C 可复核 diff/脚本、在自有权衡环境或窗口见证复跑/抽查；§6/§7 保留 NOT RUN/HOLD/MARKET 关闭 | DRAFT / NOT RUN；A/C 复核/独立复跑尚未发生 |
+| 8) 模板要求：后续所有窗口脚本模板补齐「脱敏变量存在性直出」（explicit absent/unset） | `preflight-item182.mjs` summary + fingerprint `envPresence`/`explicitAbsentUnset`；`baseline-prod-readonly.mjs` `[production]` 文本与 JSON `envPresence`/`envFlags`；`env.lab182.example` 与 `node-agent.config.env.example` 的 `EXPLICIT ABSENT/UNSET` 段；runbook 下方 §4.5 | IMPLEMENTED（静态）；脚本未执行 |
+
+## 2.2 env 变量名清单（值脱敏；explicit present/absent(unset)）
+
+> 只列变量名与非敏感 contract 值；所有 secret/口令/私钥值不落文档/日志/证据。`preflight-item182.mjs` 与 `baseline-prod-readonly.mjs` 均直出 `envPresence`（值脱敏）与 `explicitAbsentUnset`。
+
+| 类别 | 变量名（模板/契约） | 期望 |
+|---|---|---|
+| LAB identity / compose | `COMPOSE_PROJECT_NAME`、`LAB182_LABEL`、`LAB_DEPLOYMENT_ENV`、`LAB_NETWORK`、`LAB_CADDY_PORT`、`LAB_PG_PORT`、`LAB_GOVERNANCE_IMAGE_TAG`、`LAB_GOVERNANCE_IMAGE_ID` | present；`COMPOSE_PROJECT_NAME=eaagp-lab182`、image `830ec81c…` |
+| LAB temp paths | `LAB182_RUN_DIR`、`LAB_SECRETS_DIR`、`LAB_CERTS_DIR`、`LAB_EVIDENCE_DIR`、`LAB_NODE_AGENT_DIR`、`LAB_ORACLE_INSTANTCLIENT_DIR`、`LAB_DUMP_PATH`、`LAB_DUMP_SHA256` | present；仅 `/tmp/eaagp-lab182-…`；dump sha `ab3c16b9…` |
+| LAB temp secrets (window only) | `LAB_PG_USER`、`LAB_PG_DB_NAME`、`LAB_PG_PASSWORD`、`LAB_JWT_SECRET`、`LAB_RIT_KEY_KID`、`LAB_RIT_KEY_FINGERPRINT` | present；密码/JWT 值 `[REDACTED]`，仅窗口生成 |
+| Governance flags | `DEPLOYMENT_ENV=lab`、`NODE_ENV=lab`、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`RUNTIME_IDENTITY_LEGACY_JWT=deny`、`AUTHZ_PEP_MODE` **ABSENT/UNSET** | present / explicit absent(unset) |
+| SecretRef | `QMS_DB_MODE=mysql`、`QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json`、`ERP_ADAPTER_MODE=real`、`ERP_BACKEND=oracle-db`、`ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json`、`ERP_WRITE_BACKEND=ssh-program`、`RUNTIME_IDENTITY_PRIVATE_KEY_FILE=/run/secrets/rit-private.pem` | present（值非 secret） |
+| ERP read path | `LAB_ERP_DB_CONNECT_STRING`、`LAB_ERP_DB_USER`（窗口填写；值在 evidence 只记录 present/redacted）、`ERP_DB_CLIENT_LIB_DIR=/opt/oracle/instantclient_19_28` | present；连接串/用户值脱敏 |
+| Node / mTLS→RIT | `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://127.0.0.1:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`INSTANCE_ID`、`RIT_RESOURCE_ID`、`MTLS_CLIENT_CERT_FILE`、`MTLS_CLIENT_KEY_FILE`、`MTLS_CA_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`、`QMS_MCP_ENABLED=true`、`ERP_MCP_ENABLED=true` | present；无 legacy token/URL 覆盖 |
+| Explicit ABSENT/UNSET（两处模板+preflight fail-closed） | `AUTHZ_PEP_MODE`、`MARKET_*`（默认全部）、`QMS_MCP_URL`、`QMS_MCP_TOKEN`、`QMS_MCP_TOKEN_FILE`、`ERP_MCP_URL`、`ERP_MCP_TOKEN`、`ERP_MCP_TOKEN_FILE`、`RIT_NODE_URL`、`RIT_NODE_CERT`、`RIT_NODE_KEY`、`RIT_CA`、`QMS_MYSQL_PASSWORD`、`QMS_MYSQL_HOST`、`QMS_MYSQL_PORT`、`QMS_MYSQL_DATABASE`、`ERP_DB_PASSWORD`、`ERP_ALLOW_MOCK_IN_PRODUCTION`、全部 `ERP_SSH_*`、`RUNTIME_IDENTITY_PRIVATE_KEY`、`RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE`、node 侧 `DSH_MCP_GATEWAY_TOKEN*`、`ENROLLMENT_TOKEN` | explicit absent(unset)；出现即 preflight fail-closed |
+| 禁止文件 | `erp-ssh.json`（LAB secrets 目录）、任何生产私钥/`node.win.1` 证书、生产 `.env.prod` | explicit absent；secrets 目录恰 3 文件 |
+
+**模板卫生**：`env.lab182.example` 与 `node-agent.config.env.example` 均仅含 `__…__` 占位符/注释，无真实凭据、无私钥 PEM 块、无生产主机密钥/生产主机名或 IP；本草案已完成静态扫描（见 §8）。
+
+## 2.3 隔离证明：生产只读基线脚本（`baseline-prod-readonly.mjs`，DRAFT / NOT RUN）
+
+- 默认执行（无参数）为 **dry-run/NOT RUN**：不调用任何 docker/http/DB 命令，输出 NOT RUN 说明后退出 0。
+- 真实捕获需 **`--capture` + `LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE` + `--phase pre|mid|post` + `--evidence-dir`**（`mid`/`post` 另需 `--baseline .../baseline-pre.json`）。
+- 只读白名单：`docker ps`、`docker inspect`、`docker network ls|inspect`、`docker volume ls|inspect`、`docker image inspect`、以及**固定 SELECT-only** `docker exec -i deploy-postgres-1 psql ... -c "SELECT ..."`；任何其他 docker 参数被拒绝。health 检查仅允许 **loopback** URL（默认 `http://127.0.0.1:8080/healthz`），拒绝远端生产主机；不回显/不落盘任何环境变量值中的 secret。
+- `pre`：核对生产 `deploy-governance-1` 镜像 `sha256:830ec81c…3917`、running/restart 0、`schema_migrations=88` 末项 v82、policy 20/21/22=3、health 200、`MARKET_*` absent、`AUTHZ_PEP_MODE` absent/unset、`AUTH_DISABLED=false`、`RUNTIME_IDENTITY_MODE=enforce`、`node.win.1`（epoch=2/enrolled/status 存在）、`node.lab.182` 在生产 `node` 表 **0 行**；并输出生产 `envPresence`（显式 present/absent(unset)，secret 值 `[REDACTED]`）。写入 `baseline-pre.json` + `baseline-pre.txt`。
+- `mid`：在 `pre` 基础上验证 LAB 隔离：LAB 容器仅 `eaagp-lab182-postgres`/`-governance`/`-caddy`；LAB 网络 `eaagp-lab182-net` 与卷 `eaagp-lab182-*` 独立；LAB 宿主端口仅 loopback 且不占用生产端口（4433/8080/5432/3000）且不重叠；governance 不发布宿主端口；LAB 容器不在生产网络、生产容器不在 LAB 网络；挂载无重叠且不含生产目录/`erp-ssh.json`/`node.win.1`；`/run/secrets:ro` 仅 3 个 LAB 临时文件（`erp-ssh.json` absent）；`/etc/caddy/certs:ro` 恰 5 个 LAB 证书。写入 `baseline-mid.json`。
+- `post`：验证生产基线相对 `pre` 未变（容器/镜像/启动时间/重启数、migrations、policy、flags、health、`node.win.1`、`node.lab.182` 0 行）且所有 `eaagp-lab182` 容器/网络/卷均已销毁（teardown 证明）。写入 `baseline-post.json`。
+- 本草案阶段 **NOT RUN**；仅在 Owner 批准窗口由 B/ops 在宿主（如 10.0.6.185）以只读 Docker 权限运行；A/C 见证/复核输出。
+
 ## 3. 临时目录与 secrets 布局（窗口创建，不入库）
 
 ```text
@@ -60,7 +104,7 @@ $LAB182_RUN_DIR/                         # root:root 0700
 ├── bundles/                             # DSH bundle 副本（node-agent DSH_BUNDLE_ROOT=../bundles）
 ├── instantclient/                       # 从只读主机路径复制到 LAB 临时目录的 Oracle Instant Client
 ├── current-20261225.dump                # 从 R4-CURRENT-20261225 复制；sha256 必须为 ab3c16b9...ed10
-└── evidence/                            # 脱敏 preflight fingerprint / results.json / report.md
+└── evidence/                            # 脱敏 baseline-pre/mid/post.json|txt / preflight fingerprint / results.json / report.md
 ```
 
 - **绝不**将 `/opt/eaagp/.runtime/security` 挂载到任何 LAB 容器；只把其中两个 JSON 文件**复制**到 `$LAB_SECRETS_DIR`（`install -m 600`），不复制 `erp-ssh.json`、不复制生产 `rit` key。
@@ -155,8 +199,28 @@ chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
 - `node.lab.182` 由 runner 在隔离 DB 以 LAB 客户端证书指纹预登记为 `enrolled`（不消费生产 enrollment token、不改生产 `node.win.1`）；`ENROLLMENT_TOKEN` 故意不配置。
 - 该进程只从 LAB 目录运行；**不得**修改/重启生产节点或复制生产节点密钥/配置。
 
+### 4.5 窗口前生产只读基线（B/ops 在宿主执行；DRAFT 未运行）
+
+> 必须由 Owner 批准窗口并在宿主（如 10.0.6.185）以只读 Docker 权限运行；默认无参数为 dry-run/NOT RUN，不执行任何命令。**本任务未执行**。
+
+```bash
+# 默认 dry-run（无副作用；输出 NOT RUN）
+node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs
+
+# 窗口前基线（LAB 栈尚未启动）：
+LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE \
+  node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs \
+  --capture --phase pre \
+  --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 \
+  --evidence-dir "$LAB182_RUN_DIR/evidence"
+```
+
+- 任何 preflight/基线检查失败 → **No-Go**，不开 LAB 窗口。
+- `baseline-prod-readonly.mjs` 只做只读检查并输出脱敏 `envPresence`（`MARKET_*`/`AUTHZ_PEP_MODE`/静态 token 等 explicit absent/unset）；**不**改生产、不读取/打印 secret 值。
+
 ## 5. 窗口执行步骤（Owner 批准 + A/C 见证；本任务未执行）
 
+0. 运行 §4.5 `baseline-prod-readonly.mjs --capture --phase pre` 并保存 `evidence/baseline-pre.json|txt`；核对生产 `830ec81c`/migrations 88/health 200/`MARKET_*` absent/`node.win.1` epoch=2/`node.lab.182` 不在生产库；任一不符 → No-Go。
 1. 核对 `.env.lab182`、临时目录、2 个复制的 SecretRef、临时 `rit-private.pem`、LAB 证书、dump sha、Instant Client；确认无生产路径/密钥。
 2. 启动隔离 PG16 并恢复 dump（method A）：
    ```bash
@@ -164,13 +228,14 @@ chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
    docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-postgres
    docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 run --rm lab-pg-restore
    ```
-   记录 restore exit 0 / 耗时；核对 `schema_migrations=88`、末项 v82、policy 20/21/22、表计数基线（与 `docs/ops/r4-current-restore-20261225.md` 对照）。
+   记录 restore exit 0 / 耗时；核对 `schema_migrations=88`、末项 v82、policy 20/21/22、表计数基线（listing 19/grant 22/session 80/lease 80/manifest 80/task_run 50/policy 5）、4 项 orphans=0、`transaction_read_only=off`；由 preflight 一并校验（与 `docs/ops/r4-current-restore-20261225.md` 对照）；同时记录 `eaagp_app` 角色预检 observation（`--no-privileges` 不恢复角色/LAB 运行角色为 `mfg`，不称已验证）。
 3. 启动隔离 governance + lab-caddy：
    ```bash
    docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-governance lab-caddy
    curl --cacert "$LAB182_RUN_DIR/certs/ca.pem" https://127.0.0.1:14433/healthz   # 期望 200
    ```
    - 核对运行镜像 ID 为 `sha256:830ec81c...`；`DEPLOYMENT_ENV=lab`；`AUTH_DISABLED=false`；`LEASE_ENFORCEMENT=enforce`；`RUNTIME_IDENTITY_MODE=enforce`；`AUTHZ_PEP_MODE` 未设置；无 `ERP_SSH_*`/明文凭据 env。
+   - 运行 `baseline-prod-readonly.mjs --capture --phase mid --baseline "$LAB182_RUN_DIR/evidence/baseline-pre.json"`，证明 LAB 容器/网络/端口/卷/挂载与生产完全分离、secrets 仅 3 文件只读、`erp-ssh.json` absent、LAB 证书目录只读；失败 → 停止/No-Go。
 4. 启动独立 node-agent（单独终端/目录）：
    ```bash
    cd "$LAB182_RUN_DIR/node-agent" && node node-agent.mjs
@@ -181,8 +246,8 @@ chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
    node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs \
      --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 \
      --evidence-dir "$LAB182_RUN_DIR/evidence"
-   ```
-   任一检查失败 → 停止（No-Go），修复/回滚，不执行矩阵。
+    ```
+   任一检查失败 → 停止（No-Go），修复/回滚，不执行矩阵；summary/fingerprint 直出 `envPresence` 与 `explicitAbsentUnset`（值脱敏）。
 6. A/C 见证下运行验收矩阵（需显式确认）：
    ```bash
    LAB182_CONFIRM=LAB-ONLY-182 node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs \
@@ -193,8 +258,8 @@ chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
    - 未带 `--i-understand-lab-only` 或未设 `LAB182_CONFIRM=LAB-ONLY-182` → 仅 preflight-only/dry-run，`runStatus=NOT RUN`；绝不执行。
    - 矩阵 ID 与字段见验收矩阵文档；结果写 `$LAB182_RUN_DIR/evidence/results.json` + `report.md`（脱敏）。
    - **禁止**调用 `erp.update_work_order_status`；脚本只断言无 allow policy / 无写审计 / 写后端 fail-closed。
-7. A/C 复核证据、记录时间线、NOT RUN 列表与偏差；证据归档由 Owner/A-C 指定（仓外/脱敏）。
-8. 关窗后按 §6 清理/销毁。
+7. A/C 复核证据、记录时间线、NOT RUN 列表与偏差；A/C 独立复跑/抽查（脚本 diff、`node --check`、`docker compose config --quiet`、脱敏结果与 DB 行抽查；如需独立 LAB 复跑须另行隔离且不碰生产）；证据归档由 Owner/A-C 指定（仓外/脱敏）。
+8. 关窗后按 §6 拆除：先 `compose down -v --remove-orphans` 并核对 `eaagp-lab182` 容器/网络/卷为空，**在删除 `$LAB182_RUN_DIR` 之前**运行 `baseline-prod-readonly.mjs --capture --phase post --baseline "$LAB182_RUN_DIR/evidence/baseline-pre.json" --evidence-dir "$LAB182_RUN_DIR/evidence"`，证明生产基线未变且 LAB 资源全部销毁（`baseline-post.json|txt`）；归档脱敏证据后再删除 `$LAB182_RUN_DIR`。
 
 ## 6. 清理/拆除/回滚
 
@@ -206,13 +271,19 @@ docker compose -p eaagp-lab182 -f .tasks/in-progress/ITEM-182-EXTERNAL-LAB/compo
 docker ps -a --filter 'name=eaagp-lab182'      # 期望空
 docker network ls --filter 'name=eaagp-lab182' # 期望空
 docker volume ls --filter 'name=eaagp-lab182'  # 期望空
+# 在删除 $LAB182_RUN_DIR 之前运行 post 基线（写 $LAB182_RUN_DIR/evidence/baseline-post.json|txt）：
+LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE \
+  node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs \
+  --capture --phase post --baseline "$LAB182_RUN_DIR/evidence/baseline-pre.json" \
+  --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 \
+  --evidence-dir "$LAB182_RUN_DIR/evidence"
 # 核对目标路径确为 LAB 临时目录后再删除（绝不对生产路径/计算路径执行 rm -rf）：
 realpath "$LAB182_RUN_DIR"                     # 确认在 /tmp/eaagp-lab182-... 下
 rm -rf -- "$LAB182_RUN_DIR"
 ```
 
 - 销毁内容：LAB 容器（含恢复的隔离 PG 卷）、LAB 网络、LAB 卷、临时 secrets、LAB CA/证书、临时 RIT key、node-agent/bundles/instantclient 副本、dump 副本、临时证据（先归档后删除）。
-- 生产容器/DB/网络/卷/`node.win.1` 自始至终不被脚本触碰；关窗后由 Owner/A-C 只读核对生产未变。
+- 生产容器/DB/网络/卷/`node.win.1` 自始至终不被脚本触碰；关窗后由 `baseline-prod-readonly.mjs --phase post`（见 §5 第 8 步）与 Owner/A-C 只读核对生产未变。
 - 临时 LAB JWT/PG 密码、临时 RIT key、LAB CA key 全部使用一次窗口后销毁；不得带回生产。
 
 ### 6.2 失败/异常回滚
@@ -234,12 +305,13 @@ rm -rf -- "$LAB182_RUN_DIR"
 9. **表名**：任务文字中的 `outbox_event` 实际表名为 `outbox_events`（迁移/代码一致）；脚本按真实表名查询。
 10. **node-agent 任务执行**：`run` 脚本验证真实 RIT/mTLS 与 MCP 工具门；完整 DSH 任务（`DSH_CLI`）执行不在本次草案矩阵内（除非窗口另行配置并扩展）。
 11. **MCP 调用传输**：RIT 签发直接复用 `node-agent/transport.mjs` 的 `transportRequest`（10s 控制面超时）；由于首次 Oracle thick 连接池建立可能超过 10s，runner 对 MCP 调用复用同一 `nodeMtlsOptions`（证书/私钥/CA 完全一致）并以 90s 超时发起 HTTPS 请求（不改变 mTLS/证书/RIT 契约）。若 A/C 要求全部调用严格走 `transportRequest`，可在预热 Oracle 池后统一切换。
+12. **`eaagp_app` / item 94 ①**：`pg_restore --no-owner --no-privileges` 不恢复 cluster 级 `eaagp_app` 角色与 ACL；LAB governance 以 `LAB_PG_USER=mfg`（owner）连接，preflight 校验运行角色对核心表 SELECT 无 42501（`has_table_privilege`）并记录 `eaagp_app` 角色 observation（不存在时记 NOT APPLICABLE，不称已验证）。若 A/C 要求 LAB runtime 切换 `eaagp_app`，须在窗口前合并授权迁移并单列验证。
 
 ## 8. 本草案 NOT RUN（如实声明）
 
-- 未访问 10.0.6.185 / 任何生产主机、生产 SSH、生产 DB、生产密钥/证书、真实 QMS/ERP 数据。
+- 未访问 10.0.6.185 / 任何生产主机、生产 SSH、生产 DB、生产密钥/证书、真实 QMS/ERP 数据；`baseline-prod-readonly.mjs` 未执行（无 docker/http/DB 调用）。
 - 未创建/启动任何容器、compose project、网络、卷；未恢复 `current-20261225.dump`；未生成真实 LAB 证书/密钥/临时 secrets；未写入任何数据库或外部系统。
-- `preflight-item182.mjs` 与 `run-item182-external-lab.mjs` **均未执行**；仅执行 `node --check`、YAML 解析（若环境可用）与 `git diff --check`。
+- `preflight-item182.mjs`、`run-item182-external-lab.mjs`、`baseline-prod-readonly.mjs` **均未执行**；仅执行 `node --check`、`docker compose config --quiet`（若环境可用）、模板占位符静态扫描与 `git diff --check`。
 - 未调用（将来也禁止调用）`erp.update_work_order_status`；无任何外部写。
-- 未合并 PR；未修改产品代码/迁移/生产配置；未提交任何真实 secret（模板仅占位符）。
-- 验收矩阵全部条目、外部 QMS/ERP/RIT 端到端、A/C 复核、Owner 窗口与 teardown 演练均 **NOT RUN**。
+- 未合并 PR；未修改产品代码/迁移/生产配置；未提交任何真实 secret（模板仅占位符；无 PEM/主机密钥/真实凭据）。
+- 验收矩阵全部条目、N8 503 映射故障注入、N6b 旧 epoch Decision 409 故障注入、外部 QMS/ERP/RIT 端到端、A/C 独立复跑/复核、Owner 窗口与 teardown 演练均 **NOT RUN**。

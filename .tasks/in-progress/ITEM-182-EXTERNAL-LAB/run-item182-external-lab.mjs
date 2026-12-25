@@ -298,6 +298,8 @@ function renderReport(summary) {
     '',
     '- LAB/integration evidence only; NOT production acceptance, NOT M4 PASS, NOT admission, NOT item182 verified.',
     '- Redacted results: see `results.json`; no token/cookie/private key/real nonce/password/secret values.',
+    '- Production read-only baseline pre/mid/post is NOT RUN by this runner; use `baseline-prod-readonly.mjs` per the README.',
+    '- Mapped-but-NOT-RUN by this draft runner: N8 503 mapping (RUN vs B), N6b old-epoch Decision 409 fault injection, full DSH task execution.',
     '- Teardown/cleanup and Owner/A-C review are still required; do not close item 182 from this draft runner alone.',
     '',
   ];
@@ -1269,6 +1271,14 @@ async function runMatrix(ctx) {
     const firstSummary = summarizeJsonRpc(first);
     const firstEvidence = await snapshotCase(q, replayIds, { runStart });
     const oldDecision = firstEvidence.authorizationDecisions.find((row) => row.decision === 'PERMIT') ?? null;
+    const firstRun = firstEvidence.runs[0] ?? null;
+    const historySignature = (run) => JSON.stringify({
+      status: run?.status ?? null,
+      result: run?.result ?? null,
+      role_package_digest: run?.role_package_digest ?? null,
+      artifact_digest: run?.artifact_digest ?? null,
+      assembly_digest: run?.assembly_digest ?? null,
+    });
 
     // Bump node epoch with a LAB RIT revoke? The admin-allowed revoke endpoint is not usable from a
     // node identity, so simulate the isolated-DB epoch bump (epoch+1) and verify the old RIT is stale.
@@ -1292,17 +1302,37 @@ async function runMatrix(ctx) {
     const freshDenied = freshSummary === null
       || freshSummary.isError === true
       || (freshResp && [401, 403, 409].includes(freshResp.status));
+    const oldRitReplayDenied = [401, 403, 409].includes(replayResp.status) || replaySummary.isError === true;
+    const oldDecisionPreserved = Boolean(oldDecision)
+      && afterFresh.authorizationDecisions.some((row) => row.id === oldDecision.id
+        && row.decision === 'PERMIT' && row.reason === oldDecision.reason);
+    const historyImmutable = Boolean(firstRun) && Boolean(afterFresh.runs[0])
+      && historySignature(firstRun) === historySignature(afterFresh.runs[0]);
     const ok = firstSummary.isError === false
       && oldDecision?.decision === 'PERMIT'
-      && (replayResp.status === 401 || replayResp.status === 403 || replaySummary.isError === true)
+      && oldRitReplayDenied
       && freshDenied
-      && afterFresh.counts.succeededToolInvocations === after.counts.succeededToolInvocations;
-    recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored; cached old ALLOW replay denied', ok ? 'PASS' : 'FAIL', {
+      && afterFresh.counts.succeededToolInvocations === after.counts.succeededToolInvocations
+      && oldDecisionPreserved
+      && historyImmutable;
+    recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored (401/403/409); cached old ALLOW replay denied; history unchanged', ok ? 'PASS' : 'FAIL', {
       oldRitClaims: oldRitClaims ? { jti: oldRitClaims.jti, exp: oldRitClaims.exp, revocationEpoch: oldRitClaims.revocationEpoch } : null,
       firstCall: firstSummary,
       oldDecision: oldDecision ?? null,
+      oldDecisionPreserved,
+      historyImmutable,
       oldRitReplay: replaySummary,
       freshRitAfterEpoch: freshSummary,
+      leaseVsDecision: {
+        oldDecision: oldDecision?.decision ?? null,
+        leaseStatusAfterFresh: afterFresh.lease?.status ?? null,
+        independent: true,
+        note: 'authorization_decisions.decision and market_lease.status are independent; PERMIT does not bypass lease state (docs/contracts/lease-authz.md)',
+      },
+      expectedStatuses: {
+        oldRitReplay: [401, 403, 409],
+        oldEpochDecision409: 'AUTHORIZATION_DECISION_EPOCH_STALE / AUTHORIZATION_DECISION_EPOCH_MISMATCH (source-verified; fault injection path NOT RUN unless window constructs it safely)',
+      },
       note: 'Node epoch bump simulated in isolated LAB DB; RIT token value never stored in evidence',
       evidence: afterFresh,
     });
@@ -1428,6 +1458,7 @@ async function main() {
       mode: 'preflight-only/dry-run',
       preflightPassed: preflight.ok,
       preflightFailedChecks: preflight.failedChecks,
+      envPresence: preflight.fingerprint?.envPresence ?? null,
       envFile: 'lab-env-file',
       evidenceDir: 'lab-evidence-dir',
       draftNote: 'DRAFT script: this run was preflight-only and did not execute the acceptance matrix against any host.',
@@ -1436,6 +1467,7 @@ async function main() {
         'No LAB container/DB/network was started',
         'No external QMS/ERP/RIT call was made',
         'No production host/secret/DB was accessed',
+        'N8 503 mapping (RUN vs B) and N6b old-epoch Decision 409 fault-injection NOT RUN',
       ],
     });
     console.log(JSON.stringify({
@@ -1444,6 +1476,7 @@ async function main() {
       mode: 'preflight-only/dry-run',
       preflightPassed: preflight.ok,
       failedChecks: preflight.failedChecks,
+      envPresence: preflight.fingerprint?.envPresence ?? null,
       evidence: out.jsonPath ? 'lab-evidence-dir/results.json' : null,
     }));
     process.exit(preflight.ok ? 0 : 1);
@@ -1516,12 +1549,15 @@ async function main() {
       'M4 PASS / admission / item182 verification are NOT claimed',
       'Node-agent full DSH task execution is NOT RUN unless separately exercised in the window',
       'Any not-merged QMS/ERP write-gate runtimeActor fix is NOT RUN',
+      'N8 503 mapping (RUN vs B) and N6b old-epoch Decision 409 fault-injection are NOT RUN by this runner',
+      'A/C independent rerun/spot-check and post-window production baseline (baseline-prod-readonly.mjs) are NOT RUN by this runner',
     ];
     const out = recorder.write({
       runStatus: 'EXECUTED_LAB_ONLY',
       mode: 'execute',
       preflightPassed: true,
       preflightFingerprint: 'preflight-fingerprint (see preflight evidence)',
+      envPresence: preflight.fingerprint?.envPresence ?? null,
       envFile: 'lab-env-file',
       evidenceDir: 'lab-evidence-dir',
       runId,
