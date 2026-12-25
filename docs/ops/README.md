@@ -11,6 +11,7 @@
 | 日期 | 文档 | 内容 |
 |---|---|---|
 | 2026-12-25 | [handover-signoff-20261225.md](handover-signoff-20261225.md) | **B 线交接签署（docs-only；item 192 / b-line-m4）**：交接依据 `handover-20261225.md` @ `cf32c11`；交接后主线 `4311dd9`（PR #166 已合并）；交接方 B 线 Manager/Lead 刘国良（B/ops），接收方 b-line-m4（Orca bot，dsh），A/C 独立见证 manager agent 2（A/C item 187），Owner 授权见 item 188；逐项核对 §5 检查表（凭据/访问边界、生产只读基线、主线与 PR、提醒归属、跟踪归属、确认边界）；明确不称 M4 PASS/准入转正/item 182 已验证，M3 PASS 仅带明示残余 item 182；`MARKET_*` 关闭、`AUTHZ_PEP_MODE` unset、未执行 = NOT RUN |
+| 2026-12-25 | [item182-external-lab-acceptance-matrix-20261225.md](item182-external-lab-acceptance-matrix-20261225.md) | **item 182 外部 QMS/ERP/RIT 联合 LAB 验收矩阵（DRAFT / NOT RUN；供 A/C 复核）**：按 Owner 2026-12-25 最终契约（独立 compose `eaagp-lab182`/端口/网络、镜像 `830ec81c`、隔离 PG16 从 `current-20261225.dump` 恢复、QMS `QMS_DB_MODE=mysql`+`QMS_MYSQL_SECRET`、ERP `ERP_ADAPTER_MODE=real`+`ERP_BACKEND=oracle-db`+`ERP_DB_PASSWORD_SECRET`、`ERP_WRITE_BACKEND=ssh-program` 且无 `erp-ssh.json`/`ERP_SSH_*`、独立临时 secrets 目录仅 3 文件、LAB 临时 RIT key/CA/`node.lab.182` mTLS、governance 仅经 lab-caddy HTTPS）；含 preflight fail-closed 清单、正向 P0–P4/负向 N1–N7、证据字段（`authorization_decisions`/`runtime_audit_event`/`erp_audit_event`/`authz_log`/`outbox_events`/`tool_invocations`/`market_session(_manifest)`/`market_lease`/`task_run`）、脱敏规则、teardown/rollback、NOT RUN。配套草案 `.tasks/in-progress/ITEM-182-EXTERNAL-LAB/`（compose/Caddyfile/env 模板/preflight/runner）。**未执行；非生产验收、非 M4 PASS、非准入、非 item 182 已验证** |
 
 ## Post-P1：2026-12-23
 

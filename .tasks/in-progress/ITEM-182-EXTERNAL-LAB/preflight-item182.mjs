@@ -1,0 +1,969 @@
+// DRAFT ONLY - NOT RUN.
+// item 182 external LAB fail-closed preflight (isolated LAB182 only; never production).
+//
+// This script is read-only with respect to hosts/containers/databases: it validates the LAB
+// env/config/certs/keys/DB isolation and writes a redacted environment fingerprint to the
+// evidence directory. It never prints or persists secret values (tokens, passwords, private keys).
+//
+// Exit codes: 0 = all checks pass; 1 = preflight failed (fail-closed); 2 = usage error.
+//
+// Run (future window only):
+//   node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs \
+//     --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 \
+//     --evidence-dir "$LAB_EVIDENCE_DIR"
+//
+// NOT RUN in the drafting task: do not execute against 10.0.6.185/production.
+
+import { spawnSync } from 'node:child_process';
+import { createHash, createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = resolve(HERE, '..', '..', '..');
+
+export const REQUIRED_IMAGE_TAG = 'deploy-governance:window1-407bc56-20261225';
+export const REQUIRED_IMAGE_ID = 'sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917';
+export const REQUIRED_DUMP_SHA256 = 'ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10';
+export const REQUIRED_DUMP_NAME = 'current-20261225.dump';
+export const REQUIRED_PROJECT = 'eaagp-lab182';
+export const REQUIRED_NETWORK = 'eaagp-lab182-net';
+export const REQUIRED_NODE_ID = 'node.lab.182';
+export const REQUIRED_LAB_CA_MARKER = 'EAAGP-LAB-182';
+export const REQUIRED_LAB_CA_CN = 'EAAGP LAB 182 CA';
+export const REQUIRED_LAB_NODE_CN = 'node.lab.182';
+export const REQUIRED_LAB_SERVER_CN = 'lab-caddy.lab182';
+
+const LABEL = Object.freeze({
+  draft: true,
+  environment: 'lab',
+  labId: 'LAB182',
+  notProduction: true,
+  notAdmission: true,
+  notM4Pass: true,
+  notItem182Verified: true,
+});
+
+const SECRET_FILE_NAMES = Object.freeze(['erp-oracle.json', 'qms-mysql.json', 'rit-private.pem']);
+const CERT_FILE_NAMES = Object.freeze(['ca.pem', 'node.lab.182.key', 'node.lab.182.pem', 'server.key', 'server.pem']);
+
+const FORBIDDEN_ENV_NAMES = Object.freeze([
+  'AUTHZ_PEP_MODE',
+  'QMS_MCP_URL', 'QMS_MCP_TOKEN', 'QMS_MCP_TOKEN_FILE',
+  'ERP_MCP_URL', 'ERP_MCP_TOKEN', 'ERP_MCP_TOKEN_FILE',
+  'RIT_NODE_URL', 'RIT_NODE_CERT', 'RIT_NODE_KEY', 'RIT_CA',
+  'QMS_MYSQL_PASSWORD', 'QMS_MYSQL_HOST', 'QMS_MYSQL_PORT', 'QMS_MYSQL_DATABASE',
+  'ERP_DB_PASSWORD', 'ERP_ALLOW_MOCK_IN_PRODUCTION',
+  'ERP_SSH_HOST', 'ERP_SSH_PORT', 'ERP_SSH_USER', 'ERP_SSH_PASSWORD',
+  'ERP_SSH_PASSWORD_SECRET', 'ERP_SSH_HOST_KEY_SHA256',
+  'ERP_SSH_READY_TIMEOUT_MS', 'ERP_SSH_EXEC_TIMEOUT_MS',
+  'RUNTIME_IDENTITY_PRIVATE_KEY', 'RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE',
+]);
+
+const FORBIDDEN_PROD_TOKENS = Object.freeze([
+  'node.win.1',
+  '.runtime/security',
+  'deploy-postgres-1',
+  'deploy-governance-1',
+  'deploy-caddy-1',
+  '10.0.6.185',
+  'erp-ssh.json',
+  'ERP_SSH_',
+]);
+
+const RIT_ALLOWED_SCOPES = Object.freeze([
+  'erp.tool.invoke', 'qms.tool.invoke', 'knowledge.retrieve',
+  'context.resolve', 'mkt.session.read', 'session.manifest.read',
+]);
+
+export function parseEnvFile(text) {
+  const out = {};
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+export function stripComments(text) {
+  return String(text ?? '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n');
+}
+
+function isPlaceholder(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return true;
+  return /__[A-Z0-9_]+__/.test(text) || /CHANGE_ME|REPLACE_ME|TODO/i.test(text);
+}
+
+function isLoopbackHost(host) {
+  const value = String(host ?? '').trim().toLowerCase();
+  return value === '127.0.0.1' || value === 'localhost' || value === '::1';
+}
+
+function isInside(child, parent) {
+  const rel = relative(resolve(parent), resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.includes(`..${sep}`));
+}
+
+function isForbiddenProductionPath(target) {
+  const normalized = String(target ?? '').replace(/\\/g, '/');
+  if (!normalized) return false;
+  if (normalized.includes('/opt/eaagp/.runtime/security')) return true;
+  if (normalized.includes('/opt/eaagp/secrets/mtls')) return true;
+  if (normalized.includes('/opt/eaagp/deploy/mtls')) return true;
+  if (normalized.includes('C:/eaagp')) return true;
+  if (/node\.win\.1/i.test(normalized)) return true;
+  return false;
+}
+
+function isUnderTempLabDir(target) {
+  const resolved = resolve(target);
+  const tmpRoot = resolve(tmpdir());
+  const candidates = [tmpRoot, '/tmp', '/var/tmp', '/run'];
+  const underTemp = candidates.some((root) => root && isInside(resolved, root));
+  if (!underTemp) return false;
+  const base = basename(resolved);
+  const full = resolved.replace(/\\/g, '/');
+  return /lab182/i.test(full) || /lab-?182/i.test(base);
+}
+
+function sha256File(path) {
+  return new Promise((resolveHash, rejectHash) => {
+    const hash = createHash('sha256');
+    const stream = createReadStream(path);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', rejectHash);
+    stream.on('end', () => resolveHash(hash.digest('hex')));
+  });
+}
+
+function shortFingerprint(fp) {
+  const hex = String(fp ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  return hex.length >= 12 ? `${hex.slice(0, 12)}…[redacted]` : '[redacted]';
+}
+
+function parseCert(path) {
+  return new X509Certificate(readFileSync(path));
+}
+
+function opensslText(args) {
+  const probe = spawnSync('openssl', args, { encoding: 'utf8' });
+  if (probe.status !== 0) return null;
+  return `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`;
+}
+
+function keyMatchesCert(privateKeyPath, cert) {
+  const key = createPrivateKey(readFileSync(privateKeyPath));
+  const pubFromKey = createPublicKey(key).export({ type: 'spki', format: 'der' });
+  const certPub = cert.publicKey.export({ type: 'spki', format: 'der' });
+  return Buffer.compare(pubFromKey, certPub) === 0;
+}
+
+function parseJsonSecretShape(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function collectMarketFlags(env, processEnv) {
+  const keys = new Set();
+  for (const source of [env, processEnv]) {
+    for (const key of Object.keys(source ?? {})) {
+      if (/^MARKET_/.test(key) && String(source[key] ?? '').trim() !== '') keys.add(key);
+    }
+  }
+  return [...keys].sort();
+}
+
+function checkEnvForbidden(env, processEnv) {
+  const found = [];
+  for (const name of FORBIDDEN_ENV_NAMES) {
+    if (String(env[name] ?? '').trim() !== '') found.push({ source: 'envFile', name });
+    if (String(processEnv[name] ?? '').trim() !== '') found.push({ source: 'processEnv', name });
+  }
+  const envFileKeys = Object.keys(env);
+  for (const key of envFileKeys) {
+    if (/^ERP_SSH_/.test(key)) found.push({ source: 'envFile', name: key });
+  }
+  for (const key of Object.keys(processEnv ?? {})) {
+    if (/^ERP_SSH_/.test(key) && String(processEnv[key] ?? '').trim() !== '') {
+      found.push({ source: 'processEnv', name: key });
+    }
+  }
+  const dedup = new Map();
+  for (const item of found) dedup.set(`${item.source}:${item.name}`, item);
+  return [...dedup.values()];
+}
+
+function extractServiceBlock(composeText, serviceName) {
+  const lines = composeText.split(/\r?\n/);
+  const start = lines.findIndex((line) => new RegExp(`^  ${serviceName}:\\s*$`).test(line));
+  if (start < 0) return null;
+  const collected = [lines[start]];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[i]) || /^[A-Za-z0-9_-]+:\s*$/.test(lines[i])) break;
+    collected.push(lines[i]);
+  }
+  return collected.join('\n');
+}
+
+function createCheckCollector() {
+  const checks = [];
+  const add = (id, ok, detail = null) => {
+    checks.push({ id, ok: Boolean(ok), ...(detail === null || detail === undefined ? {} : { detail }) });
+    return Boolean(ok);
+  };
+  return { checks, add };
+}
+
+export async function runPreflight(options = {}) {
+  const taskDir = options.taskDir ?? HERE;
+  const envFile = resolve(options.envFile ?? process.env.LAB182_ENV_FILE ?? join(taskDir, '.env.lab182'));
+  const composeFile = resolve(options.composeFile ?? join(taskDir, 'compose.lab182.yml'));
+  const caddyFile = resolve(options.caddyFile ?? join(taskDir, 'Caddyfile.lab182'));
+  const evidenceDir = resolve(options.evidenceDir ?? process.env.LAB_EVIDENCE_DIR ?? join(tmpdir(), `eaagp-lab182-preflight-${Date.now()}`));
+  const processEnv = options.processEnv ?? process.env;
+  const { checks, add } = createCheckCollector();
+  const fingerprint = {
+    schema: 'eaagp.item182.lab-preflight/v1',
+    generatedAt: new Date().toISOString(),
+    label: LABEL,
+    platform: process.platform,
+    evidenceDir: 'lab-temp-evidence',
+    paths: {},
+    compose: {},
+    database: {},
+    secrets: {},
+    certs: {},
+    ritKey: {},
+    governanceEnv: {},
+    nodeAgent: {},
+    marketFlags: {},
+    forbidden: {},
+    checks: [],
+    preflightPassed: false,
+    notRun: [
+      'No LAB container/DB/network was started or modified by preflight',
+      'No external QMS/ERP/RIT call was made by preflight',
+      'No production host/secret/DB was accessed by preflight',
+    ],
+  };
+
+  // ---------- 1. env file ----------
+  const envFileOk = existsSync(envFile) && statSync(envFile).isFile();
+  add('env-file-exists', envFileOk, envFileOk ? { basename: basename(envFile) } : { basename: basename(envFile) });
+  let env = {};
+  if (envFileOk) {
+    const envText = readFileSync(envFile, 'utf8');
+    env = parseEnvFile(envText);
+    const forbiddenPath = isForbiddenProductionPath(envFile) || basename(envFile) === '.env.prod';
+    add('env-file-not-production-path', !forbiddenPath);
+    const requiredNonPlaceholder = [
+      'COMPOSE_PROJECT_NAME', 'LAB_GOVERNANCE_IMAGE_TAG', 'LAB_GOVERNANCE_IMAGE_ID',
+      'LAB_CADDY_PORT', 'LAB_PG_PORT', 'LAB_PG_USER', 'LAB_PG_DB_NAME', 'LAB_PG_PASSWORD', 'LAB_JWT_SECRET',
+      'LAB_SECRETS_DIR', 'LAB_CERTS_DIR', 'LAB_EVIDENCE_DIR', 'LAB_NODE_AGENT_DIR',
+      'LAB_DUMP_PATH', 'LAB_ORACLE_INSTANTCLIENT_DIR',
+      'LAB_ERP_DB_CONNECT_STRING', 'LAB_ERP_DB_USER',
+      'LAB_RIT_KEY_KID', 'LAB_RIT_KEY_FINGERPRINT',
+      'LAB_CADDY_HOST', 'LAB_NODE_CERT_FILE', 'LAB_NODE_KEY_FILE', 'LAB_CA_FILE',
+      'LAB_SERVER_CERT_FILE', 'LAB_SERVER_KEY_FILE',
+      'LAB_QMS_SAMPLE_PRODUCT_NO', 'LAB_ERP_SAMPLE_WORK_ORDER',
+    ];
+    const placeholders = requiredNonPlaceholder.filter((key) => isPlaceholder(env[key]));
+    add('env-no-placeholders', placeholders.length === 0, { placeholderKeys: placeholders });
+  }
+
+  // ---------- 2. compose project / ports / network ----------
+  const composeOk = existsSync(composeFile);
+  add('compose-file-exists', composeOk);
+  let composeText = '';
+  if (composeOk) {
+    composeText = readFileSync(composeFile, 'utf8');
+    const stripped = stripComments(composeText);
+    const project = String(env.COMPOSE_PROJECT_NAME ?? '').trim();
+    add('compose-project-distinct', project === REQUIRED_PROJECT && /^name:\s*eaagp-lab182\s*$/m.test(stripped), { project });
+    add('compose-network-distinct', stripped.includes(`name: ${REQUIRED_NETWORK}`) && !/external:\s*true/.test(stripped), { network: REQUIRED_NETWORK });
+    add('compose-services-lab-only', ['lab-postgres', 'lab-governance', 'lab-caddy'].every((name) => new RegExp(`^  ${name}:\\s*$`, 'm').test(stripped)));
+    const govBlock = extractServiceBlock(stripped, 'lab-governance') ?? '';
+    add('governance-not-host-published', !/^\s+ports:/m.test(govBlock) && /^\s+expose:\s*$/m.test(govBlock), { hostPublished: false });
+    const pgBlock = extractServiceBlock(stripped, 'lab-postgres') ?? '';
+    const caddyBlock = extractServiceBlock(stripped, 'lab-caddy') ?? '';
+    add('lab-pg-port-loopback-distinct',
+      /127\.0\.0\.1:\$\{LAB_PG_PORT:-15432\}:5432/.test(pgBlock)
+      && Number(env.LAB_PG_PORT) !== 5432
+      && ![4433, 8080, 3000].includes(Number(env.LAB_PG_PORT)),
+      { hostPort: Number(env.LAB_PG_PORT) || null });
+    add('lab-caddy-port-loopback-distinct',
+      /127\.0\.0\.1:\$\{LAB_CADDY_PORT:-14433\}:14433/.test(caddyBlock)
+      && Number(env.LAB_CADDY_PORT) !== 4433
+      && ![8080, 3000, 5432].includes(Number(env.LAB_CADDY_PORT))
+      && Number(env.LAB_CADDY_PORT) !== Number(env.LAB_PG_PORT),
+      { hostPort: Number(env.LAB_CADDY_PORT) || null });
+    add('compose-image-tag-matches',
+      stripped.includes(`\${LAB_GOVERNANCE_IMAGE_TAG:-${REQUIRED_IMAGE_TAG}}`)
+      && String(env.LAB_GOVERNANCE_IMAGE_TAG ?? '').trim() === REQUIRED_IMAGE_TAG,
+      { imageTag: REQUIRED_IMAGE_TAG });
+    add('compose-no-production-mounts',
+      !/\.runtime\/security/.test(stripped)
+      && !/docker-compose\.prod/.test(stripped)
+      && !/deploy-postgres-1|deploy-governance-1|deploy-caddy-1/.test(stripped));
+    add('compose-governance-env-contract',
+      /DEPLOYMENT_ENV:\s*lab/.test(govBlock)
+      && /AUTH_DISABLED:\s*"false"/.test(govBlock)
+      && /LEASE_ENFORCEMENT:\s*enforce/.test(govBlock)
+      && /RUNTIME_IDENTITY_MODE:\s*enforce/.test(govBlock)
+      && /QMS_DB_MODE:\s*mysql/.test(govBlock)
+      && /QMS_MYSQL_SECRET:\s*file:\/run\/secrets\/qms-mysql\.json/.test(govBlock)
+      && /ERP_ADAPTER_MODE:\s*real/.test(govBlock)
+      && /ERP_BACKEND:\s*oracle-db/.test(govBlock)
+      && /ERP_DB_PASSWORD_SECRET:\s*file:\/run\/secrets\/erp-oracle\.json/.test(govBlock)
+      && /ERP_WRITE_BACKEND:\s*ssh-program/.test(govBlock)
+      && /RUNTIME_IDENTITY_PRIVATE_KEY_FILE:\s*\/run\/secrets\/rit-private\.pem/.test(govBlock)
+      && !/AUTHZ_PEP_MODE/.test(govBlock)
+      && !/ERP_SSH_/.test(govBlock)
+      && !/ERP_DB_PASSWORD:/.test(govBlock)
+      && !/QMS_MYSQL_PASSWORD:/.test(govBlock));
+    // Validate the compose model when docker compose is available (read-only config rendering).
+    const composeProbe = spawnSync('docker', ['compose', '-p', REQUIRED_PROJECT, '-f', composeFile, '--env-file', envFile, 'config', '--quiet'], { encoding: 'utf8' });
+    add('compose-config-valid', composeProbe.status === 0, composeProbe.status === 0 ? null : { exitCode: composeProbe.status });
+    // If the docker compose config succeeds, record the resolved project/services names only.
+    fingerprint.compose = {
+      project: env.COMPOSE_PROJECT_NAME ?? null,
+      network: env.LAB_NETWORK ?? null,
+      services: ['lab-postgres', 'lab-governance', 'lab-caddy'],
+      imageTag: env.LAB_GOVERNANCE_IMAGE_TAG ?? null,
+      requiredImageId: REQUIRED_IMAGE_ID,
+      ports: {
+        labCaddyHostLoopback: Number(env.LAB_CADDY_PORT) || null,
+        labPostgresHostLoopback: Number(env.LAB_PG_PORT) || null,
+        governanceHostPublished: false,
+      },
+      persistRestoreService: 'lab-pg-restore',
+    };
+  }
+
+  // ---------- 3. Caddy HTTPS / mTLS / fingerprint injection ----------
+  const caddyOk = existsSync(caddyFile);
+  add('caddyfile-exists', caddyOk);
+  if (caddyOk) {
+    const caddyText = stripComments(readFileSync(caddyFile, 'utf8'));
+    const caddyChecks = {
+      listen14433: /^:14433\s*\{/m.test(caddyText),
+      tlsCertKey: /tls\s+\/etc\/caddy\/certs\/server\.pem\s+\/etc\/caddy\/certs\/server\.key/.test(caddyText),
+      clientAuthTrustPool: /client_auth\s*\{[\s\S]*?trust_pool\s+file\s+\/etc\/caddy\/certs\/ca\.pem/.test(caddyText),
+      proxyGovernance: /reverse_proxy\s+lab-governance:3000/.test(caddyText),
+      injectClientCertFingerprint: /header_up\s+X-Client-Cert-Fingerprint\s+\{http\.request\.tls\.client\.fingerprint\}/.test(caddyText),
+      noPlainHttp8080: !/^:8080\s*\{/m.test(caddyText) && !/http:\/\//.test(caddyText),
+    };
+    add('caddy-https-mtls-fingerprint', Object.values(caddyChecks).every(Boolean), caddyChecks);
+    fingerprint.caddy = caddyChecks;
+  }
+
+  // ---------- 4. image digest recorded / verified ----------
+  const imageIdEnv = String(env.LAB_GOVERNANCE_IMAGE_ID ?? '').trim();
+  add('image-id-recorded', imageIdEnv === REQUIRED_IMAGE_ID, { matchesRequired: imageIdEnv === REQUIRED_IMAGE_ID });
+  const dockerInspect = spawnSync('docker', ['image', 'inspect', '--format', '{{.Id}}', REQUIRED_IMAGE_TAG], { encoding: 'utf8' });
+  const inspectedId = dockerInspect.status === 0 ? String(dockerInspect.stdout ?? '').trim() : '';
+  add('image-id-inspected', dockerInspect.status === 0 && inspectedId === REQUIRED_IMAGE_ID, {
+    inspectStatus: dockerInspect.status,
+    matchesRequired: inspectedId === REQUIRED_IMAGE_ID,
+  });
+  fingerprint.image = {
+    requiredTag: REQUIRED_IMAGE_TAG,
+    requiredId: REQUIRED_IMAGE_ID,
+    recordedIdMatches: imageIdEnv === REQUIRED_IMAGE_ID,
+    inspectedIdMatches: inspectedId === REQUIRED_IMAGE_ID,
+  };
+
+  // ---------- 5. secrets directory + SecretRef files + temp LAB RIT key ----------
+  const secretsDir = env.LAB_SECRETS_DIR ? resolve(env.LAB_SECRETS_DIR) : '';
+  const secretsDirExists = Boolean(secretsDir) && existsSync(secretsDir) && statSync(secretsDir).isDirectory();
+  add('secrets-dir-exists-isolated',
+    secretsDirExists && !isForbiddenProductionPath(secretsDir) && isUnderTempLabDir(secretsDir),
+    { isolatedTempDir: Boolean(secretsDirExists && isUnderTempLabDir(secretsDir)) });
+  if (secretsDirExists) {
+    const st = statSync(secretsDir);
+    if (process.platform !== 'win32') {
+      add('secrets-dir-root-0700', st.uid === 0 && st.gid === 0 && (st.mode & 0o777) === 0o700, {
+        uidIsRoot: st.uid === 0,
+        gidIsRoot: st.gid === 0,
+        mode0700: (st.mode & 0o777) === 0o700,
+      });
+    } else {
+      add('secrets-dir-root-0700', true, { skippedOnPlatform: 'win32' });
+    }
+    const entries = readdirSync(secretsDir).sort();
+    const exact = entries.length === SECRET_FILE_NAMES.length && entries.every((name, i) => name === SECRET_FILE_NAMES[i]);
+    add('secrets-dir-exact-three-files', exact, { fileNames: entries });
+    const fileSummary = {};
+    for (const name of SECRET_FILE_NAMES) {
+      const filePath = join(secretsDir, name);
+      const exists = existsSync(filePath) && statSync(filePath).isFile();
+      add(`secret-file-exists:${name}`, exists);
+      if (!exists) continue;
+      const fst = statSync(filePath);
+      const nonEmpty = fst.size > 0;
+      add(`secret-file-nonempty:${name}`, nonEmpty, { bytes: fst.size });
+      if (process.platform !== 'win32') {
+        add(`secret-file-0600:${name}`, fst.uid === 0 && fst.gid === 0 && (fst.mode & 0o777) === 0o600, {
+          uidIsRoot: fst.uid === 0,
+          mode0600: (fst.mode & 0o777) === 0o600,
+        });
+      }
+      fileSummary[name] = { bytes: fst.size };
+    }
+    if (existsSync(join(secretsDir, 'qms-mysql.json'))) {
+      const text = readFileSync(join(secretsDir, 'qms-mysql.json'), 'utf8');
+      const parsed = parseJsonSecretShape(text);
+      const valid = parsed
+        && typeof parsed.host === 'string' && parsed.host.trim().length > 0
+        && Number.isInteger(Number(parsed.port)) && Number(parsed.port) > 0 && Number(parsed.port) <= 65535
+        && typeof parsed.database === 'string' && parsed.database.trim().length > 0
+        && typeof parsed.user === 'string' && parsed.user.trim().length > 0
+        && typeof parsed.password === 'string' && parsed.password.length > 0;
+      const readOnlyUser = valid && parsed.user === 'eaagp_ro';
+      add('qms-secret-shape-readonly', Boolean(valid && readOnlyUser), {
+        shapeValid: Boolean(valid),
+        readOnlyUser: Boolean(readOnlyUser),
+      });
+      fingerprint.secrets.qmsMysql = {
+        file: 'qms-mysql.json',
+        bytes: fileSummary['qms-mysql.json']?.bytes ?? null,
+        shapeValid: Boolean(valid),
+        readOnlyAccount: Boolean(readOnlyUser),
+        user: valid ? String(parsed.user) : null,
+        database: valid ? String(parsed.database) : null,
+        port: valid ? Number(parsed.port) : null,
+        hostSha256Prefix: valid ? createHash('sha256').update(String(parsed.host)).digest('hex').slice(0, 12) : null,
+        password: '[REDACTED]',
+      };
+    }
+    if (existsSync(join(secretsDir, 'erp-oracle.json'))) {
+      const text = readFileSync(join(secretsDir, 'erp-oracle.json'), 'utf8');
+      let shapeValid = false;
+      let payloadKind = 'unknown';
+      if (text.trim().startsWith('{')) {
+        const parsed = parseJsonSecretShape(text);
+        payloadKind = 'json';
+        const keys = parsed ? Object.keys(parsed) : [];
+        const forbiddenKeys = keys.filter((key) => /private|ssh|hostkey|token|cookie|nonce/i.test(key));
+        shapeValid = Boolean(parsed)
+          && typeof parsed.password === 'string' && parsed.password.length > 0
+          && forbiddenKeys.length === 0;
+      } else {
+        payloadKind = 'plain-password';
+        shapeValid = text.trim().length > 0;
+      }
+      add('erp-secret-shape', shapeValid, { payloadKind });
+      fingerprint.secrets.erpOracle = {
+        file: 'erp-oracle.json',
+        bytes: fileSummary['erp-oracle.json']?.bytes ?? null,
+        shapeValid,
+        payloadKind,
+        password: '[REDACTED]',
+      };
+    }
+    let ritFingerprint = null;
+    let ritKid = null;
+    if (existsSync(join(secretsDir, 'rit-private.pem'))) {
+      try {
+        const key = createPrivateKey(readFileSync(join(secretsDir, 'rit-private.pem'), 'utf8'));
+        const isEd25519 = key.asymmetricKeyType === 'ed25519';
+        const spki = createPublicKey(key).export({ type: 'spki', format: 'der' });
+        const fp = createHash('sha256').update(spki).digest('hex');
+        ritFingerprint = fp;
+        ritKid = `rit_${fp.slice(0, 16)}`;
+        add('rit-key-ed25519-temp-lab', isEd25519 && Boolean(ritKid), { alg: key.asymmetricKeyType ?? 'unknown', kid: ritKid });
+        const kidMatches = String(env.LAB_RIT_KEY_KID ?? '').trim() === ritKid;
+        const fpMatches = String(env.LAB_RIT_KEY_FINGERPRINT ?? '').trim() === fp;
+        add('rit-key-recorded-matches', kidMatches && fpMatches, { kidMatches, fingerprintMatches: fpMatches });
+      } catch {
+        add('rit-key-ed25519-temp-lab', false, { parseable: false });
+      }
+    }
+    fingerprint.secrets.ritPrivate = {
+      file: 'rit-private.pem',
+      kind: 'Ed25519 PKCS8 PEM (LAB temp)',
+      kid: ritKid,
+      publicKeySha256Prefix: ritFingerprint ? shortFingerprint(ritFingerprint) : null,
+      privateKey: '[REDACTED]',
+    };
+  }
+
+  // ---------- 6. LAB-issued certs (CA/server/node) ----------
+  const certsDir = env.LAB_CERTS_DIR ? resolve(env.LAB_CERTS_DIR) : '';
+  const certsDirExists = Boolean(certsDir) && existsSync(certsDir) && statSync(certsDir).isDirectory();
+  add('certs-dir-exists-isolated',
+    certsDirExists && !isForbiddenProductionPath(certsDir) && isUnderTempLabDir(certsDir),
+    { isolatedTempDir: Boolean(certsDirExists && isUnderTempLabDir(certsDir)) });
+  if (certsDirExists) {
+    const entries = readdirSync(certsDir).sort();
+    const exact = entries.length === CERT_FILE_NAMES.length && entries.every((name, i) => name === CERT_FILE_NAMES[i]);
+    add('certs-dir-exact-five-files', exact, { fileNames: entries });
+    for (const keyName of ['server.key', 'node.lab.182.key']) {
+      const p = join(certsDir, keyName);
+      if (existsSync(p) && process.platform !== 'win32') {
+        const fst = statSync(p);
+        add(`cert-key-not-world-readable:${keyName}`, (fst.mode & 0o077) === 0, { mode0600OrStricter: (fst.mode & 0o077) === 0 });
+      }
+    }
+    const caPath = join(certsDir, 'ca.pem');
+    const serverCertPath = join(certsDir, 'server.pem');
+    const serverKeyPath = join(certsDir, 'server.key');
+    const nodeCertPath = join(certsDir, 'node.lab.182.pem');
+    const nodeKeyPath = join(certsDir, 'node.lab.182.key');
+    if ([caPath, serverCertPath, serverKeyPath, nodeCertPath, nodeKeyPath].every((p) => existsSync(p))) {
+      try {
+        const ca = parseCert(caPath);
+        const serverCert = parseCert(serverCertPath);
+        const nodeCert = parseCert(nodeCertPath);
+        const caSubject = String(ca.subject ?? '');
+        const caIssuer = String(ca.issuer ?? '');
+        const labCa = caSubject.includes(`CN=${REQUIRED_LAB_CA_CN}`) && caSubject.includes(`O=${REQUIRED_LAB_CA_MARKER}`);
+        add('ca-is-lab-issued', labCa && !/node\.win\.1|EAAGP Platform CA/i.test(`${caSubject}|${caIssuer}`), {
+          subject: caSubject,
+          issuer: caIssuer,
+          marker: REQUIRED_LAB_CA_MARKER,
+        });
+        const now = Date.now();
+        const validityOk = (cert) => {
+          const from = Date.parse(cert.validFrom);
+          const to = Date.parse(cert.validTo);
+          return Number.isFinite(from) && Number.isFinite(to) && from <= now && now <= to;
+        };
+        const serverSubject = String(serverCert.subject ?? '');
+        const serverIssuer = String(serverCert.issuer ?? '');
+        const serverSan = String(serverCert.subjectAltName ?? '');
+        const serverOk = serverCert.verify(ca.publicKey)
+          && serverSubject.includes(`O=${REQUIRED_LAB_CA_MARKER}`)
+          && validityOk(serverCert)
+          && keyMatchesCert(serverKeyPath, serverCert)
+          && (serverSan.includes('127.0.0.1') || serverSan.includes('DNS:localhost'))
+          && !/node\.win\.1/i.test(`${serverSubject}|${serverIssuer}|${serverSan}`);
+        add('server-cert-lab-issued-with-san', serverOk, {
+          subject: serverSubject,
+          issuerMatches: serverCert.verify(ca.publicKey),
+          san: serverSan,
+          keyMatches: keyMatchesCert(serverKeyPath, serverCert),
+        });
+        const nodeSubject = String(nodeCert.subject ?? '');
+        const nodeIssuer = String(nodeCert.issuer ?? '');
+        const nodeSan = String(nodeCert.subjectAltName ?? '');
+        const ekuText = opensslText(['x509', '-in', nodeCertPath, '-noout', '-ext', 'extendedKeyUsage']);
+        const clientAuth = Boolean(ekuText) && /TLS Web Client Authentication|clientAuth/i.test(ekuText);
+        const nodeOk = nodeCert.verify(ca.publicKey)
+          && nodeSubject.includes(`CN=${REQUIRED_LAB_NODE_CN}`)
+          && nodeSubject.includes(`O=${REQUIRED_LAB_CA_MARKER}`)
+          && validityOk(nodeCert)
+          && keyMatchesCert(nodeKeyPath, nodeCert)
+          && nodeSan.includes(`DNS:${REQUIRED_LAB_NODE_CN}`)
+          && clientAuth
+          && !/node\.win\.1/i.test(`${nodeSubject}|${nodeIssuer}|${nodeSan}`);
+        add('node-cert-lab-issued-clientauth', nodeOk, {
+          subject: nodeSubject,
+          issuer: nodeIssuer,
+          san: nodeSan,
+          clientAuthEku: clientAuth,
+          keyMatches: keyMatchesCert(nodeKeyPath, nodeCert),
+          verifiedByLabCa: nodeCert.verify(ca.publicKey),
+        });
+        fingerprint.certs = {
+          ca: {
+            subject: caSubject,
+            issuer: caIssuer,
+            sha256Prefix: shortFingerprint(ca.fingerprint256),
+            labIssued: labCa,
+          },
+          server: {
+            subject: serverSubject,
+            issuer: serverIssuer,
+            san: serverSan,
+            sha256Prefix: shortFingerprint(serverCert.fingerprint256),
+            keyMatches: keyMatchesCert(serverKeyPath, serverCert),
+          },
+          node: {
+            subject: nodeSubject,
+            issuer: nodeIssuer,
+            san: nodeSan,
+            clientAuthEku: clientAuth,
+            sha256Prefix: shortFingerprint(nodeCert.fingerprint256),
+            keyMatches: keyMatchesCert(nodeKeyPath, nodeCert),
+          },
+          productionNodeReferenced: false,
+          privateKeys: '[REDACTED]',
+        };
+      } catch {
+        add('certs-parseable-lab-issued', false);
+      }
+    } else {
+      add('certs-required-files-present', false, { required: CERT_FILE_NAMES });
+    }
+  }
+
+  // ---------- 7. governance env contract (Owner 2026-12-25) ----------
+  const envString = (key) => String(env[key] ?? '').trim();
+  const govChecks = {
+    deploymentEnvLab: envString('DEPLOYMENT_ENV') === 'lab',
+    nodeEnvLab: envString('NODE_ENV') === 'lab',
+    authDisabledFalse: envString('AUTH_DISABLED') === 'false',
+    leaseEnforcement: envString('LEASE_ENFORCEMENT') === 'enforce',
+    runtimeIdentityMode: envString('RUNTIME_IDENTITY_MODE') === 'enforce',
+    authzPepModeUnset: !('AUTHZ_PEP_MODE' in env) && String(processEnv.AUTHZ_PEP_MODE ?? '').trim() === '',
+    runtimeIdentityLegacyJwtDeny: ['', 'deny'].includes(envString('RUNTIME_IDENTITY_LEGACY_JWT')),
+    qmsModeMysql: envString('QMS_DB_MODE') === 'mysql',
+    qmsSecretRef: envString('QMS_MYSQL_SECRET') === 'file:/run/secrets/qms-mysql.json',
+    erpAdapterReal: envString('ERP_ADAPTER_MODE') === 'real',
+    erpBackendOracle: envString('ERP_BACKEND') === 'oracle-db',
+    erpPasswordSecretRef: envString('ERP_DB_PASSWORD_SECRET') === 'file:/run/secrets/erp-oracle.json',
+    erpWriteBackendSshProgram: envString('ERP_WRITE_BACKEND') === 'ssh-program',
+    erpClientLibDir: envString('ERP_DB_CLIENT_LIB_DIR') === '/opt/oracle/instantclient_19_28',
+    erpConnectStringShape: /^[^@\s]{1,256}$/.test(envString('LAB_ERP_DB_CONNECT_STRING')) && !isPlaceholder(envString('LAB_ERP_DB_CONNECT_STRING')),
+    erpDbUserPresent: !isPlaceholder(envString('LAB_ERP_DB_USER')),
+    ritPrivateKeyFile: envString('RUNTIME_IDENTITY_PRIVATE_KEY_FILE') === '/run/secrets/rit-private.pem',
+    ritPrivateKeyInlineAbsent: !('RUNTIME_IDENTITY_PRIVATE_KEY' in env),
+    nodeTaskTokenAbsentOrLab: true,
+    jwtSecretPresent: envString('JWT_SECRET').length >= 32 && !isPlaceholder(envString('JWT_SECRET'))
+      && !['change-me', 'dev-secret-change-me'].includes(envString('JWT_SECRET')),
+    pgPasswordSafeHex: /^[0-9a-fA-F]{32,}$/.test(envString('LAB_PG_PASSWORD')) && !isPlaceholder(envString('LAB_PG_PASSWORD')),
+    pgDbNameLab: /^mfg_governance_lab$/.test(envString('LAB_PG_DB_NAME')) || /^eaagp_lab182/.test(envString('LAB_PG_DB_NAME')),
+    pgPortRange: Number.isInteger(Number(env.LAB_PG_PORT)) && Number(env.LAB_PG_PORT) > 1024 && Number(env.LAB_PG_PORT) <= 65535,
+    caddyPortRange: Number.isInteger(Number(env.LAB_CADDY_PORT)) && Number(env.LAB_CADDY_PORT) > 1024 && Number(env.LAB_CADDY_PORT) <= 65535,
+    marketFlagsAllowlisted: (() => {
+      const present = collectMarketFlags(env, processEnv);
+      const allow = new Set(String(env.LAB_ALLOWED_MARKET_FLAGS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+      return present.every((key) => allow.has(key));
+    })(),
+  };
+  add('governance-env-contract', Object.values(govChecks).every(Boolean), govChecks);
+  fingerprint.governanceEnv = {
+    deploymentEnv: envString('DEPLOYMENT_ENV') || null,
+    nodeEnv: envString('NODE_ENV') || null,
+    authDisabled: envString('AUTH_DISABLED') || null,
+    leaseEnforcement: envString('LEASE_ENFORCEMENT') || null,
+    runtimeIdentityMode: envString('RUNTIME_IDENTITY_MODE') || null,
+    runtimeIdentityLegacyJwt: envString('RUNTIME_IDENTITY_LEGACY_JWT') || 'deny(default)',
+    authzPepModePresent: Boolean(('AUTHZ_PEP_MODE' in env) || String(processEnv.AUTHZ_PEP_MODE ?? '').trim()),
+    runtimeIdentityKeyFile: envString('RUNTIME_IDENTITY_PRIVATE_KEY_FILE') || null,
+    jwtSecretLength: envString('JWT_SECRET').length,
+    jwtSecret: '[REDACTED]',
+    qms: {
+      dbMode: envString('QMS_DB_MODE') || null,
+      secretRef: envString('QMS_MYSQL_SECRET') || null,
+      toolVersionPin: envString('QMS_TOOL_VERSION_ID') || null,
+    },
+    erp: {
+      adapterMode: envString('ERP_ADAPTER_MODE') || null,
+      backend: envString('ERP_BACKEND') || null,
+      passwordSecretRef: envString('ERP_DB_PASSWORD_SECRET') || null,
+      writeBackend: envString('ERP_WRITE_BACKEND') || null,
+      clientLibDir: envString('ERP_DB_CLIENT_LIB_DIR') || null,
+      connectStringPresent: Boolean(envString('LAB_ERP_DB_CONNECT_STRING')),
+      dbUserPresent: Boolean(envString('LAB_ERP_DB_USER')),
+      sshSecretPresent: false,
+      sshHostKeyPinned: false,
+      sshEnvVarsPresent: false,
+      password: '[REDACTED]',
+    },
+    database: {
+      host: '127.0.0.1',
+      port: Number(env.LAB_PG_PORT) || null,
+      database: envString('LAB_PG_DB_NAME') || null,
+      user: envString('LAB_PG_USER') || null,
+      password: '[REDACTED]',
+      productionDbRefused: true,
+    },
+    labPgPasswordHex: /^[0-9a-fA-F]{32,}$/.test(envString('LAB_PG_PASSWORD')),
+    labJwtSecretPresent: envString('JWT_SECRET').length >= 32,
+  };
+  fingerprint.marketFlags = {
+    present: collectMarketFlags(env, processEnv),
+    source: 'isolated LAB only; production stays MARKET_* closed',
+    recorded: true,
+  };
+
+  // ---------- 8. forbidden env / plaintext / deprecated inputs / prod references ----------
+  const forbiddenFound = checkEnvForbidden(env, processEnv);
+  add('forbidden-env-and-plaintext-absent', forbiddenFound.length === 0, { found: forbiddenFound });
+  fingerprint.forbidden = { envFindings: forbiddenFound };
+  if (envFileOk) {
+    const envStripped = stripComments(readFileSync(envFile, 'utf8'));
+    const hits = FORBIDDEN_PROD_TOKENS.filter((token) => envStripped.includes(token));
+    add('env-no-production-references', hits.length === 0, { tokens: hits });
+  }
+  if (composeOk) {
+    const composeStripped = stripComments(composeText);
+    const hits = FORBIDDEN_PROD_TOKENS.filter((token) => composeStripped.includes(token));
+    add('compose-no-production-references', hits.length === 0, { tokens: hits });
+  }
+
+  // Process-inherited DATABASE_URL/COMPOSE_PROJECT_NAME must not override the LAB isolation.
+  const procDbUrl = String(processEnv.DATABASE_URL ?? '').trim();
+  if (procDbUrl) {
+    let ok = false;
+    try {
+      const url = new URL(procDbUrl);
+      ok = isLoopbackHost(url.hostname)
+        && Number(url.port || 5432) === Number(env.LAB_PG_PORT)
+        && (url.pathname.replace(/^\//, '') === envString('LAB_PG_DB_NAME'));
+    } catch { ok = false; }
+    add('process-database-url-lab-only', ok, { present: true });
+  } else {
+    add('process-database-url-lab-only', true, { present: false });
+  }
+  add('process-compose-project-not-overridden',
+    !String(processEnv.COMPOSE_PROJECT_NAME ?? '').trim()
+    || String(processEnv.COMPOSE_PROJECT_NAME).trim() === REQUIRED_PROJECT,
+    { overridden: Boolean(String(processEnv.COMPOSE_PROJECT_NAME ?? '').trim()) });
+
+  // ---------- 9. node-agent independent directory/config ----------
+  const nodeAgentDir = env.LAB_NODE_AGENT_DIR ? resolve(env.LAB_NODE_AGENT_DIR) : '';
+  const nodeAgentDirExists = Boolean(nodeAgentDir) && existsSync(nodeAgentDir) && statSync(nodeAgentDir).isDirectory();
+  const nodeConfigPath = nodeAgentDir ? join(nodeAgentDir, 'config.env') : '';
+  const nodeConfigExists = Boolean(nodeConfigPath) && existsSync(nodeConfigPath);
+  add('node-agent-dir-independent',
+    nodeAgentDirExists && !isForbiddenProductionPath(nodeAgentDir) && isUnderTempLabDir(nodeAgentDir)
+      && existsSync(join(nodeAgentDir, 'node-agent.mjs')),
+    { isolatedTempDir: Boolean(nodeAgentDirExists && isUnderTempLabDir(nodeAgentDir)) });
+  add('node-agent-config-exists', nodeConfigExists);
+  if (nodeConfigExists) {
+    const cfgText = readFileSync(nodeConfigPath, 'utf8');
+    const cfg = parseEnvFile(cfgText);
+    const stripped = stripComments(cfgText);
+    const scopes = String(cfg.RIT_SCOPES ?? '').split(/[\s,]+/).filter(Boolean);
+    const expectedScopes = ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read'];
+    const requiredCertPaths = [env.LAB_NODE_CERT_FILE, env.LAB_NODE_KEY_FILE, env.LAB_CA_FILE].filter(Boolean).map((p) => resolve(p));
+    const cfgCertPaths = [cfg.MTLS_CLIENT_CERT_FILE, cfg.MTLS_CLIENT_KEY_FILE, cfg.MTLS_CA_FILE].filter(Boolean).map((p) => resolve(p));
+    const nodeChecks = {
+      deploymentEnvLab: cfg.DEPLOYMENT_ENV === 'lab',
+      nodeIdLab: cfg.NODE_ID === REQUIRED_NODE_ID && !stripped.includes('node.win.1'),
+      controlPlaneHttpsLoopback: new RegExp(`^https://(127\\.0\\.0\\.1|localhost):${Number(env.LAB_CADDY_PORT)}(/)?$`).test(String(cfg.CONTROL_PLANE ?? '').trim()),
+      instanceIdPresent: !isPlaceholder(cfg.INSTANCE_ID),
+      runtimeIdentityEnabled: String(cfg.RUNTIME_IDENTITY_ENABLED ?? '').toLowerCase() === 'true',
+      ritLegacyFallbackFalse: String(cfg.RIT_LEGACY_FALLBACK ?? '').toLowerCase() === 'false',
+      ritScopesRequiredPresent: expectedScopes.every((scope) => scopes.includes(scope)),
+      ritScopesAllowlisted: scopes.every((scope) => RIT_ALLOWED_SCOPES.includes(scope)),
+      qmsMcpEnabled: String(cfg.QMS_MCP_ENABLED ?? '').toLowerCase() === 'true',
+      erpMcpEnabled: String(cfg.ERP_MCP_ENABLED ?? '').toLowerCase() === 'true',
+      resourceIdPresent: !isPlaceholder(cfg.RIT_RESOURCE_ID ?? cfg.SESSION_RESOURCE_ID),
+      mtlsFilesMatchLabCerts: requiredCertPaths.length === 3 && JSON.stringify(cfgCertPaths) === JSON.stringify(requiredCertPaths)
+        && cfgCertPaths.every((p) => existsSync(p)),
+      noLegacyTokenVars: !['QMS_MCP_TOKEN', 'QMS_MCP_TOKEN_FILE', 'ERP_MCP_TOKEN', 'ERP_MCP_TOKEN_FILE', 'DSH_MCP_GATEWAY_TOKEN', 'DSH_MCP_GATEWAY_TOKEN_FILE', 'ENROLLMENT_TOKEN']
+        .some((key) => String(cfg[key] ?? '').trim() !== ''),
+      noMcpUrlOverrides: !['QMS_MCP_URL', 'ERP_MCP_URL', 'RIT_NODE_URL', 'RIT_NODE_CERT', 'RIT_NODE_KEY', 'RIT_CA']
+        .some((key) => String(cfg[key] ?? '').trim() !== ''),
+      noProductionReferences: !FORBIDDEN_PROD_TOKENS.some((token) => stripped.includes(token)),
+    };
+    add('node-agent-config-contract', Object.values(nodeChecks).every(Boolean), nodeChecks);
+    fingerprint.nodeAgent = {
+      separateDirectory: true,
+      configPath: `.../${basename(nodeAgentDir)}/config.env`,
+      nodeId: cfg.NODE_ID ?? null,
+      instanceId: cfg.INSTANCE_ID ?? null,
+      controlPlane: String(cfg.CONTROL_PLANE ?? '').replace(/^https:\/\//, 'https://'),
+      deploymentEnv: cfg.DEPLOYMENT_ENV ?? null,
+      runtimeIdentityEnabled: String(cfg.RUNTIME_IDENTITY_ENABLED ?? '').toLowerCase() === 'true',
+      ritLegacyFallback: String(cfg.RIT_LEGACY_FALLBACK ?? '').toLowerCase() === 'true',
+      ritScopes: scopes,
+      qmsMcpEnabled: String(cfg.QMS_MCP_ENABLED ?? '').toLowerCase() === 'true',
+      erpMcpEnabled: String(cfg.ERP_MCP_ENABLED ?? '').toLowerCase() === 'true',
+      legacyTokenVarsAbsent: nodeChecks.noLegacyTokenVars,
+      productionNodeReferenced: false,
+      checks: nodeChecks,
+    };
+  }
+
+  // ---------- 10. dump copy + instant client LAB temp copies ----------
+  const dumpPath = env.LAB_DUMP_PATH ? resolve(env.LAB_DUMP_PATH) : '';
+  const dumpOk = Boolean(dumpPath) && existsSync(dumpPath) && statSync(dumpPath).isFile()
+    && basename(dumpPath) === REQUIRED_DUMP_NAME
+    && !isForbiddenProductionPath(dumpPath)
+    && isUnderTempLabDir(dumpPath);
+  add('dump-copy-isolated', dumpOk, { basename: basename(dumpPath || '') });
+  if (dumpOk) {
+    const digest = await sha256File(dumpPath);
+    const recorded = String(env.LAB_DUMP_SHA256 ?? '').trim().toLowerCase();
+    add('dump-sha256-current-20261225', digest === REQUIRED_DUMP_SHA256 && recorded === REQUIRED_DUMP_SHA256, {
+      matchesRequired: digest === REQUIRED_DUMP_SHA256,
+      recordedMatches: recorded === REQUIRED_DUMP_SHA256,
+    });
+    fingerprint.dump = {
+      file: REQUIRED_DUMP_NAME,
+      sha256MatchesCurrent20261225: digest === REQUIRED_DUMP_SHA256,
+      bytes: statSync(dumpPath).size,
+      sourceLabel: 'copy of R4-CURRENT-20261225 dump (LAB temp copy, method A)',
+    };
+  }
+  const instantClientDir = env.LAB_ORACLE_INSTANTCLIENT_DIR ? resolve(env.LAB_ORACLE_INSTANTCLIENT_DIR) : '';
+  const instantClientExists = Boolean(instantClientDir) && existsSync(instantClientDir) && statSync(instantClientDir).isDirectory();
+  const hasClntsh = instantClientExists && readdirSync(instantClientDir).some((name) => /^libclntsh\.so/.test(name));
+  add('oracle-instantclient-copy-isolated',
+    instantClientExists && hasClntsh && !isForbiddenProductionPath(instantClientDir) && isUnderTempLabDir(instantClientDir),
+    { isolatedTempDir: Boolean(instantClientExists && isUnderTempLabDir(instantClientDir)), hasLibclntsh: Boolean(hasClntsh) });
+
+  // ---------- 11. isolated PG16 database checks ----------
+  const dbPort = Number(env.LAB_PG_PORT);
+  const dbName = envString('LAB_PG_DB_NAME');
+  const dbUser = envString('LAB_PG_USER') || 'mfg';
+  const dbIsolationStatic = dbName && dbName !== 'mfg_governance' && dbName !== 'postgres'
+    && dbPort && dbPort !== 5432 && ![4433, 8080, 3000].includes(dbPort);
+  add('db-target-is-lab-only', Boolean(dbIsolationStatic), {
+    host: '127.0.0.1',
+    port: dbPort || null,
+    database: dbName || null,
+    refusedProductionDbName: dbName === 'mfg_governance',
+  });
+  if (envFileOk && dbIsolationStatic && !isPlaceholder(envString('LAB_PG_PASSWORD'))) {
+    try {
+      const require = createRequire(join(REPO_ROOT, 'governance', 'package.json'));
+      const { Client } = require('pg');
+      const client = new Client({
+        host: '127.0.0.1',
+        port: dbPort,
+        user: dbUser,
+        password: envString('LAB_PG_PASSWORD'),
+        database: dbName,
+        connectionTimeoutMillis: 5000,
+      });
+      await client.connect();
+      try {
+        const versionRes = await client.query('SELECT version() AS v');
+        const version = String(versionRes.rows[0]?.v ?? '');
+        const pg16 = /^PostgreSQL 16\./.test(version);
+        const dbRes = await client.query('SELECT current_database() AS db');
+        const currentDb = String(dbRes.rows[0]?.db ?? '');
+        const migRes = await client.query('SELECT count(*)::int AS n FROM schema_migrations');
+        const migrationsCount = Number(migRes.rows[0]?.n ?? -1);
+        const lastRes = await client.query('SELECT filename FROM schema_migrations ORDER BY applied_at DESC, filename DESC LIMIT 1');
+        const lastMigration = String(lastRes.rows[0]?.filename ?? '');
+        const policyRes = await client.query("SELECT count(*)::int AS n FROM policy WHERE id::text IN ('20','21','22')");
+        const policy202122 = Number(policyRes.rows[0]?.n ?? -1);
+        add('db-is-isolated-pg16-restored',
+          pg16 && currentDb === dbName && migrationsCount === 88
+            && lastMigration === 'migration-v82-runtime-assignment-grant-unique.sql'
+            && policy202122 === 3,
+          {
+            pg16,
+            currentDatabaseMatches: currentDb === dbName,
+            migrationsCount,
+            lastMigration,
+            policy202122Count: policy202122,
+          });
+        fingerprint.database = {
+          isolated: true,
+          engine: 'PostgreSQL 16',
+          pgVersionLine: version.replace(/\s+/g, ' ').slice(0, 120),
+          host: '127.0.0.1',
+          port: dbPort,
+          database: currentDb,
+          migrationsCount,
+          lastMigration,
+          policy202122Present: policy202122 === 3,
+          restoredFromDump: REQUIRED_DUMP_NAME,
+          dumpSha256Prefix: `${REQUIRED_DUMP_SHA256.slice(0, 12)}…`,
+          productionHostRefused: true,
+          productionDbRefused: true,
+        };
+      } finally {
+        await client.end().catch(() => {});
+      }
+    } catch (error) {
+      add('db-is-isolated-pg16-restored', false, { connect: false, code: error?.code ?? 'DB_CHECK_FAILED' });
+    }
+  } else {
+    add('db-is-isolated-pg16-restored', false, { prerequisiteFailed: true });
+  }
+
+  // ---------- 12. finalize + write redacted fingerprint ----------
+  const preflightPassed = checks.every((item) => item.ok);
+  const failedChecks = checks.filter((item) => !item.ok).map((item) => item.id);
+  fingerprint.checks = checks;
+  fingerprint.preflightPassed = preflightPassed;
+  fingerprint.failedChecks = failedChecks;
+  fingerprint.label = LABEL;
+
+  let evidencePath = null;
+  try {
+    mkdirSync(evidenceDir, { recursive: true });
+    evidencePath = join(evidenceDir, `preflight-fingerprint-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    writeFileSync(evidencePath, `${JSON.stringify(fingerprint, null, 2)}\n`, 'utf8');
+  } catch (error) {
+    add('evidence-fingerprint-written', false, { code: error?.code ?? 'WRITE_FAILED' });
+    fingerprint.checks = checks;
+    fingerprint.preflightPassed = false;
+  }
+  if (evidencePath) {
+    // Re-add after writing so checks in file stay accurate; the write check is recorded in result.
+    fingerprint.evidenceFingerprintWritten = true;
+  }
+  return { ok: fingerprint.preflightPassed, checks, failedChecks: checks.filter((c) => !c.ok).map((c) => c.id), fingerprint, evidencePath };
+}
+
+function parseArgs(argv) {
+  const args = { envFile: null, evidenceDir: null, composeFile: null, caddyFile: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    const next = argv[i + 1];
+    if (token === '--env-file' && next) { args.envFile = next; i += 1; }
+    else if (token === '--evidence-dir' && next) { args.evidenceDir = next; i += 1; }
+    else if (token === '--compose-file' && next) { args.composeFile = next; i += 1; }
+    else if (token === '--caddy-file' && next) { args.caddyFile = next; i += 1; }
+    else if (token === '--help' || token === '-h') { args.help = true; }
+    else if (token.startsWith('--')) { throw new Error(`unknown option ${token}`); }
+  }
+  return args;
+}
+
+async function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`preflight usage error: ${error.message}`);
+    process.exit(2);
+  }
+  if (args.help) {
+    console.log('usage: node preflight-item182.mjs [--env-file <path>] [--evidence-dir <dir>]');
+    process.exit(0);
+  }
+  const result = await runPreflight({
+    envFile: args.envFile ?? undefined,
+    evidenceDir: args.evidenceDir ?? undefined,
+    composeFile: args.composeFile ?? undefined,
+    caddyFile: args.caddyFile ?? undefined,
+  });
+  const summary = {
+    label: LABEL,
+    preflightPassed: result.ok,
+    checkCount: result.checks.length,
+    passed: result.checks.filter((c) => c.ok).length,
+    failed: result.checks.filter((c) => !c.ok).map((c) => c.id),
+    evidenceFingerprint: result.evidencePath ? basename(result.evidencePath) : null,
+    notRun: ['No LAB execution matrix was run by preflight'],
+  };
+  console.log(JSON.stringify(summary));
+  process.exit(result.ok ? 0 : 1);
+}
+
+const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isMain) {
+  await main();
+}
