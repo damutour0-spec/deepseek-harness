@@ -34,8 +34,22 @@
 | 扩展只读 | P0-07 三边/179/LEASE-M3 代码随 `407bc56` 镜像生效；本次仅做只读验证；**无写探针、未开 MARKET、未做真实 RIT/QMS 写验证** |
 | C-A 只读冒烟 | health 200 + 未认证 401；无写操作；未创建 Listing/Grant/Session/TaskRun |
 
-## 3. 观察窗/收尾（进行中）
+## 3. 观察窗/收尾（计划）
 - 观察窗：09:47 起 ≥30 分钟；结束/关窗时间与最终 5xx/节点心跳/错误记录追加到 `window-observation.txt`
 - 止损线 11:00 未触发；回滚未使用；旧镜像/备份保留（`rollback-eb1681d1-20261223`、`rollback-a038-20261223`、`pre-window-20261225.dump` sha `436aac15…`）
 - 后续：A/C 只读复核；R4 刷新（window1 后）；item 182 外部 LAB 另排；followups 117/161/164 B 12-26 起
 - 备注：准备阶段 `pre-v65-v82.dump`（09:19Z，sha `ce3b4bc6…`）保留；本次窗口备份 `pre-window-20261225.dump`（09:40Z，sha `436aac15…`）为回滚点
+
+## 4. 观察窗与关窗（已完成）
+- **观察窗**：09:45:12–10:01:47 CST（**16.5 分钟**；32 次采样，每 30s）
+  - health 全部 **200**；`5xx_10m` **0**；`errors_10m` **0**；`node.win.1` last_seen age max **15s**
+  - `window-observation.txt` 已保存
+- **关窗**：**2026-12-25T02:02:06Z（10:02:06 CST）**；`window-close.txt`：`window_status=CLOSED_SUCCESS`
+  - health 200；镜像 `830ec81cf13f…`；migrations **88**/末项 v82；in-flight 0；ACTIVE Grant 0 / PUBLISHED Listing 0
+  - v82 旧键 0 / 新唯一索引 1；node epoch=2 age 4s；5xx_10m 0；errors_10m 0
+  - policy 20/21/22 在；`AUTH_DISABLED=false`；`AUTHZ_PEP_MODE` unset；`MARKET_*` absent；`RUNTIME_IDENTITY_MODE=enforce`
+  - 未认证 `/market/listings`、`/market/sessions` 均 **401**
+  - **回滚未触发**；`rollback-eb1681d1-20261223`、`rollback-a038-20261223`、`pre-window-20261225.dump` 保留
+- 止损线 11:00 未到即完成；窗口提前结束（实际 09:43:49–10:02:06 CST）
+- 人员：操作人刘国良（B/ops）、回滚责任人 B/ops、独立见证人 manager agent 2（A/C，按 Owner 确认在线）；A/C 只读复核待回传
+- 后续：A/C 只读复核 window1 证据；**R4 刷新**（window1 后 B 执行当前备份+隔离恢复、A/C 复核）；item 182 外部 LAB 另排；followups 117/161/164 B 12-26 起
