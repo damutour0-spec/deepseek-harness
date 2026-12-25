@@ -15,6 +15,7 @@
 import { digestContent } from '../compiler.js';
 import { assetError } from '../assets/identity.js';
 import { buildPrincipal, evaluateDecision } from '../pdp.js';
+import { assertRuntimeActorComplete, type RuntimeActor } from '../runtime-identity/audit.js';
 import { TOOL_ERROR_CODES } from './tool-contract.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
@@ -88,6 +89,12 @@ export interface ToolDecisionRecordInput {
   grantRevision?: number | null;
   idempotencyKey?: string | null;
   requestHash?: string | null;
+  /**
+   * M4-B2：服务端派生的运行审计 actor 六字段（与 `runtime_audit_event` 同源），写入
+   * `environment.runtimeActor`。只接受传输层从已验签 RIT / 已验证 SessionManifest 派生的值；
+   * 不接受请求体/头自报，缺省时为 null（无运行身份上下文，不伪造委托或会话绑定）。
+   */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ToolDecisionRecordResult {
@@ -171,6 +178,10 @@ export async function recordToolDecision(db: Db, input: ToolDecisionRecordInput)
     grantStatus: input.grantStatus ?? null,
     grantRevision: input.grantRevision ?? null,
     policyId: input.policyId ?? null,
+    // M4-B2（契约 §5 / RI-09）：QMS 工具门 Decision 行补齐 `environment.runtimeActor`，
+    // 与 ERP/route PEP 同形（六字段冻结：runtimeIdentity/tenantId/sessionId/taskId/grantId/delegatedBy）。
+    // 只透传服务端已派生的值并复用完整性校验归一化为六字段；缺省 null（无运行身份上下文，不伪造委托）。
+    runtimeActor: input.runtimeActor ? assertRuntimeActorComplete(input.runtimeActor) : null,
   };
   const result = await db.query(
     `INSERT INTO authorization_decisions
