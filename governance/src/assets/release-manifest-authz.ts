@@ -13,9 +13,9 @@
  *   - 每次允许/拒绝都调用现有 evaluateDecision，并把同一条 Decision 写入 authorization_decisions；
  *     同时写 asset_audit_event，decision_id 与 Decision 一一对应。成功审计不再使用 dec_local_none。
  *   - 保留既有 Release 管理守卫：匿名 401 AUTH_REQUIRED；节点证书主体 403 NODE_PRINCIPAL_FORBIDDEN；
- *     admin 或对象租户成员才可见对象。非 admin 跨租户按不可见对象 404 投影，正文与不存在完全一致。
- *   - 历史兼容（owner 已决策，语义收紧另开卡）：平台 admin 的 `tenantIds: []` 仍租户无关。
- *     求值前只补回 `admin` 角色，使既有 admin allow 策略仍能命中；非 admin 的空租户仍拒绝。
+ *     对象租户成员才可见对象；跨租户/非成员按不可见对象 404 投影，正文与不存在完全一致。
+ *   - item 62 ③ / T1 fail-closed：admin 角色不替代显式租户 membership。`tenantIds: []` 的
+ *     平台 admin 不再补回角色或视为租户无关；有对象租户 membership 的 admin 保持其租户内能力。
  *   - PDP 策略存储不可达时 503 AUTHORIZATION_UNAVAILABLE，且不求值出本地 Decision。
  *   - AUTH_DISABLED=true 只保留本地开发放行（production-config 禁止该模式），不伪造 PDP Decision。
  */
@@ -26,7 +26,7 @@ import { recordRouteDecision, type RoutePepResult } from '../pep.js';
 import { auditAssetAllow, type AssetAuditDb } from './audit-service.js';
 import { actorOf, assetError, requestIdOf } from './identity.js';
 import {
-  assertRegisteredSubresourceAction, isAssetAuthDisabled, principalRetainingLegacyPlatformAdmin,
+  assertRegisteredSubresourceAction, isAssetAuthDisabled,
 } from './subresource-boundary.js';
 
 type Db = AssetAuditDb & { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> };
@@ -138,11 +138,8 @@ export async function authorizeReleaseManifest(
   if (isAssetAuthDisabled()) return null;
   const action = assertReleaseManifestAction(input.action);
   const auth = req?.auth ?? {};
-  const built = buildPrincipal(auth);
-  if (!built) throw assetError(401, 'AUTH_REQUIRED', 'authenticated principal is required');
-  // 空 tenantIds 时 buildPrincipal 会丢掉 admin 角色，PDP 因此 NO_ROLE_ASSIGNMENT。
-  // 补回后，既有 admin allow 策略仍能 PERMIT；下面的 admin 可见性判定保持租户无关。
-  const principal = principalRetainingLegacyPlatformAdmin(auth, built);
+  const principal = buildPrincipal(auth);
+  if (!principal) throw assetError(401, 'AUTH_REQUIRED', 'authenticated principal is required');
   // P2-2：节点证书主体不能管理 ReleaseManifest；这是保留的本地守卫，不产生 PDP Decision。
   if (typeof auth.nodeId === 'string' && auth.nodeId) {
     throw assetError(403, 'NODE_PRINCIPAL_FORBIDDEN', 'node certificates cannot manage release manifests');
@@ -176,8 +173,8 @@ export async function authorizeReleaseManifest(
   const scopedPrincipal: AuthzPrincipal = { ...principal, selectedTenantId: input.objectTenantId };
   await persistDecision(db, req, scopedPrincipal, decision, action, input.pdpResource);
 
-  const admin = Array.isArray(auth.roles) && auth.roles.includes('admin');
-  const sameTenant = admin || principal.tenantIds.includes(input.objectTenantId);
+  // 租户可见性只看显式 membership；admin 角色只影响 PDP 主体，不构成跨租户可见。
+  const sameTenant = principal.tenantIds.includes(input.objectTenantId);
   if (decision.effect !== 'PERMIT') {
     await auditOutcome(db, req, input, decision, 'DENY', decision.reasonCode);
     if (!sameTenant) throw hidden(input.notFoundCode, input.notFoundMessage);

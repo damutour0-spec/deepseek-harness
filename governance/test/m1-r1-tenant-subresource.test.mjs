@@ -1124,20 +1124,27 @@ test('多租户求值 scope：默认租户不等于对象租户时按对象租�
   }
 });
 
-// 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 在子资源边界仍租户无关。语义收紧另开卡。
-// 非 admin 空租户、跨租户，以及「有别的租户成员资格的 admin」仍 404，不放宽隔离。
+// item 62 ③ / T1：子资源边界不再给空 tenantIds admin 租户无关例外。
+// - 空租户/显式 default 成员/他租户 admin/非 admin 空租户与跨租户统一 404 投影；
+// - 显式对象租户 membership 的 admin 保持其租户内读写能力；
+// - 列表维持按成员集合过滤/失败关闭，不因空租户 admin 放开跨租户可见。
 const adminNone = { userId: 'u.admin-none', roles: ['admin'], tenantIds: [] };
+const adminDefault = { userId: 'u.admin-default', roles: ['admin'], tenantIds: [], defaultTenantId: 'default' };
+const adminDefaultMember = { userId: 'u.admin-default-member', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' };
 const adminOtherTenant = { userId: 'u.admin-b', roles: ['admin'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const emptyOperator = { userId: 'u.empty-op', roles: ['operator'], tenantIds: [] };
 
-test('admin tenantIds:[] 仍可读取资产草稿；非 admin 空租户、跨租户与他租户 admin 仍 404', async () => {
+test('item 62 ③：空 tenantIds admin 在子资源读写与列表均 fail-closed；显式 membership admin 保持租户内能力', async () => {
   assert.ok(await count(`SELECT count(*)::int AS n FROM asset_drafts WHERE id='draft.m1.a'`) >= 1, 'draft.m1.a must already exist');
   await rawPool.query(
-    `INSERT INTO policy (subject, resource, action, data_scope, effect)
-     VALUES ('admin','asset-draft:*','ast.draft.read',NULL,'allow')`,
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+      ('admin','asset-draft:*','ast.draft.read',NULL,'allow'),
+      ('admin','asset-draft:*','ast.draft.create',NULL,'allow'),
+      ('admin','asset-draft:*','ast.draft.update',NULL,'allow')`,
   );
   try {
-    const allowed = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminNone });
+    // 显式 tenant-a 成员 admin：读保留。
+    const allowed = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminA });
     assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
     assert.ok(allowed.body.items.some((item) => item.id === 'draft.m1.a'));
     const paired = (await rawPool.query(
@@ -1145,26 +1152,82 @@ test('admin tenantIds:[] 仍可读取资产草稿；非 admin 空租户、跨租
          FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
         WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.outcome='SUCCEEDED'
         ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
-      [adminNone.userId],
+      [adminA.userId],
     )).rows;
     assert.equal(paired.length, 1);
     assert.equal(paired[0].decision, 'PERMIT');
     assert.equal(paired[0].decision_tenant, 'tenant-a');
     assert.equal(paired[0].audit_tenant, 'tenant-a');
 
+    // 显式 tenant-a 成员 admin：租户内写保留。
+    const adminCreated = await call('POST', `/api/v1/assets/${ASSET_A}/drafts`, {
+      auth: adminA,
+      body: { id: 'draft.m1.admin-a', content: { schema: { name: 'admin-a' }, deps: [], acl: {}, source: {} } },
+    });
+    assert.equal(adminCreated.status, 200, JSON.stringify(adminCreated.body));
+    assert.equal(adminCreated.body.id, 'draft.m1.admin-a');
+
+    // 空租户（含 defaultTenantId=default）/显式 default 成员/他租户 admin/非 admin：读统一不可见。
+    const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts', { auth: memberB });
     const emptyRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: emptyOperator });
     const crossRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: memberB });
     const otherAdmin = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminOtherTenant });
-    const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts', { auth: memberB });
-    for (const denied of [emptyRead, crossRead, otherAdmin]) {
+    const adminNoneRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminNone });
+    const adminDefaultRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminDefault });
+    const adminDefaultMemberRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminDefaultMember });
+    for (const denied of [emptyRead, crossRead, otherAdmin, adminNoneRead, adminDefaultRead, adminDefaultMemberRead]) {
       assert.equal(denied.status, 404, JSON.stringify(denied.body));
       assert.equal(denied.body.error.code, 'ASSET_NOT_FOUND');
       assert.equal(denied.body.error.decisionId, undefined);
       assert.deepEqual(denied.body, missing.body);
     }
+    const adminDeny = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.outcome='DENY'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [adminNone.userId],
+    )).rows;
+    assert.equal(adminDeny.length, 1);
+    assert.equal(adminDeny[0].decision, 'DENY');
+    assert.equal(adminDeny[0].decision_tenant, 'tenant-a');
+    assert.equal(adminDeny[0].audit_tenant, 'tenant-a');
+    assert.ok(await count(
+      `SELECT count(*)::int AS n FROM asset_audit_event
+        WHERE actor_id=$1 AND action='ast.draft.read' AND outcome='DENY' AND safe_reason_code='CROSS_TENANT_READ_DENIED'`,
+      [adminOtherTenant.userId],
+    ) >= 1);
+
+    // 写路径：空租户/他租户 admin 不可写，且不落草稿。
+    const draftsBefore = await count('SELECT count(*)::int AS n FROM asset_drafts');
+    const adminNoneCreate = await call('POST', `/api/v1/assets/${ASSET_A}/drafts`, {
+      auth: adminNone,
+      body: { id: 'draft.m1.admin-none', content: { schema: { name: 'no' }, deps: [], acl: {}, source: {} } },
+    });
+    const otherAdminCreate = await call('POST', `/api/v1/assets/${ASSET_A}/drafts`, {
+      auth: adminOtherTenant,
+      body: { id: 'draft.m1.admin-b', content: { schema: { name: 'no' }, deps: [], acl: {}, source: {} } },
+    });
+    for (const denied of [adminNoneCreate, otherAdminCreate]) {
+      assert.equal(denied.status, 404, JSON.stringify(denied.body));
+      assert.equal(denied.body.error.code, 'ASSET_NOT_FOUND');
+      assert.equal(denied.body.error.decisionId, undefined);
+    }
+    assert.equal(await count('SELECT count(*)::int AS n FROM asset_drafts'), draftsBefore);
+
+    // 列表：空租户 admin 不能看到其他租户资产（既有列表路由失败关闭，目录查询为空）。
+    const legacyList = await call('GET', '/assets', { auth: adminNone });
+    assert.equal(legacyList.status, 403, JSON.stringify(legacyList.body));
+    assert.equal(legacyList.body.error, 'TENANT_MEMBERSHIP_REQUIRED');
+    const catalog = await call('GET', '/api/v1/assets', { auth: adminNone });
+    assert.equal(catalog.status, 403, JSON.stringify(catalog.body));
+    assert.equal(catalog.body.error.code, 'TENANT_MEMBERSHIP_REQUIRED');
+    assert.equal(JSON.stringify(catalog.body ?? {}).includes('asset.m1.a'), false);
+    assert.equal(JSON.stringify(legacyList.body ?? {}).includes('asset.m1.a'), false);
   } finally {
     await rawPool.query(
-      `DELETE FROM policy WHERE subject='admin' AND resource='asset-draft:*' AND action='ast.draft.read'`,
+      `DELETE FROM policy WHERE subject='admin' AND resource='asset-draft:*' AND action IN ('ast.draft.read','ast.draft.create','ast.draft.update')`,
     );
+    await rawPool.query(`DELETE FROM asset_drafts WHERE id='draft.m1.admin-a'`);
   }
 });
