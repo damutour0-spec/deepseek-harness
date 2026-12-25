@@ -1,0 +1,45 @@
+Independent rerun of B lab script on checkout 060418a5a57ec82f20b39cf322bf131fda47f0f7
+Workspace: bristleworm (detached, then evidence copied off the B tree)
+Command: "C:\Program Files\nodejs\node.exe" .tasks/in-progress/ITEM-117-M4-B3-LAB/run-item117-lab.mjs
+Node: v24.19.0
+Dependencies: governance/node_modules junction to the A/C goatfish install (not the B worktree)
+Docker: daemon unavailable (npipe dockerDesktopLinuxEngine). PG16 not started.
+Embedded: PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+Exit: 0
+Counts: {"pass":15,"fail":0,"notRun":7}
+generatedAt: 2026-12-25T05:37:07.479Z
+Recorded HEAD: 060418a5a57ec82f20b39cf322bf131fda47f0f7 (contains 4311dd9)
+B committed results were generated at HEAD 4311dd9 before the evidence commit. Verdict ids and the four HTTP error codes match.
+
+[PASS] runtime-targets
+[PASS] positive-governance-e01-e02-manifest
+[PASS] positive-node-context-echo
+[PASS] positive-unknown-key-dropped
+[PASS] positive-reference-only-no-materialization
+[PASS] positive-digest-signature-8kib-unchanged
+[PASS] positive-traceability
+[PASS] negative-governance-empty-evaluationRunId
+[PASS] negative-node-empty-evaluationRunId
+[PASS] negative-bad-verificationDigest
+[PASS] negative-unknown-keys-not-injected
+[PASS] negative-oversize-metadata-8kib
+[PASS] isolated-db-write-read
+[PASS] regression-node-tests
+[PASS] static-checks
+[NOT RUN] notrun-real-production-node
+[NOT RUN] notrun-real-mtls-rit-external-node
+[NOT RUN] notrun-real-engine-ragflow-contextforge
+[NOT RUN] notrun-real-external-qms-erp
+[NOT RUN] notrun-pg16-docker
+[NOT RUN] notrun-full-node-agent-daemon-dsh
+[NOT RUN] notrun-market-admission-m4
+
+Negative HTTP (rerun results.json):
+- empty-evaluationRunId: 422 MF_INVALID_CONTEXT_ENTRY
+- whitespace-evaluationRunId: 422 MF_INVALID_CONTEXT_ENTRY
+- bad-verificationDigest: 422 MF_BAD_DIGEST
+- oversize-metadata-8kib: 422 MF_INVALID_ENTRY ("entries[3].metadata exceeds the 8192 byte limit")
+market_session count across those four calls: 1 -> 1
+node tests: 37 / 37 / fail 0
+AUTH_DISABLED=false, AUTHZ_PEP_MODE unset, MARKET_* empty
+This rerun is not an M4 pass and not production admission.
