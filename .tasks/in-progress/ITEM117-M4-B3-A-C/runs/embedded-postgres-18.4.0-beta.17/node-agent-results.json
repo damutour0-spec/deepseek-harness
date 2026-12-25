@@ -1,0 +1,477 @@
+{
+  "pid": 62956,
+  "title": "node-agent-item117-ac",
+  "node": "v24.19.0",
+  "execPath": "C:\\Program Files\\nodejs\\node.exe",
+  "argv": [
+    "F:\\orca-workspaces\\deepseek harness\\deepseek harness\\goatfish\\.tasks\\in-progress\\ITEM117-M4-B3-A-C\\node-agent-proc.mjs",
+    "F:\\orca-workspaces\\deepseek harness\\deepseek harness\\goatfish\\.tasks\\in-progress\\ITEM117-M4-B3-A-C\\runs\\embedded-postgres-18.4.0-beta.17\\node-agent-results.json"
+  ],
+  "govUrl": "http://127.0.0.1:18117",
+  "positiveSessionId": "ses.item117.ac.positive",
+  "items": [
+    {
+      "id": "positive-normalize-echo",
+      "status": "PASS",
+      "evidence": {
+        "localMetadata": {
+          "schemaVersion": "eaagp.context/v1",
+          "supportedSections": [
+            "work",
+            "realtime"
+          ],
+          "freshnessSeconds": 30,
+          "verificationDigest": "sha256:c66050be6f14f1548344e5672a8b3b3c5dab2b41926bac9c5dbf2bc5d86377f6",
+          "evaluationRunId": "aer.item117.ac.positive",
+          "note": "reference-only"
+        },
+        "localCode": null,
+        "remoteCode": null,
+        "remoteRequestId": "7cd19b31-8f4c-438f-aba6-c4da48e9042c",
+        "remoteContext": {
+          "type": "CONTEXT",
+          "ref": "context.mfg-order",
+          "version": "1.2.0",
+          "digest": "sha256:7ad985b4fa4a8c31ad322db93527c2d7c8c7557a969fdcc7a58fe901a0c83424",
+          "delivery": "REFERENCE",
+          "mandatory": true,
+          "assetId": "context.mfg-order",
+          "assetVersionId": "context.mfg-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp.mfg-order-context@1.2.0",
+          "accessScope": "tenant:tenant-a",
+          "required": true,
+          "metadata": {
+            "schemaVersion": "eaagp.context/v1",
+            "supportedSections": [
+              "work",
+              "realtime"
+            ],
+            "freshnessSeconds": 30,
+            "verificationDigest": "sha256:c66050be6f14f1548344e5672a8b3b3c5dab2b41926bac9c5dbf2bc5d86377f6",
+            "evaluationRunId": "aer.item117.ac.positive",
+            "note": "reference-only"
+          }
+        },
+        "countsUnchanged": true
+      }
+    },
+    {
+      "id": "positive-persist-verified-manifest",
+      "status": "PASS",
+      "evidence": {
+        "requestId": "09ba7e7d-3c17-46d2-8953-ba7bf03006c6",
+        "digest": "sha256:ae740e9ce98af20901dedd9b1b3e031a704e8284e224505216ba5223fa43b2cf",
+        "failures": [],
+        "checks": {
+          "schemaVersion": true,
+          "contentDigest": true,
+          "signatureValid": true,
+          "signingKeyBound": true,
+          "audience": true,
+          "tenant": true,
+          "leaseActive": true,
+          "nonceUnused": true,
+          "leaseSequence": true,
+          "entriesValid": true
+        },
+        "storedContext": {
+          "ref": "context.mfg-order",
+          "delivery": "REFERENCE",
+          "indexBuildId": null,
+          "metadata": {
+            "note": "reference-only",
+            "schemaVersion": "eaagp.context/v1",
+            "evaluationRunId": "aer.item117.ac.positive",
+            "freshnessSeconds": 30,
+            "supportedSections": [
+              "work",
+              "realtime"
+            ],
+            "verificationDigest": "sha256:c66050be6f14f1548344e5672a8b3b3c5dab2b41926bac9c5dbf2bc5d86377f6"
+          }
+        },
+        "before": {
+          "market_session": 0,
+          "market_session_manifest": 0,
+          "market_lease": 0,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "positive-node-load-reference-only",
+      "status": "PASS",
+      "evidence": {
+        "headerDigest": "sha256:ae740e9ce98af20901dedd9b1b3e031a704e8284e224505216ba5223fa43b2cf",
+        "loadStatus": "READY",
+        "loadError": null,
+        "loaded": {
+          "status": "LOADED",
+          "delivery": "REFERENCE",
+          "materialized": false,
+          "registered": true,
+          "path": null,
+          "reference": {
+            "assetId": "context.mfg-order",
+            "assetVersionId": "context.mfg-order@1.2.0",
+            "indexBuildId": null,
+            "providerRef": "cp.mfg-order-context@1.2.0",
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "digest": "sha256:7ad985b4fa4a8c31ad322db93527c2d7c8c7557a969fdcc7a58fe901a0c83424",
+            "metadata": {
+              "note": "reference-only",
+              "schemaVersion": "eaagp.context/v1",
+              "evaluationRunId": "aer.item117.ac.positive",
+              "freshnessSeconds": 30,
+              "supportedSections": [
+                "work",
+                "realtime"
+              ],
+              "verificationDigest": "sha256:c66050be6f14f1548344e5672a8b3b3c5dab2b41926bac9c5dbf2bc5d86377f6"
+            }
+          }
+        },
+        "fetchedTypes": [
+          "SKILL"
+        ],
+        "artifactFiles": [
+          "ses.item117.ac.positive\\artifacts\\SKILL.skill.quality.anomaly-analysis@1.4.0"
+        ],
+        "contextFiles": []
+      }
+    },
+    {
+      "id": "negative-empty-evaluation-run-id",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_INVALID_CONTEXT_ENTRY",
+        "localCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteStatus": 422,
+        "remoteRequestId": "6a58c0df-3a65-41eb-bc1a-d180a159f5d8",
+        "verifyFailures": [
+          "MF_INVALID_CONTEXT_ENTRY"
+        ],
+        "acceptRequestId": "5678ddda-ef35-42c0-9fc3-64b873cea9a0",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-blank-evaluation-run-id",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_INVALID_CONTEXT_ENTRY",
+        "localCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteStatus": 422,
+        "remoteRequestId": "c2d61ca6-b3e0-4943-82c1-4e694ba51beb",
+        "verifyFailures": [
+          "MF_INVALID_CONTEXT_ENTRY"
+        ],
+        "acceptRequestId": "8a05fb6c-59eb-47cd-ad6c-7f67b943cce6",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-bad-verification-digest",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_BAD_DIGEST",
+        "localCode": "MF_BAD_DIGEST",
+        "remoteCode": "MF_BAD_DIGEST",
+        "remoteStatus": 422,
+        "remoteRequestId": "35f56e7e-e2be-47d1-8d17-46e244dde9f0",
+        "verifyFailures": [
+          "MF_BAD_DIGEST"
+        ],
+        "acceptRequestId": "cb2efbc5-d892-4dcc-9489-f73fc6a10078",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-uppercase-verification-digest",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_BAD_DIGEST",
+        "localCode": "MF_BAD_DIGEST",
+        "remoteCode": "MF_BAD_DIGEST",
+        "remoteStatus": 422,
+        "remoteRequestId": "c7dff337-2fee-4cca-b462-48329ae8ae1c",
+        "verifyFailures": [
+          "MF_BAD_DIGEST"
+        ],
+        "acceptRequestId": "794cbd6a-db0c-4fe6-8043-efc8b987228c",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-short-verification-digest",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_BAD_DIGEST",
+        "localCode": "MF_BAD_DIGEST",
+        "remoteCode": "MF_BAD_DIGEST",
+        "remoteStatus": 422,
+        "remoteRequestId": "8ac48bbc-c5a4-45b7-8bec-a8142276733b",
+        "verifyFailures": [
+          "MF_BAD_DIGEST"
+        ],
+        "acceptRequestId": "cfb0a31b-0794-4ae9-946e-1e4608f073f9",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-missing-index-build-id",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_INVALID_CONTEXT_ENTRY",
+        "localCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteStatus": 422,
+        "remoteRequestId": "e577be23-500e-43f1-baa5-193b1f88fdbd",
+        "verifyFailures": [
+          "MF_INVALID_CONTEXT_ENTRY"
+        ],
+        "acceptRequestId": "d468fa57-e158-4072-9c1a-b7d90f47cb06",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-missing-provider-ref",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_INVALID_CONTEXT_ENTRY",
+        "localCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteStatus": 422,
+        "remoteRequestId": "b39fc8fb-e074-489e-a6ac-e6c5dc1b0679",
+        "verifyFailures": [
+          "MF_INVALID_CONTEXT_ENTRY"
+        ],
+        "acceptRequestId": "4c5008b9-a49d-43de-aa68-f292acf140dd",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "negative-forbidden-content-key",
+      "status": "PASS",
+      "evidence": {
+        "expected": "MF_INVALID_CONTEXT_ENTRY",
+        "localCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteCode": "MF_INVALID_CONTEXT_ENTRY",
+        "remoteStatus": 422,
+        "remoteRequestId": "cfffaaa8-db1e-4394-a19c-e4100e2f04f6",
+        "verifyFailures": [
+          "MF_INVALID_CONTEXT_ENTRY"
+        ],
+        "acceptRequestId": "f1a0a74e-be5e-430f-b15a-82256e59417e",
+        "persisted": false,
+        "before": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        },
+        "after": {
+          "market_session": 1,
+          "market_session_manifest": 1,
+          "market_lease": 1,
+          "authorization_decisions": 0,
+          "market_grant": 0,
+          "policy": 1,
+          "node": 1
+        }
+      }
+    },
+    {
+      "id": "observation-absent-evaluation-run-id-accepted",
+      "status": "PASS",
+      "evidence": {
+        "note": "At 4311dd9 a missing evaluationRunId key is still accepted. Only an empty or blank value fails as MF_INVALID_CONTEXT_ENTRY.",
+        "localMetadata": {
+          "schemaVersion": "eaagp.context/v1",
+          "supportedSections": [
+            "work"
+          ],
+          "freshnessSeconds": 30
+        },
+        "localCode": null,
+        "remoteCode": null,
+        "remoteOk": true
+      }
+    },
+    {
+      "id": "unknown-key-discarded-not-sufficient",
+      "status": "PASS",
+      "evidence": {
+        "localMetadata": null,
+        "remoteMetadata": null,
+        "localCode": null,
+        "remoteCode": null
+      }
+    }
+  ],
+  "environment": {
+    "pid": 45604,
+    "title": "governance-item117-ac",
+    "node": "v24.19.0",
+    "authDisabled": "false",
+    "runtimeIdentityMode": "enforce",
+    "authzPepMode": null,
+    "marketKeys": [],
+    "deploymentEnv": null,
+    "database": {
+      "host": "127.0.0.1",
+      "port": 55433,
+      "name": "item117_ac"
+    },
+    "postgresVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+    "migrations": {
+      "count": 88,
+      "last": "migration-v82-runtime-assignment-grant-unique.sql"
+    }
+  }
+}

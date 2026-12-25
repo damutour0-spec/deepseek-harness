@@ -1,0 +1,6 @@
+(node:45488) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"level":30,"time":1798175469268,"pid":45488,"hostname":"DESKTOP-FM5A8SQ","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":true,"guardState":"mock_allowed","production":false,"productionSource":null,"configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+FULL_READY port=18118 pid=45488
+{"level":30,"time":1798175469287,"pid":45488,"hostname":"DESKTOP-FM5A8SQ","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+{"level":30,"time":1798175469315,"pid":45488,"hostname":"DESKTOP-FM5A8SQ","msg":"Server listening at http://127.0.0.1:18118"}
