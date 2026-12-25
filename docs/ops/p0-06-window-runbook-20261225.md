@@ -72,4 +72,5 @@
 - **未部署**；生产 `eb1681d`、migrations 70 不变；准备证据 `P0-06-DEPLOY-PREP-20261223` 保留
 - 本窗口冻结 `407bc56`（含 PR-B/PR-C/179/LEASE-M3；只读冒烟，不含写验证）
 - **R4**：Owner 已同意 window1 后 B 刷新当前备份 + 隔离恢复，A/C 只读复核；3 条 digest 差异由 Owner/QA 判定
-- **真实外部 LAB**（item 182/LEASE-M3 残余）：12-25 10:00–12:00 若受控环境就绪则做，否则 window1 后另排；不入 window1
+- **真实外部 LAB**（item 182/LEASE-M3 残余）：**A/C 2026-12-25 09:20 确认无外部 QMS/ERP/RIT 环境访问权限，10:00–12:00 外部 LAB 未就绪 → 按 Owner 决定 window1 后另排**；不入 window1；item 182 保留
+- **A/C 见证确认（09:20）**：T-4h 16:00 / T-2h 18:00 / 20:00–23:00 在线（manager agent 2）；15:45/17:45 提醒；核对清单与 B runbook 一致
