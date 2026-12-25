@@ -1,0 +1,8 @@
+--- policy 20/21/22 ---
+ id |  subject   |              resource               |        action         | effect 
+----+------------+-------------------------------------+-----------------------+--------
+ 20 | node.win.1 | market-session:*                    | mkt.session.ready     | allow
+ 21 | node.win.1 | market-session:*                    | mkt.session.heartbeat | allow
+ 22 | node.win.1 | qms-tool:qms.search_quality_records | qms.tool.invoke       | allow
+(3 rows)
+

@@ -1,0 +1,47 @@
+verify_utc=2026-12-25T01:44:14Z
+health=200
+image=sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917
+created=2026-12-25T01:43:50.225583021Z
+restart_count=0
+migrations=88
+migrations_last=migration-v82-runtime-assignment-grant-unique.sql
+inflight=0
+active_grants=0
+published_listings=0
+live_sessions=0
+active_leases=0
+counts=listing=19
+grant=22
+session=80
+lease=80
+task_run=50
+policy=5
+v82_constraints:
+v82_indexes:
+idx_runtime_assignments_grant_state|CREATE INDEX idx_runtime_assignments_grant_state ON public.runtime_assignments USING btree (grant_id, state)
+runtime_assignments_instance_grant_subject_uq|CREATE UNIQUE INDEX runtime_assignments_instance_grant_subject_uq ON public.runtime_assignments USING btree (runtime_instance_id, grant_id, subject_id)
+old_rows:
+assignments=5 grant_null=5 accept_true=2
+task_run=50 td_null=50
+policy:
+20|node.win.1|market-session:*|mkt.session.ready|allow
+21|node.win.1|market-session:*|mkt.session.heartbeat|allow
+22|node.win.1|qms-tool:qms.search_quality_records|qms.tool.invoke|allow
+node=node.win.1:2:registered
+env:
+AUTH_DISABLED=false
+RUNTIME_IDENTITY_MODE=enforce
+5xx_since_deploy=0
+unauth_probes:
+/api/v1/market/listings -> 401
+/api/v1/market/agent-grants -> 401
+/api/v1/market/sessions -> 401
+/api/v1/market/sessions/x/authorization-decision -> 401
+errors_recent:
+v82_constraints:
+runtime_assignments_pkey|p
+runtime_assignments_role_id_fkey|f
+runtime_assignments_runtime_instance_id_fkey|f
+old_constraint_count=0
+new_unique_index_count=1
+health=200

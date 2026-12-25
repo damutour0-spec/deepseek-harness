@@ -1,0 +1,13 @@
+--- prod counts ---
+schema_migrations|70
+market_listing|19
+market_grant|22
+market_session|80
+market_lease|80
+market_session_manifest|80
+release_manifest|14
+package_release|15
+build_artifact|24
+task_run|50
+node|2
+policy|5
