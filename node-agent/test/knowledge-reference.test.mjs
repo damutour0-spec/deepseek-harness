@@ -232,6 +232,35 @@ test('CONTEXT 同口径：indexBuildId 必须显式为 null，非 null 拒绝', 
   expectCode(() => normalizeSessionEntries([missing]), 'MF_INVALID_CONTEXT_ENTRY');
 });
 
+test('item 117：CONTEXT metadata 回显 verificationDigest/evaluationRunId；未知键丢弃；坏 digest 拒绝', () => {
+  const [entry] = normalizeSessionEntries([contextEntry({
+    metadata: {
+      schemaVersion: 'eaagp.context/v1',
+      supportedSections: ['work', 'realtime'],
+      freshnessSeconds: 30,
+      verificationDigest: D('a'),
+      evaluationRunId: 'aer.ctx.item117',
+      unknownKey: 'drop-me',
+    },
+  })]);
+  assert.equal(entry.type, 'CONTEXT');
+  assert.equal(entry.metadata.verificationDigest, D('a'));
+  assert.equal(entry.metadata.evaluationRunId, 'aer.ctx.item117');
+  assert.equal(entry.metadata.unknownKey, undefined);
+  expectCode(
+    () => normalizeSessionEntries([contextEntry({
+      metadata: { schemaVersion: 'eaagp.context/v1', verificationDigest: 'sha256:not-a-digest' },
+    })]),
+    'MF_BAD_DIGEST',
+  );
+  expectCode(
+    () => normalizeSessionEntries([contextEntry({
+      metadata: { schemaVersion: 'eaagp.context/v1', evaluationRunId: '   ' },
+    })]),
+    'MF_INVALID_ENTRY',
+  );
+});
+
 test('装载：KNOWLEDGE 只登记引用（不下载正文/不落盘），字段传递到 loaded[]/knowledgeRefs/Ready 证据', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-knowledge-ref-'));
   try {

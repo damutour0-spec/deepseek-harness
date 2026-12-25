@@ -439,6 +439,28 @@ describe('GAPC-P0-04 grant pin', { concurrency: 1 }, () => {
     assert.equal(await activeCount('lst_p004_good'), 1);
   });
 
+  test('历史 required_approver_count=1 一票 APPROVED 不能激活 Grant（P0-04 四眼独立于行内计数）', async () => {
+    const created = await createDraft('lst_p004_good', 'lrev_001');
+    assert.equal(created.statusCode, 201, created.body);
+    const grantId = created.json().grantId;
+    const submitted = await submit(grantId);
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    const { approvalId, payloadHash } = submitted.json();
+    const first = await decide(approvalId, payloadHash, 'u.approver');
+    assert.equal(first.statusCode, 200, first.body);
+    // 模拟历史行：行内计数=1，且已被标记 APPROVED/ACTIVATION_PENDING。
+    await pool.query(
+      `UPDATE approvals SET required_approver_count=1, status='APPROVED', activation_state='ACTIVATION_PENDING' WHERE id=$1`,
+      [approvalId],
+    );
+    const blocked = await activate(grantId);
+    assert.equal(blocked.statusCode, 409, blocked.body);
+    assert.equal(blocked.json().error.code, 'GRANT_FOUR_EYES_INCOMPLETE');
+    assert.equal(blocked.json().error.details.distinctApprovers, 1);
+    assert.equal(blocked.json().error.details.requiredApproverCount, 2);
+    assert.equal((await grantRow(grantId)).status, 'PENDING_APPROVAL');
+  });
+
   test('the requester cannot approve the grant into ACTIVE', async () => {
     const created = await createDraft('lst_p004_good', 'lrev_001');
     assert.equal(created.statusCode, 201, created.body);
