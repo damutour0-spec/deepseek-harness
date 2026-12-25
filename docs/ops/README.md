@@ -11,6 +11,7 @@
 | 日期 | 文档 | 内容 |
 |---|---|---|
 | 2026-12-25 | [handover-signoff-20261225.md](handover-signoff-20261225.md) | **B 线交接签署（docs-only；item 192 / b-line-m4）**：交接依据 `handover-20261225.md` @ `cf32c11`；交接后主线 `4311dd9`（PR #166 已合并）；交接方 B 线 Manager/Lead 刘国良（B/ops），接收方 b-line-m4（Orca bot，dsh），A/C 独立见证 manager agent 2（A/C item 187），Owner 授权见 item 188；逐项核对 §5 检查表（凭据/访问边界、生产只读基线、主线与 PR、提醒归属、跟踪归属、确认边界）；明确不称 M4 PASS/准入转正/item 182 已验证，M3 PASS 仅带明示残余 item 182；`MARKET_*` 关闭、`AUTHZ_PEP_MODE` unset、未执行 = NOT RUN |
+| 2026-12-25 | [item117-prod-node-upgrade-window-plan-20261225.md](item117-prod-node-upgrade-window-plan-20261225.md) | **item 117 生产 `node.win.1` 单独升级 + 真实引擎回显窗口 — 最小变更清单与回滚 runbook（DRAFT / 待 A/C 审阅与 Owner 授权窗口 / NOT RUN；docs-only，Orca item 190）**：范围仅节点包升级与回显，`MARKET_*` 保持关闭、不写生产 DB/不改 schema/不部署治理面、不碰 item 182 隔离栈；核对主线 `12212f9`（含 PR #164 `96f2df1`/PR #166 `4311dd9`，node-agent 子树 `d1426052…`）、现网文档既有包 `1.0.0-p1-25-b1`（待窗口前只读复核）、目标 commit/包版本待确认；记录 `context.provider.v1` 能力声明缺失（item 201）为真实 CONTEXT 回显阻塞、ContextForge 远端未实现、测试 Session 需 C-A/MARKET 授权；含只读基线/备份替换重启/回滚顺序/脱敏证据清单/待确认项；不称 M4 PASS/准入/item 182 已验证 |
 
 ## Post-P1：2026-12-23
 
