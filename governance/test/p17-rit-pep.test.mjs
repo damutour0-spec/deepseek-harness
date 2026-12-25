@@ -21,6 +21,7 @@ import { registerGateway } from '../src/gateway.ts';
 import { normalizePolicy } from '../src/gateway-policy.ts';
 import { registerErpMcpRoutes } from '../src/integrations/erp-mcp-http.ts';
 import { ERP_MOCK_FIXTURE_IDS } from '../src/integrations/erp-fixtures.ts';
+import { ERP_TOOL_ACTION } from '../src/integrations/erp-decisions.ts';
 import {
   registerRuntimeIdentityRoutes,
   RUNTIME_IDENTITY_TOKEN_PATH,
@@ -146,6 +147,15 @@ before(async () => {
   await client.query(
     `INSERT INTO policy (subject, resource, action, data_scope, effect)
      VALUES ('runtime:node:node-001','erp-tool:*','erp.tool.invoke',NULL,'allow')`,
+  );
+  // M4-B2：写工具（RIT 写路径）需要写门 allow + 非自审审批单。
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     VALUES ('runtime:node:node-001','erp.work-order:*','erp.update_work_order_status',NULL,'allow')`,
+  );
+  await client.query(
+    `INSERT INTO approval (id, requester, tool, reason, status, decided_by, decided_at)
+     VALUES (904, 'node-001', 'erp.update_work_order_status', 'p17 RI-09b seed', 'approved', 'u-p17-approver', now())`,
   );
   pool = epg.track(new Pool({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   setRuntimeEnv();
@@ -327,6 +337,92 @@ test('RI-09: authorized RIT tool call writes the six audit fields into decisions
     // 工具门 Decision 与 ERP 审计交叉可追溯（契约 §14.4）
     assert.match(String(audit.decision_id), /^dec_/);
     assert.equal(audit.decision_id, environment.pdpDecisionId);
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-09b (ERP, M4-B2): RIT write tool writes the same server-derived runtimeActor into tool-gate + write-gate decisions and erp_audit_event', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit()).token;
+    const response = await jsonRpc(app, {
+      jsonrpc: '2.0',
+      id: 18,
+      method: 'tools/call',
+      params: {
+        name: 'erp.update_work_order_status',
+        arguments: {
+          workOrderNo: ERP_MOCK_FIXTURE_IDS.SHORTAGE,
+          targetStatus: '4',
+          idempotencyKey: `p17-write-rit-${Date.now()}`,
+          approvalId: '904',
+          // 请求体自报的 delegatedBy 不得进入决策/审计（只能由服务端 SessionManifest 派生）。
+          delegatedBy: 'u-forged',
+        },
+      },
+    }, { authorization: `Bearer ${rit}` });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json();
+    assert.equal(body.result.isError, false, JSON.stringify(body));
+    assert.equal(body.result.structuredContent.changed, true);
+
+    const writeRow = (await pool.query(
+      `SELECT * FROM authorization_decisions
+        WHERE subject='node-001' AND action='erp.update_work_order_status' AND resource LIKE 'erp.work-order:%'
+        ORDER BY decided_at DESC LIMIT 1`,
+    )).rows[0];
+    assert.ok(writeRow, 'write-gate decision must be recorded');
+    const rows = (await pool.query(
+      `SELECT * FROM authorization_decisions WHERE request_id=$1 ORDER BY action`,
+      [writeRow.request_id],
+    )).rows;
+    assert.equal(rows.length, 2, '工具门 + 写门两行同 request_id');
+    const toolRow = rows.find((row) => row.action === ERP_TOOL_ACTION);
+    const gate = rows.find((row) => row.action === 'erp.update_work_order_status');
+    assert.ok(toolRow && gate);
+    assert.notEqual(toolRow.environment.pdpDecisionId, gate.environment.pdpDecisionId);
+
+    const expectedActor = {
+      runtimeIdentity: 'runtime:node:node-001',
+      tenantId: 'tenant-a',
+      sessionId: null,
+      taskId: null,
+      grantId: null,
+      delegatedBy: null,
+    };
+    for (const row of [toolRow, gate]) {
+      assert.deepEqual(row.environment.runtimeActor, expectedActor);
+      assert.equal(row.environment.sessionId, null);
+      assert.equal(row.environment.taskRunId, null);
+    }
+    assert.equal(gate.environment.decisionSource, 'write');
+    assert.equal(gate.resource, `erp.work-order:${ERP_MOCK_FIXTURE_IDS.SHORTAGE}`);
+
+    const auditRows = (await pool.query(
+      `SELECT * FROM erp_audit_event
+        WHERE request_id=$1 AND event_type='erp.work_order.status_change' ORDER BY sequence`,
+      [writeRow.request_id],
+    )).rows;
+    assert.ok(auditRows.length >= 2, 'ATTEMPTED + SUCCEEDED 审计事件');
+    for (const audit of auditRows) {
+      assert.equal(audit.runtime_identity, expectedActor.runtimeIdentity);
+      assert.equal(audit.tenant_id, expectedActor.tenantId);
+      assert.equal(audit.session_id, null);
+      assert.equal(audit.task_id, null);
+      assert.equal(audit.grant_id, null);
+      assert.equal(audit.delegated_by, null);
+      assert.equal(audit.decision_id, gate.environment.pdpDecisionId);
+      assert.notEqual(audit.decision_id, toolRow.environment.pdpDecisionId);
+    }
+    const joined = await pool.query(
+      `SELECT d.action FROM erp_audit_event e
+         JOIN authorization_decisions d ON d.environment->>'pdpDecisionId' = e.decision_id
+        WHERE e.request_id=$1 AND d.request_id=$1`,
+      [writeRow.request_id],
+    );
+    assert.ok(joined.rows.length > 0);
+    assert.ok(joined.rows.every((row) => row.action === 'erp.update_work_order_status'));
   } finally {
     await app.close();
   }

@@ -284,6 +284,14 @@ export interface ErpWriteAuthorizationRequest {
   requestId?: string;
   /** task-85：ssh-program 的两阶段 target（release/issue4），参与 PDP requestHash。 */
   target?: ErpProgramTarget | null;
+  /**
+   * M4-B2（2026-12-25）：服务端派生的 RIT 审计 actor 六字段（同 `ErpStatusUpdateInput.runtimeActor`）。
+   * 仅由写服务从已验签 RIT/SessionManifest 派生的输入透传，不接受请求体/参数自报；
+   * `createRecordingErpWriteAuthorizer` 据此把同一组六字段写入写门 `authorization_decisions` 的
+   * `environment.runtimeActor`（并投影顶层 `sessionId`/`taskRunId`），使写门行与同请求工具门行、
+   * `erp_audit_event` 一致。legacy/human 未接 RIT 路径为 null（保持既有 null 语义，不伪造代办）。
+   */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ErpWriteAuthorizationDecision {

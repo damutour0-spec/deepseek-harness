@@ -698,6 +698,12 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
   `data_scope=<tenant>` 的 DB allow 仅对该租户主体命中，异租户 → `NO_MATCHING_POLICY`（表现为 `ERP_WRITE_DENIED` 403、不写 ERP）；
   `data_scope IS NULL/'*'` 行保持既有“部署级/全租户”兼容语义（task-80 **未收紧**，收窄需另立契约/决策）；
   主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略、不写 ERP）；
+- **M4-B2（2026-12-25）写门 `runtimeActor` 证据**：写服务把服务端派生的 RIT actor 六字段
+  （`runtimeIdentity/tenantId/sessionId/taskId/grantId/delegatedBy`）经 `ErpWriteAuthorizationRequest.runtimeActor`
+  透传到写门 Decision 记录；写门 `ad_erp_*` 行 `environment.runtimeActor` 与顶层 `sessionId`/`taskRunId`
+  与同请求工具门行、`erp_audit_event` 同源一致（不接受请求体/参数自报）；legacy/human 未接 RIT 路径保持 null
+  （仅在既有规则允许处为 null，不伪造代办）。写门 Decision id 推导、策略语义与
+  `erp_audit_event.decision_id` join 写门行的语义不变；
 - 两类 Decision 都参与内容寻址 id（tenant/subject/action/resource/decision/reason + idempotencyKey|requestId）；
 - `toolRefs`/Ontology 注入**不是授权**：每次工具调用都重新求值（读工具同样要授权）；
 - 既有路由 PEP/PDP 语义不变；ERP MCP 路由不登记 `route-security` 白名单，授权在 handler 内按工具调用求值。
