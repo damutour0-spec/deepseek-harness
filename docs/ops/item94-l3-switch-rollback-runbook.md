@@ -1,6 +1,7 @@
 # item 94 ① / item 200：L3 运行时连接切换与秒级回滚 Runbook（PREPARED / NOT RUN）
 
 - 日期：2026-12-25
+- PR：[#176](https://github.com/damutour0-spec/deepseek-harness/pull/176)
 - 状态：**PREPARED / NOT RUN（生产 phase ②，未获授权，本任务不执行）**。
 - 适用：`mfg`（迁移/所有者）与 `eaagp_app`（运行池）账号分离方案落地后的 **L3 运行时连接切换**与配置级快速回滚。
 - 前置方案：[item94-mfg-eaagp-app-account-separation-plan.md](item94-mfg-eaagp-app-account-separation-plan.md)；演练证据：[item94-phase1-pg16-account-drill-20261225.md](item94-phase1-pg16-account-drill-20261225.md)。

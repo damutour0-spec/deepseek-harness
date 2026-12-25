@@ -1,6 +1,7 @@
 # item 94 ① / item 200：迁移账号 `mfg` 与运行池 `eaagp_app` 账号分离方案
 
 - 日期：2026-12-25
+- PR：[#176](https://github.com/damutour0-spec/deepseek-harness/pull/176)
 - 状态：**方案（PREPARED）/ 非生产演练已做（Phase 1）；生产 phase ② NOT RUN**。本文不授权生产变更，不改任何产品代码/迁移/配置/开关。
 - 关系：本文是 [item94-l3-switch-rollback-runbook.md](item94-l3-switch-rollback-runbook.md) 的前置方案；隔离库演练证据见 [item94-phase1-pg16-account-drill-20261225.md](item94-phase1-pg16-account-drill-20261225.md)。
 - 依据：`docs/ops/eaagp-app-role.md`、`docs/ops/gapa-r2-02-recovery.md`、`governance/db/migration-v72-asset-version-content-revoke.sql`、`governance/db/migration-v75-audit-append-only-revoke.sql`、`governance/db/migration-v77-skill-content-digest-revoke.sql`、`governance/scripts/migrate-up.mjs`、`governance/scripts/migrate-and-start.mjs`、`deploy/docker-compose.prod.yml`。

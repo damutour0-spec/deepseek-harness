@@ -1,6 +1,7 @@
 # item 94 ① / item 200：非生产隔离 PG 账号分离与 eaagp_app 运行池 42501 误伤演练（Phase 1）
 
 - 日期：2026-12-25
+- PR：[#176](https://github.com/damutour0-spec/deepseek-harness/pull/176)
 - 分支：`docs/item94-phase1-pg16-account-drill-20261225`（base `feat/eaagp001-ontology-skill`）
 - 演练脚本：`.tasks/in-progress/ITEM-94-PHASE1-DRILL/run-drill.mjs`
 - 脱敏证据：`.tasks/in-progress/ITEM-94-PHASE1-DRILL/evidence/results.json`、`.tasks/in-progress/ITEM-94-PHASE1-DRILL/evidence/run-stdout.txt`
