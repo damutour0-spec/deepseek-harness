@@ -461,6 +461,27 @@ describe('GAPC-P0-04 grant pin', { concurrency: 1 }, () => {
     assert.equal((await grantRow(grantId)).status, 'PENDING_APPROVAL');
   });
 
+  test('提交前回读比较：Grant release 列与 loadPinnedRevision 回读不一致 → 409，保持 DRAFT、不建审批', async () => {
+    const created = await createDraft('lst_p004_good', 'lrev_001');
+    assert.equal(created.statusCode, 201, created.body);
+    const grantId = created.json().grantId;
+    // 模拟 Grant 行 release 列被篡改/漂移；服务器回读 revision pin 仍为权威值。
+    await pool.query(
+      `UPDATE market_grant SET release_content_digest=$1 WHERE grant_id=$2`,
+      [`sha256:${'b'.repeat(64)}`, grantId],
+    );
+    const submitted = await submit(grantId);
+    assert.equal(submitted.statusCode, 409, submitted.body);
+    assert.equal(submitted.json().error.code, 'GRANT_AUTHORITY_DIGEST_MISMATCH');
+    assert.equal(submitted.json().error.details.authorityReconciled, true);
+    assert.equal(submitted.json().error.details.claimedDigestAccepted, false);
+    assert.equal(submitted.json().error.details.storedDigest, `sha256:${'b'.repeat(64)}`);
+    assert.equal(submitted.json().error.details.authoritativeDigest, SERVER_DIGEST);
+    const row = await grantRow(grantId);
+    assert.equal(row.status, 'DRAFT');
+    assert.equal(row.approval_id, null);
+  });
+
   test('the requester cannot approve the grant into ACTIVE', async () => {
     const created = await createDraft('lst_p004_good', 'lrev_001');
     assert.equal(created.statusCode, 201, created.body);

@@ -1023,7 +1023,21 @@ export async function submitGrantInTx(
     if (!isObj(row.environment_constraints) || row.environment_constraints.tenantId !== input.tenantId) {
       throw grantFail(409, 'GRANT_ENVIRONMENT_INVALID', 'stored environmentConstraints do not match the grant tenant');
     }
-    void pinned;
+    // item 164 ①：提交前 `loadPinnedRevision` 回读后，Grant 行 release 列必须等于回读值；
+    // 不一致 fail-closed（不进入 PENDING_APPROVAL、不创建审批、不改历史 digest）。
+    if (row.release_id !== pinned.release_id || row.release_content_digest !== pinned.release_content_digest) {
+      throw authorityRefusal(
+        'GRANT_AUTHORITY_DIGEST_MISMATCH',
+        'the grant release columns do not match the server read',
+        {
+          authorityReconciled: true,
+          storedReleaseId: row.release_id,
+          storedDigest: row.release_content_digest,
+          authoritativeReleaseId: pinned.release_id,
+          authoritativeDigest: pinned.release_content_digest,
+        },
+      );
+    }
 
     const proposal = buildGrantProposal(row);
     const payloadHash = approvalPayloadHash(proposal);
