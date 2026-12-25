@@ -339,6 +339,62 @@ await runCase('artifact-v3-gate', async () => {
   };
 });
 
+await runCase('artifact-v3-gate-expected-digest-match', async () => {
+  const sink = caseDir('artifact-v3-gate-expected-digest');
+  const gate = activationGate(v3, sink, v3.content_digest);
+  assert.equal(gate.digest, v3.content_digest);
+  assert.equal(gate.ready, 'GATE_PASS');
+  assert.deepEqual(gate.files, ['lab-activation.json']);
+  return {
+    expect: 'pass',
+    summary: 'activationGate accepts a matching expectedDigest via the same assertArtifactDigest used by deploy()',
+    digest: gate.digest,
+    expectedDigest: v3.content_digest,
+    schema: gate.schema,
+    ready: gate.ready,
+    files: gate.files,
+  };
+});
+
+await runCase('reject-expected-digest-mismatch', async () => {
+  const sink = caseDir('reject-expected-digest-mismatch');
+  const wrong = `sha256:${'f'.repeat(64)}`;
+  assert.notEqual(wrong, v3.content_digest);
+  const rejected = await expectReject(
+    () => activationGate(v3, sink, wrong),
+    'EXPECTED_DIGEST_MISMATCH',
+  );
+  assert.match(rejected.message, /^release\/artifact digest mismatch:/);
+  assert.match(rejected.message, new RegExp(wrong));
+  assert.match(rejected.message, new RegExp(v3.content_digest));
+  assert.deepEqual(filesOf(sink), []);
+  assert.deepEqual(rejected.filesAfter, []);
+  return {
+    expect: 'reject',
+    summary: 'a mismatched expectedDigest is rejected before any activation record is written',
+    ...rejected,
+    files: filesOf(sink),
+  };
+});
+
+await runCase('reject-content-digest-tamper-before-expected-digest', async () => {
+  const sink = caseDir('reject-content-digest-tamper-before-expected');
+  const tampered = structuredClone(v3);
+  tampered.content_digest = `sha256:${'0'.repeat(64)}`;
+  const rejected = await expectReject(
+    () => activationGate(tampered, sink, tampered.content_digest),
+    'DIGEST_MISMATCH',
+  );
+  assert.match(rejected.message, /^digest mismatch:/);
+  assert.deepEqual(filesOf(sink), []);
+  return {
+    expect: 'reject',
+    summary: 'a tampered content_digest is rejected before expectedDigest comparison and writes nothing',
+    ...rejected,
+    files: filesOf(sink),
+  };
+});
+
 await runCase('security-patch-does-not-change-signed-digest', async () => {
   const signed = artifactPayload(v3);
   const security = dshSecurityPatch();
@@ -351,7 +407,7 @@ await runCase('security-patch-does-not-change-signed-digest', async () => {
     summary: 'the seven local security rows are outside artifactPayload, so they do not change the signed digest',
     digest: v3.content_digest,
     securityRows: security.map((row) => row.id),
-    cordisPatch: 'NOT RUN',
+    cordisPatch: 'NOT RUN in this gate-only script; deploy() cordis.patch.yml evidence is in .tasks/in-progress/AC-M4-R4-02/',
   };
 });
 
@@ -396,18 +452,18 @@ if (!governance) {
 
 notRun.push({
   id: 'governance-release-manifest-verify',
-  reason: 'verifyReleaseManifest lives in governance/src/asset-production.ts, which imports the governance package graph. This worktree has no governance/node_modules, so that import was not attempted.',
-  ci: 'On WSL c1test, ext4, Node 24, UTF-8: cd governance && node --import tsx --test test/skill-manifest.test.mjs',
+  reason: 'This gate-only script does not import the governance package graph. verifyReleaseManifest lives in governance/src/asset-production.ts and is exercised by the dedicated Node 24 governance test evidence in .tasks/in-progress/AC-M4-R4-02/.',
+  ci: 'Node 24 CI job / local: cd governance && node --import tsx --test test/skill-manifest.test.mjs',
 });
 notRun.push({
   id: 'dsh-process-and-cordis-patch',
-  reason: 'node-agent deploy() is not exported and continues into DSH startRuntime after the digest gate. This experiment stops at that gate and does not write cordis.patch.yml or active.json.',
-  ci: 'A later R4-02 execution drill must start DSH in an isolated lab and compare the execution receipt digest with the signed artifact. This run does not do that.',
+  reason: 'This gate-only script stops at activationGate and does not call deploy()/startRuntime(), so it writes neither cordis.patch.yml nor active.json and starts no DSH process. Real deploy()/cordis.patch.yml and isolated real-DSH receipt reconciliation are covered by .tasks/in-progress/AC-M4-R4-02/.',
+  ci: 'node .tasks/in-progress/AC-M4-R4-02/lab-deploy-dsh-receipt.mjs (isolated DSH_HOME inside the workspace; real .dsh untouched)',
 });
 notRun.push({
   id: 'governance-http-mtls-e03',
-  reason: 'No governance server was started. The Ready POST is answered by the in-process lab transport, which is not E-03.',
-  ci: 'governance/test/deliv-node-agent-protocol.test.mjs on the CI node:24 job, with DATABASE_URL unset and embedded Postgres on ext4 UTF-8.',
+  reason: 'No governance server was started by this script. The Ready POST is answered by the in-process lab transport, which is not E-03. Governance HTTP/mTLS E-03 evidence is collected separately in .tasks/in-progress/AC-M4-R4-02/.',
+  ci: 'Node 24 CI job + local: governance deliv-* tests and npm run test:mtls',
 });
 
 async function sessionPass(id, manifest, fixture) {
