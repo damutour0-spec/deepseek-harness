@@ -10,45 +10,34 @@
     "node": "v24.19.0",
     "platform": "win32",
     "dshCliFound": true,
-    "dshCliSource": "DSH_CLI / LOCALAPPDATA[...]/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
-    "dshVersionObserved": "0.3.0-rc.5",
+    "dshCliSource": "DSH_CLI env override (explicit path; may be an isolated workspace install)",
+    "dshCliPathRelative": ".tmp/dsh-locked-0.2.2-rc.1/node_modules/.bin/dsh.cmd",
+    "versionProbeExitCode": 0,
+    "versionProbeStderrTail": null,
+    "dshVersionObserved": "0.2.2-rc.1",
     "dshVersionLocked": "0.2.2-rc.1",
-    "dshVersionMatchesLock": false,
+    "dshVersionMatchesLock": true,
     "realDshAttempt": {
       "dshCliFound": true,
-      "dshVersionObserved": "0.3.0-rc.5",
+      "dshCliSource": "DSH_CLI env override (explicit path; may be an isolated workspace install)",
+      "versionProbeExitCode": 0,
+      "versionProbeStderrTail": null,
+      "dshVersionObserved": "0.2.2-rc.1",
       "dshVersionLocked": "0.2.2-rc.1",
-      "dshVersionMatchesLock": false,
+      "dshVersionMatchesLock": true,
       "dshProcessSpawned": true,
       "spawnArgsIncludedProfileSdkAndPatch": true,
-      "activationErrorObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
-      "failureLineObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
-      "patchedActiveJsonWritten": false,
+      "activationErrorObserved": null,
+      "failureLineObserved": null,
+      "patchedActiveJsonWritten": true,
       "patchFileWritten": true
     },
-    "isolatedTempRootRelative": ".tasks/in-progress/AC-M4-R4-02/.tmp/lab-23360",
+    "isolatedTempRootRelative": ".tasks/in-progress/AC-M4-R4-02/.tmp/lab-7140",
     "deployedControlPlane": "127.0.0.1 in-memory stub",
     "releaseKey": "ephemeral Ed25519 lab key generated at runtime (not persisted)",
     "databaseUrlUsed": false
   },
   "notRun": [
-    {
-      "id": "real-dsh-activation-receipt",
-      "reason": "installed DSH CLI version 0.3.0-rc.5 != governance/config/dsh-version.lock 0.2.2-rc.1 (EXACT_LOCK). Real DSH was started with an isolated DSH_HOME inside the workspace, but preset activation failed: [node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed. Existing node-agent/test/erp-mcp.e2e.test.mjs reproduces the same sdk-preset/bound listener failure on this installed version.",
-      "attempted": true,
-      "observed": {
-        "dshCliFound": true,
-        "dshVersionObserved": "0.3.0-rc.5",
-        "dshVersionLocked": "0.2.2-rc.1",
-        "dshVersionMatchesLock": false,
-        "dshProcessSpawned": true,
-        "spawnArgsIncludedProfileSdkAndPatch": true,
-        "activationErrorObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
-        "failureLineObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
-        "patchedActiveJsonWritten": false,
-        "patchFileWritten": true
-      }
-    },
     {
       "id": "real-llm-turn-and-tool-execution",
       "reason": "The lab intentionally stops after DSH initialize + session creation + permission-pep activation evidence. No model turn, no prompt, no tool call, and no external network/LLM/ERP/QMS call."
@@ -121,11 +110,58 @@
       "deployCalls": "assertArtifactDigest(full, expectedDigest)",
       "activationGateCalls": "assertArtifactDigest(artifact, expectedDigest)",
       "duplicateComparisonsInDeployBody": 0
+    },
+    {
+      "id": "real-dsh-activation-receipt",
+      "ok": true,
+      "artifactId": "ba.r4-02-daemon-lab",
+      "signedContentDigest": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd",
+      "activeJsonDigest": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd",
+      "runtimeEvidenceDigestMatchesSignedArtifact": true,
+      "assignmentHeartbeat": {
+        "status": "ready",
+        "acceptNewTasks": true,
+        "observedArtifactId": "ba.r4-02-daemon-lab",
+        "observedDigest": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd"
+      },
+      "runtimeInstanceHeartbeat": {
+        "status": "ready",
+        "acceptNewTasks": true,
+        "observedArtifactId": "ba.r4-02-daemon-lab",
+        "observedDigest": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd"
+      },
+      "cordisPatchMatchesRuntimePatch": true,
+      "spawnObservedRealDshCli": true,
+      "spawnArgsIncludedProfileSdkAndPatch": true,
+      "spawnPatchArgMatchedDeployedCordisPatch": true,
+      "dshHome": {
+        "isolatedHomeRelative": ".tasks/in-progress/AC-M4-R4-02/.tmp/lab-7140/daemon/dsh-home",
+        "insideWorkspace": true,
+        "distinctFromRealDshHome": true,
+        "realDshHomeTouchedByLab": false,
+        "fileCount": 7,
+        "files": [
+          ".credentials.yaml",
+          "profiles",
+          "profiles/sdk",
+          "profiles/sdk/cordis.patch.yml",
+          "profiles/sdk/cordis.yml",
+          "profiles/sdk/package.json",
+          "profiles/sdk/pnpm-workspace.yaml"
+        ]
+      },
+      "agentsHome": {
+        "insideWorkspace": true,
+        "fileCount": 0,
+        "files": []
+      },
+      "releaseSignatureVerifiedByNodeAgent": true,
+      "llmPromptAndToolExecution": "NOT RUN"
     }
   ],
   "summary": {
-    "total": 4,
-    "passed": 4,
+    "total": 5,
+    "passed": 5,
     "failed": 0
   }
 }

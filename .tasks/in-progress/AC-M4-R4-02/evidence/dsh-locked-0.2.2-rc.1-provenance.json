@@ -1,0 +1,98 @@
+{
+  "evidenceId": "AC-M4-R4-02-DSH-LOCKED-PROVENANCE-20261225",
+  "role": "A/C implementation worker (experiment author; not independent QA)",
+  "lockedVersion": "0.2.2-rc.1",
+  "lockFile": "governance/config/dsh-version.lock",
+  "upgradePolicy": "EXACT_LOCK",
+  "m4Pass": false,
+  "qaSignoff": false,
+  "localEnvironmentInvestigation": {
+    "installedDesktopCli": {
+      "path": "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+      "versionObserved": "0.3.0-rc.5",
+      "wrapper": "dsh.cmd sets ELECTRON_RUN_AS_NODE=1 and launches DeepSeek Harness.exe with resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js",
+      "appAsarPackageVersions": "read-only package.json scan of app.asar showed @deepseek-ai/dsh* packages at 0.3.0-rc.5",
+      "updateFeedFromAppUpdateYml": "https://download.deepseek.com/dsh-desk/feeds/win-x64/ (generic provider; feed/latest.yml lookup returned HTTP 404)",
+      "installerSeenInDownloads": {
+        "file": "deepseek-harness-0.3.0-rc.5-win-x64.exe",
+        "sizeBytes": 312752944,
+        "sha256": "1120cc9f3b0f3e115605cce5405c8786edacf31c406aa578e9baac1e51c0b83e"
+      },
+      "whyNotUsed": "installed version is not the EXACT_LOCK 0.2.2-rc.1; previous real-DSH attempt on 0.3.0-rc.5 failed with sdk-preset/bound listener error"
+    },
+    "localSearchForLockedVersion": {
+      "locationsChecked": [
+        "%LOCALAPPDATA%/Programs/DeepSeek Harness",
+        "%LOCALAPPDATA%/@deepseek-aidsh-desktop-updater",
+        "%APPDATA%/@deepseek-ai",
+        "%LOCALAPPDATA%/npm-cache",
+        "%USERPROFILE%/Downloads"
+      ],
+      "lockedInstallerOrLocalCacheFound": false
+    }
+  },
+  "lockedVersionObtained": {
+    "sourceType": "official public npm package, installed into an isolated workspace .tmp prefix only (no global install)",
+    "package": "@deepseek-ai/dsh@0.2.2-rc.1",
+    "packageRepository": "git+https://github.com/deepseek-ai/deepseek-harness.git (directory apps/cli)",
+    "packageLicense": "MIT",
+    "publishConfig": "access=public",
+    "registryUsedForInstall": "https://registry.npmmirror.com",
+    "tarballUrl": "https://registry.npmmirror.com/@deepseek-ai/dsh/-/dsh-0.2.2-rc.1.tgz",
+    "crossCheckRegistryMetadata": {
+      "url": "https://registry.npmjs.org/@deepseek-ai/dsh/0.2.2-rc.1",
+      "httpStatus": 200,
+      "sameShasumAndIntegrity": true
+    },
+    "tarball": {
+      "file": "deepseek-ai-dsh-0.2.2-rc.1.tgz",
+      "sizeBytes": 25197,
+      "fileCount": 20,
+      "sha256": "ad21968aed0337a326b853507a23b30eacbbec4d67ab07f3b6fde69b75b19cd6",
+      "sha1": "95d1cf510061a57c97b4a68d43336658bcec6af1",
+      "integritySha512": "sha512-ijR9UEVYkG15Q/Q79JzvzLBzQOQfc63VLr9n6flpwHPhr5IKn2UxthnSoto/P9l7qGd7pPvI1Ra6TW7LH3oKpg==",
+      "hashesMatchRegistryMetadata": true
+    },
+    "engines": {
+      "node": ">=24.9.0",
+      "runNode": "v24.19.0"
+    },
+    "fetchCommand": "npm --cache <workspace>/.tmp/npm-cache-locked pack @deepseek-ai/dsh@0.2.2-rc.1 --pack-destination <workspace>/.tmp",
+    "installCommand": "npm --prefix <workspace>/.tmp/dsh-locked-0.2.2-rc.1 --cache <workspace>/.tmp/npm-cache-locked install --ignore-scripts --no-audit --no-fund --save-exact <workspace>/.tmp/deepseek-ai-dsh-0.2.2-rc.1.tgz",
+    "installResult": {
+      "packagesAdded": 650,
+      "topLevelNodeModulesDirectories": 199,
+      "deepseekScopePackages": 330,
+      "deepseekScopeExactLockedVersion": 320,
+      "declaredRangeDependencies": [
+        "@deepseek-ai/cordis@4.1.0",
+        "@deepseek-ai/cordis-plugin-group@1.1.0",
+        "@deepseek-ai/cordis-plugin-include@1.1.0",
+        "@deepseek-ai/cordis-plugin-loader@1.1.0",
+        "@deepseek-ai/cordis-plugin-timer@1.2.0",
+        "@deepseek-ai/cosmokit@1.9.0",
+        "@deepseek-ai/libreoffice-kit@0.1.5",
+        "@deepseek-ai/libreoffice-kit-win32-x64@0.1.5",
+        "@deepseek-ai/node-addon-system@0.1.2",
+        "@deepseek-ai/schemastery@3.19.0"
+      ],
+      "packageLockSha256": "6a324fd22ebe9043e42bf206cfee071a95931e494493d5477956ccc89fde7d1b"
+    },
+    "versionProbe": {
+      "command": "<workspace>/.tmp/dsh-locked-0.2.2-rc.1/node_modules/.bin/dsh.cmd --version (isolated HOME/USERPROFILE/DSH_HOME/DSH_AGENTS_HOME/APPDATA/LOCALAPPDATA/TEMP)",
+      "stdout": "0.2.2-rc.1",
+      "exitCode": 0,
+      "isolatedDirsRemainedEmptyAfterProbe": true
+    }
+  },
+  "isolation": {
+    "parentLabEnvRoot": "<workspace>/.tmp/run-isolated (home, dsh-home, agents-home, home/AppData/Local, home/AppData/Roaming, tmp)",
+    "labChildEnv": "lab script builds child env from a system allowlist and explicitly sets DSH_CLI to the isolated dsh.cmd plus DSH_HOME/DSH_AGENTS_HOME/HOME/USERPROFILE to per-run workspace temp dirs",
+    "realUserDshHomeUsedByLab": false,
+    "globalDshInstallModified": false,
+    "globalNpmInstallPerformed": false,
+    "credentialsPrintedOrArchived": false,
+    "isolatedHomeNote": "the isolated DSH_HOME created .credentials.yaml and profiles/sdk/{cordis.yml,cordis.patch.yml,package.json,pnpm-workspace.yaml}; only file names were recorded, contents were not read or copied, and the whole temp root was deleted after the run"
+  },
+  "cleanup": "the workspace .tmp isolated install, npm cache, tarball and run/probe directories are gitignored and removed after evidence capture"
+}
