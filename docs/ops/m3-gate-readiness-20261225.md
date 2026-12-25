@@ -24,7 +24,7 @@
 | 项 | 现状 | 影响/处理 |
 |---|---|---|
 | **item 182** 真实外部 QMS/ERP HTTP + 外部 RIT 节点联合 LAB | **NOT RUN**；A/C 无外部环境/证书访问权限；B 可提供脚本/隔离库；需 Owner/环境 owner 提供受控环境 + 外部 RIT 节点/证书 | 不阻断已完成的本地/独立验证；是否阻断 M3 PASS/准入由 Owner 判定；window1 后另排 |
-| followups 117/161/164 | B 线 12-26 起确认/启动；A/C 12-26 10:00 提醒 | 不阻断 window1；建议在准入结论中明示为跟踪项 |
+| followups 117/161/164 | **161/164 CLOSED**（PR #164/#165；A/C 复核 PASS；2026-12-25）；**117** 代码已合、M4 节点联调跟踪 | window1 不阻断；161/164 已清；117 留 M4 |
 | P11 整体 | CONDITIONAL ACCEPT（139/144/153/160/173/174/177 关闭；UI-B 列表徽标仅 DOM JSON、截图仅详情等观察在案） | 非 M3 卡；不称生产验收 |
 
 ## 3. B 线建议（供 Owner 最终判定）
@@ -62,3 +62,11 @@
    - 不阻断本次 M3 判定；B 线 **12-26 起**启动
    - **item 161**（P0-03 审计口径）、**item 164**（P0-04 四眼/历史 `required_approver_count=1` 口径）为**准入转正及开启 `MARKET_*` 前的必关跟踪项**
    - **item 117** 归入 **M4 节点联调跟踪项**
+
+## 7. 跟进收口（2026-12-25）
+- **item 161 CLOSED**：PR #164 `96f2df1`；审计 `rolePackageId`/`selfReportedDigestRecorded=false`；A/C 复核 PASS
+- **item 164 CLOSED**：②③ PR #164 `96f2df1` + ① PR #165 `904c6c9`；A/C 复核 PASS；161/164 全清
+- **item 186 CLOSED**（PR #164/#165 复核完成）
+- **item 117**：代码已合；M4 节点联调跟踪（真机/隔离库/PG16/真实引擎复跑；空 `evaluationRunId` 错误码 `MF_INVALID_ENTRY` vs `MF_INVALID_CONTEXT_ENTRY` M4 统一确认）
+- **item 182**：真实外部 QMS/ERP/RIT 联合 LAB，仍为 **MARKET / M4 退出硬前置**；待 Owner/环境 owner 提供受控环境 → B 脚本 → A/C 复核
+- **MARKET 保持关闭**；生产 `830ec81c`、migrations 88、health 200；准入 **CONDITIONALLY ADMITTED**

@@ -20,9 +20,10 @@
 | 门禁 | 内容 | 关闭条件 |
 |---|---|---|
 | **item 182** | 真实外部 QMS/ERP HTTP + 外部 RIT 节点/证书受控联合 LAB | Owner/环境 owner 提供独立受控环境；B 出脚本/隔离库；A/C 独立复核；证据归档 → item 182 关闭。**M3 残余后置，不阻断 M3；但为开启 `MARKET_*` / M4 退出前硬前置** |
-| **item 161** | P0-03 审计 `data_scope`/rolePackageId/自报 digest 口径 | **PR #164 已合 `96f2df1`（B 已提前启动）；A/C 复核 PASS，待 A/C 关闭**；关闭后清 |
-| **item 164** | P0-04 四眼/历史 `required_approver_count=1` 口径 + ① 提交路径回读比较 | **②③ PR #164 `96f2df1` + ① PR #165 `904c6c9` 已合；A/C 复核 PASS，待 A/C 关闭**；关闭后清（161/164 全清） |
-| item 117 | CONTEXT node metadata 回显 / node-agent（PR #164 已合代码；真机/隔离库/PG16/真实引擎复跑待 M4；空 evaluationRunId 错误码口径 M4 确认统一） | 归入 **M4 节点联调跟踪项**（不阻断 M3；不是 MARKET 硬前置） |
+| **item 161** | P0-03 审计 `data_scope`/rolePackageId/自报 digest 口径 | **CLOSED**：PR #164 `96f2df1` 已合；A/C 复核 PASS / 关闭（2026-12-25） |
+| **item 164** | P0-04 四眼/历史 `required_approver_count=1` 口径 + ① 提交路径回读比较 | **CLOSED**：②③ PR #164 `96f2df1` + ① PR #165 `904c6c9` 已合；A/C 复核 PASS / 关闭（2026-12-25）；**161/164 全清** |
+| item 186 | PR #164/#165 复核任务 | **CLOSED**（A/C 2026-12-25） |
+| item 117 | CONTEXT node metadata 回显 / node-agent（PR #164 已合代码；真机/隔离库/PG16/真实引擎复跑待 M4；空 evaluationRunId 错误码口径 M4 确认统一） | 归入 **M4 节点联调跟踪项**（不阻断 M3；不是 MARKET 硬前置）；A/C 12-26 10:00 提醒 |
 | 字面 ToolGrant | `public.tool_grant` / ADR-0010 | 从 item 182 **剥离**；当前消费链统一走 `market_grant`；后续另立需求，不作为 M3 阻断项 |
 | P11 | 整体 CONDITIONAL ACCEPT（139/144/153/160/173/174/177 关闭；UI-B 列表徽标仅 DOM JSON、截图仅详情等观察在案） | 不称生产验收；非 M3 卡 |
 
