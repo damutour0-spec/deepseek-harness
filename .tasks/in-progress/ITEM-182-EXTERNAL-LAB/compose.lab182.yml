@@ -116,14 +116,26 @@ services:
       ERP_DB_PASSWORD_SECRET: file:/run/secrets/erp-oracle.json
       # Write path is fail-closed: ssh-program is selected but NO erp-ssh.json, NO ERP_SSH_* and
       # NO ERP_SSH_HOST_KEY_SHA256 are provided, so any write attempt fails closed (ERP_CONFIG_INVALID).
+      # NOTE: governance product code still defaults ERP_SSH_DEFAULT_HOST=192.168.1.246 and
+      # ERP_SSH_DEFAULT_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json (erp-ssh-config.ts), but
+      # LAB provides neither that file nor any ERP_SSH_* / host-key pin, so the write path fails
+      # closed before any SSH connection attempt (no product code change in this draft).
       # erp.update_work_order_status has no allow policy and must never be invoked.
       ERP_WRITE_BACKEND: ssh-program
       LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
       # No NATS service in this LAB; outbox relay/delivery is not an external dependency.
       NATS_URL: nats://127.0.0.1:4222
       OUTBOX_DELIVERY_ENABLED: "false"
-      # MARKET_* intentionally unset by default (production stays closed; LAB minimal flags require
-      # explicit A/C + Owner record and preflight allowlist).
+      # MARKET_* default OFF (production stays closed): known flags are passed through with closed
+      # defaults (false/empty -> governance fail-closed). Only flags explicitly listed in
+      # LAB_ALLOWED_MARKET_FLAGS may be set in .env.lab182; preflight rejects unallowlisted flags
+      # and verifies every present flag is actually wired into this service (allowlist has effect).
+      MARKET_LISTING_ENABLED: ${MARKET_LISTING_ENABLED:-false}
+      MARKET_GRANT_ENABLED: ${MARKET_GRANT_ENABLED:-false}
+      MARKET_APPLICATION_ENABLED: ${MARKET_APPLICATION_ENABLED:-false}
+      MARKET_SUBSCRIPTION_ENABLED: ${MARKET_SUBSCRIPTION_ENABLED:-false}
+      MARKET_SUBSCRIPTION_REQUIRED: ${MARKET_SUBSCRIPTION_REQUIRED:-false}
+      MARKET_SUBSCRIPTION_REQUIRED_TENANTS: ${MARKET_SUBSCRIPTION_REQUIRED_TENANTS:-}
     volumes:
       - ${LAB_SECRETS_DIR:?LAB_SECRETS_DIR is required}:/run/secrets:ro
       - ${LAB_ORACLE_INSTANTCLIENT_DIR:?LAB_ORACLE_INSTANTCLIENT_DIR is required}:/opt/oracle/instantclient_19_28:ro

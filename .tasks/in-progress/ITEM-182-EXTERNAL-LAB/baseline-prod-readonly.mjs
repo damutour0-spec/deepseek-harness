@@ -40,13 +40,20 @@
 // NOT RUN in the drafting task: only `node --check` was run. No docker/http/db command was executed.
 
 import { spawnSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { parseEnvFile, stripComments } from './preflight-item182.mjs';
+import {
+  parseEnvFile,
+  stripComments,
+  isColonFingerprint,
+  certificateFingerprintColon,
+  isUnderTempLabDir,
+} from './preflight-item182.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -143,6 +150,17 @@ function redactError(message) {
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
     .replace(/\b[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_TOKEN]')
     .slice(0, 500);
+}
+
+function redactFingerprintPrefix(fp) {
+  const colon = certificateFingerprintPrefixColon(fp);
+  return colon ? `${colon.slice(0, 17)}…[redacted]` : '[redacted]';
+}
+
+function certificateFingerprintPrefixColon(fp) {
+  const hex = String(fp ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  if (hex.length !== 64) return '';
+  return hex.match(/.{2}/g)?.join(':') ?? '';
 }
 
 function shortId(value) {
@@ -457,10 +475,11 @@ async function collectProductionFacts(options) {
     add('prod-policy-20-21-22-present', policy202122Count === REQUIRED_PROD_POLICY_202122, { count: policy202122Count });
 
     const nodeRows = psqlReadRows(
-      "SELECT id || '|' || COALESCE(status,'') || '|' || COALESCE(enrollment_status,'') || '|' || COALESCE(revocation_epoch::text,'') || '|' || COALESCE(tenant_id,'') FROM node WHERE id='node.win.1'",
+      "SELECT id || '|' || COALESCE(status,'') || '|' || COALESCE(enrollment_status,'') || '|' || COALESCE(revocation_epoch::text,'') || '|' || COALESCE(tenant_id,'') || '|' || COALESCE(certificate_fingerprint,'') FROM node WHERE id='node.win.1'",
     );
     const nodeParts = String(nodeRows[0] ?? '').split('|');
     if (nodeParts.length >= 5 && nodeParts[0] === PROD_NODE_ID) {
+      const prodNodeFingerprint = nodeParts[5] ?? '';
       nodeWin1 = {
         present: true,
         id: nodeParts[0],
@@ -468,6 +487,8 @@ async function collectProductionFacts(options) {
         enrollment_status: nodeParts[2],
         revocation_epoch: Number(nodeParts[3]),
         tenant_id: nodeParts[4],
+        certificate_fingerprint_prefix: redactFingerprintPrefix(prodNodeFingerprint),
+        certificate_fingerprint_colon_format: isColonFingerprint(prodNodeFingerprint),
       };
     } else {
       nodeWin1 = { present: false };
@@ -475,9 +496,15 @@ async function collectProductionFacts(options) {
     add('prod-node-win1-baseline-unchanged',
       nodeWin1.present === true
         && nodeWin1.revocation_epoch === PROD_NODE_EPOCH
-        && nodeWin1.enrollment_status === 'enrolled'
-        && Boolean(nodeWin1.status),
+      && nodeWin1.enrollment_status === 'enrolled'
+      && Boolean(nodeWin1.status),
       nodeWin1);
+    add('prod-node-win1-fingerprint-colon-format',
+      nodeWin1.present === true && nodeWin1.certificate_fingerprint_colon_format === true,
+      {
+        format: 'XX:XX:... (64 hex uppercase colon-separated; matches governance tls.ts)',
+        fingerprintPrefix: nodeWin1.certificate_fingerprint_prefix ?? null,
+      });
 
     const labNodeRows = psqlReadRows("SELECT count(*)::text FROM node WHERE id='node.lab.182'");
     nodeLab182Count = Number(labNodeRows[0] ?? NaN);
@@ -742,6 +769,27 @@ function collectLabFacts(env, { includeContents = false } = {}) {
     LAB_REQUIRED_CONTAINERS.every((name) => labContainerNames.includes(name)),
     { required: LAB_REQUIRED_CONTAINERS, present: labContainerNames });
 
+  // LAB node client certificate fingerprint must use the canonical governance format so the
+  // runner's DB pre-enrollment (`node.certificate_fingerprint`) matches the mTLS proxy fingerprint.
+  const labNodeCertFile = String(env.LAB_NODE_CERT_FILE ?? '').trim();
+  let labNodeCertFingerprintColon = '';
+  let labNodeCertFingerprintOk = false;
+  let labNodeCertFilePresent = false;
+  if (labNodeCertFile && existsSync(labNodeCertFile)) {
+    labNodeCertFilePresent = true;
+    try {
+      labNodeCertFingerprintColon = certificateFingerprintColon(new X509Certificate(readFileSync(labNodeCertFile)));
+      labNodeCertFingerprintOk = isColonFingerprint(labNodeCertFingerprintColon);
+    } catch {
+      labNodeCertFingerprintOk = false;
+    }
+  }
+  add('lab-node-cert-fingerprint-colon-format', labNodeCertFingerprintOk, {
+    format: 'XX:XX:... (64 hex uppercase colon-separated; matches governance tls.ts)',
+    certFilePresent: labNodeCertFilePresent,
+    fingerprintPrefix: labNodeCertFingerprintOk ? redactFingerprintPrefix(labNodeCertFingerprintColon) : null,
+  });
+
   const facts = {
     capturedAt: new Date().toISOString(),
     label: LABEL,
@@ -765,6 +813,12 @@ function collectLabFacts(env, { includeContents = false } = {}) {
       },
       forbiddenMountTokenHits: [...new Set(labMountForbidden)],
       ports: labHostPorts.map((entry) => `${entry.hostIp}:${entry.hostPort}->${entry.containerPort}`),
+      nodeCertFingerprint: {
+        certFilePresent: labNodeCertFilePresent,
+        colonFormatOk: labNodeCertFingerprintOk,
+        prefix: labNodeCertFingerprintOk ? redactFingerprintPrefix(labNodeCertFingerprintColon) : null,
+        format: 'XX:XX:... (64 hex uppercase colon-separated)',
+      },
     },
   };
   if (includeContents) {
@@ -831,6 +885,8 @@ function diffFacts(base, current) {
       enrollment_status: prod.database.nodeWin1.enrollment_status,
       revocation_epoch: prod.database.nodeWin1.revocation_epoch,
       tenant_id: prod.database.nodeWin1.tenant_id,
+      certificate_fingerprint_prefix: prod.database.nodeWin1.certificate_fingerprint_prefix ?? null,
+      certificate_fingerprint_colon_format: prod.database.nodeWin1.certificate_fingerprint_colon_format ?? null,
     } : null,
     nodeLab182Count: prod.database?.nodeLab182Count,
   });
@@ -941,6 +997,7 @@ function renderBaselineText(payload) {
         `networks=${(payload.facts?.lab?.lab?.networks ?? []).join(',')}`,
         `volumes=${(payload.facts?.lab?.lab?.volumes ?? []).join(',')}`,
         `lab_secrets_files=${(payload.facts?.lab?.lab?.secrets?.fileNames ?? []).join(',')} erp-ssh.json=${payload.facts?.lab?.lab?.secrets?.erpSshJsonPresent}`,
+        `lab_node_cert_fingerprint_colon_format=${payload.facts?.lab?.lab?.nodeCertFingerprint?.colonFormatOk} prefix=${payload.facts?.lab?.lab?.nodeCertFingerprint?.prefix ?? 'n/a'}`,
       ]
       : []),
     '',
@@ -996,6 +1053,10 @@ async function main() {
   }
   if (!args.evidenceDir) {
     console.error('refusing capture: --evidence-dir is required (use the LAB evidence directory)');
+    process.exit(2);
+  }
+  if (!isUnderTempLabDir(resolve(args.evidenceDir))) {
+    console.error('refusing capture: --evidence-dir must be a LAB182 temp directory outside the repository (e.g. $LAB182_RUN_DIR/evidence)');
     process.exit(2);
   }
   if (args.phase !== 'pre' && !args.baseline) {

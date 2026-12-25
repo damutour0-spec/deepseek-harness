@@ -38,6 +38,18 @@ export const REQUIRED_LAB_CA_MARKER = 'EAAGP-LAB-182';
 export const REQUIRED_LAB_CA_CN = 'EAAGP LAB 182 CA';
 export const REQUIRED_LAB_NODE_CN = 'node.lab.182';
 export const REQUIRED_LAB_SERVER_CN = 'lab-caddy.lab182';
+// Canonical node certificate fingerprint format (matches governance/src/tls.ts:
+// `XX:XX:...` uppercase colon-separated SHA-256 hex, 64 hex digits = 32 pairs).
+export const COLON_FINGERPRINT_PATTERN = /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/;
+export const LAB_SERVICES_ALLOWED = Object.freeze(['lab-postgres', 'lab-pg-restore', 'lab-governance', 'lab-caddy']);
+export const LAB_SERVICES_REQUIRED = Object.freeze(['lab-postgres', 'lab-pg-restore', 'lab-governance', 'lab-caddy']);
+export const LAB_MARKET_FLAG_ENV_KEYS = Object.freeze([
+  'MARKET_LISTING_ENABLED',
+  'MARKET_GRANT_ENABLED',
+  'MARKET_APPLICATION_ENABLED',
+  'MARKET_SUBSCRIPTION_ENABLED',
+  'MARKET_SUBSCRIPTION_REQUIRED',
+]);
 
 const LABEL = Object.freeze({
   draft: true,
@@ -81,7 +93,7 @@ const PRESENCE_ENV_NAMES = Object.freeze([
   'ERP_SSH_PASSWORD_SECRET', 'ERP_SSH_HOST_KEY_SHA256',
   'ERP_SSH_READY_TIMEOUT_MS', 'ERP_SSH_EXEC_TIMEOUT_MS',
   'DSH_MCP_GATEWAY_TOKEN', 'DSH_MCP_GATEWAY_TOKEN_FILE', 'ENROLLMENT_TOKEN',
-  'LAB_RIT_KEY_KID', 'LAB_PG_DB_NAME', 'LAB_PG_PASSWORD', 'JWT_SECRET', 'LAB_ALLOWED_MARKET_FLAGS',
+  'LAB_RIT_KEY_KID', 'LAB_PG_DB_NAME', 'LAB_PG_PASSWORD', 'LAB_JWT_SECRET', 'JWT_SECRET', 'LAB_ALLOWED_MARKET_FLAGS',
   'MARKET_*', 'ERP_SSH_*',
 ]);
 
@@ -98,7 +110,7 @@ const SAFE_PRESENCE_ENV_NAMES = new Set([
 const ABSENCE_REQUIRED_ENV_NAMES = Object.freeze([
   ...FORBIDDEN_ENV_NAMES,
   'DSH_MCP_GATEWAY_TOKEN', 'DSH_MCP_GATEWAY_TOKEN_FILE', 'ENROLLMENT_TOKEN',
-  'MARKET_*', 'ERP_SSH_*',
+  'JWT_SECRET', 'MARKET_*', 'ERP_SSH_*',
 ]);
 
 const FORBIDDEN_PROD_TOKENS = Object.freeze([
@@ -158,7 +170,9 @@ function isInside(child, parent) {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.includes(`..${sep}`));
 }
 
-function isForbiddenProductionPath(target) {
+export { isInside };
+
+export function isForbiddenProductionPath(target) {
   const normalized = String(target ?? '').replace(/\\/g, '/');
   if (!normalized) return false;
   if (normalized.includes('/opt/eaagp/.runtime/security')) return true;
@@ -169,7 +183,7 @@ function isForbiddenProductionPath(target) {
   return false;
 }
 
-function isUnderTempLabDir(target) {
+export function isUnderTempLabDir(target) {
   const resolved = resolve(target);
   const tmpRoot = resolve(tmpdir());
   const candidates = [tmpRoot, '/tmp', '/var/tmp', '/run'];
@@ -192,7 +206,28 @@ function sha256File(path) {
 
 function shortFingerprint(fp) {
   const hex = String(fp ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
-  return hex.length >= 12 ? `${hex.slice(0, 12)}…[redacted]` : '[redacted]';
+  if (hex.length < 12) return '[redacted]';
+  const colon = hex.match(/.{2}/g)?.slice(0, 6).join(':') ?? '';
+  return colon ? `${colon}…[redacted]` : '[redacted]';
+}
+
+export function isColonFingerprint(value) {
+  return COLON_FINGERPRINT_PATTERN.test(String(value ?? ''));
+}
+
+/**
+ * Derive the canonical `XX:XX:...` uppercase colon-separated SHA-256 fingerprint from an
+ * X509Certificate (or any object exposing `fingerprint256` / `raw`). Mirrors
+ * governance/src/tls.ts peerCertificateFingerprint / proxyClientCertificateFingerprint.
+ */
+export function certificateFingerprintColon(cert) {
+  const fpHex = String(cert?.fingerprint256 ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  let hex = fpHex.length === 64 ? fpHex : '';
+  if (!hex && cert?.raw) {
+    hex = createHash('sha256').update(cert.raw).digest('hex').toUpperCase();
+  }
+  if (hex.length !== 64) return '';
+  return hex.match(/.{2}/g)?.join(':') ?? '';
 }
 
 function parseCert(path) {
@@ -303,6 +338,23 @@ function extractServiceBlock(composeText, serviceName) {
   return collected.join('\n');
 }
 
+/** Parse the top-level service names declared under `services:` in a compose file. */
+export function extractComposeServiceNames(composeText) {
+  const lines = String(composeText ?? '').split(/\r?\n/);
+  const names = [];
+  let inServices = false;
+  for (const line of lines) {
+    if (!inServices) {
+      if (/^services:\s*$/.test(line)) inServices = true;
+      continue;
+    }
+    if (/^[A-Za-z0-9_-]+:\s*$/.test(line)) break;
+    const match = /^  ([A-Za-z0-9_-]+):\s*$/.exec(line);
+    if (match) names.push(match[1]);
+  }
+  return names;
+}
+
 function createCheckCollector() {
   const checks = [];
   const add = (id, ok, detail = null) => {
@@ -320,6 +372,14 @@ export async function runPreflight(options = {}) {
   const evidenceDir = resolve(options.evidenceDir ?? process.env.LAB_EVIDENCE_DIR ?? join(tmpdir(), `eaagp-lab182-preflight-${Date.now()}`));
   const processEnv = options.processEnv ?? process.env;
   const { checks, add } = createCheckCollector();
+  const evidenceDirIsolated = isUnderTempLabDir(evidenceDir)
+    && !isInside(evidenceDir, REPO_ROOT)
+    && !isForbiddenProductionPath(evidenceDir);
+  add('evidence-dir-lab-temp-isolated', evidenceDirIsolated, {
+    requirement: 'LAB182 temp directory outside the repository (e.g. $LAB182_RUN_DIR/evidence)',
+    insideRepo: isInside(evidenceDir, REPO_ROOT),
+    isolatedTempLabDir: isUnderTempLabDir(evidenceDir),
+  });
   const fingerprint = {
     schema: 'eaagp.item182.lab-preflight/v1',
     generatedAt: new Date().toISOString(),
@@ -344,6 +404,9 @@ export async function runPreflight(options = {}) {
       'No production host/secret/DB was accessed by preflight',
       'baseline-prod-readonly.mjs is NOT RUN by preflight (separate runbook step)',
       'Acceptance matrix P0-P4/N1-N7 is NOT RUN by preflight',
+      'Image 830ec81c predates PR #170 (QMS read-gate runtimeActor six fields) and PR #172 (ERP write-gate runtimeActor); P2 six-field expectation is NOT RUN/not covered unless a new image build including #170 is chosen (Owner/A-C pre-window decision)',
+      'N8 503 mapping, N9 N-2/N-3 lease fault injection, N6 node-cached old-ALLOW replay / old-epoch 409 injection, teardown drill are NOT RUN',
+      'Literal ToolGrant (public.tool_grant / ADR-0010) is stripped by Owner and NOT RUN',
     ],
   };
 
@@ -365,7 +428,7 @@ export async function runPreflight(options = {}) {
       'LAB_RIT_KEY_KID', 'LAB_RIT_KEY_FINGERPRINT',
       'LAB_CADDY_HOST', 'LAB_NODE_CERT_FILE', 'LAB_NODE_KEY_FILE', 'LAB_CA_FILE',
       'LAB_SERVER_CERT_FILE', 'LAB_SERVER_KEY_FILE',
-      'LAB_QMS_SAMPLE_PRODUCT_NO', 'LAB_ERP_SAMPLE_WORK_ORDER',
+      'LAB_QMS_SAMPLE_PRODUCT_NO', 'LAB_ERP_SAMPLE_WORK_ORDER', 'LAB_ERP_SAMPLE_MATERIAL_CODE',
     ];
     const placeholders = requiredNonPlaceholder.filter((key) => isPlaceholder(env[key]));
     add('env-no-placeholders', placeholders.length === 0, { placeholderKeys: placeholders });
@@ -382,7 +445,18 @@ export async function runPreflight(options = {}) {
     const project = String(env.COMPOSE_PROJECT_NAME ?? '').trim();
     add('compose-project-distinct', project === REQUIRED_PROJECT && /^name:\s*eaagp-lab182\s*$/m.test(stripped), { project });
     add('compose-network-distinct', stripped.includes(`name: ${REQUIRED_NETWORK}`) && !/external:\s*true/.test(stripped), { network: REQUIRED_NETWORK });
-    add('compose-services-lab-only', ['lab-postgres', 'lab-governance', 'lab-caddy'].every((name) => new RegExp(`^  ${name}:\\s*$`, 'm').test(stripped)));
+    const composeServiceNames = extractComposeServiceNames(stripped);
+    const missingServices = LAB_SERVICES_REQUIRED.filter((name) => !composeServiceNames.includes(name));
+    const unexpectedServices = composeServiceNames.filter((name) => !LAB_SERVICES_ALLOWED.includes(name));
+    add('compose-services-lab-only',
+      missingServices.length === 0 && unexpectedServices.length === 0,
+      {
+        services: composeServiceNames,
+        allowed: LAB_SERVICES_ALLOWED,
+        required: LAB_SERVICES_REQUIRED,
+        missingServices,
+        unexpectedServices,
+      });
     const govBlock = extractServiceBlock(stripped, 'lab-governance') ?? '';
     add('governance-not-host-published', !/^\s+ports:/m.test(govBlock) && /^\s+expose:\s*$/m.test(govBlock), { hostPublished: false });
     const pgBlock = extractServiceBlock(stripped, 'lab-postgres') ?? '';
@@ -411,6 +485,7 @@ export async function runPreflight(options = {}) {
       && /AUTH_DISABLED:\s*"false"/.test(govBlock)
       && /LEASE_ENFORCEMENT:\s*enforce/.test(govBlock)
       && /RUNTIME_IDENTITY_MODE:\s*enforce/.test(govBlock)
+      && /JWT_SECRET:\s*\$\{LAB_JWT_SECRET:\?/.test(govBlock)
       && /QMS_DB_MODE:\s*mysql/.test(govBlock)
       && /QMS_MYSQL_SECRET:\s*file:\/run\/secrets\/qms-mysql\.json/.test(govBlock)
       && /ERP_ADAPTER_MODE:\s*real/.test(govBlock)
@@ -422,6 +497,15 @@ export async function runPreflight(options = {}) {
       && !/ERP_SSH_/.test(govBlock)
       && !/ERP_DB_PASSWORD:/.test(govBlock)
       && !/QMS_MYSQL_PASSWORD:/.test(govBlock));
+    const marketPassThroughSatisfied = LAB_MARKET_FLAG_ENV_KEYS
+      .every((key) => new RegExp(`^\\s+${key}:\\s*\\$\\{${key}:-false\\}\\s*$`, 'm').test(govBlock))
+      && /^\s+MARKET_SUBSCRIPTION_REQUIRED_TENANTS:\s*\$\{MARKET_SUBSCRIPTION_REQUIRED_TENANTS:-\}\s*$/m.test(govBlock)
+      && !/^\s+MARKET_[A-Z0-9_]+:\s*["']?(?:true|1|on|yes)\b/im.test(govBlock);
+    add('compose-market-flags-pass-through-default-closed', marketPassThroughSatisfied, {
+      passThroughKeys: LAB_MARKET_FLAG_ENV_KEYS,
+      defaultClosed: true,
+      note: 'Unset/absent flags stay closed (false/empty) in the LAB container; allowlisted flags set in .env.lab182 reach lab-governance.',
+    });
     // Validate the compose model when docker compose is available (read-only config rendering).
     const composeProbe = spawnSync('docker', ['compose', '-p', REQUIRED_PROJECT, '-f', composeFile, '--env-file', envFile, 'config', '--quiet'], { encoding: 'utf8' });
     add('compose-config-valid', composeProbe.status === 0, composeProbe.status === 0 ? null : { exitCode: composeProbe.status });
@@ -429,7 +513,8 @@ export async function runPreflight(options = {}) {
     fingerprint.compose = {
       project: env.COMPOSE_PROJECT_NAME ?? null,
       network: env.LAB_NETWORK ?? null,
-      services: ['lab-postgres', 'lab-governance', 'lab-caddy'],
+      services: composeServiceNames,
+      servicesAllowed: LAB_SERVICES_ALLOWED,
       imageTag: env.LAB_GOVERNANCE_IMAGE_TAG ?? null,
       requiredImageId: REQUIRED_IMAGE_ID,
       ports: {
@@ -666,6 +751,12 @@ export async function runPreflight(options = {}) {
           keyMatches: keyMatchesCert(nodeKeyPath, nodeCert),
           verifiedByLabCa: nodeCert.verify(ca.publicKey),
         });
+        const nodeCertFingerprintColon = certificateFingerprintColon(nodeCert);
+        const nodeFingerprintFormatOk = isColonFingerprint(nodeCertFingerprintColon);
+        add('node-cert-fingerprint-colon-format', nodeFingerprintFormatOk, {
+          format: 'XX:XX:... (64 hex uppercase colon-separated; matches governance tls.ts)',
+          fingerprintPrefix: shortFingerprint(nodeCertFingerprintColon),
+        });
         fingerprint.certs = {
           ca: {
             subject: caSubject,
@@ -686,6 +777,8 @@ export async function runPreflight(options = {}) {
             san: nodeSan,
             clientAuthEku: clientAuth,
             sha256Prefix: shortFingerprint(nodeCert.fingerprint256),
+            fingerprintFormat: 'XX:XX:... (64 hex uppercase colon-separated)',
+            fingerprintMatchesGovernanceFormat: nodeFingerprintFormatOk,
             keyMatches: keyMatchesCert(nodeKeyPath, nodeCert),
           },
           productionNodeReferenced: false,
@@ -722,8 +815,10 @@ export async function runPreflight(options = {}) {
     ritPrivateKeyFile: envString('RUNTIME_IDENTITY_PRIVATE_KEY_FILE') === '/run/secrets/rit-private.pem',
     ritPrivateKeyInlineAbsent: !('RUNTIME_IDENTITY_PRIVATE_KEY' in env),
     nodeTaskTokenAbsentOrLab: true,
-    jwtSecretPresent: envString('JWT_SECRET').length >= 32 && !isPlaceholder(envString('JWT_SECRET'))
-      && !['change-me', 'dev-secret-change-me'].includes(envString('JWT_SECRET')),
+    // LAB env template provides LAB_JWT_SECRET; compose maps it to container-side JWT_SECRET.
+    labJwtSecretPresent: envString('LAB_JWT_SECRET').length >= 32 && !isPlaceholder(envString('LAB_JWT_SECRET'))
+      && !['change-me', 'dev-secret-change-me'].includes(envString('LAB_JWT_SECRET')),
+    jwtSecretDirectVarAbsentInLabEnv: !Object.prototype.hasOwnProperty.call(env ?? {}, 'JWT_SECRET'),
     pgPasswordSafeHex: /^[0-9a-fA-F]{32,}$/.test(envString('LAB_PG_PASSWORD')) && !isPlaceholder(envString('LAB_PG_PASSWORD')),
     pgDbNameLab: /^mfg_governance_lab$/.test(envString('LAB_PG_DB_NAME')) || /^eaagp_lab182/.test(envString('LAB_PG_DB_NAME')),
     pgPortRange: Number.isInteger(Number(env.LAB_PG_PORT)) && Number(env.LAB_PG_PORT) > 1024 && Number(env.LAB_PG_PORT) <= 65535,
@@ -731,7 +826,18 @@ export async function runPreflight(options = {}) {
     marketFlagsAllowlisted: (() => {
       const present = collectMarketFlags(env, processEnv);
       const allow = new Set(String(env.LAB_ALLOWED_MARKET_FLAGS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
-      return present.every((key) => allow.has(key));
+      const govBlock = extractServiceBlock(stripComments(composeText), 'lab-governance') ?? '';
+      const hardcodedTruthy = LAB_MARKET_FLAG_ENV_KEYS.filter((key) => {
+        const match = new RegExp(`^\\s+${key}:\\s*(.+)$`, 'm').exec(govBlock);
+        const raw = String(match?.[1] ?? '').trim().replace(/^["']|["']$/g, '');
+        return !raw.startsWith('${') && /^(?:true|1|on|yes)$/i.test(raw);
+      });
+      return present.every((key) => allow.has(key)) && hardcodedTruthy.every((key) => allow.has(key));
+    })(),
+    marketFlagsWiredToGovernance: (() => {
+      const present = collectMarketFlags(env, processEnv);
+      const govBlock = extractServiceBlock(stripComments(composeText), 'lab-governance') ?? '';
+      return present.every((key) => new RegExp(`\\$\\{${key}(?::-[^}]*)?\\}`).test(govBlock) || new RegExp(`^\\s+${key}:`, 'm').test(govBlock));
     })(),
   };
   add('governance-env-contract', Object.values(govChecks).every(Boolean), govChecks);
@@ -745,8 +851,11 @@ export async function runPreflight(options = {}) {
     authzPepModePresent: Object.prototype.hasOwnProperty.call(env ?? {}, 'AUTHZ_PEP_MODE')
       || Object.prototype.hasOwnProperty.call(processEnv ?? {}, 'AUTHZ_PEP_MODE'),
     runtimeIdentityKeyFile: envString('RUNTIME_IDENTITY_PRIVATE_KEY_FILE') || null,
-    jwtSecretLength: envString('JWT_SECRET').length,
+    jwtSecretSourceVar: 'LAB_JWT_SECRET',
+    containerJwtEnvVar: 'JWT_SECRET',
+    jwtSecretLength: envString('LAB_JWT_SECRET').length,
     jwtSecret: '[REDACTED]',
+    jwtSecretDirectVarAbsentInLabEnv: !Object.prototype.hasOwnProperty.call(env ?? {}, 'JWT_SECRET'),
     qms: {
       dbMode: envString('QMS_DB_MODE') || null,
       secretRef: envString('QMS_MYSQL_SECRET') || null,
@@ -774,12 +883,26 @@ export async function runPreflight(options = {}) {
       productionDbRefused: true,
     },
     labPgPasswordHex: /^[0-9a-fA-F]{32,}$/.test(envString('LAB_PG_PASSWORD')),
-    labJwtSecretPresent: envString('JWT_SECRET').length >= 32,
+    labJwtSecretPresent: envString('LAB_JWT_SECRET').length >= 32 && !isPlaceholder(envString('LAB_JWT_SECRET')),
   };
   fingerprint.marketFlags = {
     present: collectMarketFlags(env, processEnv),
+    allowlist: String(env.LAB_ALLOWED_MARKET_FLAGS ?? '').split(',').map((s) => s.trim()).filter(Boolean).sort(),
+    composePassThrough: {
+      keys: LAB_MARKET_FLAG_ENV_KEYS,
+      defaultClosed: true,
+      note: 'Unset MARKET_* stay closed in lab-governance; set flags in .env.lab182 and list names in LAB_ALLOWED_MARKET_FLAGS.',
+    },
     source: 'isolated LAB only; production stays MARKET_* closed',
     recorded: true,
+  };
+  fingerprint.knownImageLimitations = {
+    imageId: REQUIRED_IMAGE_ID,
+    qmsReadGateRuntimeActorSixFields:
+      'NOT RUN / NOT COVERED by 830ec81c (built from 407bc56 before PR #170 / 838c778); verify only after a new image build including #170 (Owner/A-C pre-window decision)',
+    erpWriteGateRuntimeActorSixFields:
+      'NOT RUN (PR #172 / bbc2ba6 not in 830ec81c; erp.update_work_order_status is never invoked in LAB)',
+    literalToolGrant: 'NOT RUN (stripped by Owner; public.tool_grant / ADR-0010 out of scope)',
   };
 
   // ---------- 8. forbidden env / plaintext / deprecated inputs / prod references ----------
@@ -1068,12 +1191,18 @@ export async function runPreflight(options = {}) {
   fingerprint.label = LABEL;
 
   let evidencePath = null;
-  try {
-    mkdirSync(evidenceDir, { recursive: true });
-    evidencePath = join(evidenceDir, `preflight-fingerprint-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-    writeFileSync(evidencePath, `${JSON.stringify(fingerprint, null, 2)}\n`, 'utf8');
-  } catch (error) {
-    add('evidence-fingerprint-written', false, { code: error?.code ?? 'WRITE_FAILED' });
+  if (evidenceDirIsolated) {
+    try {
+      mkdirSync(evidenceDir, { recursive: true });
+      evidencePath = join(evidenceDir, `preflight-fingerprint-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+      writeFileSync(evidencePath, `${JSON.stringify(fingerprint, null, 2)}\n`, 'utf8');
+    } catch (error) {
+      add('evidence-fingerprint-written', false, { code: error?.code ?? 'WRITE_FAILED' });
+      fingerprint.checks = checks;
+      fingerprint.preflightPassed = false;
+    }
+  } else {
+    add('evidence-fingerprint-written', false, { reason: 'evidence-dir-not-lab-temp-isolated' });
     fingerprint.checks = checks;
     fingerprint.preflightPassed = false;
   }

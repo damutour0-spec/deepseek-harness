@@ -31,6 +31,11 @@ import {
   stripComments,
   REPO_ROOT,
   REQUIRED_NODE_ID,
+  isColonFingerprint,
+  certificateFingerprintColon,
+  isUnderTempLabDir,
+  isForbiddenProductionPath,
+  isInside,
 } from './preflight-item182.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -145,6 +150,15 @@ function summarizeJsonRpc(response, { maxDepth = 4 } = {}) {
     bodyDigest: digestContent(body ?? null),
     responseBytes: String(response?.text ?? '').length,
   });
+}
+
+const RUNTIME_ACTOR_SIX_FIELDS = Object.freeze(['runtimeIdentity', 'tenantId', 'sessionId', 'taskId', 'grantId', 'delegatedBy']);
+
+function hasCompleteRuntimeActor(decisionRow) {
+  const actor = decisionRow?.environment?.runtimeActor;
+  return Boolean(actor)
+    && typeof actor === 'object'
+    && RUNTIME_ACTOR_SIX_FIELDS.every((field) => Object.prototype.hasOwnProperty.call(actor, field));
 }
 
 function issueHumanToken(userId, jwtSecret, ttlSeconds = 1800) {
@@ -299,7 +313,7 @@ function renderReport(summary) {
     '- LAB/integration evidence only; NOT production acceptance, NOT M4 PASS, NOT admission, NOT item182 verified.',
     '- Redacted results: see `results.json`; no token/cookie/private key/real nonce/password/secret values.',
     '- Production read-only baseline pre/mid/post is NOT RUN by this runner; use `baseline-prod-readonly.mjs` per the README.',
-    '- Mapped-but-NOT-RUN by this draft runner: N8 503 mapping (RUN vs B), N6b old-epoch Decision 409 fault injection, full DSH task execution.',
+    '- Mapped-but-NOT-RUN by this draft runner: QMS P2 runtimeActor six fields under image 830ec81c, literal ToolGrant, N8 503 mapping (RUN vs B), N9 N-2/N-3 lease fault injection, N6 node-cached old-ALLOW replay, N6b old-epoch Decision 409 fault injection, full DSH task execution.',
     '- Teardown/cleanup and Owner/A-C review are still required; do not close item 182 from this draft runner alone.',
     '',
   ];
@@ -474,6 +488,7 @@ async function seedCaseFixture(q, world, caseKey, opts = {}) {
   const tenantId = opts.tenantId ?? world.tenantId;
   const status = opts.grantStatus ?? 'ACTIVE';
   const epoch = opts.grantEpoch ?? 1;
+  const nodeEpoch = Number(opts.revocationEpoch ?? 1);
   const toolIds = [`${world.toolAsset.assetId}@${world.toolAsset.version}`];
   const allowedCapabilities = {
     skills: [],
@@ -526,7 +541,7 @@ async function seedCaseFixture(q, world, caseKey, opts = {}) {
     tenantId,
     principal: { userId: world.adminUser, orgPositionIds: [sessionPosition], subjectType: 'ORG_POSITION' },
     resource: { resourceId: world.resourceId, attestationDigest: `sha256:${'c'.repeat(64)}`, runtimeVersion: '0.2.2-lab' },
-    revocationEpoch: 1,
+    revocationEpoch: nodeEpoch,
     entries: [{
       type: 'TOOL',
       ref: world.toolAsset.assetId,
@@ -546,11 +561,11 @@ async function seedCaseFixture(q, world, caseKey, opts = {}) {
         resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,
         session_manifest_id,manifest_digest,lease_id,revocation_epoch)
      VALUES ($1,$2,'READY',$3,$4,NULL,$5,$6,'rm.lab182',$7,'{}'::jsonb,'{}'::jsonb,
-        $8,$2,$9,'LAB182 isolated fixture',$10,$11,$12,$13,$14,1)`,
+        $8,$2,$9,'LAB182 isolated fixture',$10,$11,$12,$13,$14,$15)`,
     [
       sessionId, tenantId, world.adminUser, sessionPosition, grantId, world.releaseId,
       `sha256:${'4'.repeat(64)}`, world.resourceId, `sha256:${'c'.repeat(64)}`,
-      `idem.${sessionId}`, `sha256:${'6'.repeat(64)}`, manifestId, manifestDigest, leaseId,
+      `idem.${sessionId}`, `sha256:${'6'.repeat(64)}`, manifestId, manifestDigest, leaseId, nodeEpoch,
     ],
   );
   await q(
@@ -563,9 +578,9 @@ async function seedCaseFixture(q, world, caseKey, opts = {}) {
     `INSERT INTO market_lease
        (lease_id,tenant_id,session_id,session_manifest_digest,resource_id,sequence,nonce,status,
         revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation)
-     VALUES ($1,$2,$3,$4,$5,1,$6,'ACTIVE',1,1800,now(),now() + interval '30 minutes',now(),
+     VALUES ($1,$2,$3,$4,$5,1,$6,'ACTIVE',$7,1800,now(),now() + interval '30 minutes',now(),
         'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","labFixture":true}'::jsonb,1)`,
-    [leaseId, tenantId, sessionId, manifestDigest, world.resourceId, `nonce.${sessionId}`],
+    [leaseId, tenantId, sessionId, manifestDigest, world.resourceId, `nonce.${sessionId}`, nodeEpoch],
   );
 
   const columns = (await q(
@@ -638,6 +653,27 @@ async function expireGrantInLabDb(q, ids) {
     [ids.grantId, ids.tenantId],
   );
   return rows[0] ?? null;
+}
+
+/** Restore the standard LAB read-only node policy rows (idempotent; used in finally blocks). */
+async function restoreLabNodeReadPolicies(q, policySubject) {
+  await q(
+    `DELETE FROM policy WHERE subject=$1 AND action IN ($2,$3)`,
+    [policySubject, QMS_PERMISSION_REF, ERP_TOOL_ACTION],
+  );
+  const rows = [
+    [policySubject, `qms-tool:${QMS_TOOL_NAME}`, QMS_PERMISSION_REF],
+    [policySubject, 'erp-tool:erp.query_work_order', ERP_TOOL_ACTION],
+    [policySubject, 'erp-tool:erp.query_work_order_materials', ERP_TOOL_ACTION],
+    [policySubject, 'erp-tool:erp.query_inventory_availability', ERP_TOOL_ACTION],
+    [policySubject, 'erp-tool:eaagp.check_kitting', ERP_TOOL_ACTION],
+  ];
+  for (const row of rows) {
+    await q(
+      `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,$3,NULL,'allow')`,
+      row,
+    );
+  }
 }
 
 /* ==================== evidence read helpers ==================== */
@@ -860,8 +896,11 @@ async function runMatrix(ctx) {
       && erpBody.backend === 'oracle-db'
       && erpBody.writeBackend === 'ssh-program'
       && erpBody.sshHostKeyPinned === false
+      && erpBody.production === false
+      && erpBody.deploymentEnv === 'lab'
       && qmsStatus.status === 200
-      && qmsBody.adapterMode === 'mysql';
+      && qmsBody.adapterMode === 'mysql'
+      && qmsBody.fixture === null;
     recorder.record('P0-lab-stack-isolation', 'LAB182 isolated stack health + real/mysql adapter status', ok ? 'PASS' : 'FAIL', {
       health: { httpStatus: health.status },
       erpAdapterStatus: {
@@ -880,6 +919,11 @@ async function runMatrix(ctx) {
         fixture: qmsBody.fixture ?? null,
         readOnly: qmsBody.readOnly ?? qmsBody.readOnlyHint ?? null,
       },
+      expected: {
+        healthStatus: 200,
+        erp: { adapterMode: 'real', backend: 'oracle-db', writeBackend: 'ssh-program', sshHostKeyPinned: false, production: false, deploymentEnv: 'lab' },
+        qms: { adapterMode: 'mysql', fixture: null },
+      },
       note: 'LAB only; adapter status confirms real read paths and fail-closed write path',
     });
   } catch (error) {
@@ -896,6 +940,20 @@ async function runMatrix(ctx) {
       `https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}/api/v1/nodes/${encodeURIComponent(REQUIRED_NODE_ID)}/heartbeat`,
       { method: 'POST', headers: { authorization: `Bearer ${ritState.token ?? ''}`, 'content-type': 'application/json' }, body: { capabilities: ['ontology.artifact.v1', 'knowledge.reference.v1'] }, mtls },
     );
+    const ritAuditRows = (await q(
+      `SELECT event_id, tenant_id, runtime_identity, action, resource, outcome, reason_code, occurred_at
+         FROM runtime_audit_event
+        WHERE occurred_at >= $1
+          AND tenant_id = $2
+          AND runtime_identity = $3
+          AND outcome = 'PERMIT'
+          AND ((action = 'runtime.identity.issue' AND reason_code = 'RUNTIME_IDENTITY_ISSUED')
+            OR (action = 'runtime.node.heartbeat' AND reason_code = 'HEARTBEAT_ACCEPTED'))
+        ORDER BY occurred_at`,
+      [runStart, world.tenantId, `runtime:node:${REQUIRED_NODE_ID}`],
+    )).rows;
+    const ritIssueAudit = ritAuditRows.find((row) => row.action === 'runtime.identity.issue') ?? null;
+    const ritHeartbeatAudit = ritAuditRows.find((row) => row.action === 'runtime.node.heartbeat') ?? null;
     const ok = ritState.ok === true
       && Array.isArray(claims?.scope)
       && claims.scope.includes('qms.tool.invoke')
@@ -903,6 +961,8 @@ async function runMatrix(ctx) {
       && claims.scope.includes('mkt.session.read')
       && claims.tenantId === world.tenantId
       && claims.nodeId === REQUIRED_NODE_ID
+      && Boolean(ritIssueAudit)
+      && Boolean(ritHeartbeatAudit)
       && heartbeat.status === 200;
     recorder.record('P1-rit-mtls-node', 'Real LAB RIT over mTLS through lab-caddy for node.lab.182', ok ? 'PASS' : 'FAIL', {
       cert: {
@@ -924,6 +984,14 @@ async function runMatrix(ctx) {
         token: '[REDACTED]',
       },
       heartbeat: { httpStatus: heartbeat.status, body: redact(heartbeat.json) },
+      runtimeAuditEvents: {
+        issue: ritIssueAudit,
+        heartbeat: ritHeartbeatAudit,
+        expected: {
+          issue: { action: 'runtime.identity.issue', outcome: 'PERMIT', reason_code: 'RUNTIME_IDENTITY_ISSUED' },
+          heartbeat: { action: 'runtime.node.heartbeat', outcome: 'PERMIT', reason_code: 'HEARTBEAT_ACCEPTED' },
+        },
+      },
       transport: 'https://127.0.0.1:<lab-caddy-port> via node-agent/transport.mjs + node-agent/rit.mjs (real mTLS)',
     });
   } catch (error) {
@@ -964,9 +1032,34 @@ async function runMatrix(ctx) {
       toolList: { ...summarizeJsonRpc(listResp), listContainsQmsTool },
       toolCall: summary,
       sample: { productNoProvided: Boolean(env.LAB_QMS_SAMPLE_PRODUCT_NO), productNoEcho: String(env.LAB_QMS_SAMPLE_PRODUCT_NO).slice(0, 24) },
-      expected: { tool: QMS_TOOL_NAME, adapterMode: 'mysql', fixture: null, decision: 'PERMIT' },
+      expected: {
+        tool: QMS_TOOL_NAME,
+        adapterMode: 'mysql',
+        fixture: null,
+        decision: 'PERMIT',
+        runtimeActorSixFields: 'NOT RUN (not covered by image 830ec81c; see P2-qms-runtimeActor-six-fields)',
+      },
       evidence,
     });
+    // Owner decision: keep image 830ec81c for this draft window. That image was built from 407bc56
+    // before PR #170 (838c778) added runtimeActor to QMS tool decisions; tools/tool-invocation.ts has
+    // no runtimeActor and qms-mcp-server.ts does not pass it. Record explicit NOT RUN instead of
+    // implying the six fields were verified or letting P2 silently PASS past the matrix expectation.
+    const observedRuntimeActorKeys = latest?.environment && typeof latest.environment === 'object'
+      ? Object.keys(latest.environment).filter((key) => /runtimeActor/i.test(key))
+      : [];
+    recorder.record(
+      'P2-qms-runtimeActor-six-fields',
+      'QMS authorization_decisions runtimeActor six fields (runtimeIdentity/tenantId/sessionId/taskId/grantId/delegatedBy)',
+      'NOT RUN',
+      {
+        status: 'NOT RUN / expected not covered under image 830ec81c',
+        reason: 'Image 830ec81c (source 407bc56) predates PR #170 / 838c778: tools/tool-invocation.ts has no runtimeActor and qms-mcp-server.ts does not pass it. Verifying the six fields requires a new image build including #170 (Owner/A-C pre-window decision).',
+        observedRuntimeActorEnvironmentKeys: observedRuntimeActorKeys,
+        expectedSixFields: ['runtimeIdentity', 'tenantId', 'sessionId', 'taskId', 'grantId', 'delegatedBy'],
+        preWindowConfirmation: 'Confirm keep 830ec81c (NOT RUN / not covered) vs build a new image including PR #170 (#172 for ERP write gate). Do not mark this expectation PASS without a real six-field row.',
+      },
+    );
   } catch (error) {
     recorder.record('P2-qms-real-read', 'Real QMS read-only MySQL via QMS tool gate PERMIT + session/lease/task_run', 'FAIL', {
       error: redactString(error?.message ?? error),
@@ -984,7 +1077,9 @@ async function runMatrix(ctx) {
       grantId: erpIds.grantId,
     };
     const wo = String(env.LAB_ERP_SAMPLE_WORK_ORDER);
-    const matCode = String(env.LAB_ERP_SAMPLE_MATERIAL_CODE || 'LAB182-MAT-01');
+    const matCode = String(env.LAB_ERP_SAMPLE_MATERIAL_CODE ?? '').trim();
+    if (!wo || wo.includes('__')) throw new Error('LAB_ERP_SAMPLE_WORK_ORDER is required (no placeholder/default)');
+    if (!matCode || matCode.includes('__')) throw new Error('LAB_ERP_SAMPLE_MATERIAL_CODE is required (no placeholder/default)');
     const woResp = await callErp(env, mtls, rit.token, 'erp.query_work_order', { ...baseArgs, workOrderNo: wo });
     const materialsResp = await callErp(env, mtls, rit.token, 'erp.query_work_order_materials', { ...baseArgs, workOrderNo: wo });
     const availabilityResp = await callErp(env, mtls, rit.token, 'erp.query_inventory_availability', { ...baseArgs, materialCodes: [matCode] });
@@ -1009,11 +1104,19 @@ async function runMatrix(ctx) {
       && summaries.checkKitting.isError === false
       && summaries.checkKitting.adapterMode === 'real'
       && evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT')
+      && evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT'
+        && row.action === ERP_TOOL_ACTION
+        && hasCompleteRuntimeActor(row))
       && evidence.erpAuditEvents.some((row) => row.event_type === 'erp.query_work_order' && row.outcome === 'SUCCEEDED' && row.adapter_mode === 'real');
     recorder.record('P3-erp-real-read', 'Real ERP read-only Oracle via ERP tool gate (query/materials/inventory/kitting)', ok ? 'PASS' : 'FAIL', {
       sample: { workOrderNoProvided: Boolean(wo), materialCodeProvided: Boolean(matCode) },
       responses: summaries,
-      expected: { adapterMode: 'real', fixture: null, tools: ['erp.query_work_order', 'erp.query_work_order_materials', 'erp.query_inventory_availability', 'eaagp.check_kitting'] },
+      expected: {
+        adapterMode: 'real',
+        fixture: null,
+        tools: ['erp.query_work_order', 'erp.query_work_order_materials', 'erp.query_inventory_availability', 'eaagp.check_kitting'],
+        runtimeActorSixFields: `PERMIT decision environment.runtimeActor contains ${RUNTIME_ACTOR_SIX_FIELDS.join('/')} (present in image 830ec81c ERP read path)`,
+      },
       evidence,
     });
   } catch (error) {
@@ -1094,49 +1197,65 @@ async function runMatrix(ctx) {
 
   // N2: no policy (remove node read policies temporarily in isolated DB, then restore)
   const noPolicyIds = await seedCaseFixture(q, world, 'n2nopolicy', {});
+  const noPolicySubject = `runtime:node:${world.nodeId}`;
+  let noPolicyRemovedCount = 0;
+  let noPolicyQmsSummary = null;
+  let noPolicyErpSummary = null;
+  let noPolicyEvidence = null;
   try {
-    const policySubject = `runtime:node:${world.nodeId}`;
     const removed = await q(
       `DELETE FROM policy WHERE subject=$1 AND action IN ($2,$3) RETURNING subject, resource, action, effect`,
-      [policySubject, QMS_PERMISSION_REF, ERP_TOOL_ACTION],
+      [noPolicySubject, QMS_PERMISSION_REF, ERP_TOOL_ACTION],
     );
-    const rit = await ctx.rit.provider.getToken({ minRemainingSeconds: 60 });
-    if (!rit.ok) throw new Error(`RIT unavailable: ${rit.reason ?? 'unknown'}`);
-    const qmsResp = await callQms(env, mtls, rit.token, noPolicyIds, {
-      jsonrpc: '2.0', id: 'lab182-nopolicy-qms', method: 'tools/call',
-      params: { name: QMS_TOOL_NAME, arguments: { productNo: String(env.LAB_QMS_SAMPLE_PRODUCT_NO) } },
-    });
-    const erpResp = await callErp(env, mtls, rit.token, 'erp.query_work_order', {
-      sessionId: noPolicyIds.sessionId, taskId: noPolicyIds.runId, grantId: noPolicyIds.grantId,
-      workOrderNo: String(env.LAB_ERP_SAMPLE_WORK_ORDER),
-    });
-    const qmsSummary = summarizeJsonRpc(qmsResp);
-    const erpSummary = summarizeJsonRpc(erpResp);
-    // Restore read-only LAB policies after the negative probe.
-    const restored = q(
-      `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
-        ($1,$2,$3,NULL,'allow'),($1,$4,$5,NULL,'allow'),($1,$6,$5,NULL,'allow'),
-        ($1,$7,$5,NULL,'allow'),($1,$8,$5,NULL,'allow')`,
-      [
-        policySubject, `qms-tool:${QMS_TOOL_NAME}`, QMS_PERMISSION_REF,
-        'erp-tool:erp.query_work_order', ERP_TOOL_ACTION,
-        'erp-tool:erp.query_work_order_materials', 'erp-tool:erp.query_inventory_availability',
-        'erp-tool:eaagp.check_kitting',
-      ],
-    );
-    await restored;
-    const evidence = await snapshotCase(q, noPolicyIds, { runStart });
-    const ok = (qmsSummary.isError === true || qmsResp.status === 403)
-      && (erpSummary.isError === true || erpResp.status === 403)
-      && (qmsSummary.reasonCode === 'NO_MATCHING_POLICY' || qmsSummary.reasonCode?.includes?.('NO_MATCH') || qmsSummary.isError === true)
+    noPolicyRemovedCount = removed.rows?.length ?? 0;
+    try {
+      const rit = await ctx.rit.provider.getToken({ minRemainingSeconds: 60 });
+      if (!rit.ok) throw new Error(`RIT unavailable: ${rit.reason ?? 'unknown'}`);
+      const qmsResp = await callQms(env, mtls, rit.token, noPolicyIds, {
+        jsonrpc: '2.0', id: 'lab182-nopolicy-qms', method: 'tools/call',
+        params: { name: QMS_TOOL_NAME, arguments: { productNo: String(env.LAB_QMS_SAMPLE_PRODUCT_NO) } },
+      });
+      const erpResp = await callErp(env, mtls, rit.token, 'erp.query_work_order', {
+        sessionId: noPolicyIds.sessionId, taskId: noPolicyIds.runId, grantId: noPolicyIds.grantId,
+        workOrderNo: String(env.LAB_ERP_SAMPLE_WORK_ORDER),
+      });
+      noPolicyQmsSummary = summarizeJsonRpc(qmsResp);
+      noPolicyErpSummary = summarizeJsonRpc(erpResp);
+      noPolicyEvidence = await snapshotCase(q, noPolicyIds, { runStart });
+    } finally {
+      // Always restore the LAB read-only policies, even when the negative probe throws.
+      await restoreLabNodeReadPolicies(q, noPolicySubject);
+    }
+    const evidence = noPolicyEvidence;
+    const qmsDecisionDenied = evidence.authorizationDecisions.some((row) => row.decision === 'DENY'
+      && row.reason === 'NO_MATCHING_POLICY' && row.action === QMS_PERMISSION_REF);
+    const erpDecisionDenied = evidence.authorizationDecisions.some((row) => row.decision === 'DENY'
+      && row.reason === 'NO_MATCHING_POLICY' && (row.action === ERP_TOOL_ACTION || /^erp\.tool\.invoke/.test(String(row.action ?? ''))));
+    const ok = noPolicyRemovedCount >= 5
+      && noPolicyQmsSummary?.isError === true
+      && noPolicyQmsSummary?.reasonCode === 'NO_MATCHING_POLICY'
+      && noPolicyErpSummary?.isError === true
+      && noPolicyErpSummary?.reasonCode === 'NO_MATCHING_POLICY'
+      && qmsDecisionDenied
+      && erpDecisionDenied
       && evidence.counts.succeededToolInvocations === 0
       && evidence.session?.status === 'READY'
+      && evidence.lease?.status === 'ACTIVE'
       && evidence.runs[0]?.status === 'RUNNING';
     recorder.record('N2-no-policy', 'No matching policy: tool gate denies, tool not executed, session not terminated', ok ? 'PASS' : 'FAIL', {
-      removedPolicies: removed.rows?.length ?? 0,
-      qmsResponse: qmsSummary,
-      erpResponse: erpSummary,
-      expected: { noMatchingPolicy: true, toolNotExecuted: true, nonTerminating: true },
+      removedPolicies: noPolicyRemovedCount,
+      policiesRestoredInFinally: true,
+      qmsResponse: noPolicyQmsSummary,
+      erpResponse: noPolicyErpSummary,
+      expected: {
+        qms: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+        erp: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+        authorizationDecisions: 'DENY reason=NO_MATCHING_POLICY for both QMS and ERP',
+        toolNotExecuted: true,
+        sessionStatus: 'READY',
+        leaseStatus: 'ACTIVE',
+        runStatus: 'RUNNING',
+      },
       evidence,
     });
   } catch (error) {
@@ -1289,6 +1408,18 @@ async function runMatrix(ctx) {
     });
     const replaySummary = summarizeJsonRpc(replayResp);
     const after = await snapshotCase(q, replayIds, { runStart });
+    // The stale-epoch rejection is audited by the route PEP in runtime_audit_event (actor has no
+    // session/task/grant), so query it directly instead of via the session-scoped snapshot filter.
+    const epochDenyAudits = (await q(
+      `SELECT event_id, tenant_id, runtime_identity, action, resource, outcome, reason_code, occurred_at
+         FROM runtime_audit_event
+        WHERE occurred_at >= $1
+          AND outcome = 'DENY'
+          AND reason_code = 'RUNTIME_IDENTITY_EPOCH_STALE'
+          AND runtime_identity = $2
+        ORDER BY occurred_at`,
+      [runStart, `runtime:node:${world.nodeId}`],
+    )).rows;
     // Also replay the old request with a fresh RIT (old ALLOW decision id must not be honored).
     const rit2 = await ctx.rit.provider.refresh({ force: true });
     const freshResp = rit2.ok
@@ -1303,6 +1434,11 @@ async function runMatrix(ctx) {
       || freshSummary.isError === true
       || (freshResp && [401, 403, 409].includes(freshResp.status));
     const oldRitReplayDenied = [401, 403, 409].includes(replayResp.status) || replaySummary.isError === true;
+    const oldRitNoSuccess = after.counts.succeededToolInvocations === firstEvidence.counts.succeededToolInvocations;
+    const freshNoSuccess = afterFresh.counts.succeededToolInvocations === after.counts.succeededToolInvocations;
+    const newDenyAuditRecorded = epochDenyAudits.length >= 1;
+    const newPermitAfterFresh = afterFresh.authorizationDecisions.some((row) => row.decision === 'PERMIT'
+      && row.id !== oldDecision?.id);
     const oldDecisionPreserved = Boolean(oldDecision)
       && afterFresh.authorizationDecisions.some((row) => row.id === oldDecision.id
         && row.decision === 'PERMIT' && row.reason === oldDecision.reason);
@@ -1311,31 +1447,54 @@ async function runMatrix(ctx) {
     const ok = firstSummary.isError === false
       && oldDecision?.decision === 'PERMIT'
       && oldRitReplayDenied
+      && oldRitNoSuccess
+      && newDenyAuditRecorded
       && freshDenied
-      && afterFresh.counts.succeededToolInvocations === after.counts.succeededToolInvocations
+      && freshNoSuccess
+      && !newPermitAfterFresh
       && oldDecisionPreserved
       && historyImmutable;
-    recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored (401/403/409); cached old ALLOW replay denied; history unchanged', ok ? 'PASS' : 'FAIL', {
+    recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored (401/403/409); new DENY audit recorded; no new PERMIT; history unchanged', ok ? 'PASS' : 'FAIL', {
       oldRitClaims: oldRitClaims ? { jti: oldRitClaims.jti, exp: oldRitClaims.exp, revocationEpoch: oldRitClaims.revocationEpoch } : null,
       firstCall: firstSummary,
       oldDecision: oldDecision ?? null,
       oldDecisionPreserved,
       historyImmutable,
+      oldRitNoSuccess,
+      freshNoSuccess,
+      newDenyAuditRecorded,
+      epochDenyAuditRows: epochDenyAudits,
+      newPermitAfterFresh,
       oldRitReplay: replaySummary,
       freshRitAfterEpoch: freshSummary,
       leaseVsDecision: {
         oldDecision: oldDecision?.decision ?? null,
         leaseStatusAfterFresh: afterFresh.lease?.status ?? null,
         independent: true,
-        note: 'authorization_decisions.decision and market_lease.status are independent; PERMIT does not bypass lease state (docs/contracts/lease-authz.md)',
+        note: 'authorization_decisions.decision and market_lease.status are independent; PERMIT does not bypass lease state (docs/contracts/lease-vs-authz.md:64,70 N-2/N-3)',
       },
       expectedStatuses: {
         oldRitReplay: [401, 403, 409],
+        newDenyAudit: 'runtime_audit_event outcome=DENY reason_code=RUNTIME_IDENTITY_EPOCH_STALE',
         oldEpochDecision409: 'AUTHORIZATION_DECISION_EPOCH_STALE / AUTHORIZATION_DECISION_EPOCH_MISMATCH (source-verified; fault injection path NOT RUN unless window constructs it safely)',
       },
       note: 'Node epoch bump simulated in isolated LAB DB; RIT token value never stored in evidence',
       evidence: afterFresh,
     });
+    // Node-side cached old-ALLOW replay (M7) cannot be constructed from the governance HTTP
+    // runner without modifying node-agent code; record explicit NOT RUN with mapped expectation
+    // instead of claiming PASS. Fresh RIT after epoch bump is rejected by the manifest epoch gate.
+    recorder.record(
+      'N6-node-cached-old-allow-replay',
+      'Node cached old ALLOW replay without a new Decision (M7 Lease≠Decision)',
+      'NOT RUN',
+      {
+        reason: 'Node-side local cache replay is not constructible via the governance HTTP runner without modifying node-agent; not drilled in this DRAFT runner.',
+        mappedExpectation: 'A valid Lease plus a cached old ALLOW / no new Decision must not execute a protected tool (docs/ops/acx-b-m3-plan-20261224.md:16 M7).',
+        partialEvidence: 'N6 fresh RIT replay was rejected with no new PERMIT Decision and no new tool success; P2/P3 each successful call requires a fresh authorization_decisions row.',
+        preWindowConfirmation: 'A/C/Owner to confirm this remains NOT RUN or approve a node-agent fault-injection change before the window.',
+      },
+    );
   } catch (error) {
     recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored; cached old ALLOW replay denied', 'FAIL', {
       error: redactString(error?.message ?? error),
@@ -1408,6 +1567,96 @@ async function runMatrix(ctx) {
     });
   }
 
+  // N9: Lease≠Decision (explicit M7 sub-case: valid Lease + no new PERMIT Decision -> no execution)
+  const n9NodeEpoch = Number((await q(`SELECT revocation_epoch FROM node WHERE id=$1`, [world.nodeId])).rows[0]?.revocation_epoch ?? 1);
+  const leaseIds = await seedCaseFixture(q, world, 'n9lease', { revocationEpoch: n9NodeEpoch });
+  const leasePolicySubject = `runtime:node:${world.nodeId}`;
+  try {
+    let removedCount = 0;
+    let leaseQmsSummary = null;
+    let leaseEvidence = null;
+    try {
+      const removed = await q(
+        `DELETE FROM policy WHERE subject=$1 AND action=$2 AND resource=$3 RETURNING id`,
+        [leasePolicySubject, QMS_PERMISSION_REF, `qms-tool:${QMS_TOOL_NAME}`],
+      );
+      removedCount = removed.rows?.length ?? 0;
+      const rit = await ctx.rit.provider.getToken({ minRemainingSeconds: 60 });
+      if (!rit.ok) throw new Error(`RIT unavailable: ${rit.reason ?? 'unknown'}`);
+      const resp = await callQms(env, mtls, rit.token, leaseIds, {
+        jsonrpc: '2.0', id: 'lab182-n9-lease-no-decision', method: 'tools/call',
+        params: { name: QMS_TOOL_NAME, arguments: { productNo: String(env.LAB_QMS_SAMPLE_PRODUCT_NO) } },
+      });
+      leaseQmsSummary = summarizeJsonRpc(resp);
+      leaseEvidence = await snapshotCase(q, leaseIds, { runStart });
+    } finally {
+      await restoreLabNodeReadPolicies(q, leasePolicySubject);
+    }
+    const evidence = leaseEvidence;
+    const ok = removedCount >= 1
+      && leaseQmsSummary?.isError === true
+      && leaseQmsSummary?.reasonCode === 'NO_MATCHING_POLICY'
+      && evidence.counts.succeededToolInvocations === 0
+      && evidence.authorizationDecisions.some((row) => row.decision === 'DENY' && row.reason === 'NO_MATCHING_POLICY')
+      && !evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT')
+      && evidence.session?.status === 'READY'
+      && evidence.lease?.status === 'ACTIVE'
+      && evidence.runs[0]?.status === 'RUNNING';
+    recorder.record(
+      'N9-lease-vs-decision',
+      'Lease≠Decision: ACTIVE Lease with no new PERMIT Decision does not execute the tool (M7 explicit sub-case)',
+      ok ? 'PASS' : 'FAIL',
+      {
+        reference: 'docs/ops/acx-b-m3-plan-20261224.md:16 M7; docs/contracts/lease-vs-authz.md:13,15,64,70 (N-2/N-3)',
+        subCase: 'valid Lease ACTIVE + no new PERMIT Decision (allow policy removed) -> tool not executed; session/lease/task_run unchanged',
+        removedPolicyCount: removedCount,
+        policiesRestoredInFinally: true,
+        response: leaseQmsSummary,
+        leaseStatus: evidence.lease?.status ?? null,
+        sessionStatus: evidence.session?.status ?? null,
+        runStatus: evidence.runs[0]?.status ?? null,
+        expected: {
+          toolExecuted: false,
+          newDecision: 'DENY reason=NO_MATCHING_POLICY (no PERMIT)',
+          sessionStatus: 'READY',
+          leaseStatus: 'ACTIVE',
+          runStatus: 'RUNNING',
+        },
+        evidence,
+      },
+    );
+    recorder.record(
+      'N9-lease-fault-injection',
+      'Lease expiry / stale generation while authorization passes (contract N-2/N-3)',
+      'NOT RUN',
+      {
+        reference: 'docs/contracts/lease-vs-authz.md:64,70 N-2/N-3',
+        reason: 'Lease expiry/generation fault injection is NOT RUN by this DRAFT runner; it requires a separate A/C/Owner-agreed injection path.',
+        mappedExpectation: 'N-2: LEASE_EXPIRED, never COMPLETED/success; N-3: LEASE_GENERATION_STALE, never COMPLETED/success.',
+        note: 'Do not treat the mapped contract or the N9 sub-case above as a PASS for N-2/N-3 fault injection.',
+      },
+    );
+  } catch (error) {
+    recorder.record(
+      'N9-lease-vs-decision',
+      'Lease≠Decision: ACTIVE Lease with no new PERMIT Decision does not execute the tool (M7 explicit sub-case)',
+      'FAIL',
+      { error: redactString(error?.message ?? error) },
+    );
+  }
+
+  // Explicit NOT RUN records for mapped-only items (no fake PASS).
+  recorder.record('N8-503-mapping-not-run', '503 mapping (RUN vs B) fault injection', 'NOT RUN', {
+    reference: 'docs/contracts/gapc-p0-07-run-revocation.md:148',
+    reason: 'DRAFT runner implements no fault injection for RUN/B grant or decision stores; mapped expectations only, NOT PASS.',
+    mappedExpectation: 'RUN authoritative Grant store unavailable -> 503 AUTHORIZATION_DECISION_UNAVAILABLE (detail reason=GRANT_STORE_UNAVAILABLE); B Grant store unavailable -> 503 AUTHORIZATION_DECISION_GRANT_UNAVAILABLE; B Decision store unavailable -> 503 AUTHORIZATION_DECISION_UNAVAILABLE; B calling RUN helper failure -> 502 AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED; shared 409 epoch/grant mismatch codes.',
+  });
+  recorder.record('NOTRUN-literal-toolgrant', 'Literal ToolGrant (public.tool_grant / ADR-0010)', 'NOT RUN', {
+    reference: 'docs/ops/handover-20261225.md:27,45; ACX-B-M3 recorded NOT RUN; docs/contracts/lease-vs-authz.md:76-80,194,206-209',
+    reason: 'Literal ToolGrant was stripped from item 182 by Owner; repo has no public.tool_grant table/endpoint/ToolGrant verification implementation. Do not fake a PASS.',
+    preWindowConfirmation: 'A/C/Owner to re-confirm literal ToolGrant remains out of scope / NOT RUN for the LAB window.',
+  });
+
   return resultsRef;
 }
 
@@ -1449,7 +1698,14 @@ async function main() {
   }
 
   const env = loadEnvFileOrThrow(envFile);
-  const evidenceDir = resolve(evidenceDirArg ?? env.LAB_EVIDENCE_DIR ?? join(HERE, 'evidence', `not-run-${Date.now()}`));
+  const evidenceDir = resolve(evidenceDirArg ?? env.LAB_EVIDENCE_DIR ?? join(tmpdir(), `eaagp-lab182-evidence-${Date.now()}`));
+  const evidenceDirIsolated = isUnderTempLabDir(evidenceDir)
+    && !isInside(evidenceDir, REPO_ROOT)
+    && !isForbiddenProductionPath(evidenceDir);
+  if (!evidenceDirIsolated) {
+    console.error('refusing: --evidence-dir / LAB_EVIDENCE_DIR must be a LAB182 temp directory outside the repository (e.g. $LAB182_RUN_DIR/evidence)');
+    process.exit(2);
+  }
   const recorder = createRecorder(evidenceDir);
 
   if (!executeRequested) {
@@ -1467,7 +1723,10 @@ async function main() {
         'No LAB container/DB/network was started',
         'No external QMS/ERP/RIT call was made',
         'No production host/secret/DB was accessed',
-        'N8 503 mapping (RUN vs B) and N6b old-epoch Decision 409 fault-injection NOT RUN',
+        'QMS P2 runtimeActor six fields NOT RUN/expected not covered under image 830ec81c (built before PR #170; new image build required to verify)',
+        'Literal ToolGrant (public.tool_grant / ADR-0010) NOT RUN (stripped by Owner)',
+        'N8 503 mapping (RUN vs B), N9 N-2/N-3 lease fault injection, N6 node-cached old-ALLOW replay / old-epoch Decision 409 fault injection NOT RUN',
+        'Production/MARKET/external LAB/real QMS/ERP/RIT and teardown drill NOT RUN',
       ],
     });
     console.log(JSON.stringify({
@@ -1487,6 +1746,10 @@ async function main() {
     console.error('refusing to execute: LAB env contract not satisfied');
     process.exit(1);
   }
+  if (!env.LAB_JWT_SECRET || String(env.LAB_JWT_SECRET).length < 32 || /__[A-Z0-9_]+__/.test(String(env.LAB_JWT_SECRET))) {
+    console.error('refusing to execute: LAB_JWT_SECRET is missing/placeholder (compose maps it to container JWT_SECRET)');
+    process.exit(1);
+  }
   const transport = await import(pathToFileURL(join(REPO_ROOT, 'node-agent', 'transport.mjs')).href);
   const nodeMtlsEnv = {
     MTLS_CLIENT_CERT_FILE: env.LAB_NODE_CERT_FILE,
@@ -1503,9 +1766,18 @@ async function main() {
   const caCert = new X509Certificate(readFileSync(env.LAB_CA_FILE));
   const redactFp = (fp) => {
     const hex = String(fp ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
-    return hex.length >= 12 ? `${hex.slice(0, 12)}…[redacted]` : '[redacted]';
+    if (hex.length < 12) return '[redacted]';
+    const colon = hex.match(/.{2}/g)?.slice(0, 6).join(':') ?? '';
+    return colon ? `${colon}…[redacted]` : '[redacted]';
   };
-  const nodeCertFingerprint = String(nodeCert.fingerprint256 ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  // Canonical governance format (governance/src/tls.ts): uppercase colon-separated `XX:XX:...`.
+  // The DB pre-enrollment below must match `node WHERE certificate_fingerprint=$1` exactly,
+  // otherwise the global runtime gate returns 401 node_certificate_not_enrolled.
+  const nodeCertFingerprint = certificateFingerprintColon(nodeCert);
+  if (!isColonFingerprint(nodeCertFingerprint)) {
+    console.error('refusing to execute: LAB node certificate fingerprint is not canonical colon-separated uppercase SHA-256');
+    process.exit(1);
+  }
   const certInfo = {
     node: { subject: String(nodeCert.subject ?? ''), fingerprintRedacted: redactFp(nodeCert.fingerprint256) },
     ca: { subject: String(caCert.subject ?? ''), fingerprintRedacted: redactFp(caCert.fingerprint256) },
@@ -1533,7 +1805,7 @@ async function main() {
       mtls,
       caOnlyMtls,
       transportRequest: transport.transportRequest,
-      jwtSecret: String(env.JWT_SECRET),
+      jwtSecret: String(env.LAB_JWT_SECRET),
       runStart,
       evidenceDir,
       nodeCertFingerprint,
@@ -1548,8 +1820,11 @@ async function main() {
       'No production host/DB/secret was accessed; production acceptance NOT RUN',
       'M4 PASS / admission / item182 verification are NOT claimed',
       'Node-agent full DSH task execution is NOT RUN unless separately exercised in the window',
-      'Any not-merged QMS/ERP write-gate runtimeActor fix is NOT RUN',
-      'N8 503 mapping (RUN vs B) and N6b old-epoch Decision 409 fault-injection are NOT RUN by this runner',
+      'QMS P2 runtimeActor six fields NOT RUN / expected not covered under image 830ec81c (built from 407bc56 before PR #170 / 838c778; requires new image build to verify; Owner/A-C pre-window decision)',
+      'ERP write-gate runtimeActor six fields NOT RUN (PR #172 / bbc2ba6 not in 830ec81c; erp.update_work_order_status is never invoked)',
+      'Literal ToolGrant (public.tool_grant / ADR-0010) NOT RUN (stripped by Owner; handover-20261225.md:27,45)',
+      'N8 503 mapping (RUN vs B), N9 N-2/N-3 lease fault injection, N6 node-cached old-ALLOW replay and old-epoch Decision 409 fault injection are NOT RUN by this runner',
+      'Production/MARKET/external LAB/real QMS/ERP/RIT, teardown drill and A/C/Owner pre-window confirmations are NOT RUN by this runner',
       'A/C independent rerun/spot-check and post-window production baseline (baseline-prod-readonly.mjs) are NOT RUN by this runner',
     ];
     const out = recorder.write({
@@ -1575,6 +1850,7 @@ async function main() {
         tenantId: world.tenantId,
         enrolledInIsolatedDb: true,
         certFingerprintRedacted: redactFp(nodeCert.fingerprint256),
+        certFingerprintFormat: 'XX:XX:... (64 hex uppercase colon-separated; matches governance tls.ts)',
         note: 'node.lab.182 pre-enrolled in isolated DB with LAB cert fingerprint; no production node referenced',
       },
       globalSnapshotBefore: beforeGlobal,

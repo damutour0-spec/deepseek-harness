@@ -13,6 +13,7 @@ coverage/
 .runtime/
 .tmp/
 **/.pgdata*/
+.tasks/in-progress/ITEM-182-EXTERNAL-LAB/evidence/
 console/ui-validation/
 node-agent/artifacts/
 node-agent/.dsh-home/
