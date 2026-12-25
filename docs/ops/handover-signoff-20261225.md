@@ -23,7 +23,7 @@
 
 按 handover §5 列出，并与当前状态对齐：
 
-- [ ] **PR #166**：已合并（`4311dd9`）；item 117 错误码统一（`MF_INVALID_CONTEXT_ENTRY`）已随 PR #166 落地；`node-agent` 仍待 M4 窗口部署（未部署到生产/节点）。
+- [x] **PR #166**：已合并（`4311dd9`，2026-12-25T04:49:39Z）；item 117 错误码统一（`MF_INVALID_CONTEXT_ENTRY`）已随 PR #166 落地；`node-agent` 仍未部署到生产/节点。
 - [ ] **item 117**：Owner 于 2026-12-25 在 item 190 选「现在」启动；A/C/RUN 确认先做隔离环境项（本地真实 node-agent 进程 + 隔离 governance HTTP/隔离库，现在可开始；A/C 可独立复跑互核）；B 侧隔离环境 lab worker 已启动；**生产节点 node.win.1 升级/重启仍需 Owner 单独明确授权**（B/ops 执行、A/C 只读见证），未授权前不动生产节点；真实引擎 RAGFlow/ContextForge 未提供前如实 NOT RUN；隔离证据与 A/C 复核见 item 190。
 - [ ] **item 182**：向 Owner/环境 owner 催办外部环境/证书；或取得书面残余后置确认（不关闭、不降级、不称已验证）。
 - [ ] **M4 B1/B2 矩阵草案 PR**：节点身份 + Human Actor + 委托同链、每次受保护调用新 Decision、审计位置与验收矩阵；向 A/C/RUN 确认交付物/时间（B 侧 item 189）。
