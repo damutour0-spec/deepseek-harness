@@ -28,10 +28,11 @@
 | P11 | 整体 CONDITIONAL ACCEPT（139/144/153/160/173/174/177 关闭；UI-B 列表徽标仅 DOM JSON、截图仅详情等观察在案） | 不称生产验收；非 M3 卡 |
 
 ## 3. 操作约束（Owner 2026-12-25）
-- **在 item 182 及 followups 161/164 未闭环前**：
+- **在 item 182 未闭环前**（161/164 已于 2026-12-25 关闭，MARKET 前必关项已清）：
   - **保持 `MARKET_*` 关闭**；**不开放生产 C 类业务写入**
   - `AUTHZ_PEP_MODE` 保持 unset；不新开 C-A/MARKET 窗口
   - 不把 item 182 降级为“已验证”；不宣称正式/无条件准入
+- **item 182 未关前的硬前置**：真实外部 QMS/ERP HTTP + 外部 RIT 节点/证书受控联合 LAB；未完成前 MARKET 不开启、M4 退出不通过；字面 ToolGrant 已剥离（后续另立需求）
 - M4 可推进（按 Owner 判定）；item 117 纳入 M4 节点联调跟踪；item 182 为 M4 退出硬前置
 - 回滚点/证据保留；生产当前 `830ec81c`、migrations 88
 
