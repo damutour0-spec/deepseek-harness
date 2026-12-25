@@ -9,6 +9,41 @@ permissions:
   contents: read
 
 jobs:
+  governance-node24:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: governance/package-lock.json
+
+      - name: Install governance dependencies
+        working-directory: governance
+        run: npm ci
+
+      - name: Verify OpenSSL
+        run: openssl version
+
+      - name: Run governance E-03 and release-manifest tests on Node 24
+        working-directory: governance
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          test/deliv-node-agent-protocol.test.mjs
+          test/deliv-session-manifest.test.mjs
+          test/deliv-session-e2.test.mjs
+          test/release-signing.test.mjs
+          test/skill-manifest.test.mjs
+
+      - name: Run real TLS/mTLS governance smoke on Node 24
+        working-directory: governance
+        run: npm run test:mtls
+
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 30

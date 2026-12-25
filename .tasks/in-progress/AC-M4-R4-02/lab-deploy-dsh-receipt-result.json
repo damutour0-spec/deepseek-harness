@@ -1,0 +1,131 @@
+{
+  "experimentId": "AC-M4-R4-02-RESIDUAL-LAB-20261225",
+  "role": "A/C implementation worker (experiment author, not independent QA)",
+  "m4Pass": false,
+  "qaSignoff": false,
+  "productionTouched": false,
+  "realDshHomeTouched": false,
+  "baseline": "feat/eaagp001-ontology-skill",
+  "environment": {
+    "node": "v24.19.0",
+    "platform": "win32",
+    "dshCliFound": true,
+    "dshCliSource": "DSH_CLI / LOCALAPPDATA[...]/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshVersionObserved": "0.3.0-rc.5",
+    "dshVersionLocked": "0.2.2-rc.1",
+    "dshVersionMatchesLock": false,
+    "realDshAttempt": {
+      "dshCliFound": true,
+      "dshVersionObserved": "0.3.0-rc.5",
+      "dshVersionLocked": "0.2.2-rc.1",
+      "dshVersionMatchesLock": false,
+      "dshProcessSpawned": true,
+      "spawnArgsIncludedProfileSdkAndPatch": true,
+      "activationErrorObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
+      "failureLineObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
+      "patchedActiveJsonWritten": false,
+      "patchFileWritten": true
+    },
+    "isolatedTempRootRelative": ".tasks/in-progress/AC-M4-R4-02/.tmp/lab-23360",
+    "deployedControlPlane": "127.0.0.1 in-memory stub",
+    "releaseKey": "ephemeral Ed25519 lab key generated at runtime (not persisted)",
+    "databaseUrlUsed": false
+  },
+  "notRun": [
+    {
+      "id": "real-dsh-activation-receipt",
+      "reason": "installed DSH CLI version 0.3.0-rc.5 != governance/config/dsh-version.lock 0.2.2-rc.1 (EXACT_LOCK). Real DSH was started with an isolated DSH_HOME inside the workspace, but preset activation failed: [node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed. Existing node-agent/test/erp-mcp.e2e.test.mjs reproduces the same sdk-preset/bound listener failure on this installed version.",
+      "attempted": true,
+      "observed": {
+        "dshCliFound": true,
+        "dshVersionObserved": "0.3.0-rc.5",
+        "dshVersionLocked": "0.2.2-rc.1",
+        "dshVersionMatchesLock": false,
+        "dshProcessSpawned": true,
+        "spawnArgsIncludedProfileSdkAndPatch": true,
+        "activationErrorObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
+        "failureLineObserved": "[node-agent][debug] DSH 初始化/激活失败 key=__activation__ command=<USER_HOME>\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd: one or more listeners of event \"sdk-preset/bound\" failed",
+        "patchedActiveJsonWritten": false,
+        "patchFileWritten": true
+      }
+    },
+    {
+      "id": "real-llm-turn-and-tool-execution",
+      "reason": "The lab intentionally stops after DSH initialize + session creation + permission-pep activation evidence. No model turn, no prompt, no tool call, and no external network/LLM/ERP/QMS call."
+    },
+    {
+      "id": "production-node-and-real-mtls-ca",
+      "reason": "No production node, no production network/DB, no enterprise CA, no real RIT."
+    },
+    {
+      "id": "market-admission-m4",
+      "reason": "Does not claim M4 PASS, does not claim admission, does not open MARKET."
+    }
+  ],
+  "cases": [
+    {
+      "id": "deploy-expected-digest-match-writes-cordis-patch",
+      "ok": true,
+      "artifactId": "ba.r4-02-deploy-ok",
+      "signedContentDigest": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd",
+      "digestReturned": "sha256:021b1e2e97d97b36aa6458a73d8b12f98d6f6de110497976fe533a1919f8c5cd",
+      "presetId": "role.r4-02-lab",
+      "patchSha256": "156808ce19e289acbb4fbb6f01d5aeb37790146a18745f43b264a2a0a358007c",
+      "rowIds": [
+        "agent-preset-registry",
+        "preset-r4-02-lab",
+        "sdk-preset-binding",
+        "session-log-deepseek",
+        "plugin-package-inventory-deepseek",
+        "session-persistence-jsonl",
+        "session-projection-cache",
+        "session-telemetry-otel",
+        "schedule",
+        "tool-schedule"
+      ],
+      "signedRowIds": [
+        "agent-preset-registry",
+        "preset-r4-02-lab",
+        "sdk-preset-binding"
+      ],
+      "securityRowIds": [
+        "session-log-deepseek",
+        "plugin-package-inventory-deepseek",
+        "session-persistence-jsonl",
+        "session-projection-cache",
+        "session-telemetry-otel",
+        "schedule",
+        "tool-schedule"
+      ],
+      "cordisPatchEqualsRuntimePatch": true,
+      "localPluginRowsExist": true,
+      "erpQmsMcpRowsAbsent": true,
+      "cordisPatchEvidenceFile": ".tasks/in-progress/AC-M4-R4-02/evidence/cordis.patch.yml"
+    },
+    {
+      "id": "deploy-rejects-expected-digest-mismatch-before-write",
+      "ok": true,
+      "errorMessagePrefix": "release/artifact digest mismatch:",
+      "directoryWritten": false,
+      "consoleErrorCode": "EXPECTED_DIGEST_MISMATCH (activationGate mapping)"
+    },
+    {
+      "id": "deploy-rejects-tampered-content-digest-before-expected",
+      "ok": true,
+      "errorMessagePrefix": "digest mismatch:",
+      "directoryWritten": false
+    },
+    {
+      "id": "expected-digest-shared-gate-source-lock",
+      "ok": true,
+      "deployCalls": "assertArtifactDigest(full, expectedDigest)",
+      "activationGateCalls": "assertArtifactDigest(artifact, expectedDigest)",
+      "duplicateComparisonsInDeployBody": 0
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

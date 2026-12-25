@@ -1,5 +1,7 @@
 # GAPA-R4-02 残留证据（2026-12-12）
 
+> 2026-12-25 补证说明：后续分支已导出 `deploy()` 并新增 `node-agent/test/deploy-expected-digest.test.mjs`、E-02 7/7 重叠字段用例和 `.tasks/in-progress/AC-M4-R4-02/` lab 证据；`governance/node_modules` 在本工作区可用，Node 24 上已独立跑通 governance 测试与 `test:mtls`。本文件保留 2026-12-12 当次口径；最新证据、命令和 PASS/FAIL/NOT RUN 逐项结果以 `.tasks/in-progress/AC-M4-R4-02/report.md` 为准。
+
 | 项 | 内容 |
 |---|---|
 | 文档 ID | `GAPA-R4-02-RESIDUAL-20261212` |
@@ -33,7 +35,7 @@ Manifest 由 `createSessionFixture()` 用 Ed25519 真实签名。被改的是未
 
 ### `expectedDigest`
 
-`deploy()` 仍然不导出，这次也没有调用它。落盘前的两段摘要比较抽成 `assertArtifactDigest(full, expectedDigest)`，`deploy()` 在下载工件之后立刻调用它，然后才做 Ontology 投影校验、写 `package.json` / `cordis.patch.yml`、探测 MCP。
+2026-12-12 当次 `deploy()` 尚未导出，因此只测了抽出的 `assertArtifactDigest(full, expectedDigest)`。2026-12-25 补证中 `deploy()` 已导出并直接调用同一 `assertArtifactDigest(full, expectedDigest)`；端到端用例见 `node-agent/test/deploy-expected-digest.test.mjs`（3 条）与 `.tasks/in-progress/AC-M4-R4-02/lab-deploy-dsh-receipt.mjs`（deploy/cordis.patch.yml + expectedDigest；真实 DSH 因版本锁阻断记 NOT RUN）。
 
 实验室 `activationGate` 改为调用同一个函数。现有 17 项不传 `expectedDigest`，所以原先的通过/拒绝口径不变。比较本身的证据在 `node-agent/test/artifact-digest-expected.test.mjs`：
 
@@ -77,7 +79,7 @@ node --test --test-reporter=spec test/*.test.mjs
 node .tasks/in-progress/GAPA-R4-02/lab-load-experiment.mjs
 ```
 
-`summary 17/17 failed 0`。三条 NOT RUN 的 id 与 PR #81 相同。会话摘要因新 nonce 变化（v1 `sha256:ad662cf0328350fb3e2625291c4ed6deb2c5694854dcaec8dc40a5ca5d2441ed`，v2 `sha256:9c8528685642b4d57fbf94a6681fbaf66ef22cb6ec11bdd2270e9d45a6d902ea`，`signedAt` `2026-12-12T09:56:50.828Z`）。v1/v2/v3 工件摘要没有进入 diff。结果 JSON 保留 PR #81 的快照，没有用这次的 nonce 覆盖它。
+`summary 17/17 failed 0`。三条 NOT RUN 的 id 与 PR #81 相同。会话摘要因新 nonce 变化（v1 `sha256:ad662cf0328350fb3e2625291c4ed6deb2c5694854dcaec8dc40a5ca5d2441ed`，v2 `sha256:9c8528685642b4d57fbf94a6681fbaf66ef22cb6ec11bdd2270e9d45a6d902ea`，`signedAt` `2026-12-12T09:56:50.828Z`）。v1/v2/v3 工件摘要没有进入 diff。2026-12-25 补证重跑后结果 JSON 已更新为 20/20（新增 3 条 expectedDigest gate 用例，会话摘要因新 nonce 再变化属正常；17/17 当次快照保留在本页与 git 历史）。
 
 ## 未补（NOT RUN）
 

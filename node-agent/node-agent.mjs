@@ -1461,7 +1461,7 @@ export function assertArtifactDigest(full, expectedDigest) {
   return { payload, digest };
 }
 
-async function deploy(artifactId, expectedDigest) {
+export async function deploy(artifactId, expectedDigest) {
   const res = await transportRequest(`${CONTROL}/build-artifacts/${artifactId}`);
   if (!res.ok) throw new Error(`download artifact ${artifactId} failed: ${res.status}`);
   const full = await res.json();

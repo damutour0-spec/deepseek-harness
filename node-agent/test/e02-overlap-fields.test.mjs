@@ -132,3 +132,58 @@ test('E-02 外层 lease.audience 被篡改时在装载前拒绝', async () => {
     'lease.audience',
   );
 });
+
+test('E-02 外层 tenantId 与已签名 Manifest 一致时放行', async () => {
+  await expectReady({ tenantId: fixture.manifest.tenantId });
+});
+
+test('E-02 外层 tenantId 被篡改时在装载前拒绝', async () => {
+  await expectOuterReject({ tenantId: 'tenant.attacker' }, 'session.tenantId');
+});
+
+test('E-02 外层 sessionManifestDigest 与已签名 Manifest 一致时放行', async () => {
+  await expectReady({ sessionManifestDigest: fixture.manifest.contentDigest });
+});
+
+test('E-02 外层 sessionManifestDigest 被篡改时在装载前拒绝', async () => {
+  await expectOuterReject(
+    { sessionManifestDigest: `sha256:${'0'.repeat(64)}` },
+    'session.sessionManifestDigest',
+  );
+});
+
+test('E-02 外层 lease.leaseId 与已签名 Manifest 一致时放行', async () => {
+  await expectReady({ lease: { leaseId: fixture.manifest.lease.leaseId } });
+});
+
+test('E-02 外层 lease.leaseId 被篡改时在装载前拒绝', async () => {
+  await expectOuterReject(
+    { lease: { leaseId: 'lease.attacker' } },
+    'lease.leaseId',
+  );
+});
+
+test('E-02 外层 lease.nonce 与已签名 Manifest 一致时放行', async () => {
+  await expectReady({ lease: { nonce: fixture.manifest.lease.nonce } });
+});
+
+test('E-02 外层 lease.nonce 被篡改时在装载前拒绝', async () => {
+  await expectOuterReject(
+    { lease: { nonce: 'nonce.attacker' } },
+    'lease.nonce',
+  );
+});
+
+test('E-02 外层七个重叠字段全部与签名 Manifest 一致时放行', async () => {
+  await expectReady({
+    sessionId: fixture.manifest.sessionId,
+    tenantId: fixture.manifest.tenantId,
+    sessionManifestDigest: fixture.manifest.contentDigest,
+    revocationEpoch: fixture.manifest.revocationEpoch,
+    lease: {
+      leaseId: fixture.manifest.lease.leaseId,
+      nonce: fixture.manifest.lease.nonce,
+      audience: fixture.manifest.lease.audience,
+    },
+  });
+});
