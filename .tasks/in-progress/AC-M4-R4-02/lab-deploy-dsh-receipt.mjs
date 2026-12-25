@@ -333,10 +333,17 @@ try {
 
   // ==================== B. 隔离 lab 内真实启动 DSH 并核对激活回执 digest ====================
   const dshCli = findDshCli();
+  const dshCliSource = !dshCli
+    ? null
+    : (process.env.DSH_CLI && resolve(process.env.DSH_CLI) === resolve(dshCli))
+      ? 'DSH_CLI env override (explicit path; may be an isolated workspace install)'
+      : 'installed DeepSeek Harness runtime CLI (LOCALAPPDATA/ProgramFiles .../resources/runtime/cli/bin/dsh.cmd)';
   const dshVersionLock = JSON.parse(readFileSync(DSH_VERSION_LOCK_PATH, 'utf8'));
   const lockedDshVersion = String(dshVersionLock.lockedVersion ?? '');
   let observedDshVersion = null;
   let dshVersionMatchesLock = null;
+  let versionProbeExitCode = null;
+  let versionProbeStderrTail = null;
   let realDshAttempt = null;
   if (!dshCli) {
     notRun.push({
@@ -453,6 +460,8 @@ try {
       },
     );
     observedDshVersion = String(versionProbe.stdout ?? '').trim().split(/\r?\n/).at(-1)?.trim() || null;
+    versionProbeExitCode = versionProbe.status ?? null;
+    versionProbeStderrTail = String(versionProbe.stderr ?? '').trim().split(/\r?\n/).filter(Boolean).slice(-3).join('\n') || null;
     dshVersionMatchesLock = observedDshVersion === lockedDshVersion;
     Object.assign(childEnv, {
       CONTROL_PLANE: `http://127.0.0.1:${daemonPort}`,
@@ -528,6 +537,9 @@ try {
 
     const attempt = {
       dshCliFound: true,
+      dshCliSource,
+      versionProbeExitCode,
+      versionProbeStderrTail,
       dshVersionObserved: observedDshVersion,
       dshVersionLocked: lockedDshVersion,
       dshVersionMatchesLock,
@@ -588,7 +600,15 @@ try {
       assert.match(spawnLine, /--profile/);
       assert.match(spawnLine, /--patch/);
       assert.match(spawnLine, /cordis\.patch\.yml/);
-      assert.ok(spawnLine.includes(relative(WORKSPACE_ROOT, patchFile).replaceAll('\\', '/')) || spawnLine.includes(patchFile.replaceAll('\\', '/')) || spawnLine.includes(patchFile), 'spawn line must point at the deployed cordis.patch.yml');
+      // debug 行的 args 是 JSON.stringify 后的字符串（Windows 路径含转义反斜杠），
+      // 解析出实际 spawn 参数再与已落盘的 cordis.patch.yml 绝对路径比较。
+      const spawnArgsMatch = spawnLine.match(/args=(\[.*?\]) env=/);
+      assert.ok(spawnArgsMatch, `spawn line must include JSON args: ${spawnLine.slice(0, 400)}`);
+      const spawnArgs = JSON.parse(spawnArgsMatch[1]);
+      assert.ok(spawnArgs.includes('--profile') && spawnArgs.includes('sdk'), 'spawn args must include --profile sdk');
+      assert.ok(spawnArgs.includes('--patch'), 'spawn args must include --patch');
+      const patchArg = String(spawnArgs[spawnArgs.indexOf('--patch') + 1] ?? '').replace(/^"|"$/g, '');
+      assert.equal(resolve(patchArg), resolve(patchFile), 'spawn line must point at the deployed cordis.patch.yml');
 
       const isolatedHomeFiles = readdirSync(dshHome, { recursive: true }).map(String).map((name) => name.replaceAll('\\', '/')).sort();
       const isolatedAgentsFiles = readdirSync(agentsHome, { recursive: true }).map(String).map((name) => name.replaceAll('\\', '/')).sort();
@@ -616,6 +636,7 @@ try {
         cordisPatchMatchesRuntimePatch: true,
         spawnObservedRealDshCli: true,
         spawnArgsIncludedProfileSdkAndPatch: true,
+        spawnPatchArgMatchedDeployedCordisPatch: true,
         dshHome: {
           isolatedHomeRelative,
           insideWorkspace: true,
@@ -685,7 +706,12 @@ try {
       node: process.version,
       platform: process.platform,
       dshCliFound: Boolean(dshCli),
-      dshCliSource: dshCli ? 'DSH_CLI / LOCALAPPDATA[...]/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd' : null,
+      dshCliSource,
+      dshCliPathRelative: dshCli && isInside(WORKSPACE_ROOT, dshCli)
+        ? relative(WORKSPACE_ROOT, dshCli).replaceAll('\\', '/')
+        : (dshCli ? '<EXTERNAL_DSH_CLI>' : null),
+      versionProbeExitCode,
+      versionProbeStderrTail,
       dshVersionObserved: observedDshVersion,
       dshVersionLocked: lockedDshVersion,
       dshVersionMatchesLock,
