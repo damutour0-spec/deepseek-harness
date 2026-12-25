@@ -257,7 +257,7 @@ test('item 117：CONTEXT metadata 回显 verificationDigest/evaluationRunId；�
     () => normalizeSessionEntries([contextEntry({
       metadata: { schemaVersion: 'eaagp.context/v1', evaluationRunId: '   ' },
     })]),
-    'MF_INVALID_ENTRY',
+    'MF_INVALID_CONTEXT_ENTRY',
   );
 });
 

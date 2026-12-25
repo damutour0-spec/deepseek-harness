@@ -361,7 +361,8 @@ function normalizeReferenceEntry(raw, index, type, mandatory) {
     }
     if (metadata.evaluationRunId !== undefined
       && (typeof metadata.evaluationRunId !== 'string' || !metadata.evaluationRunId.trim())) {
-      fail('MF_INVALID_ENTRY', `entries[${index}].metadata.evaluationRunId must be a non-empty string`);
+      // 与 governance 同口径：CONTEXT entry 级校验失败用 MF_INVALID_CONTEXT_ENTRY（item 117 观察统一）。
+      fail(code, `entries[${index}].metadata.evaluationRunId must be a non-empty string`);
     }
     if (Object.keys(metadata).length === 0) metadata = undefined;
   }
