@@ -1,0 +1,27 @@
+time=2026-12-25T01:41:02Z
+[sudo prompt] migrations_count=70
+[sudo prompt] migrations_last=migration-v64-p1-tenant-config.sql
+counts:
+schema_migrations|70
+market_listing|19
+market_grant|22
+market_session|80
+market_lease|80
+market_session_manifest|80
+release_manifest|14
+package_release|15
+build_artifact|24
+task_run|50
+node|2
+policy|5
+orphans:
+release_manifest->build_artifact|0
+package_release->build_artifact|0
+session_manifest->session|0
+release_manifest->package_release|0
+policy:
+20|node.win.1|market-session:*|mkt.session.ready|allow
+21|node.win.1|market-session:*|mkt.session.heartbeat|allow
+22|node.win.1|qms-tool:qms.search_quality_records|qms.tool.invoke|allow
+digest_diff:
+3

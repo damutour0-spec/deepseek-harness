@@ -1,0 +1,23 @@
+[migrate] 已应用 migration-v65-task-run-artifact.sql
+[migrate] 已应用 migration-v66-sec-approval-consumption.sql
+[migrate] 已应用 migration-v67-package-release-approval-consumption.sql
+[migrate] 已应用 migration-v68-modeling-session-tenant.sql
+[migrate] 已应用 migration-v69-package-release-approval-kind.sql
+[migrate] 已应用 migration-v70-legacy-asset-version-map.sql
+[migrate] 已应用 migration-v71-acx-a-type-schema-seed.sql
+[migrate] 已应用 migration-v72-asset-version-content-revoke.sql
+[migrate] 已应用 migration-v73-outbox-delivery.sql
+[migrate] 已应用 migration-v74-artifact-release-pointer.sql
+[migrate] 已应用 migration-v75-audit-append-only-revoke.sql
+[migrate] 已应用 migration-v76-asset-version-draft-revision.sql
+[migrate] 已应用 migration-v77-skill-content-digest-revoke.sql
+[migrate] 已应用 migration-v78-role-package-authority-manifest.sql
+[migrate] 已应用 migration-v79-market-listing-authority-reconciled.sql
+[migrate] 已应用 migration-v80-task-definition.sql
+[migrate] 已应用 migration-v81-runtime-assignment-grant-snapshot.sql
+[migrate] 已应用 migration-v82-runtime-assignment-grant-unique.sql
+[migrate] 完成 applied=18 skipped=70 total=88
+{"level":30,"time":1798163043336,"pid":1,"hostname":"572e574a75af","event":"erp.adapter.mode","erpAdapterMode":"real","modeSource":"explicit","mockAllowed":true,"guardState":"real","production":true,"productionSource":"NODE_ENV","configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+{"level":30,"time":1798163043538,"pid":1,"hostname":"572e574a75af","msg":"Server listening at http://127.0.0.1:3000"}
+{"level":30,"time":1798163043538,"pid":1,"hostname":"572e574a75af","msg":"Server listening at http://172.18.0.4:3000"}
+{"level":30,"time":1798163043538,"pid":1,"hostname":"572e574a75af","msg":"governance listening on :3000"}

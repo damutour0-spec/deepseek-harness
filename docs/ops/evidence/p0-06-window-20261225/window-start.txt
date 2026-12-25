@@ -1,0 +1,7 @@
+window_start_utc=2026-12-25T01:43:48Z
+pre_health=200
+pre_image=sha256:eb1681d18404549bf646d4baf962947372e0acb31d45dd39af5d03d613f80de4
+pre_inflight=0
+deploy_utc=2026-12-25T01:43:49Z
+health_after_wait=200
+after_image=sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917

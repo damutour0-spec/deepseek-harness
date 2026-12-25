@@ -1,0 +1,21 @@
+window_close_utc=2026-12-25T02:02:06Z
+health=200
+image=sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917
+migrations=88 last=migration-v82-runtime-assignment-grant-unique.sql
+inflight=0 active_grant=0 published=0
+old_key=0 new_index=1
+node=node.win.1:2:age=4
+5xx_10m=0
+errors_10m=0
+policy:
+20|mkt.session.ready|allow
+21|mkt.session.heartbeat|allow
+22|qms.tool.invoke|allow
+flags:
+AUTH_DISABLED=false
+RUNTIME_IDENTITY_MODE=enforce
+unauth_401:
+/api/v1/market/listings=401
+/api/v1/market/sessions=401
+rollback_not_triggered=true
+window_status=CLOSED_SUCCESS
