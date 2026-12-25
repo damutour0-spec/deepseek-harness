@@ -428,7 +428,11 @@ test('B-1 enforce（LAB）：有 policy → 200 enforced=true；无 policy → P
     const denied = await inject(app, nodeUrl(), nodeAuth());
     assert.equal(denied.status, 403, denied.text);
     assert.equal(denied.body.error.code, 'ACTION_DENIED');
-    assert.equal(decisionCalls(pool).length, 0, 'PEP 拒绝路径只写拒绝审计');
+    const decisions = decisionCalls(pool);
+    assert.equal(decisions.length, 1, 'non-Grant enforce DENY persists a Decision row (M4-B2)');
+    assert.equal(decisions[0].args[6], 'DENY');
+    assert.equal(decisionEnvironment(decisions[0]).enforced, true);
+    assert.equal(decisionEnvironment(decisions[0]).grantId, null);
     const deniedAudit = auditCalls(pool, false);
     assert.equal(deniedAudit.length, 1);
     assert.equal(deniedAudit[0].args[2], READ_ACTION);
