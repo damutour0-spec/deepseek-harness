@@ -1,14 +1,15 @@
 # item 117 / M4-B3：生产节点 `node.win.1` 单独升级 + 真实引擎回显窗口 — 最小变更清单与回滚 runbook（DRAFT）
 
-- 状态：**DRAFT / 待 A/C 对修订新 head 按行复核（blocking 关闭确认）与 Owner 窗口前最终书面授权 E-00 / 未执行 / NOT RUN**
+- 状态：**DRAFT / Owner E-00 书面授权已获（2026-12-25 event e2500；窗口 12-26 14:00–18:00 CST）/ 未执行 / 执行项 E-01..E-16 仍全部 NOT RUN（仅 E-02 隔离冻结证据 PASS）/ 不合并**
 - 任务：Orca **item 190**（item 117 M4 节点联调的 B 侧最小变更清单 + 回滚 runbook）
-- 性质：**docs-only 起草**；本 PR 不改产品代码/迁移/开关/配置，**不连接生产、不执行部署/重启/SSH 写操作、不写生产 DB、不打开 MARKET**；Owner 已确认执行窗口时段为 **12-26 下午 14:00–18:00 CST**；目标包冻结证据已写入 §2.3（隔离构建，未部署/未发布）；全部生产执行步骤仍须 **Owner 窗口前最终书面授权 E-00**（含范围/回滚负责人/冻结记录确认）后由 B/ops 执行，当前全部 **NOT RUN**
-- 角色：**B/ops** 执行与回滚；**A/C** 只读见证与 M4-B3 对账；**Owner** 授权窗口/范围并做最终书面授权；真实引擎（RAGFlow/ContextForge）入口/凭据由**环境 owner 通过安全渠道提供（A/C 无凭据）**；回滚责任人由 Owner 在窗口前指定（建议 B/ops，与见证分离）
+- 性质：**docs-only 起草**；本 PR 不改产品代码/迁移/开关/配置，**不连接生产、不执行部署/重启/SSH 写操作、不写生产 DB、不打开 MARKET**；Owner 已于 **2026-12-25** 书面授权 **E-00**（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`；窗口 **12-26 14:00–18:00 CST**；event `e2500`；见 §8）；**E-00 仅为执行授权记录，本 PR 当前未执行任何生产操作**；目标包冻结证据已写入 §2.3（隔离构建，未部署/未发布）；全部生产执行步骤当前仍 **NOT RUN**
+- 角色：**B/ops** 执行与回滚负责（按 §4.4 失败判定/5-10-15 分钟时限/停止范围/证据保留）；**A/C** 只读见证与 M4-B3 对账（E-12/E-14；manager agent 2 + 必要时一名只读复核 worker）；**Owner** 已书面授权 E-00；真实引擎（RAGFlow/ContextForge）入口/凭据由**环境 owner 通过安全渠道窗口前交付（A/C 无凭据）**，未交付/不可用即 NOT RUN、不阻断；回滚负责人为 B/ops（Owner 已在 E-00 授权记录中确认）
 - 关系：本窗口独立于 **item 182 外部 QMS/ERP/RIT 联合 LAB**（`docs/ops/item182-external-lab-plan-20261225.md`），**不触碰 item 182 隔离栈**，不把本窗口结果当作 item 182 证据
 - 关系（补充引用）：**item 191**（item 182 外部 LAB / MARKET·M4 硬前置，独立于本窗口）；**PR #168**（已合并基线 merge `bdbc95793c52b16835eb03fcee88417a2fabf09f`；M4 B1/B2 验收矩阵草案 `docs/ops/m4-b1b2-matrix-20261225.md`，A/C 终核 PASS WITH OBSERVATIONS，DRAFT 基线，不称 M4 PASS）；**PR #178**（已合并 `ed05033a66843f471a412734c3a085280289a6af`；item 201 `context.provider.v1` 心跳能力声明）
 - 仓库基线：目标冻结 commit = **`ed05033a66843f471a412734c3a085280289a6af`**（PR #178 merge，2026-12-25T07:17:22Z）；核对时 `origin/feat/eaagp001-ontology-skill` tip = `e035c6aad04b5fbd4ad69d19f3b96d24cab2628c`（PR #176 仅 docs drill 合并，晚于 `ed05033`）；`node-agent` 子树在 `ed05033` 与 `e035c6a` 相同（`65ebbed47513b3e7f319f9be37cae640523f2f45`），且包含 PR #164 `96f2df1`、PR #166 `4311dd9`、PR #178 三能力声明。**`4311dd9`/`12212f9`/`25375c6` 仅作历史核对，不作为可执行目标包输入**。（A/C 本轮告知：当前 origin tip 已推进至 `6182282f6d67785b00d245ffb7491a295467acab`（PR #179，2026-12-25T07:46:48Z），`node-agent` 子树 `39a3d36e51b678875936b693915e401d53d073cd`（含 deploy 导出 1 行 + 2 测试文件）；**本窗口目标仍冻结 `ed05033`，不随 tip 变更**）
 - 既有证据：隔离 LAB PR #171（merge `822ff75f54c89a5f219e75298c516a2eb9ddc91f`）**15 PASS / 0 FAIL / 7 NOT RUN**；A/C 逐项互核 PR #175（@`70faca0`，merge `12212f9`）**PASS**。以上仅为**隔离 LAB** 证据，不代表生产节点/真实引擎已验证
-- A/C 评审意见已并入本 DRAFT：`msg_2581d0ece030`（第一轮要点）+ `msg_80b6ec240b10`（f177rev/f177sup：B1-B4 与高优先补项）+ `msg_d0de87905146`（E-12 见证渠道/脱敏模板确认；PR #168 合并 `bdbc957`）+ `msg_1fef328fc3bb`（PR #178 合并 `ed05033` 与目标包冻结要求）。**目标包冻结已完成并写入 §2.3**；Owner 已确认窗口时段 12-26 14:00–18:00 CST，但 **E-00 执行授权仍待窗口前书面确认**；**全部仍 DRAFT/NOT RUN，待 A/C 对修订新 head 按行复核 blocking 关闭**
+- A/C 评审意见已并入本 DRAFT：`msg_2581d0ece030`（第一轮要点）+ `msg_80b6ec240b10`（f177rev/f177sup：B1-B4 与高优先补项）+ `msg_d0de87905146`（E-12 见证渠道/脱敏模板确认；PR #168 合并 `bdbc957`）+ `msg_1fef328fc3bb`（PR #178 合并 `ed05033` 与目标包冻结要求）+ `msg_b54c45502605`（Owner E-00 书面授权 event `e2500`；写入 §8）。A/C 已对 `@cd7d15c` 按行复核 **PASS**（blocking 全部关闭）；4 项非阻断更正已落实；**目标包冻结已完成并写入 §2.3**；**Owner E-00 已获（仅授权记录，不等于执行）**；**全部执行项仍 DRAFT/NOT RUN，未执行、不合并**
+- **E-00 授权记录（已获）**：Owner 于 **2026-12-25** 在 Orca item 190 书面选择「书面授权执行（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`）」（event `e2500`）；窗口 **12-26 14:00–18:00 CST**；范围/角色/冻结确认/停止回滚/联系渠道/真实引擎（窗口前交付）见 **§8**；**E-00 不改变执行项 E-01..E-16 仍全部 NOT RUN（仅 E-02 隔离冻结证据 PASS），不表示已执行、不称 M4 PASS/准入**
 - **明确不声称**：不称 M4 PASS、不称准入转正、不称 item 182 已验证、不称生产节点已升级、不称真实引擎/mTLS/外部 RIT 已完成（详见 §7）
 
 ## 0. 关键事实核对（只读；生产侧为文档既有记录，本任务未复核）
@@ -24,14 +25,14 @@
 | item 117 代码现状 | `node-agent/session-protocol.mjs` CONTEXT 白名单含 `verificationDigest`、`evaluationRunId`；非法 digest → `MF_BAD_DIGEST`；空/空白 `evaluationRunId` → `MF_INVALID_CONTEXT_ENTRY`；未知键仍丢弃；`materialized=false` / `registered=true` / 不落正文语义未变；隔离单测 37/37 PASS | 源码 + `docs/ops/item117-context-node-metadata-20261225.md` |
 | 目标包相对现网包的产品差异 | 从 `00dc6248a4fbf95118be20725e2688b982a9b3e0`（p1-25-b1）到冻结目标 `ed05033` 的 `node-agent/` 变更（16 文件，`bundles/` 无差异）：`node-agent.mjs`、`session-client.mjs`、`session-protocol.mjs`、`session-ready.mjs`、`README.md` + 测试；含 R4-01 E-02 外层副本一致性加固、ONTOLOGY artifact digest 辅助、item 117 CONTEXT metadata 与错误码统一、**PR #178 三能力声明（含 `context.provider.v1`）** | `git diff --stat 00dc624 ed05033 -- node-agent bundles`（16 files changed，1435 insertions/136 deletions） |
 | 目标包冻结（2026-12-25 隔离构建） | 目标 commit **`ed05033a66843f471a412734c3a085280289a6af`**（PR #178 merge，不是 `5efcb35`）；净源构建于隔离临时 detached worktree；包 `1.0.0-p1-26-item117`，zip sha256 `3eea21b2ccc0b51d11d4430262645ab7de45240756f0d62143e0b3fd75719523`，212,006 B，72 文件（node-agent 32 + bundles 40）；`verify-node-pkg` **15/15 PASS**，`node --check` 5/5，受影响单测 **46/46 PASS**；详见 §2.3 | 冻结证据写入 PR #177；制品保存在本地隔离临时路径（未入库/未发布/未连接生产）；执行时不得变更目标包未经 A/C 复核/Owner 授权 |
-| 已确认窗口（Owner）与 E-00 区分 | **窗口时段已确认**：Owner 确认 **12-26 下午 CST 14:00–18:00**（原 12-29 建议未选/备用）；A/C 参与人：**manager agent 2 + 必要时一名只读复核 worker**（只读见证并记录）。**窗口时段确认 ≠ E-00 执行授权**：仍须 Owner 窗口前最终书面授权 **E-00**（范围/执行人/回滚负责人/冻结记录确认/停止条件），E-00 中须涵盖冻结目标包与范围；**不得声称已授权执行** | Owner 确认窗口时段；E-00 待窗口前完成；本文未据此执行 |
+| Owner E-00 书面授权（已获）与窗口 | **Owner 已书面授权 E-00**：2026-12-25 在 Orca item 190 选择「书面授权执行（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`）」（event `e2500`；详见 §8）；窗口 **12-26 14:00–18:00 CST**（原 12-29 未选/备用）；A/C 参与人：manager agent 2 + 必要时一名只读复核 worker。范围含 node.win.1 node-agent 升级+真实引擎回显验证；**不含 §2.6 最小生产测试 Session/Manifest/Lease（默认 NOT RUN，需另行单独书面授权）**、不含 RIT 生命周期变更/撤销、不写生产 DB/不改 schema、`MARKET_*` 关闭、`AUTHZ_PEP_MODE` 不放开 | Owner 授权记录已获（仅授权，不等于执行）；**当前未执行、执行项 E-01..E-16 仍 NOT RUN**；执行须在窗口内由 B/ops 执行、A/C 见证 |
 | **能力声明（已合入并冻结）** | PR #178 已合并为 `ed05033a66843f471a412734c3a085280289a6af`，冻结目标包 `NODE_CAPABILITIES` = **`['ontology.artifact.v1', 'knowledge.reference.v1', 'context.provider.v1']`**（三能力），心跳 `POST /api/v1/nodes/:id/heartbeat` 应回显三能力；旧现网 p1-25-b1 仅两能力（`ontology.artifact.v1`、`knowledge.reference.v1`）。升级后若未上报 `context.provider.v1`，真机 CONTEXT 回显仍 **BLOCKED/NOT RUN** 且按失败/回滚处理；不采用节点注册/配置声明或改生产 DB 绕过 | `ed05033:node-agent/node-agent.mjs`（NODE_CAPABILITIES）、`governance/src/delivery/capabilities.ts`、`governance/src/delivery/session-manifest.ts`；PR #178 合并证据 |
 | 真实引擎现状与 A/C 边界 | RAGFlow remote adapter 有配置口径（`RAGFLOW_MODE=remote`、`RAGFLOW_BASE_URL`、SecretRef、`RAGFLOW_PROVIDER_REF`），但 CONTEXT 真实引擎回显 **NOT RUN**；ContextForge 为可选 Adapter 占位，`CONTEXT_FORGE_ADAPTER_MODE` 默认 disabled，配置后仍返回 `503 CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED`（零网络），**未实现远端**，本窗口不可验收。**A/C 无入口/凭据/可用性信息**；入口/凭据由**环境 owner 通过安全渠道提供**（不入库/不进聊天）；窗口前未提供或不可用 → 真实引擎项明确 **NOT RUN**，**不阻断节点升级/回显验证** | `docs/ops/p1-13-ragflow-remote-runbook.md`、`governance/src/context/context-forge-adapter.ts`、`governance/src/context/context-ragflow-provider.ts`、A/C 回复 `msg_2581d0ece030` 与后续 A/C 审阅 |
 | 关联已合并基线 | PR #168 已合并 `bdbc95793c52b16835eb03fcee88417a2fabf09f`（M4 B1/B2 验收矩阵草案 `docs/ops/m4-b1b2-matrix-20261225.md`；A/C 终核 PASS WITH OBSERVATIONS；DRAFT 基线，不称 M4 PASS）；item 191（item 182 外部 LAB / MARKET·M4 硬前置，独立） | 主线 commit / 仓库文档；仅引用关系，不扩大本窗口范围 |
 
 ## 1. 范围与边界
 
-### 1.1 在范围内（仅在 Owner 窗口前最终书面授权 E-00 后由 B/ops 执行）
+### 1.1 在范围内（Owner E-00 已获；仅在 12-26 14:00–18:00 CST 窗口内由 B/ops 执行；当前 NOT RUN）
 
 1. **仅 `node.win.1` 单节点** `node-agent` 包升级（含 `C:\eaagp\node-agent` 运行时文件替换与 resident 重启）；不涉及其他节点。
 2. **变更前只读基线**：health、节点包版本/关键文件摘要、计划任务/进程、配置键存在性（不打印值）、节点心跳/attestation、治理面 `MARKET_*` 保持关闭；只读。
@@ -57,12 +58,12 @@
 
 | 角色 | 职责 |
 |---|---|
-| Owner | 窗口时段确认（已确认 12-26 14:00–18:00 CST）并签发 **E-00 最终书面执行授权**（窗口 ID/范围/参与人/回滚负责人/冻结目标包确认/停止条件）；确认测试夹具/真实引擎可用性；最终判定；**窗口时段确认 ≠ E-00 执行授权** |
+| Owner | 已于 **2026-12-25** 书面授权 **E-00**（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`；窗口 12-26 14:00–18:00 CST；event `e2500`；详见 §8）；确认真实引擎窗口前交付/测试夹具可用性；最终判定；**E-00 仅为授权记录，不等于已执行** |
 | B/ops | 执行前只读基线、备份、替换、重启、只读验收、回滚；回传脱敏事实 |
 | A/C | 只读见证；独立复核证据；M4-B3 逐项对账；不代签、不执行 |
 | RUN | 确认 M4-B3 对账口径与是否需要 DSH 真实激活证据（本窗口默认不含 DSH 真实激活/PEP 真机） |
 
-## 2. 最小变更清单（全部为**待 Owner 窗口前最终书面授权 E-00 后执行**；当前 NOT RUN）
+## 2. 最小变更清单（Owner E-00 已获；全部生产步骤仅在 12-26 14:00–18:00 CST 窗口内执行；当前 NOT RUN）
 
 ### 2.1 变更前只读基线（窗口前 P0；只读，不打印秘密值；当前 NOT RUN）
 
@@ -263,8 +264,8 @@ full node-agent tests (observation only, not freeze criterion): tests 332 / pass
 - [x] 目标包由冻结 commit 净源构建；zip sha256/大小/文件数/`payloadDigest`/兄弟 manifest sha256 已回填 §2.3 与 E-02。
 - [x] 冻结证据齐备：`verify-node-pkg` 15/15 PASS、secret scan 0 findings、`node --check` 5/5、受影响单测 46/46（全量 329/332 观察项已如实记录）。
 - [x] 解包核对：`NODE_CAPABILITIES` 含 `ontology.artifact.v1`/`knowledge.reference.v1`/`context.provider.v1` 三能力；`session-protocol.mjs` 含 item 117 标记；`session-client.mjs` 含 B-1 标记；`package.json` 版本差异已注明。
-- [ ] **A/C 对修订新 head 按行复核**：确认 blocking 关闭与冻结目标包/差异/兼容性（R4-01 E-02/ONTOLOGY/item 117/PR #178）复核通过。
-- [ ] **Owner 窗口前最终书面授权 E-00**：确认 12-26 14:00–18:00 CST 窗口、范围、执行人、回滚负责人、冻结目标包记录与停止条件；**窗口时段确认 ≠ 执行授权；未取得 E-00 不得开窗**。
+- [x] **A/C 已对 `@cd7d15c` 按行复核 PASS**（3 项 blocking 与前次 B1-B4/高优先项全部关闭；冻结记录/本地冻结制品逐项核验一致；E-12/E-14 符合口径）；本轮 4 项非阻断更正 + E-00 记录待 A/C 按新 head 最终确认（非阻断）。
+- [x] **Owner E-00 书面授权已获**：2026-12-25 event `e2500` 答「书面授权执行（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`）」；窗口 12-26 14:00–18:00 CST；范围/回滚负责人/冻结确认/停止条件/联系渠道/真实引擎窗口前交付见 §8；**E-00 仅授权记录，当前仍未执行（NOT RUN）**。
 
 ### 2.4 resident 启动方式/路径与配置变更
 
@@ -287,9 +288,9 @@ full node-agent tests (observation only, not freeze criterion): tests 332 / pass
 
 **结论（统一口径）**：本窗口预期 **零配置变更**（仅包替换 + 重启）；`config.env`/`resident.env` 应保持停前字节/摘要。若复制导致配置 sha 变化即触发失败回滚；回滚默认不覆盖配置，仅当配置 sha 与停前值不一致时进入 §4.3「配置异常恢复分支」从备份还原并核对回停前值；任何配置异常均记录并通知 A/C。
 
-### 2.5 部署/替换与重启步骤（待 Owner 窗口前最终书面授权 E-00 后执行；当前全部 NOT RUN）
+### 2.5 部署/替换与重启步骤（Owner E-00 已获；仅限 12-26 14:00–18:00 CST 窗口内执行；当前全部 NOT RUN）
 
-> 前置：§2.1 P0 通过；Owner 窗口前最终书面授权 E-00 与 A/C 见证已到位；目标包按 §2.3 冻结记录校验/取得（`ed05033`、zip sha `3eea…`、212,006 B、72 文件、`payloadDigest` `5e4f…`、verify 15/15、受影响单测 46/46）；回滚点/备份目录确认。**执行时不得变更目标包未经 A/C 复核/Owner 授权。**
+> 前置：§2.1 P0 通过；Owner E-00 已获（2026-12-25 event `e2500`；§8）且窗口前检查完成（A/C 见证就绪、证据目录创建/ACL、交付路径确认）；目标包按 §2.3 冻结记录校验/取得（`ed05033`、zip sha `3eea…`、212,006 B、72 文件、`payloadDigest` `5e4f…`、verify 15/15、受影响单测 46/46）；回滚点/备份目录确认。**执行时不得变更目标包未经 A/C 复核/Owner 授权；当前 NOT RUN。**
 > **W-0～W-5 应在同一管理员 PowerShell 会话按顺序执行**；冻结值已填；仅窗口 ID 与受控交付路径在开窗前按 E-00 填写（不得更改包内容/冻结值；本文件未执行）：
 >
 > ```powershell
@@ -305,7 +306,7 @@ full node-agent tests (observation only, not freeze criterion): tests 332 / pass
 > ```
 
 **W-0 开窗确认（只读 + 记录）**
-1. 记录窗口 ID、UTC/本地时间、B/ops 执行人、A/C 见证人、回滚负责人；确认 **Owner 窗口前最终书面授权 E-00**（含范围/回滚负责人/冻结目标包 `ed05033` 记录确认/停止条件）已到位（**窗口时段确认 ≠ E-00 执行授权**）；确认仓库侧脱敏证据主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 已由 B/ops 窗口前创建并校验（§2.1）且节点证据目录 `$E` ACL 仅 B/ops；确认 `MARKET_*` 保持 absent、`AUTHZ_PEP_MODE` unset、无 RUNNING TaskRun、治理面 healthz 200 并记录时间戳。
+1. 仅可在 **12-26 14:00–18:00 CST** 窗口内执行；记录窗口 ID、UTC/本地时间、B/ops 执行人、A/C 见证人、回滚负责人；核对 **Owner E-00 书面授权记录**（2026-12-25 event `e2500`；见 §8）的范围/回滚负责人/冻结目标包 `ed05033` 记录确认/停止条件/交付路径；确认仓库侧脱敏证据主路径 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 已由 B/ops 窗口前创建并校验（§2.1）且节点证据目录 `$E` ACL 仅 B/ops；确认 `MARKET_*` 保持 absent、`AUTHZ_PEP_MODE` unset、无 RUNNING TaskRun、治理面 healthz 200 并记录时间戳。
 2. 停止条件确认：任一 P0 不符、意外生产变更、窗口外变更 → **S0 停止**。
 
 **W-1 下载/解包目标包（不覆盖现网）**
@@ -832,7 +833,7 @@ $backfill | ConvertTo-Json | Set-Content -LiteralPath "$E\r7-readonly-backfill.j
 | 项 | 明确规定 |
 |---|---|
 | **失败判定** | 任一情况即判失败：任一 R 步骤抛错/非零退出；`ROLLBACK_RESULT ≠ SUCCEEDED`（含仍为 `PENDING_READONLY_BACKFILL` 未完成 R-7b 只读回填/核对）；配置恢复后 sha ≠ 停前值（`RB_CONFIG_RESTORE_FAILED`）；任务非 Running 或 resident≠1/agent<1（`RB_START_FAILED`）；旧包身份校验失败或存在目标包残留文件；回滚后 `node.capabilities` 未回到旧两能力；`healthz ≠ 200`、心跳 >2 分钟断档/持续 401、`digest mismatch`/`MF_*`/`SHR_ATTESTATION_INVALID`；备份/旧包丢失或 ACL 异常；出现未授权 DB/schema/MARKET/policy/容器变更；A/C 见证人判定异常 |
-| **升级联系人** | **Owner**（决策/授权）、**A/C 见证（manager agent 2，只读复核/见证）**、**回滚负责人（E-00 指定；B/ops）**；通过既定安全渠道/Orca 联系；联系人名单与渠道写入 E-00；不通过聊天/仓库发送凭据 |
+| **升级联系人** | **Owner**（决策/授权）、**A/C 见证（manager agent 2，只读复核/见证）**、**回滚负责人（B/ops；E-00 已确认，见 §8）**；通过既定安全渠道/Orca 联系；不通过聊天/仓库发送凭据 |
 | **时限** | 发现失败起 **10 分钟内**决定并开始回滚；回滚/中止发生后 **5 分钟内**升级通知 Owner/A/C 与回滚负责人；Owner/回滚负责人在 **15 分钟内**决定“重试一次已失败的安全步骤（仅启动/等待）/转人工恢复另批/终止窗口并保持现状”；窗口最晚 **18:00 CST** 停止，不延长 |
 | **停止范围** | 立即停止当前步骤与后续所有操作；不扩大改动、不重试升级/发布、不删除备份/旧包、不改目标包/不改配置键值、不碰生产 DB/schema/MARKET/治理面/其他节点/Caddy/policy；仅保留现场、备份、旧包与脱敏证据；等待 Owner/A/C 指示（人工恢复另批处理） |
 | **证据保留** | 保留并封存：`$E\rollback-<stamp>.txt`（含 `ROLLBACK_RESULT=FAILED` 与原因）、`rollback-log-tail.txt`（仅脱敏）、当前文件清单/sha、`w2-backup.txt`/`backup-dir.txt`/`w2-backup-acl.txt`、基线 sha 文件、备份目录 `RBK-*` 与旧包 p1-25-b1、`SHA256SUMS.txt`；原始未脱敏日志仅 B/ops 本地留存不发布；**不删除任何证据/备份**；A/C 只读复核并记录 E-RBACK/E-10/E-14 |
@@ -843,7 +844,7 @@ $backfill | ConvertTo-Json | Set-Content -LiteralPath "$E\r7-readonly-backfill.j
 
 | id | 证据项 | 期望/判定 | 当前状态 |
 |---|---|---|---|
-| E-00 | Owner 窗口前最终书面授权 E-00/变更批准（**窗口时段已确认 12-26 14:00–18:00 CST**；E-00 明确窗口 ID、范围、执行人、回滚负责人、冻结记录确认、停止条件）与 A/C 见证确认；**窗口时段确认 ≠ 执行授权** | 明确、在窗口前；A/C 确认 blocking 关闭；E-00 涵盖冻结目标包 | **NOT RUN**（待 Owner 窗口前书面 E-00） |
+| E-00 | Owner 书面授权 E-00（**已获**：2026-12-25 event `e2500`；窗口 12-26 14:00–18:00 CST；范围/执行人/回滚负责人/冻结目标包确认/停止条件/联系渠道/真实引擎窗口前交付见 §8）与 A/C 见证确认；**E-00 仅授权记录，不等于执行** | 授权记录明确、范围对齐 §8；A/C 已对 `@cd7d15c` PASS；非阻断更正/E-00 新 head 待 A/C 最终确认 | **PASS（授权记录已获；非执行项；执行项 E-01..E-16 仍 NOT RUN）** |
 | E-01 | 升级前 P0 只读基线：node-agent 版本/包/构建 commit/文件校验和、**p1-25-b1 MANIFEST 逐文件期望哈希比对（72 文件 sha256+size，覆盖 `node-agent/` 与 `bundles/` 完整清单；不一致即中止）**、P0 固化实测任务名（`p0-task-name.txt`）、服务单元与运行路径、resident/进程状态；治理面 health/开关/基线（含**采样 UTC/CST 时间戳**）；节点配置键/日志（**先脱敏+扫描**）；旧两能力/attestation | 与文档基线一致；MANIFEST 72/72 匹配（含 bundles/）；无秘密值；记录具体版本/commit/校验和/时间戳 | **NOT RUN** |
 | E-02 | 目标包冻结证据（**已执行于隔离构建，见 §2.3；非生产执行**）：目标 commit `ed05033a66843f471a412734c3a085280289a6af`、隔离净源构建来源、包 `1.0.0-p1-26-item117`、zip sha256 `3eea21b2…19523`/212,006 B/72 文件、`payloadDigest` `5e4f42e8…55f4`、兄弟 manifest sha256 `c29b8189…e0d5`、关键文件 SHA256、`node --check` 5/5、受影响单测 46/46、`verify-node-pkg` 15/15、secret scan 0 findings、关键标记（三能力/`verificationDigest`/`evaluationRunId`/B-1）；窗口内按冻结记录复核，不得变更未经 A/C 复核/Owner 授权 | 身份可复算；冻结值已写入 §2.3 与 PR #177；窗口复核一致 | **PASS（冻结证据，2026-12-25 隔离构建；窗口执行复核项仍 NOT RUN）** |
 | E-03 | 停/启时间线与备份（`T_STOP`、`T_START_UTC`、`RBK-*`、`backup-dir.txt`、`w2-backup-acl.txt`（默认仅 B/ops 可读；如有例外须 A/C 确认）、`config.env`/`resident.env` sha 前后一致、基线 sha 文件、服务/进程状态、无残留进程） | 时间线完整；备份 ACL 校验通过；备份在本地保留 | **NOT RUN** |
@@ -853,13 +854,13 @@ $backfill | ConvertTo-Json | Set-Content -LiteralPath "$E\r7-readonly-backfill.j
 | E-06b | 已安装包离线内存自检（§2.5 W-2b） | `ITEM117_LOCAL_CHECK_OK` | **NOT RUN** |
 | E-07 | MARKET 关闭下的 Session/Manifest 行为 | 仅只读；未授权不发起写请求/不造夹具；如需验证拒绝行为需另行授权 | **NOT RUN**（默认无写请求） |
 | E-08 | 真实 mTLS/外部 RIT 只读/受控采集（按窗口可得范围）：CA/证书链、mTLS 终止路径（Caddy 或直连）、`X-Client-Cert-Fingerprint` 映射、**RIT 签发/TTL/续期事实**；本窗口仅只读采集，RIT 生命周期变更类动作不在本窗口（另批或归 item 182）；节点本机日志/只读状态脱敏 | 真实连接与 RIT 签发/TTL/续期正常；不含 token/私钥/nonce/签名原值；外部独立 RIT 节点/证书及生命周期变更属另批或 item 182 | **NOT RUN** |
-| E-09 | 真实引擎 RAGFlow/ContextForge 回显（环境 owner 通过安全渠道提供入口/凭据/可用性并授权；A/C 无凭据） | 真实引擎回显或如实 NOT RUN（不阻断节点升级/回显验证）；不以 mock 替代 | **NOT RUN** |
+| E-09 | 真实引擎 RAGFlow/ContextForge 回显（环境 owner 通过安全渠道提供入口/凭据/可用性并授权；A/C 无凭据；Owner 答「窗口前交付（环境 owner 安全渠道）」） | 窗口前交付为前置；回显通过或未交付/不可用如实 NOT RUN（不阻断节点升级/回显验证，不得写成已通过）；不以 mock 替代 | **NOT RUN** |
 | E-10 | 回滚就绪/回滚记录/清理记录（备份 sha、回滚点、备份 ACL、配置异常恢复分支记录（如触发）、`ROLLBACK_RESULT`；如另批测试对象窗口则含清理结果与残留记录；§2.7 teardown 决策） | 回滚点/备份保留；失败即回滚；配置口径统一；清理可追溯 | **NOT RUN** |
 | E-11 | 脱敏扫描与封存（证据目录 ACL、SHA256SUMS；无 token/私钥/nonce/签名原值/`resident.env` 全文/Authorization） | 敏感命中 0；A/C 见证 | **NOT RUN** |
 | E-12 | A/C 只读见证与 M4-B3 对账（渠道已确认，见 §5.4）：**主渠道** B/ops 按模板即时落盘脱敏证据到约定目录（`.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/` 或约定路径）供 A/C 只读核对；**实时观察可选**，否则按步骤间门控（P0→A/C核对→升级→升级后→A/C核对→判定/回滚）；A/C 记录见证（窗口时间/参与人/冻结 commit+包 SHA256/命令/输出摘要/逐项 PASS/FAIL/NOT RUN/偏差/回滚）；不接受渠道见 §5.4；模板与 E-14 一致 | A/C 独立复核记录，不改证据、不代签、不执生产命令；不称 M4 PASS/准入 | **NOT RUN** |
-| E-13 | 前置阻塞解除记录：`context.provider.v1` 已由 PR #178 合并 `ed05033` 并纳入冻结目标包（能力声明阻塞已解除；升级后仍需核对心跳三能力回显）；测试 Session/C-A 授权默认 NOT RUN、A/C 倾向默认 NOT RUN、Owner 待决 | 明确记录 | **部分已记录（#178 合入冻结）；测试 Session 授权 NOT RUN** |
+| E-13 | 前置阻塞解除记录：`context.provider.v1` 已由 PR #178 合并 `ed05033` 并纳入冻结目标包（能力声明阻塞已解除；升级后仍需核对心跳三能力回显）；测试 Session/C-A 不在 E-00 范围（默认 NOT RUN，如需创建须 Owner 另行单独书面授权）；RIT 生命周期变更/撤销不在 E-00 范围 | 明确记录 | **部分已记录（#178 合入冻结；E-00 范围已明确排除 §2.6/RIT 撤销）；测试 Session 授权 NOT RUN** |
 | E-14 | 逐项结果+命令+输出摘要+证据路径模板（§5.3；逐项含结果 PASS/FAIL/NOT RUN、实际命令、退出码/输出摘要、证据路径/sha256、时间/参与人、备注；升级后只读采集命令见 §5.3） | 每条 PASS/FAIL/NOT RUN 可复核/可复跑；证据落盘可追溯 | **NOT RUN** |
-| E-15 | Owner 授权/变更批准/回滚/清理记录（窗口授权与范围、变更批准、回滚/清理决定与执行记录；如另批测试对象窗口，附清理/残留清单） | 完整、可追溯、与证据一致 | **NOT RUN** |
+| E-15 | Owner 授权/变更批准/回滚/清理记录（E-00 书面授权已获见 §8/event `e2500`；窗口内变更批准、回滚/清理决定与执行记录待窗口；如另批测试对象窗口，附清理/残留清单） | 完整、可追溯、与证据一致 | **部分已记录（E-00 已获）；窗口变更/回滚/清理仍 NOT RUN** |
 | E-16 | 清理/teardown 记录（nodepkg 解包目录、下载 zip、备份保留/清理决策、证据目录 ACL/SHA256SUMS、遗留清单；§2.7） | 清理仅在 Owner/A/C 确认后执行并留证；备份/旧包未确认前不清理 | **NOT RUN** |
 
 > 既有隔离证据（不属于本窗口执行，仅供对照）：PR #171 `15 PASS / 0 FAIL / 7 NOT RUN`；PR #175 A/C 互核 PASS。**不得将它们改写为本窗口生产的 PASS**。
@@ -954,29 +955,45 @@ if ($postMismatch.Count -gt 0) {
 
 | # | 待确认项 | 责任方 | 阻塞/影响 |
 |---|---|---|---|
-| 1 | **Owner 窗口前最终书面授权 E-00（窗口时段已确认）**：Owner 已确认窗口为 **12-26 下午 CST 14:00–18:00**（原 12-29 建议未选/备用）；A/C 参与人：manager agent 2 + 必要时一名只读复核 worker（只读见证并记录）；**窗口时段确认 ≠ E-00 执行授权**：E-00 仍须明确窗口 ID/范围（仅 `node.win.1` 包升级+回显验证；真实引擎为可选附加，环境 owner 未提供/不可用 → NOT RUN 不阻断）、B/ops 执行人、回滚负责人、**冻结目标包记录确认**、停止条件；**不得声称已授权执行** | Owner（A/C 见证确认） | 未取得 E-00 不得执行任何步骤（全部 NOT RUN） |
-| 2 | **目标包冻结（已完成，见 §2.3；待 A/C 复核确认 + Owner E-00 确认冻结记录）**：冻结 commit `ed05033a66843f471a412734c3a085280289a6af`（PR #178 merge，不是 `5efcb35`）；净源构建于隔离临时目录；包 `1.0.0-p1-26-item117`；zip sha256 `3eea21b2ccc0b51d11d4430262645ab7de45240756f0d62143e0b3fd75719523`/212,006 B/72 文件；`payloadDigest` `5e4f42e82873701e8a67b512177911b6f3faa776220380e90bae61b83bc455f4`；兄弟 manifest sha256 `c29b81895d749c5d0942d2c8909ec7d5bf4565459f036d25b19ceefff865e0d5`；`verify-node-pkg` 15/15、`node --check` 5/5、受影响单测 46/46；制品本地保留路径见 §2.3（未入库/未发布）；**执行时不得变更目标包未经 A/C 复核/Owner 授权**；`package.json` 仍标 1.0.0-p1-24 属标注差异；受控交付路径/是否发布静态目录由 Owner/A/C 在 E-00/窗口前确认 | Owner/A/C/B | 冻结记录已写入 PR #177；未获 A/C 新 head 按行复核确认 + Owner E-00 不得开窗；当前 NOT RUN |
+| 1 | **Owner E-00 书面授权（已获）**：Owner 于 **2026-12-25** 在 Orca item 190 书面选择「书面授权执行（按冻结记录 `ed05033` / `1.0.0-p1-26-item117`）」（event `e2500`；见 §8）；窗口 **12-26 14:00–18:00 CST**（窗口 ID `ITEM117-WIN-20261226-1400-1800-CST`）；范围含 node.win.1 node-agent 升级+真实引擎回显验证，**不含 §2.6 最小生产测试 Session/Manifest/Lease（默认 NOT RUN，如需创建须 Owner 另行单独书面授权）**、不含 RIT 生命周期变更/撤销、不写生产 DB/不改 schema、`MARKET_*` 关闭、`AUTHZ_PEP_MODE` 不放开；B/ops 执行与回滚负责（§4.4 5-10-15 分钟时限/停止范围/证据保留）；A/C 只读见证（E-12/E-14）；真实引擎 Owner 答「窗口前交付（环境 owner 安全渠道）」 | Owner（已授权）；B/ops + A/C 窗口内执行/见证 | **E-00 已获（仅授权，不等于执行）**；执行仅限窗口内，当前执行项 E-01..E-16 仍 NOT RUN（仅 E-02 冻结证据 PASS） |
+| 2 | **目标包冻结（已完成并获 E-00 确认，见 §2.3/§8）**：冻结 commit `ed05033a66843f471a412734c3a085280289a6af`（PR #178 merge，不是 `5efcb35`）；净源构建于隔离临时目录；包 `1.0.0-p1-26-item117`；zip sha256 `3eea21b2ccc0b51d11d4430262645ab7de45240756f0d62143e0b3fd75719523`/212,006 B/72 文件；`payloadDigest` `5e4f42e82873701e8a67b512177911b6f3faa776220380e90bae61b83bc455f4`；兄弟 manifest sha256 `c29b81895d749c5d0942d2c8909ec7d5bf4565459f036d25b19ceefff865e0d5`；`verify-node-pkg` 15/15、`node --check` 5/5、受影响单测 46/46；制品本地保留路径见 §2.3（未入库/未发布）；**执行时不得变更目标包未经 A/C 复核/Owner 授权**；`package.json` 仍标 1.0.0-p1-24 属标注差异；受控交付路径由 Owner/A/C 在窗口前确认（E-00 已确认按冻结记录执行） | Owner/A/C/B | 冻结记录已写入 PR #177 并获 E-00 确认；待 A/C 对新 head（含 4 项非阻断更正 + E-00 记录）最终确认（非阻断）；当前 NOT RUN |
 | 3 | **`context.provider.v1` 三能力（已合入并冻结）**：PR #178 已合并 `ed05033` 并纳入冻结目标包；冻结包 `NODE_CAPABILITIES = ['ontology.artifact.v1','knowledge.reference.v1','context.provider.v1']`；升级后需核对心跳 `node.capabilities` 回显三能力；若冻结包未含/升级后未回显 `context.provider.v1` → 真机 CONTEXT 回显 **BLOCKED/NOT RUN** 并按失败/回滚处理；不得以节点注册/配置声明或直接改生产 DB 绕过（本窗口禁止 DB 写） | Owner/A/C/B | 已不是未冻结项；窗口升级后心跳三能力回显为必验项 |
-| 4 | **测试 Session/Manifest/Lease 与 C-A/MARKET（A/C 倾向默认 NOT RUN；Owner 待决）**：本次节点窗口默认不创建、不发起 E-01 写探测；E-01 仅 human SSO，需 ACTIVE Grant/Release/ReleaseManifest、岗位投影、资源归属/attestation、最小 Release/Context provider 等对象（详见 §2.6）；若必需，须 Owner 单独明确授权（是否另批 C-A/MARKET 窗口由 Owner 决定）+ 最小对象范围/操作者（Owner 指定并批准的 human SSO，非 B/ops 代操作）/清理回滚 + MARKET 状态恢复 | Owner/A/C/RUN | 决定 E-05/E-06/E-07 能否执行；默认 NOT RUN；`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 不放开；未授权即 NOT RUN |
-| 5 | **真实引擎可用性**：入口/凭据 = **环境 owner 通过安全渠道提供（A/C 无凭据）**，不入库/不进聊天；RAGFlow 端点/SecretRef/dataset/indexBuild/context provider 资产版本/评估运行（`evaluationRunId`/`verificationDigest` 来源）是否可用；是否需要变更/重启治理面 env（属窗口外变更，需扩大授权）；ContextForge 当前未实现远端（NOT RUN）；窗口前未提供或不可用 → 真实引擎项 NOT RUN、不阻断节点升级/回显验证 | 环境 owner + Owner/A/C/RUN | 不可用/未授权 → E-09 NOT RUN；不得用 mock 替代；不阻断节点升级/受控回显验证 |
+| 4 | **测试 Session/Manifest/Lease 与 C-A/MARKET（E-00 明确不包含；默认 NOT RUN）**：E-00 范围不包含 §2.6 最小生产测试 Session/Manifest/Lease；本次节点窗口默认不创建、不发起 E-01 写探测；E-01 仅 human SSO，需 ACTIVE Grant/Release/ReleaseManifest、岗位投影、资源归属/attestation、最小 Release/Context provider 等对象（详见 §2.6）；若必需，须 Owner 另行单独明确授权（是否另批 C-A/MARKET 窗口由 Owner 决定）+ 最小对象范围/操作者（Owner 指定并批准的 human SSO，非 B/ops 代操作）/清理回滚 + MARKET 状态恢复 | Owner/A/C/RUN | 决定 E-05/E-06/E-07 能否执行；**E-00 不含，默认 NOT RUN**；`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 不放开；未另行授权即 NOT RUN |
+| 5 | **真实引擎交付（窗口前前置）**：Owner 答「**窗口前交付（环境 owner 安全渠道）**」；入口/凭据由**环境 owner 通过安全渠道提供（A/C 无凭据）**，不入库/不进聊天；RAGFlow 端点/SecretRef/dataset/indexBuild/context provider 资产版本/评估运行（`evaluationRunId`/`verificationDigest` 来源）是否可用；是否需要变更/重启治理面 env（属窗口外变更，需扩大授权）；ContextForge 当前未实现远端（NOT RUN）；若窗口前未交付或不可用 → 真实引擎项 NOT RUN、不阻断节点升级/回显验证，**不得写成已通过** | 环境 owner + Owner/A/C/RUN | 窗口前交付为前置；未交付/不可用 → E-09 NOT RUN；不得用 mock 替代；不阻断节点升级/受控回显验证 |
 | 6 | **M4-B3 对账口径/RUN 交付物**：本窗口只覆盖 node-agent 会话协议 CONTEXT 回显与节点升级；是否还需 DSH 真实激活/PEP 真机证据、Manifest 验签/DSH 装载/TaskRun 回溯的 Joint Gate 对账（哪些由 RUN/A/C 提供） | A/C/RUN/Owner | 明确本窗口在 M4-B3 中的边界；不把本窗口当作 M4 退出 |
 | 7 | **只读见证渠道与脱敏模板（A/C 已确认，见 §5.4）**：主渠道 B/ops 按模板即时落盘脱敏证据到 `.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/`（或约定路径）供 A/C 只读核对，原始未脱敏日志本地留存不发布；实时观察可选，否则按步骤间门控（升级前→A/C核对→升级→升级后→A/C核对→判定/回滚）；A/C 见证记录由 A/C 只读整理并记入 PR #177 证据或 item 202；不接受渠道见 §5.4；是否允许只读 SELECT 仍按只读渠道记录 | A/C/Owner/B | 渠道已确认写入 PR #177；A/C 窗口前按新 head 再确认；不执行生产写命令/不提供凭据 |
-| 8 | **回滚点/备份方案（方案已定，见 §2.7/§4.2/§4.3）**：备份目录 `C:\eaagp\backups\item117-node-<stamp>\` 创建与受限 ACL（默认仅 B/ops 账户可读写；W-2 命令 + `Get-Acl` 校验、异常即中止；不暴露密钥配置；如需 SYSTEM 访问须窗口前 A/C 确认并记录）；旧包 `p1-25-b1` 保留位置与 sha；备份/旧包保留至 Owner/A/C 确认，清理/teardown 策略见 §2.7；回滚负责人由 Owner 在 E-00 指定；是否非生产预演另批 | Owner/B/A/C（窗口前核对目录/空间/负责人，非未决方案） | 方案已定，不再作为未决项；窗口前核对目录/空间与 E-00 回滚负责人即可 |
+| 8 | **回滚点/备份方案（方案已定，见 §2.7/§4.2/§4.3）**：备份目录 `C:\eaagp\backups\item117-node-<stamp>\` 创建与受限 ACL（默认仅 B/ops 账户可读写；W-2 命令 + `Get-Acl` 校验、异常即中止；不暴露密钥配置；如需 SYSTEM 访问须窗口前 A/C 确认并记录）；旧包 `p1-25-b1` 保留位置与 sha；备份/旧包保留至 Owner/A/C 确认，清理/teardown 策略见 §2.7；回滚负责人为 B/ops（E-00 已确认；§8）；是否非生产预演另批 | Owner/B/A/C（窗口前核对目录/空间，非未决方案） | 方案已定，不再作为未决项；窗口前核对目录/空间与回滚负责人即可 |
 | 9 | **现网只读复核（P0）**：文档记录节点包为 `1.0.0-p1-25-b1`；如窗口前只读发现现状不同（已被变更/包不同/配置键缺失），需更新计划并重新报批 | B/ops + A/C 见证 | 任一不符 → S0 停止 |
 | 10 | **窗口内运行态写入告知**：resident 启动会按既有设计签发短期 enrollment token、心跳与 attestation 续期（非业务写入）；A/C/Owner 确认接受并在证据中写明 | Owner/A/C | 避免把既有运行态写入误判为违规；不进行任何人为 SQL 写 |
-| 11 | **A/C 按行复核与 Owner 窗口前最终授权**：A/C 对本轮修订新 head 逐行复核，确认 B1-B4（冻结/三能力/备份 ACL/回滚可执行/去 RIT 撤销）与高优先补项（Owner 确认 vs E-00、§2.6、P0 MANIFEST/bundles/health 时间戳/日志脱敏、teardown、证据模板、任务名固化、引用更新、E-12 渠道）关闭；Owner 窗口前最终书面授权 E-00（12-26 14:00–18:00 CST）；PR 保持 DRAFT，不自行合并；执行前不碰生产 | A/C/Owner/B | A/C 确认 blocking 关闭 + Owner E-00 后方可排执行；当前 NOT RUN |
-| 12 | **PR #178 合并后冻结回填（已完成）**：已按 `ed05033` 目标包完成隔离净源构建并回填 §2.3 冻结记录（commit/制品来源/包 SHA256/大小/文件数/MANIFEST/关键文件 hash/三能力/`node --check`+受影响单测+`verify-node-pkg` 证据/本地制品路径）并 push 更新本文；待 A/C 按行复核确认冻结记录与 Owner E-00 确认 | A/C/Coordinator/B | 冻结回填已完成；未获 A/C 确认与 Owner E-00 前不得开窗；当前 NOT RUN |
+| 11 | **A/C 复核与窗口内执行前确认**：A/C 已对 `@cd7d15c` 按行复核 **PASS**（3 项 blocking 与前次 B1-B4/高优先项全部关闭；冻结记录/本地冻结制品逐项核验一致；E-12/E-14 符合口径）；本轮 4 项非阻断更正 + E-00 记录待 A/C 按新 head 最终确认（非阻断）；Owner E-00 已获（event `e2500`）；PR 保持 DRAFT，不自行合并；执行须在 12-26 14:00–18:00 CST 窗口内、由 B/ops 执行、A/C 只读见证；当前不执行、不碰生产 | A/C/Owner/B | **E-00 已获**；A/C 新 head 最终确认（非阻断）+ 窗口前检查（P0/证据目录/ACL/交付路径）完成后按窗口执行；当前执行项 NOT RUN |
+| 12 | **PR #178 合并后冻结回填（已完成并获 E-00 确认）**：已按 `ed05033` 目标包完成隔离净源构建并回填 §2.3 冻结记录（commit/制品来源/包 SHA256/大小/文件数/MANIFEST/关键文件 hash/三能力/`node --check`+受影响单测+`verify-node-pkg` 证据/本地制品路径）并 push 更新本文；Owner E-00 已确认按该冻结记录执行（event `e2500`）；待 A/C 按新 head 最终确认（非阻断） | A/C/Coordinator/B | 冻结回填与 E-00 确认已完成；当前仍未执行（NOT RUN） |
 
 ## 7. 明确不声称
 
 1. **不声称 M4 PASS**：M4 仍 **NOT PASS**；M4 退出前 item 182 真实外部 LAB 为硬前置；本文件不构成 M4 退出证据。
 2. **不声称准入转正**：准入保持 **CONDITIONALLY ADMITTED**；不称正式/无条件准入。
 3. **不声称 item 182 已验证**：item 182 保持 **NOT RUN / 残余**；本窗口独立于 item 182，不触碰其隔离栈、不关闭/不降级 item 182。
-4. **不声称生产节点已升级、不声称真实引擎已验证**：本文件所有执行步骤与验收项当前均为 **NOT RUN**；窗口执行后也只按实际证据逐项记 PASS/FAIL/NOT RUN。
+4. **不声称生产节点已升级、不声称真实引擎已验证**：Owner E-00 仅为执行授权记录，**不表示已执行**；本文件所有执行步骤与验收项当前均为 **NOT RUN**（仅 E-02 隔离冻结证据 PASS）；窗口执行后也只按实际证据逐项记 PASS/FAIL/NOT RUN。
 5. **不声称真实 mTLS/外部 RIT/QMS/ERP 已验证**：外部 RIT 节点/证书与外部 QMS/ERP 属 item 182；本窗口即使执行，也只记录节点本机既有真实 mTLS/RIT 运行事实（如采集），不冒充外部 LAB 验收。
 6. **不声称隔离 LAB 等于生产验收**：PR #171 的 15 PASS / 0 FAIL / 7 NOT RUN 与 PR #175 A/C 互核 PASS 仅证明隔离 LAB 的 CONTEXT metadata 行为；其中 node 身份为本地代理指纹头替身、引擎为夹具，真实 mTLS/真实引擎/生产节点均 NOT RUN。
 7. **不改变门禁/开关**：`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 保持 unset、不写生产 DB、不改 schema/迁移、不重开 window1、不部署/重启治理面容器。
-8. **本文为 DRAFT**：供 A/C 按行复核与 Owner 窗口前最终授权使用；Owner 已确认窗口时段为 12-26 14:00–18:00 CST，但 **窗口时段确认 ≠ E-00 执行授权**；仍须取得 **Owner 窗口前最终书面授权 E-00**（含范围/回滚负责人/冻结记录确认）且 A/C 确认 blocking 关闭；未经 E-00 不执行任何生产操作、不得声称已授权执行；未执行项一律 **NOT RUN**；PR 保持 DRAFT，不合并。
+8. **本文为 DRAFT**：供 A/C 复核与 Owner E-00 授权记录使用；**Owner E-00 已获**（2026-12-25 event `e2500`；按冻结记录 `ed05033` / `1.0.0-p1-26-item117`；窗口 12-26 14:00–18:00 CST；见 §8），但 **E-00 仅是执行授权记录，不表示已执行**；本 PR 不执行任何生产操作、不运行脚本/部署；未执行项一律 **NOT RUN**；PR 保持 DRAFT，不合并；执行须在窗口内由 B/ops 执行、A/C 只读见证（E-12/E-14）并遵守 §4.4 失败判定/回滚/停止/证据保留；不称 M4 PASS/准入/item 182 已验证。
+
+## 8. E-00 Owner 执行授权记录（已获书面授权，2026-12-25；不表示已执行）
+
+> **E-00 仅为执行授权记录，不表示已执行**：当前 PR #177 仍 **DRAFT / NOT RUN**，未运行任何升级/部署/重启/SSH/DB/MARKET 操作；执行项 **E-01..E-16 仍全部 NOT RUN（仅 E-02 隔离冻结证据 PASS）**。执行须在 **2026-12-26 14:00–18:00 CST** 窗口内，由 **B/ops 执行与回滚**、**A/C 只读见证（E-12/E-14）**，按本文冻结记录与 §4.4 执行/回滚；未执行、未称 M4 PASS/准入。
+
+| 项 | E-00 授权记录 |
+|---|---|
+| 授权来源与时间 | Owner 于 **2026-12-25** 在 Orca **item 190** 书面选择「**书面授权执行（按冻结记录 ed05033 / 1.0.0-p1-26-item117）**」（**event `e2500`**；item 190 记录）。问题：「是否书面授权 12-26 14:00–18:00 CST 按 PR #177 冻结记录执行 item 117 生产 node.win.1 升级窗口（E-00）？」；引擎问题答「**窗口前交付（环境 owner 安全渠道）**」 |
+| 窗口 | **12-26 14:00–18:00 CST**；窗口 ID：`ITEM117-WIN-20261226-1400-1800-CST`（按日期时段标识）；不提前/不延长；超时未完成按 §4.4 停止/回滚/中止 |
+| 范围 | item 117 生产 **node.win.1** `node-agent` 升级 + **真实引擎回显验证**，按 PR #177 冻结记录执行；**不包含 §2.6 最小生产测试 Session/Manifest/Lease**（默认 NOT RUN；如需创建须 Owner 另行单独书面授权）；**不包含 RIT 生命周期变更/撤销**（另批或归 item 182）；**不写生产 DB/不改 schema**；`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 不放开；不碰 item 182 隔离栈；不改配置键值 |
+| 执行人/回滚负责人 | **B/ops 执行与回滚负责**：失败判定、升级联系人 **5-10-15 分钟时限**、停止范围、证据保留按本文 **§4.4**；**A/C 只读见证**（E-12/E-14；manager agent 2 + 必要时一名只读复核 worker）；A/C 不执行/不持写权限/不代签 |
+| 冻结记录确认 | 目标 commit **`ed05033a66843f471a412734c3a085280289a6af`**（PR #178 merge）；目标版本 **`1.0.0-p1-26-item117`**；zip SHA256 **`3eea21b2ccc0b51d11d4430262645ab7de45240756f0d62143e0b3fd75719523`**（212,006 B；72 文件；`payloadDigest` `sha256:5e4f42e82873701e8a67b512177911b6f3faa776220380e90bae61b83bc455f4`；兄弟 manifest sha256 `c29b81895d749c5d0942d2c8909ec7d5bf4565459f036d25b19ceefff865e0d5`）；**W-1 按冻结记录校验**；执行时**不得变更目标包/配置**而未经 A/C 复核与 Owner 授权 |
+| 停止条件/回滚 | 按本文 **§4.4** 失败判定即回滚 **R-1..R-7**（含先清后拷 copy-over、配置异常恢复、R-7b 先只读回填/核对再写 `ROLLBACK_RESULT`）；回滚后验证（healthz/心跳/attestation/能力回旧两能力/PEP/路由/授权不回归）并保留备份/旧包/证据；RIT 未获授权项/§2.6 测试对象默认 **NOT RUN** |
+| 联系渠道 | **B/ops**（Orca item 190/worker；升级联系人 5-10-15 分钟时限）；**A/C 只读见证**经 **E-12 证据主路径**（`.tasks/in-progress/ITEM-117-PROD-UPGRADE/evidence/`，窗口前由 B/ops 创建校验）与步骤间门控；任何凭据只走安全渠道，不入聊天/仓库；不接受的渠道见 §5.4 |
+| 真实引擎 | Owner 答「**窗口前交付（环境 owner 安全渠道）**」——记录为**窗口前前置**；若窗口前未交付/不可用，真实引擎项 **NOT RUN**、不阻断节点升级/回显验证，**不得写成已通过**；真实引擎回显仍按 §3.3/§5 证据口径逐项记 PASS/FAIL/NOT RUN |
+| 明确边界 | E-00 仅是执行授权记录，**不改变当前执行项 E-01..E-16 仍全部 NOT RUN**（仅 E-02 隔离冻结证据 PASS）；**PR #177 仍 DRAFT、不合并**；执行须在 **12-26 14:00–18:00 CST** 窗口内、按 **E-12** 落盘脱敏证据并由 **A/C 见证**；**未称 M4 PASS/准入/item 182 已验证**；执行前仍需窗口前检查（P0、证据目录创建/ACL、A/C 见证就绪、交付路径确认） |
 
 ## 附录：参考文档与源码位置（只读核对）
 
