@@ -1,8 +1,9 @@
 # item 117 / M4-B3：A/C 对 B 侧 PR #171 的只读互核
 
 - 日期：2026-12-25
-- 复核工作区：`bristleworm`（检出 `060418a` 做只读核对与复跑；证据提交在 `docs/item117-m4-b3-crosscheck-20261225`，基线 `0d4e0d2`）
-- B 侧：PR #171，`lab/item117-m4-b3-isolated-20261225` @ `060418a5a57ec82f20b39cf322bf131fda47f0f7`，OPEN。复核当时两条 `regression` 仍为 pending。
+- 复核工作区：`bristleworm`（先检出 `060418a` 复跑；随后按 PR #171 新 head 复核文档。证据提交在 `docs/item117-m4-b3-crosscheck-20261225`，基线 `0d4e0d2`）
+- **所核对 head：`105dda04ec720fdf91adf582b65ebd1e059ed2c1`**（PR #171 当前 head）。父提交是 `060418a`。`git diff 060418a 105dda0` 只有 `docs/ops/item117-m4-b3-evidence-20261225.md`（+21 / -8）。脚本、`evidence/results.json`、`report.md`、`node-agent-host.mjs` 未变。
+- B 侧：PR #171，`lab/item117-m4-b3-isolated-20261225`，OPEN。初核 `060418a` 时两条 `regression` 仍为 pending。
 - A/C 侧：PR #169 已合入，merge `0d4e0d26c8c36298fb82cc6f1f5047d4229cee5c`，PR head `90e13c426c3d1253770312098db104d760923511`。该 merge 即当时 `feat/eaagp001-ontology-skill` 尖端。
 - 产品基线：两边的父提交都是 `4311dd9`（PR #166）。`060418a` 相对 `4311dd9` 只增加 LAB 脚本、证据和一篇 ops 文档。
 - 结论：**互核 PASS**。没有需要退回 PR #171 的产品缺陷。覆盖面有互补差异，能力声明是 follow-up。这不是 M4 通过，也不是生产准入。
@@ -95,6 +96,17 @@ Node v24.19.0。`governance/node_modules` 指向 A/C 工作区 goatfish 的已�
 | D6 | follow-up | `node-agent/node-agent.mjs:218` 的 `NODE_CAPABILITIES` 只有 `ontology.artifact.v1` 与 `knowledge.reference.v1`，没有 `context.provider.v1`。冻结测试 `node-agent/test/ontology-node-capabilities.test.mjs` 锁的是这个列表。 | 否。见第 5 节 |
 
 未发现 PR #171 把 mock 当成被测 CONTEXT 校验、写入生产路径，或把密钥留在证据里。
+
+## 4b. `105dda0` 文档补充（源码核对）
+
+`105dda0` 在证据文档新增「校验层次/顺序与错误码口径」，并改写能力声明与 mTLS 两句。对照 `4311dd9` 产品源码（该提交未改产品）：
+
+- 治理 `session-manifest.ts:312-338` 与 node-agent `session-protocol.mjs:337-367` 的 metadata 顺序与文档一致：对象形态（CONTEXT 码 `MF_INVALID_CONTEXT_ENTRY`，KNOWLEDGE 码 `MF_INVALID_KNOWLEDGE_ENTRY`，治理 HTTP 422）→ 禁止键（文档所列 13 个键，大小写不敏感）→ 原始 `JSON.stringify(metadata)` UTF-8 `> 8192` 为 `MF_INVALID_ENTRY` → 白名单丢弃未知键 → `verificationDigest` / `indexBuildDigest` 为 `MF_BAD_DIGEST`，空或空白 `evaluationRunId` 为 context code。
+- 体积按丢弃未知键之前的原始 metadata 计算。CONTEXT 白名单没有 `indexBuildDigest`，该键会在 digest 检查前被丢掉。这与文档一致。
+- 能力声明仍是观察：`node-agent.mjs:218` 没有 `context.provider.v1`。文档改为「已另立 item 201，不阻断本证据」。最近的 GitHub PR 列表里没有对应的 item 201 产品 PR；这不改变源码事实，也不阻断 LAB。
+- mTLS 句改为：指纹头替身只在本隔离 LAB 可接受，真实 mTLS/CA/外部 RIT 为 NOT RUN。与脚本和 NOT RUN 行一致。
+
+因为脚本 blob 与 `060418a` 相同，先前在 `060418a` 上的 embedded PostgreSQL 18.4 复跑（15 / 0 / 7，退出码 0）仍然覆盖 `105dda0` 的可执行部分。没有为这次纯文档提交再跑一遍。
 
 ## 5. 能力声明（follow-up，不改产品）
 
