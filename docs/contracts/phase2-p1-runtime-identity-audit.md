@@ -310,7 +310,7 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 
 - 真机节点迁移、节点侧刷新循环、`erp-mcp.jwt` 退役：**NOT RUN**（需窗口；P1-8b 负责 secrets 目录）；
 - 纯 Bearer RIT（无 mTLS 客户端证书）：`index.ts` onRequest 尚未识别三段 RIT，生产当前要求「mTLS + RIT」；如需放开需 Owner 批准 index.ts 的约 5 行改动；
-- ERP **写门** Decision 的 `runtimeActor` 透传：留给 P1-2 接线（工具门 Decision 与 `erp_audit_event` 已带六字段）；
+- ERP **写门** Decision 的 `runtimeActor` 透传：M4-B2（2026-12-25）已接线 —— 写服务从服务端派生的 `runtimeActor` 透传至写门 Decision 记录，写门 `ad_erp_*` 行 `environment.runtimeActor`（六字段）与顶层 `sessionId`/`taskRunId` 与同请求工具门行、`erp_audit_event` 一致；legacy/human 未接 RIT 路径保持 null（不伪造代办）；
 - 任务级 token（`taskId` 进 claims）：P2。
 
 ## 11. G1-B：端点受众注册表（2026-11-30，方案 B）
