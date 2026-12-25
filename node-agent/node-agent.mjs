@@ -215,7 +215,11 @@ const NODE_AGENT_VERSION = '1.0.0';
 // 语义仅为「session-loader 能按 REFERENCE 装载 KNOWLEDGE Entry（只登记引用，不下载正文）」——
 // 该代码路径 P1-5 已存在（session-loader.mjs REFERENCE 分支），本常量只是补齐声明；
 // 不授予任何检索/数据权限（每次检索仍走 runtime/resolve 的 PDP + RIT）。
-export const NODE_CAPABILITIES = Object.freeze(['ontology.artifact.v1', 'knowledge.reference.v1']);
+// item 117 / item 201：CONTEXT REFERENCE 能力（`context.provider.v1`）。
+// 语义仅为「session-protocol/session-loader 能按 REFERENCE 登记 CONTEXT Entry（不下载正文）」——
+// 该代码路径 P1-5 已存在且与治理面同口径；本声明只补齐能力上报（additive），
+// 不授予任何 Context 数据权限（正文解析仍走 runtime/resolve 的 PDP + RIT）。改声明必须出新包。
+export const NODE_CAPABILITIES = Object.freeze(['ontology.artifact.v1', 'knowledge.reference.v1', 'context.provider.v1']);
 /** 节点心跳请求体；每次返回新数组，避免调用方修改共享常量。 */
 export const nodeHeartbeatPayload = () => ({ capabilities: [...NODE_CAPABILITIES] });
 const DEFAULT_TRUSTED_SESSION_KEYS_FILE = join(__dirname, 'session-trusted-public-keys.json');
