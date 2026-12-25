@@ -154,6 +154,6 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 | Product Designer / Architect | DSH 或 Grok |
 | Full-stack Developer | DSH 或 Grok |
 | QA | DSH 或 Grok；同一任务的 Developer 与 QA 不得为同一平台（交叉验收） |
-| Reviewer / 决策顾问 | Codex；其输出为评审意见层，不替代 Human 决策与 Manager 集成 |
+| Reviewer / 决策顾问 | Gemini（2026-12-09 起接替 Codex，已探针验证）；其输出为评审意见层，不替代 Human 决策与 Manager 集成。Codex 暂不修（网络不可达） |
 
 角色绑定不代表平台能力已验证，首次派活前需以小任务探针验证。
