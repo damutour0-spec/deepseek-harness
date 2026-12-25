@@ -96,25 +96,38 @@ git diff --check
 | `notrun-full-node-agent-daemon-dsh` | NOT RUN | 未运行 node-agent `main()`/DSH 激活；Ready PEP 证据由 LAB 注入（`pepEvidenceInjectedByLab=true`）；`node-agent-host.mjs` 运行生产会话协议装配 |
 | `notrun-market-admission-m4` | NOT RUN | 不声称 M4 PASS、不声称准入转正、不声称 item 182 已验证；MARKET 保持关闭；`AUTHZ_PEP_MODE` unset |
 
-## 4. 观察（不改产品代码）
+## 4. 校验层次/顺序与错误码口径（源码核对）
 
-1. **节点能力声明观察**：主线 `node-agent/node-agent.mjs:218` 的 `NODE_CAPABILITIES` 为 `['ontology.artifact.v1', 'knowledge.reference.v1']`，未声明 `context.provider.v1`。本隔离 LAB 按既有治理测试夹具口径在隔离 `node.capabilities` 行声明 `context.provider.v1` 以触发 CONTEXT 下发（不改产品代码、不伪造心跳）。真实节点升级时需 Owner/A/C 明确该能力声明口径（否则治理面能力门会裁掉/拒绝 required CONTEXT）。
+- 源码位置：治理 `governance/src/delivery/session-manifest.ts:312-338` 与 node-agent `node-agent/session-protocol.mjs:337-367` 的 metadata 校验层次与顺序一致（`CONTEXT` 的 `code` = `MF_INVALID_CONTEXT_ENTRY`；`KNOWLEDGE` 的 `code` = `MF_INVALID_KNOWLEDGE_ENTRY`；治理侧 HTTP 映射为 422，node 侧同码抛出）。
+- 校验顺序（两侧逐层一致）：
+  1. `metadata` 非数组 object → `fail(code)`（CONTEXT → `MF_INVALID_CONTEXT_ENTRY` / KNOWLEDGE → `MF_INVALID_KNOWLEDGE_ENTRY`；治理 HTTP 422）；
+  2. 禁止键（`text` / `content` / `body` / `chunks` / `chunk` / `endpoint` / `secret` / `secrets` / `credential` / `credentials` / `users` / `userlist` / `documenttext`，大小写不敏感）→ context code；
+  3. `>8192` 字节 → `MF_INVALID_ENTRY`（治理 HTTP 422 + node 同码）；
+  4. 白名单过滤（未知键丢弃；大小判定在此步之前，**不因丢弃未知键而改变**）；
+  5. 白名单后的 digest 字段校验：`indexBuildDigest` / `verificationDigest` → `assertDigest` → `MF_BAD_DIGEST`（`indexBuildDigest` 仅 KNOWLEDGE 白名单、`verificationDigest` 为 CONTEXT 白名单；CONTEXT 的 `indexBuildDigest` 属未知键在步骤 4 丢弃）；`evaluationRunId` 必须为非空字符串 → 否则 context code。
+- 大小口径：按**原始 `metadata`（含随后会被丢弃的未知键）的 `JSON.stringify(raw.metadata)` UTF-8 字节数**计（`Buffer.byteLength(..., 'utf8') > 8 * 1024`）；禁止键检查先于大小检查与白名单过滤。
+- 优先级：禁止键（context code）> `>8KiB`（`MF_INVALID_ENTRY`）> digest（`MF_BAD_DIGEST`）/ runId（context code）；治理面与 node 同层同码。契约 §1.5 的超限通用码为 `MF_INVALID_ENTRY`（A/C 已接受，不要求 context-specific）。
+- 与本次 LAB 证据对应：`negative-oversize-metadata-8kib`（治理 HTTP 422 `MF_INVALID_ENTRY` + node `MF_INVALID_ENTRY`）、`negative-bad-verificationDigest`（两侧 `MF_BAD_DIGEST`）、`negative-governance-empty-evaluationRunId` / `negative-node-empty-evaluationRunId`（空或空白 `evaluationRunId` → 两侧 `MF_INVALID_CONTEXT_ENTRY`）、`negative-unknown-keys-not-injected`（禁止正文键 `content` → context code；未知键丢弃）。
+
+## 5. 观察（不改产品代码）
+
+1. **节点能力声明观察**：主线 `node-agent/node-agent.mjs:218` 的 `NODE_CAPABILITIES` 为 `['ontology.artifact.v1', 'knowledge.reference.v1']`，未声明 `context.provider.v1`。本隔离 LAB 按既有治理测试夹具口径在隔离 `node.capabilities` 行声明 `context.provider.v1` 以触发 CONTEXT 下发（不改产品代码、不伪造心跳）。该观察已另立 item 201 小 PR/提案处理，**不阻断本证据**；真实节点升级时需 Owner/A/C 明确该能力声明口径（否则治理面能力门会裁掉/拒绝 required CONTEXT）。
 2. **node-agent-host 范围**：使用生产 `createNodeSessionProtocol` + 真实 `transport.mjs` 经本地代理访问真实治理 HTTP，但未运行 daemon `main()`/签名 Artifact 激活/DSH；Ready PEP 证据为 LAB 注入（证据中明示）。
-3. **mTLS 替身**：本地代理注入 `X-Client-Cert-Fingerprint`，对应生产 Caddy mTLS 终止路径；真实 mTLS 握手 NOT RUN。
-4. **无产品缺陷需修改**：全部正向/负向与回归通过；未发现需要修改产品代码才能通过的缺陷。若 A/C 将第 1 条视为接口缺口，应另立产品任务处理，不在本 LAB PR 修补。
+3. **mTLS 替身**：本地代理注入 `X-Client-Cert-Fingerprint`（对应生产 Caddy mTLS 终止路径）仅在本 LAB 隔离环境可接受；真实 mTLS/CA/外部 RIT NOT RUN。
+4. **无产品缺陷需修改**：全部正向/负向与回归通过；未发现需要修改产品代码才能通过的缺陷。若 A/C 将第 1 条视为接口缺口，由 item 201 单独处理，不在本 LAB PR 修补。
 
-## 5. 脱敏与诚实声明
+## 6. 脱敏与诚实声明
 
 - 证据（`evidence/results.json` / `report.md`）不含 JWT/token、cookie、Ed25519 私钥、PEM 私钥、真实 nonce 原值（统一 `[redacted-lab-nonce]`）或签名原值（`[redacted-lab-signature]` / 仅保留 alg/keyId/purpose 与存在性）；仅含隔离夹具 ID、摘要、错误码、状态与本地测试生成的占位值。
 - 未使用生产数据、生产凭据、生产 DB 或生产网络；未触碰 `node.win.1`；未开启 `MARKET_*`；未设置 `AUTHZ_PEP_MODE`。
 - 本证据只覆盖 item 117 CONTEXT metadata 的隔离 LAB；**不构成 M4 PASS、不构成准入、不构成 item 182 验证**；MARKET 保持关闭。
 
-## 6. 边界与回滚
+## 7. 边界与回滚
 
 - 仅新增 `.tasks/in-progress/ITEM-117-M4-B3-LAB/`（脚本 + 报告 + 脱敏证据）与本证据文档；不改产品代码/迁移/开关/生产。
 - 回滚：revert 本 PR；无迁移/数据/开关变更。脚本本身一次性启动并清理本地临时 PostgreSQL 与 `.tmp`。
 
-## 7. A/C 复核
+## 8. A/C 复核
 
 - 复跑命令：`node .tasks/in-progress/ITEM-117-M4-B3-LAB/run-item117-lab.mjs`（需 `governance/node_modules` 依赖）。
 - 预期：本环境（Docker daemon 不可用）为 15 PASS / 0 FAIL / 7 NOT RUN；若环境 Docker + `postgres:16` 可用，脚本优先 PG16 容器并把 `pg16-docker` 记为 PASS（届时 16 PASS / 0 FAIL / 6 NOT RUN，DB 版本列显示 Docker PG16）。
