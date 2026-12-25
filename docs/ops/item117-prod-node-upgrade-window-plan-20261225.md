@@ -3,10 +3,11 @@
 - 状态：**DRAFT / 待 A/C 审阅与 Owner 授权窗口 / 未执行 / NOT RUN**
 - 任务：Orca **item 190**（item 117 M4 节点联调的 B 侧最小变更清单 + 回滚 runbook）
 - 性质：**docs-only 起草**；本 PR 不改产品代码/迁移/开关/配置，**不连接生产、不执行部署/重启/SSH 写操作、不写生产 DB、不打开 MARKET**；以下全部执行步骤均为**待 Owner 明确授权窗口后由 B/ops 执行**，当前全部 **NOT RUN**
-- 角色：**B/ops** 执行与回滚；**A/C** 只读见证与 M4-B3 对账；**Owner** 授权窗口/范围，并提供或指定真实引擎（RAGFlow/ContextForge）入口与凭据的可用性；回滚责任人由 Owner 在窗口前指定（建议 B/ops，与见证分离）
+- 角色：**B/ops** 执行与回滚；**A/C** 只读见证与 M4-B3 对账；**Owner** 授权窗口/范围，并由 Owner/环境 owner 通过安全渠道提供真实引擎（RAGFlow/ContextForge）入口/凭据/可用性（A/C 无入口/凭据/可用性信息）；回滚责任人由 Owner 在窗口前指定（建议 B/ops，与见证分离）
 - 关系：本窗口独立于 **item 182 外部 QMS/ERP/RIT 联合 LAB**（`docs/ops/item182-external-lab-plan-20261225.md`），**不触碰 item 182 隔离栈**，不把本窗口结果当作 item 182 证据
 - 仓库基线：`12212f924cf94ae8ca7bc26e6a561f3d60bea2c4`（PR #175 合并，2026-12-25T06:41:40Z）；`node-agent` 子树 `d1426052a587f072d1aa5f009ade261f4070fa2b` 在 `4311dd9` 与 `12212f9` 相同，`4311dd9` 之后主线无 `node-agent` 变更
 - 既有证据：隔离 LAB PR #171（merge `822ff75f54c89a5f219e75298c516a2eb9ddc91f`）**15 PASS / 0 FAIL / 7 NOT RUN**；A/C 逐项互核 PR #175（@`70faca0`，merge `12212f9`）**PASS**。以上仅为**隔离 LAB** 证据，不代表生产节点/真实引擎已验证
+- A/C 回复要点（2026-12-25，`msg_2581d0ece030`）已并入本 DRAFT：可排窗口建议、真实引擎边界（未提供即 NOT RUN、不阻断节点升级/回显验证）、能力声明口径、测试 Session/Manifest/Lease 最小对象边界、A/C 复核/见证项与证据清单；**全部仍待 Owner/A/C 确认，未执行**
 - **明确不声称**：不称 M4 PASS、不称准入转正、不称 item 182 已验证、不称生产节点已升级、不称真实引擎/mTLS/外部 RIT 已完成（详见 §7）
 
 ## 0. 关键事实核对（只读；生产侧为文档既有记录，本任务未复核）
@@ -16,13 +17,14 @@
 | PR #164 合并提交 | `96f2df1e9255bec294058166f5490fdac75a71df`（Merge PR #164，2026-12-25T03:24:04Z）；其提交 `8e6f339ded3bf1d59b3838223d28860dca64227c` 修改 `node-agent/session-protocol.mjs` 与 `node-agent/test/knowledge-reference.test.mjs`（另含 item 161/164 治理改动） | `git show 96f2df1` / `git show 8e6f339`（仓库只读核对） |
 | PR #166 合并提交 | `4311dd9a2e06a1160b6101c082eb2fc61c4391f0`（Merge PR #166，2026-12-25T04:49:39Z）；其提交 `cd4ee0ea39858015d957678b80b7efc05fa741b7` 将空/空白 `evaluationRunId` 统一为 `MF_INVALID_CONTEXT_ENTRY`，并补 M4 启动计划与 item 182 外部 LAB 计划 | 同上 |
 | 主线包含关系 | `96f2df1`、`4311dd9` 均为当前 `origin/feat/eaagp001-ontology-skill`（`12212f9`）祖先；`node-agent/session-protocol.mjs` 当前含 CONTEXT metadata 白名单 `verificationDigest` / `evaluationRunId` 及 `MF_INVALID_CONTEXT_ENTRY` / `MF_BAD_DIGEST` 校验 | 源码只读核对 |
-| 生产 `node.win.1` 文档既有现状（**待窗口前只读复核**） | 节点包 **`1.0.0-p1-25-b1`**（zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，207,318 B，自 `00dc624` 构建；包内 `node-agent/package.json` 仍标 `1.0.0-p1-24`，属既有标注差异）；`SESSION_PENDING_ROUTE=nodes`；`RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`；安装根 `C:\eaagp\node-agent`、bundle 根 `C:\eaagp\bundles` | `docs/ops/b-1-deploy-package.md`、`docs/ops/b-1-node-side-ops-card.md`、`docs/ops/node-cert-rotation-confirmation-20261212.md`、`docs/ops/handoff-to-ac-manager-20261212.md`。**本次未连接生产；窗口前必须按 §2.1 只读复核** |
+| 生产 `node.win.1` 文档既有现状（**待窗口前只读复核**） | 节点包 **`1.0.0-p1-25-b1`**（zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，207,318 B，自 `00dc6248a4fbf95118be20725e2688b982a9b3e0` 构建；包内 `node-agent/package.json` 仍标 `1.0.0-p1-24`，属既有标注差异）；`SESSION_PENDING_ROUTE=nodes`；`RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`；安装根 `C:\eaagp\node-agent`、bundle 根 `C:\eaagp\bundles` | `docs/ops/b-1-deploy-package.md`、`docs/ops/b-1-node-side-ops-card.md`、`docs/ops/node-cert-rotation-confirmation-20261212.md`、`docs/ops/handoff-to-ac-manager-20261212.md`。**本次未连接生产；窗口前必须按 §2.1 只读复核** |
 | 生产治理面既有基线（文档记录） | 镜像 `deploy-governance:window1-407bc56-20261225` = `sha256:830ec81c…`；migrations 88（v82）；health 200；`MARKET_*` 关闭/absent；`AUTHZ_PEP_MODE` unset；`RUNTIME_IDENTITY_MODE=enforce`；节点 epoch=2；ACTIVE Grant 0 / PUBLISHED Listing 0 / live Session 0 / in-flight 0 | `docs/ops/handover-20261225.md`、`docs/ops/admission-baseline-20261225.md`（交接时只读基线；窗口前复核） |
 | 治理面 CONTEXT 契约现状 | 生产镜像基线 `407bc56` 的 `governance/src/delivery/session-manifest.ts` 已包含 CONTEXT metadata 白名单 `verificationDigest` / `evaluationRunId` 及校验；本窗口**不需要部署/重启治理面** | `git grep 407bc56 -- governance/src/delivery/session-manifest.ts` |
 | item 117 代码现状 | `node-agent/session-protocol.mjs` CONTEXT 白名单含 `verificationDigest`、`evaluationRunId`；非法 digest → `MF_BAD_DIGEST`；空/空白 `evaluationRunId` → `MF_INVALID_CONTEXT_ENTRY`；未知键仍丢弃；`materialized=false` / `registered=true` / 不落正文语义未变；隔离单测 37/37 PASS | 源码 + `docs/ops/item117-context-node-metadata-20261225.md` |
-| 目标包相对现网包的产品差异 | 从 `00dc624`（p1-25-b1）到 `4311dd9` 的 `node-agent/` 变更：`node-agent.mjs`、`session-client.mjs`、`session-protocol.mjs`、`session-ready.mjs`、`README.md` + 测试；`bundles/` **无差异**。含 R4-01 E-02 外层副本一致性加固、ONTOLOGY artifact digest 辅助、item 117 CONTEXT metadata 与错误码统一 | `git diff --stat 00dc624 4311dd9 -- node-agent bundles` |
-| **关键阻塞事实** | 主线 `node-agent/node-agent.mjs:218` 的 `NODE_CAPABILITIES` 仍为 `['ontology.artifact.v1', 'knowledge.reference.v1']`，**未声明 `context.provider.v1`**；治理面 capability gate 在节点已上报 capabilities 数组时按数组判定，未声明则裁掉 CONTEXT（required 时签发失败 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`；非 required 时裁掉并记 limitations）。隔离 LAB 是向隔离 `node.capabilities` 夹具行声明该能力。**真实节点升级后仍不会上报 `context.provider.v1`** | `node-agent/node-agent.mjs:218`、`governance/src/delivery/capabilities.ts`、`governance/src/delivery/session-manifest.ts`；item 201 另立，主线尚无产品 PR |
-| 真实引擎现状 | RAGFlow remote adapter 有配置口径（`RAGFLOW_MODE=remote`、`RAGFLOW_BASE_URL`、SecretRef、`RAGFLOW_PROVIDER_REF`），但 CONTEXT 真实引擎回显 **NOT RUN**；ContextForge 为可选 Adapter 占位，`CONTEXT_FORGE_ADAPTER_MODE` 默认 disabled，配置后仍返回 `503 CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED`（零网络），**未实现远端**，本窗口不可验收 | `docs/ops/p1-13-ragflow-remote-runbook.md`、`governance/src/context/context-forge-adapter.ts`、`governance/src/context/context-ragflow-provider.ts` |
+| 目标包相对现网包的产品差异 | 从 `00dc6248a4fbf95118be20725e2688b982a9b3e0`（p1-25-b1）到 `4311dd9` 的 `node-agent/` 变更：`node-agent.mjs`、`session-client.mjs`、`session-protocol.mjs`、`session-ready.mjs`、`README.md` + 测试；`bundles/` **无差异**。含 R4-01 E-02 外层副本一致性加固、ONTOLOGY artifact digest 辅助、item 117 CONTEXT metadata 与错误码统一 | `git diff --stat 00dc624 4311dd9 -- node-agent bundles` |
+| 可排窗口（A/C 建议，Owner 最终确认） | **12-26 下午 CST 建议 14:00–18:00**；或 **12-29 上午 CST 建议 09:00–12:00**；A/C 参与人：**manager agent 2 + 必要时一名只读复核 worker**（只读见证并记录）。最终窗口/时长/参与人由 Owner 确认 | A/C 回复 `msg_2581d0ece030`；**待 Owner/A/C 确认**；本文未据此执行 |
+| **关键阻塞事实（能力声明口径，重点）** | 主线 `node-agent/node-agent.mjs:218` 的 `NODE_CAPABILITIES` 仍为 `['ontology.artifact.v1', 'knowledge.reference.v1']`，**未声明 `context.provider.v1`**；治理面 capability gate 在节点已上报 capabilities 数组时按数组判定，未声明则裁掉 CONTEXT（required 时签发失败 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`；非 required 时裁掉并记 limitations）。隔离 LAB 是向隔离 `node.capabilities` 夹具行声明该能力。**真实节点升级后仍不会上报 `context.provider.v1`**。item 201 正在做小 PR/提案（dispatch `ctx_0b008f42a5a2`）：真机要触发 required CONTEXT 回显，需明确是「升级包包含 item 201 能力声明 PR 合入后的主线 commit（重新构建，目标 SHA/包哈希随之更新）」还是「由节点注册/配置声明」；当前源码中 capabilities 为硬编码常量，未发现 env/config 覆盖路径；若拟走节点注册/配置声明路径，需 Owner/A/C 明确机制与授权（直接改生产 DB 不在本窗口边界内） | `node-agent/node-agent.mjs:218`、`governance/src/delivery/capabilities.ts`、`governance/src/delivery/session-manifest.ts`、`node-agent/README.md`；item 201（待确认）；主线尚无对应产品 PR |
+| 真实引擎现状与 A/C 边界 | RAGFlow remote adapter 有配置口径（`RAGFLOW_MODE=remote`、`RAGFLOW_BASE_URL`、SecretRef、`RAGFLOW_PROVIDER_REF`），但 CONTEXT 真实引擎回显 **NOT RUN**；ContextForge 为可选 Adapter 占位，`CONTEXT_FORGE_ADAPTER_MODE` 默认 disabled，配置后仍返回 `503 CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED`（零网络），**未实现远端**，本窗口不可验收。**A/C 无入口/凭据/可用性信息**，需 Owner/环境 owner 通过安全渠道提供（不入库/不进聊天）；窗口前未提供或不可用 → 真实引擎项明确 **NOT RUN**，**不阻断节点升级/回显验证** | `docs/ops/p1-13-ragflow-remote-runbook.md`、`governance/src/context/context-forge-adapter.ts`、`governance/src/context/context-ragflow-provider.ts`、A/C 回复 `msg_2581d0ece030` |
 
 ## 1. 范围与边界
 
@@ -31,7 +33,7 @@
 1. **仅 `node.win.1` 单节点** `node-agent` 包升级（含 `C:\eaagp\node-agent` 运行时文件替换与 resident 重启）；不涉及其他节点。
 2. **变更前只读基线**：health、节点包版本/关键文件摘要、计划任务/进程、配置键存在性（不打印值）、节点心跳/attestation、治理面 `MARKET_*` 保持关闭；只读。
 3. **升级后只读验收**：节点 health/心跳、版本/标记、RIT/mTLS 日志与 attestation；CONTEXT metadata 回显与错误码的**受控验证**（前提见 §3 与 §6）。
-4. **真实引擎回显窗口**：仅在 Owner/A/C 提供入口、凭据与测试夹具并明确授权的前提下，验证真实 RAGFlow（及如已具备的 ContextForge）相关 CONTEXT 回显；不可用/未授权则如实 **NOT RUN**。
+4. **真实引擎回显（可排附加项）**：仅在 Owner/环境 owner 提供入口/凭据/可用性并由 Owner 明确授权的前提下，验证真实 RAGFlow（及如已具备的 ContextForge）相关 CONTEXT 回显；A/C 无入口/凭据/可用性信息。窗口前未提供或不可用 → 真实引擎项如实 **NOT RUN**，**不阻断节点升级与 CONTEXT metadata 回显验证**（受控/隔离证据或窗口可得范围内），不得用 mock/隔离夹具结果冒充真实引擎验证。
 5. **证据与回滚**：脱敏证据归档；回滚点/备份保留；必要时按 §4 回滚。
 6. **见证**：A/C 只读见证；B/ops 执行与回滚，责任分离。
 
@@ -135,21 +137,23 @@ Get-Content 'C:\eaagp\logs\resident.log' -Tail 40 -ErrorAction SilentlyContinue 
 |---|---|---|
 | 主机/节点 | `node.win.1`（Windows；tenant-a）；资源 `dshres.tenant-a.node.win.1.dsh.win.1`（DSH `dsh.win.1`） | 窗口前只读确认节点在线/心跳新鲜 |
 | 安装路径 | `C:\eaagp\node-agent`；bundle `C:\eaagp\bundles`；artifacts `C:\eaagp\node-agent\artifacts`（或既有配置路径） | 只读确认存在与文件摘要基线 |
-| 现网节点包 | `1.0.0-p1-25-b1`；zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`；207,318 B；自 `00dc624` 构建；包内 `node-agent/package.json` 仍 `1.0.0-p1-24`（已知标注差异，**不以 package.json 单独作版本判据**） | 窗口前只读确认；若不一致停止重报 |
-| 启动方式 | `resident.mjs` 监督 `node-agent.mjs`（按需签发短期 enrollment token、异常重启、指数退避、offline 上报）；历史任务名 `MfgDshNodeAgentSystem` / 当前用户 ONLOGON `MfgDshNodeAgentResident`；**实测以 `Get-ScheduledTask -TaskName 'MfgDshNodeAgent*'` 唯一活跃任务为准**（B-1 N2 口径） | 窗口前只读确认任务名/State/Action/Trigger，证据记录 |
+| 现网节点包/commit/校验和 | `1.0.0-p1-25-b1`；zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`；207,318 B；文档记录自 `00dc6248a4fbf95118be20725e2688b982a9b3e0` 构建；包内 `node-agent/package.json` 仍 `1.0.0-p1-24`（已知标注差异，**不以 package.json 单独作版本判据**）；安装文件校验和由 P0 `p0-file-sha256.txt` 只读基线记录 | 窗口前只读确认实际包版本/构建 commit/文件摘要；若不一致停止重报 |
+| 服务单元/进程名/启动方式 | 计划任务 `MfgDshNodeAgent*` 中**唯一活跃任务**（历史 `MfgDshNodeAgentSystem` SYSTEM/ONSTART；当前用户 ONLOGON `MfgDshNodeAgentResident`，以实测为准）；进程名为 Windows `node.exe`：supervisor `resident.mjs` + 子进程 `node-agent.mjs`；`resident.mjs` 按需签发短期 enrollment token、异常重启、指数退避、offline 上报；`npm run resident` / `npm run resident:stop`；共享运行锁，不得双启 | 窗口前只读确认任务名/Principal/Action/Trigger/State 与进程列表，证据记录 |
 | 监督配置 | `RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`（Machine 级；ACL 收紧，Agent 不可读目录；`config.env` 仅非密项） | 只读确认路径/ACL/键存在性；不输出值 |
 | 日志 | `%RESIDENT_LOG_DIR%`（默认相对 `node-agent` 的 `.runtime`）：`node-agent-resident.out.log`、`.err.log`、`node-agent-resident-supervisor.log`、`node-agent-resident-state.json`；既有文档亦出现 `C:\eaagp\logs\resident.log` / `C:\eaagp\runtime\...` | 窗口前定位实际日志路径并记录；回传脱敏 tail |
 | 认证/运行身份 | mTLS 客户端证书（`MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE`）；`RUNTIME_IDENTITY_ENABLED=true`（RIT，scope 含会话读取与工具调用；`RIT_LEGACY_FALLBACK` 默认关闭）；`RUNTIME_IDENTITY_MODE=enforce`（治理面） | 只确认键存在；窗口内日志确认 RIT ready（不含 token） |
 | 会话路由 | `SESSION_PENDING_ROUTE=nodes`（`GET /api/v1/nodes/node.win.1/sessions`；需治理面 `mkt.session.read` policy） | 窗口前复核键值与路由可用（只读） |
 | 能力声明 | `["knowledge.reference.v1","ontology.artifact.v1"]`（**不含 `context.provider.v1`**） | 只读确认；见 §6 阻塞项 |
+| 旧配置备份与恢复点 | 窗口前备份 `C:\eaagp\backups\item117-node-<stamp>\`（含 `config.env`、`resident.env`、`node-agent/`、`bundles/` 及 sha256）；回滚点 `RBK-ITEM117-NODE-<stamp>`（§4.2） | 窗口前确认备份目录/ACL/空间；恢复时只还原程序文件，配置保持/核对一致 |
 
 ### 2.3 目标 node-agent 包与 commit（**尚未构建/发布；NOT RUN**）
 
 | 项 | 值/口径 |
 |---|---|
-| 目标源码 commit（建议钉住） | **`4311dd9a2e06a1160b6101c082eb2fc61c4391f0`**（PR #166 合并提交，包含 PR #164 `96f2df1e9255bec294058166f5490fdac75a71df`） |
+| 目标源码 commit（建议钉住，待 Owner/A/C 确认） | **`4311dd9a2e06a1160b6101c082eb2fc61c4391f0`**（PR #166 合并提交，包含 PR #164 节点改动 `96f2df1e9255bec294058166f5490fdac75a71df`）。**若 Owner/A/C 决定将 item 201 能力声明修复纳入目标包**，则目标 commit 改为 **item 201 PR 合入后的主线 commit**（届时核定具体 SHA）并重新构建/校验/登记包哈希 |
 | 备选等价基线 | 当前最新主线 `12212f924cf94ae8ca7bc26e6a561f3d60bea2c4`；其 `node-agent` 子树与 `4311dd9` **完全相同**（`d1426052a587f072d1aa5f009ade261f4070fa2b`），`4311dd9` 之后无 `node-agent` 变更。Owner/A/C 确认取哪一个作为发布基线并记录 |
 | 目标包版本（建议，待确认） | 候选 **`1.0.0-p1-26-item117`**（由构建脚本 `--version` 指定；`node-agent/package.json` 仍为 `1.0.0-p1-24`，除非另批产品 PR 升版本）。**尚未构建，zip sha/大小/文件数 TBD** |
+| 是否需构建制品 | **是**：需由 B/ops 从 Owner/A/C 确认的主线 commit 净源构建新 zip 并运行 `verify-node-pkg`（当前**未构建**；zip sha256/大小/文件数/`MANIFEST` 哈希 TBD）；构建制品（zip + `.sha256` + `.manifest.json` + 构建/校验输出）纳入证据 E-02。若目标包含 item 201 修复，制品需按其合入后的主线 commit 重新构建 |
 | 构建命令（B/ops，在净源检出执行；当前 NOT RUN） | `node deploy/pkg/build-node-pkg.mjs --version 1.0.0-p1-26-item117 --out-dir deploy/dist`；`node deploy/pkg/verify-node-pkg.mjs deploy/dist/eaagp-node-pkg-1.0.0-p1-26-item117.zip` 期望 **15/15 PASS**、secret scan 0 findings；`node --test node-agent/test/knowledge-reference.test.mjs node-agent/test/session-manifest.test.mjs node-agent/test/session-ready.test.mjs` 期望 37/37 PASS（隔离 LAB 已跑；构建机复跑待窗口前） |
 | 发布（B/ops；需在授权范围内；当前 NOT RUN） | 复制 zip + `.sha256` + `.manifest.json` 到既有静态工具目录（如 `/opt/eaagp/console/dist/tools/`，`0644`），记录 URL/HTTP 200/下载复算 sha；**该发布是生产主机静态目录变更，须在 Owner 授权的窗口前准备范围内**；若 Owner 要求不发布静态目录，则改用经批准的带外传输并记录 sha，不改变节点侧校验口径 |
 | 发布物身份判据 | **zip sha256 + 文件大小 + `MANIFEST.package.version` + 关键标记**（`session-protocol.mjs` 含 `verificationDigest`/`evaluationRunId` 且 `MF_INVALID_CONTEXT_ENTRY`；`session-client.mjs` 含 `nodeSessions`/`pendingRoute`）；**不以 `node-agent/package.json` 的 `1.0.0-p1-24` 单独判失败**（既有标注差异，见 `docs/ops/b-1-node-side-ops-card.md` 禁止事项 4） |
@@ -163,13 +167,15 @@ Get-Content 'C:\eaagp\logs\resident.log' -Tail 40 -ErrorAction SilentlyContinue 
 | 计划任务/启动方式 | `MfgDshNodeAgentResident`（或其他 `MfgDshNodeAgent*` 唯一活跃任务）；`npm run resident` / `npm run resident:stop` | **否** | 由实际任务托管时使用 `Stop-ScheduledTask` / `Start-ScheduledTask`；**不得同时用前台 `npm run resident` 与计划任务双启**（共享运行锁） |
 | `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE` | 已配置在 `C:\eaagp\secrets\resident.env`（生产必需） | **否** | 只确认键存在与文件可读（ACL）；不读取/不打印内容；不改证书 |
 | `RUNTIME_IDENTITY_ENABLED` | 期望 `true`（RIT；生产 `RUNTIME_IDENTITY_MODE=enforce`） | **否** | 窗口前确认键值（非密）；升级后日志确认 RIT 正常、无 401 |
-| `RIT_SCOPES` / `RIT_RESOURCE_ID` / `RIT_LEGACY_FALLBACK` | 既有配置（`RIT_RESOURCE_ID` 默认取 `SESSION_RESOURCE_ID`；`RIT_LEGACY_FALLBACK` 默认关闭） | **否** | 不新增/不改 scope |
+| `RIT_SCOPES` / `RIT_RESOURCE_ID` / `RIT_TTL_SECONDS` / `RIT_REFRESH_BEFORE_SECONDS` / `RIT_SPAWN_MIN_REMAINING_SECONDS` / `RIT_LEGACY_FALLBACK` | 既有配置（`RIT_RESOURCE_ID` 默认取 `SESSION_RESOURCE_ID`；TTL 默认 300s/上限 3600s；`RIT_LEGACY_FALLBACK` 默认关闭） | **否** | 不新增/不改 scope/TTL/回退开关；窗口前只读确认键值（不打印 token） |
 | `SESSION_PROTOCOL_ENABLED` | 期望 `true` | **否** | CONTEXT 回显依赖会话协议开启 |
 | `SESSION_RESOURCE_ID` / `SESSION_TENANT_ID` | 期望 `dshres.tenant-a.node.win.1.dsh.win.1` / `tenant-a` | **否** | 窗口前只读确认 |
 | `SESSION_PENDING_ROUTE` | `nodes` | **否** | 保持 `nodes`；不切回 legacy |
 | `SESSION_TRUSTED_PUBLIC_KEYS_FILE` / `SESSION_RESOURCE_PRIVATE_KEY` | 既有带外信任库/资源私钥路径 | **否** | 只确认存在；不打印密钥 |
 | `CONTROL_PLANE` | 生产 HTTPS 治理面 | **否** | 不改 |
-| 产品代码/能力声明 | 目标包含 item 117 校验/回显；`NODE_CAPABILITIES` 仍不含 `context.provider.v1` | **否（需另批）** | 见 §0 阻塞事实与 §6 待确认项；不在本窗口夹带产品代码 |
+| 进程名/服务配置 | Windows `node.exe` 运行 `resident.mjs`（supervisor）与子进程 `node-agent.mjs`；服务由计划任务 `MfgDshNodeAgentResident`/`MfgDshNodeAgentSystem`（实际唯一活跃任务）与 Machine 级 `RESIDENT_CONFIG` 托管 | **否** | 启停使用实际计划任务；不新增服务/任务定义；不改 Principal/Trigger |
+| 旧配置备份与恢复点 | 备份 `config.env`、`resident.env` 到 `C:\eaagp\backups\item117-node-<stamp>\`（只记录 sha256，不输出内容）；恢复点 `RBK-ITEM117-NODE-<stamp>` | **否** | 若复制导致配置 sha 变化即回滚；回滚时恢复旧配置（§4.2/§4.3） |
+| 产品代码/能力声明 | 目标包含 item 117 校验/回显；`NODE_CAPABILITIES` 仍不含 `context.provider.v1`（硬编码常量，未发现 env/config 覆盖路径） | **否（需另批）** | 见 §0 能力声明口径与 §6 #3：是「目标包包含 item 201 合入后的主线 commit」还是「由节点注册/配置声明」待 Owner/A/C 明确；不在本窗口夹带产品代码 |
 | 治理面 env/schema/迁移/MARKET 开关 | `MARKET_*` absent；`AUTHZ_PEP_MODE` unset；migrations 88 | **否** | 本窗口零变更；不写 DB |
 
 **结论**：本窗口预期 **零配置变更**（仅包替换 + 重启）。任何配置差异都不是本窗口授权内的操作。
@@ -315,6 +321,19 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 **W-4 只读验收**：按 §3 执行；不做业务写请求、不做 SQL 写、不开关 MARKET。
 **W-5 关窗**：记录时间线、脱敏证据、SHA256SUMS；A/C 见证；若触发停止条件按 §4 回滚。
 
+### 2.6 是否需在生产创建测试 Session/Manifest/Lease（待 Owner/A/C 确认；默认 NOT RUN）
+
+- **默认口径**：本节点升级窗口**不创建**任何生产测试 Session / SessionManifest / Lease / Grant / Listing / Release，不做生产 DB 写入；`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 保持 unset。在此前提下真实节点 CONTEXT 端到端回显（§3.2 E-07）只能 **NOT RUN / BLOCKED**；节点升级本身、只读验收与已安装包离线自检可独立进行。
+- **为什么需要额外授权**：E-01 仅接受 human SSO（mTLS 节点会 `403 HUMAN_ONLY`）；创建 Session 需已有 ACTIVE Grant（及其绑定的 Release/ACTIVE ReleaseManifest、岗位投影、资源归属/attestation、信任库等；如启用订阅检查还需满足订阅）；生产当前 ACTIVE Grant=0 / PUBLISHED Listing=0 / live Session=0，且 `MARKET_*` 关闭时 Listing/Grant/Application 写 API 返回 `403 FEATURE_DISABLED`。因此不调整现网开关/不写生产 DB 就无法产生新测试 Session。
+- **若 Owner/A/C 要求生产端到端回显的最小对象范围（建议、待确认）**：
+  1. 一个已绑定且 `PUBLISHED` 的 context provider 资产版本（`sourceKind` 按可用引擎/受控夹具；真实引擎不可用时不得把 mock 冒充真实引擎，仅可作为受控夹具并明确标注）；
+  2. 一个含 CONTEXT Entry 的 Release/ReleaseManifest（ACTIVE），CONTEXT metadata 含 `verificationDigest`（`sha256:<64hex>`）与非空 `evaluationRunId`（由 context reference closure/评估运行产生），且节点能力声明满足 `context.provider.v1`（见 §2.3、§6 #3）；
+  3. 最小范围 ACTIVE Grant（钉住上述 Release；主体含 human SSO 的 ACTIVE 岗位；`allowedCapabilities` 最小化）；必要时最小 Listing/订阅对象（按现场校验路径确认）；
+  4. 由 human SSO 经 E-01 创建测试 Session/Manifest/Lease，随后节点 E-02/E-03 回显。
+- **授权要求**：上述任一对象创建/开关调整均超出本节点窗口边界，须 **Owner 单独批准 C-A/MARKET 类窗口**（或明确的数据写入授权）并在获批窗口执行；`AUTHZ_PEP_MODE` 不放开；不得用直接 SQL 写库绕过治理 API/审计；本节点窗口不夹带。
+- **清理/回滚方案（随另批窗口一起确认）**：优先使用治理面授权 API 终止测试 Session/Lease、撤销/下线测试 Grant/Listing（若 API 提供）；不直接 SQL `DELETE` 绕过审计；保留审计与证据；如曾调整任何开关，恢复为窗口前值并核对 `.env.prod`/容器 env 与窗口前一致（如逐字节/摘要一致）；若 API 不支持清理，记录残留对象与原因并取得 Owner/A/C 书面接受；清理失败按回滚/停止事件记录。
+- **当前状态**：**待 Owner/A/C/RUN 确认**；默认 **NOT RUN**；本 DRAFT 不包含任何生产夹具创建/清理执行步骤。
+
 ## 3. 回显与验收步骤（待授权后执行；未授权/不可用一律 NOT RUN）
 
 ### 3.1 升级前后 health 与版本
@@ -334,8 +353,8 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 ### 3.2 CONTEXT metadata 回显与错误码
 
 **前提与阻塞（必须先满足，否则真实节点回显只能 NOT RUN）**：
-1. 目标节点包须向治理面声明 `context.provider.v1`，否则治理面 capability gate 会裁掉 CONTEXT（required → 签发 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`；可选 → 裁掉并记 limitations），节点根本看不到 CONTEXT Entry。当前主线 `NODE_CAPABILITIES` 缺该能力（§0、§6）；需 Owner/A/C 决定是否将 item 201 能力声明修复纳入目标包（另开产品 PR），或接受真实生产 CONTEXT 回显保持 **BLOCKED / NOT RUN**。
-2. 需要一个包含 CONTEXT Entry 的 ReleaseManifest/SessionManifest 与测试 Session；E-01 仅接受 **human SSO**（mTLS 节点身份会被 `403 HUMAN_ONLY` 拒绝），且需要 ACTIVE Grant、资源 attestation、岗位/资源/Release 等夹具数据。创建这些夹具需要生产 DB 写入与 MARKET 写口/C-A 窗口，**不在本窗口授权内**；未另行授权则整体 **NOT RUN**。
+1. **能力声明口径（待 Owner/A/C 确认）**：目标节点包须向治理面声明 `context.provider.v1`，否则治理面 capability gate 会裁掉 CONTEXT（required → 签发 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`；可选 → 裁掉并记 limitations），节点根本看不到 CONTEXT Entry。当前主线 `NODE_CAPABILITIES` 缺该能力（§0、§6），item 201 正在做小 PR/提案（dispatch `ctx_0b008f42a5a2`）；需明确是①目标包包含 item 201 合入后的主线 commit（重新构建，目标 SHA/包哈希随之更新），还是②由节点注册/配置声明（当前源码为硬编码常量、未发现 env/config 覆盖路径，机制与授权待明确；直接改生产 DB 不在本窗口边界内）。未明确前，真实生产 CONTEXT 回显只能 **BLOCKED / NOT RUN**。
+2. 需要一个包含 CONTEXT Entry 的 ReleaseManifest/SessionManifest 与测试 Session；E-01 仅接受 **human SSO**（mTLS 节点身份会被 `403 HUMAN_ONLY` 拒绝），且需要 ACTIVE Grant、Release/ReleaseManifest、岗位/资源 attestation 等最小对象。创建这些对象需要生产 DB 写入与 MARKET 写口/C-A 窗口（范围、授权与清理/回滚见 §2.6），**不在本节点窗口授权内**；未另行授权则整体 **NOT RUN**。
 
 **正向验收（真实 Manifest → 节点回显；待授权）**：
 
@@ -345,9 +364,9 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 | E-07b | 节点轮询（`/nodes/node.win.1/sessions`）→ E-02 取 Manifest 验签 → 装载 → Ready E-03 | E-02 200；验签通过；加载项 `type=CONTEXT`、`delivery=REFERENCE`、`materialized=false`、`registered=true`、无 `path`；`loaded[].reference.metadata` 回显 `verificationDigest` + 非空 `evaluationRunId`；无未知键；`contextRefs[]` 同源登记；Ready 证据与节点内存/治理证据一致 | **NOT RUN** |
 | E-07c | 不物化正文 | `ARTIFACT_ROOT` 下无 CONTEXT 正文文件；`loaded[]`/证据中无 `text/content/body/chunks...`；metadata ≤8 KiB | **NOT RUN** |
 | E-08 | unknown key 丢弃 | 治理面签发与节点 `normalizeSessionEntries` 均丢弃未知键；不因丢弃未知键改变 8KiB 大小判定（按原始 metadata 计算） | **NOT RUN** |
-| E-09 | 空/空白 `evaluationRunId` | 治理面 HTTP（E-01/签发）→ **422 `MF_INVALID_CONTEXT_ENTRY`**；节点 `normalizeSessionEntries` → **`MF_INVALID_CONTEXT_ENTRY`**；失败不落 `market_session` 行 | **NOT RUN**（隔离 LAB 已 PASS，见 PR #171/#175；生产真机待授权） |
-| E-10 | 非法 `verificationDigest`（如 `sha256:not-a-digest`、大写/短 hex） | 治理面 HTTP → **422 `MF_BAD_DIGEST`**；节点 → **`MF_BAD_DIGEST`** | **NOT RUN**（隔离 LAB 已 PASS） |
-| E-11 | metadata >8 KiB | 治理面 HTTP → **422 `MF_INVALID_ENTRY`**；节点 → **`MF_INVALID_ENTRY`**；禁止键（如 `content`）→ context code | **NOT RUN**（隔离 LAB 已 PASS） |
+| E-09 | 空/空白 `evaluationRunId` | 治理面 HTTP（E-01/签发）→ **422 `MF_INVALID_CONTEXT_ENTRY`**；节点 `normalizeSessionEntries` → **`MF_INVALID_CONTEXT_ENTRY`**；负向不落 `market_session` 行、不授权（按隔离证据口径不增加 `authorization_decisions`/`market_grant`，以实测为准） | **NOT RUN**（隔离 LAB 已 PASS，见 PR #171/#175；生产真机待授权） |
+| E-10 | 非法 `verificationDigest`（如 `sha256:not-a-digest`、大写/短 hex） | 治理面 HTTP → **422 `MF_BAD_DIGEST`**；节点 → **`MF_BAD_DIGEST`**；负向不落会话行、不授权 | **NOT RUN**（隔离 LAB 已 PASS） |
+| E-11 | metadata >8 KiB | 治理面 HTTP → **422 `MF_INVALID_ENTRY`**；节点 → **`MF_INVALID_ENTRY`**；禁止键（如 `content`）→ context code；负向不落会话行、不授权 | **NOT RUN**（隔离 LAB 已 PASS） |
 | E-06b | 已安装包离线内存自检（§2.5 W-2b） | 输出 `ITEM117_LOCAL_CHECK_OK`（回显/未知键/空 runId/坏 digest 行为） | **NOT RUN** |
 
 **在 MARKET 关闭前提下，Session/Manifest 如何处理（明确边界）**：
@@ -356,22 +375,24 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 - 若 Owner/A/C 需要验证 MARKET 关闭下拒绝行为（如 `403 FEATURE_DISABLED`）或需要真实测试 Session，**须另行授权 C-A/MARKET 窗口与测试夹具写入**；未获授权则相关项全部 **NOT RUN**，不得以“无异常”当作 PASS。
 - 在未创建测试 Session 时，只能做只读检查：治理面 health/只读状态、节点 health/版本/日志、已安装包离线自检；会话/Manifest 端到端项如实 **NOT RUN**。
 
-### 3.3 真实引擎 RAGFlow / ContextForge 接入与回显步骤（入口/凭据由 Owner/A/C 提供；不可用即 NOT RUN）
+### 3.3 真实引擎 RAGFlow / ContextForge 接入与回显步骤（入口/凭据由 Owner/环境 owner 安全渠道提供；A/C 无入口/凭据/可用性信息；不可用即 NOT RUN，不阻断节点升级/回显验证）
 
 | 项 | 步骤/入口 | 需要的输入（由 Owner/A/C 提供，不落仓库/不打印） | 当前状态 |
 |---|---|---|---|
-| 真实 RAGFlow（CONTEXT `ragflow-index`） | 1) 确认治理面 `RAGFLOW_MODE=remote`、`RAGFLOW_BASE_URL` 可达、`RAGFLOW_API_KEY_SECRET` 为 SecretRef（`file:<path>` 或 `env:<NAME>`），`RAGFLOW_PROVIDER_REF` 与 providerRef 一致；2) 确认 context provider 资产版本已绑定且 `PUBLISHED`、使用 `sourceKind=ragflow-index` 且声明 `config.engineDatasetId`、`config.indexBuildId`；3) 确认 context reference closure 的评估运行 `passed`，产生非空 `evaluationRunId` 与 `sha256:<64hex>` `verificationDigest` 写入 CONTEXT metadata；4) 在获批测试 Session 中调用/解析并从节点回显验证（同 §3.2 E-07a/b/c）。 | RAGFlow 端点可达性、SecretRef 路径/引用、数据集/索引构建与 provider 资产版本、评估运行、测试 Session 授权与夹具；凭据只通过受控 SecretRef/环境提供，不进入聊天/证据/仓库 | **NOT RUN**（条目/环境未确认为本窗口可用；启用/修改治理面配置或重启治理面属窗口外变更，需 Owner 扩大授权） |
+| 真实 RAGFlow（CONTEXT `ragflow-index`） | 1) 确认治理面 `RAGFLOW_MODE=remote`、`RAGFLOW_BASE_URL` 可达、`RAGFLOW_API_KEY_SECRET` 为 SecretRef（`file:<path>` 或 `env:<NAME>`），`RAGFLOW_PROVIDER_REF` 与 providerRef 一致；2) 确认 context provider 资产版本已绑定且 `PUBLISHED`、使用 `sourceKind=ragflow-index` 且声明 `config.engineDatasetId`、`config.indexBuildId`；3) 确认 context reference closure 的评估运行 `passed`，产生非空 `evaluationRunId` 与 `sha256:<64hex>` `verificationDigest` 写入 CONTEXT metadata；4) 在获批测试 Session 中调用/解析并从节点回显验证（同 §3.2 E-07a/b/c）。 | RAGFlow 端点可达性、SecretRef 路径/引用、数据集/索引构建与 provider 资产版本、评估运行、测试 Session 授权与夹具；由 Owner/环境 owner 通过安全渠道提供，不进入聊天/证据/仓库 | **NOT RUN**（A/C 无入口/凭据/可用性信息；窗口前未提供或不可用 → NOT RUN，不阻断节点升级/回显验证；启用/修改治理面配置或重启治理面属窗口外变更，需 Owner 扩大授权） |
 | 真实 ContextForge | `context-forge@x.y.z` 为可选 Adapter：`CONTEXT_FORGE_ADAPTER_MODE` 默认 `disabled`；配置 `CONTEXT_FORGE_ENDPOINT`/`CONTEXT_FORGE_SECRET_REF` 后仍 fail-closed 返回 `503 CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED`（零网络）。**当前产品未实现远端 ContextForge**。 | 无（当前不可验收）；若未来实现，需另行选型（O-02/D1）、产品实现、独立授权窗口与凭据 | **NOT RUN / 当前不可验收** |
 | 真实 mTLS / 外部 RIT 节点/证书 | 本窗口节点 `node.win.1` 使用生产既有 mTLS 客户端证书与 RIT；**外部独立 RIT 节点/证书**属 item 182 范围，不在本窗口。可在窗口内以脱敏日志/只读状态记录真实 mTLS 连接成功（TLS/证书指纹，不输出私钥）与 RIT 签发/续期事实；不把隔离 LAB 的指纹头替身当作真实 mTLS。 | 生产节点本机 mTLS/RIT 运行日志（脱敏）；如要求独立外部 RIT 节点 → item 182 另行安排 | **NOT RUN** |
 | 真实外部 QMS/ERP | 属 item 182，不在本窗口。 | — | **NOT RUN** |
 
-> 真实引擎若不可用/未提供入口/未授权：**如实 NOT RUN**，不得用 mock/隔离夹具结果替代；隔离 LAB 的 `verificationDigest`/`evaluationRunId` 为测试夹具，不冒充真实引擎验证结果。
+> 真实引擎若不可用/未提供入口/未授权：**如实 NOT RUN**，不得用 mock/隔离夹具结果替代；隔离 LAB 的 `verificationDigest`/`evaluationRunId` 为测试夹具，不冒充真实引擎验证结果。按 A/C 回复：真实引擎项 NOT RUN **不阻断节点升级/回显验证**；但节点升级窗口内的真实引擎项仍不得标 PASS。外部独立 RIT 节点/证书与真实 QMS/ERP 仍属 item 182，不在本窗口。
 
 ## 4. 回滚步骤
 
 ### 4.1 停止/回滚触发条件（任一触发即停）
 
 `healthz ≠ 200`；治理面 5xx/Caddy 502；心跳中断 >2 分钟或任务 crash loop；目标包身份/标记不符；`config.env`/`resident.env` sha 发生变化；`node.capabilities`/路由异常；出现 `401`/`RUNTIME_LEGACY_JWT_FORBIDDEN`/`RUNTIME_AUDIT_UNAVAILABLE`/`digest mismatch`/`MF_*` 异常；出现任何未授权的 DB/schema/MARKET/policy/容器变更；A/C 见证人提出停止；窗口超时。
+
+**失败即回滚**：窗口内任一验证失败或出现上述异常，立即停止后续步骤并按 §4.3 回滚到旧包/旧配置；不尝试“带病继续”或扩大改动；回滚后重新评估、保留证据并报告 Owner/A/C。
 
 ### 4.2 回滚点
 
@@ -403,21 +424,23 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 
 | id | 证据项 | 期望/判定 | 当前状态 |
 |---|---|---|---|
-| E-00 | Owner 窗口授权（窗口 ID/时间/范围/参与人/回滚负责人）与 A/C 见证确认 | 明确、在窗口前 | **NOT RUN** |
-| E-01 | P0 只读基线（治理面 health/开关/基线；节点任务/进程/包身份/配置键/日志；capabilities/attestation） | 与文档基线一致；无秘密值 | **NOT RUN** |
-| E-02 | 目标包构建/校验证据（commit、`--version`、zip sha/大小、MANIFEST、`verify-node-pkg` 15/15、单测 37/37、静态发布/交付记录） | 身份可复算；标记齐全 | **NOT RUN** |
-| E-03 | 停/启时间线与备份（`T_STOP`、`T_START_UTC`、`RBK-*`、`config.env`/`resident.env` sha 前后一致、无残留进程） | 时间线完整；备份在本地保留 | **NOT RUN** |
-| E-04 | 升级后版本/health/日志（目标包身份/标记、任务 Running、单实例、心跳/RIT、无 401/`digest mismatch`/`MF_*`、healthz 200） | 全部满足 | **NOT RUN** |
-| E-05 | CONTEXT 正向回显（`verificationDigest`=`sha256:<64hex>`、非空 `evaluationRunId`、`materialized=false`、`registered=true`、无 `path`/正文、无未知键、`contextRefs[]`/Ready 证据一致） | 节点与治理证据可对账 | **NOT RUN / BLOCKED**（见 §6 #3/#4 与 E-13） |
-| E-06 | 未知键丢弃与错误码矩阵（unknownKey 丢弃；空 `evaluationRunId` → `MF_INVALID_CONTEXT_ENTRY`；非法 digest → `MF_BAD_DIGEST`；>8KiB → `MF_INVALID_ENTRY`；禁止键 → context code） | 治理与节点同口径，失败不落会话 | **NOT RUN** |
+| E-00 | Owner 窗口授权/变更批准（窗口 ID/时间/范围/参与人/回滚负责人）与 A/C 见证确认 | 明确、在窗口前 | **NOT RUN** |
+| E-01 | 升级前 P0 只读基线：node-agent 版本/包/构建 commit/文件校验和、服务单元与运行路径、resident/进程状态；治理面 health/开关/基线；节点配置键/日志；capabilities/attestation | 与文档基线一致；无秘密值；记录具体版本/commit/校验和 | **NOT RUN** |
+| E-02 | 目标包构建/校验证据（目标主线 commit SHA（含 PR #164 节点改动）、是否需构建制品、`--version`、zip sha/大小、MANIFEST 哈希、`verify-node-pkg` 15/15、单测 37/37、静态发布/交付记录） | 身份可复算；标记齐全；包哈希明确 | **NOT RUN** |
+| E-03 | 停/启时间线与备份（`T_STOP`、`T_START_UTC`、`RBK-*`、`config.env`/`resident.env` sha 前后一致、服务/进程状态、无残留进程） | 时间线完整；备份在本地保留 | **NOT RUN** |
+| E-04 | 升级后版本/health/日志（目标包版本/包/commit/文件校验和、标记、服务单元与 resident/进程状态、心跳/RIT、无 401/`digest mismatch`/`MF_*`、healthz 200） | 全部满足 | **NOT RUN** |
+| E-05 | 真实或受控 Manifest+Session 下 CONTEXT 正向回显（`verificationDigest`=`sha256:<64hex>`、非空 `evaluationRunId`、`materialized=false`、`registered=true`、无 `path`/正文、无未知键、`contextRefs[]`/Ready 证据一致） | 节点与治理证据可对账 | **NOT RUN / BLOCKED**（见 §6 #3/#4 与 E-13） |
+| E-06 | 未知键丢弃与错误码矩阵（unknownKey 丢弃；空/空白 `evaluationRunId` → `MF_INVALID_CONTEXT_ENTRY`；非法 digest → `MF_BAD_DIGEST`；>8KiB → `MF_INVALID_ENTRY`；禁止键 → context code；治理 HTTP 与 node 同码） | 治理与节点同口径；负向不落会话行/不授权 | **NOT RUN** |
 | E-06b | 已安装包离线内存自检（§2.5 W-2b） | `ITEM117_LOCAL_CHECK_OK` | **NOT RUN** |
 | E-07 | MARKET 关闭下的 Session/Manifest 行为 | 仅只读；未授权不发起写请求/不造夹具；如需验证拒绝行为需另行授权 | **NOT RUN**（默认无写请求） |
-| E-08 | 真实 mTLS/RIT 证据（节点本机日志/只读状态；脱敏） | 真实连接与 RIT 正常；不含 token/私钥；外部 RIT 节点属 item 182 | **NOT RUN** |
-| E-09 | 真实引擎 RAGFlow/ContextForge 回显（如获提供与授权） | 真实引擎回显或如实 NOT RUN；不以 mock 替代 | **NOT RUN** |
-| E-10 | 回滚就绪/回滚记录（备份 sha、回滚点、如触发则 `ROLLBACK_RESULT`） | 回滚点保留；未触发也记录就绪证据 | **NOT RUN** |
-| E-11 | 脱敏扫描与封存（证据目录 ACL、SHA256SUMS、无 token/私钥/`resident.env` 全文/Authorization） | 敏感命中 0；A/C 见证 | **NOT RUN** |
-| E-12 | A/C 只读见证与 M4-B3 对账（逐项 PASS/FAIL/NOT RUN；关联 M4-B3 边界） | A/C 独立复核记录 | **NOT RUN** |
+| E-08 | 真实 mTLS/外部 RIT 受控证明（按窗口可得范围）：CA/证书链、mTLS 终止路径（Caddy 或直连）、`X-Client-Cert-Fingerprint` 映射、RIT 签发/TTL/续期/撤销（如可安全复现）；节点本机日志/只读状态脱敏 | 真实连接与 RIT 正常；不含 token/私钥/nonce/签名原值；外部独立 RIT 节点/证书属 item 182 | **NOT RUN** |
+| E-09 | 真实引擎 RAGFlow/ContextForge 回显（Owner/环境 owner 提供入口/凭据/可用性并授权；A/C 无入口/凭据/可用性信息） | 真实引擎回显或如实 NOT RUN（不阻断节点升级/回显验证）；不以 mock 替代 | **NOT RUN** |
+| E-10 | 回滚就绪/回滚记录/清理记录（备份 sha、回滚点、如触发则 `ROLLBACK_RESULT`；如另批测试对象窗口则含清理结果与残留记录） | 回滚点/备份保留；失败即回滚；清理可追溯 | **NOT RUN** |
+| E-11 | 脱敏扫描与封存（证据目录 ACL、SHA256SUMS；无 token/私钥/nonce/签名原值/`resident.env` 全文/Authorization） | 敏感命中 0；A/C 见证 | **NOT RUN** |
+| E-12 | A/C 只读见证与 M4-B3 对账：见证记录（窗口时间、参与人 manager agent 2 + 必要时一名只读复核 worker、命令、输出摘要、版本 hash）；逐项 PASS/FAIL/NOT RUN；关联 M4-B3 边界 | A/C 独立复核记录，不改证据、不代签 | **NOT RUN** |
 | E-13 | 前置阻塞解除记录（`context.provider.v1` 能力声明修复/或 Owner/A/C 决定保持 NOT RUN；测试 Session/C-A 授权） | 明确记录 | **NOT RUN** |
+| E-14 | 可复跑命令与输出摘要（逐项证据附实际命令、退出码/输出摘要、脱敏后原始文件路径或归档位置） | 每条 PASS/FAIL/NOT RUN 可复核/可复跑 | **NOT RUN** |
+| E-15 | Owner 授权/变更批准/回滚/清理记录（窗口授权与范围、变更批准、回滚/清理决定与执行记录；如另批测试对象窗口，附清理/残留清单） | 完整、可追溯、与证据一致 | **NOT RUN** |
 
 > 既有隔离证据（不属于本窗口执行，仅供对照）：PR #171 `15 PASS / 0 FAIL / 7 NOT RUN`；PR #175 A/C 互核 PASS。**不得将它们改写为本窗口生产的 PASS**。
 
@@ -427,23 +450,24 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 2. **可记录**：sha256/文件指纹、证书指纹（脱敏前缀或明确允许时）、HTTP 状态码、错误码/原因码、`requestId`/`sessionId`/`manifestDigest`（如非敏感，按既有文档口径）、时间戳、任务/进程状态、日志匹配行（已确认不含秘密）。
 3. **日志裁剪**：只保留匹配行/脱敏片段；输出前对 token/密钥/Authorization 关键词做扫描，命中即剔除并重做。
 4. **目录与权限**：节点证据目录限制为 `Administrators` + `SYSTEM`（或 Owner/A/C 认可的等价收紧 ACL）；生成 `SHA256SUMS.txt`；治理面证据目录沿用 `700 root:root` / 文件 `600`（如需落盘）。
-5. **A/C 见证**：A/C 只读核对证据完整性、时间线、脱敏结果与状态判定；不代签、不改证据。
+5. **A/C 见证**：A/C 只读核对证据完整性、时间线、脱敏结果与状态判定；记录窗口时间、参与人（manager agent 2 + 必要时一名只读复核 worker）、命令、输出摘要、版本 hash（E-12）；不代签、不改证据。
 6. **状态口径**：每项只记 **PASS / FAIL / NOT RUN**；未执行/不可用/未授权 = **NOT RUN**；不得用“无异常”替代未执行项，不得把部分成功写成 PASS。
 
 ## 6. 待确认项（A/C / RUN / Owner）
 
 | # | 待确认项 | 责任方 | 阻塞/影响 |
 |---|---|---|---|
-| 1 | **Owner 授权窗口**：窗口 ID/时间/时长、范围（仅 `node.win.1` 包升级+真实引擎回显即可）、B/ops 执行人、A/C 只读见证人、回滚负责人、停止条件 | Owner（A/C 见证确认） | 未授权不得执行任何步骤（全部 NOT RUN） |
-| 2 | **目标包/commit 口径**：钉住 `4311dd9a2e06a1160b6101c082eb2fc61c4391f0` 还是最新主线 `12212f924cf94ae8ca7bc26e6a561f3d60bea2c4`（两者 `node-agent` 子树相同）；候选包版本（如 `1.0.0-p1-26-item117`）；是否另行把 `node-agent/package.json` 升版本（产品 PR，不在本文） | Owner/A/C/B | 影响包身份与证据；当前 NOT RUN |
-| 3 | **`context.provider.v1` 能力声明阻塞**：目标主线 `NODE_CAPABILITIES` 不含该能力，治理面会裁掉 CONTEXT；是否将 item 201 修复纳入目标包（需另开产品 PR + 重新审阅/构建），或 Owner/A/C 接受真实生产 CONTEXT 回显保持 BLOCKED/NOT RUN | Owner/A/C + B（如另开 PR） | **真实生产 CONTEXT 回显的必要前提**；不解决则 E-05/E-06 生产端只能 NOT RUN |
-| 4 | **测试 Session/夹具与 C-A/MARKET**：E-01 仅 human SSO，需要 ACTIVE Grant/PUBLISHED Listing/Release/Context provider 等夹具；创建需生产 DB 写入与 MARKET/C-A 窗口。是否另行授权 C-A 窗口，还是本窗口只做节点升级 + 离线/只读验证（Session/Manifest 端到端 NOT RUN） | Owner/A/C/RUN | 决定 E-05/E-06/E-07 能否执行；默认 NOT RUN |
-| 5 | **真实引擎可用性**：RAGFlow 端点/SecretRef/dataset/indexBuild/context provider 资产版本/评估运行（`evaluationRunId`/`verificationDigest` 来源）是否可用；是否需要变更/重启治理面 env（属窗口外变更，需扩大授权）；ContextForge 当前未实现远端（NOT RUN）是否接受 | Owner/A/C/RUN | 不可用/未授权 → E-09 NOT RUN；不得用 mock 替代 |
+| 1 | **Owner 最终确认可排窗口与授权**：A/C 建议 **12-26 下午 CST 14:00–18:00** 或 **12-29 上午 CST 09:00–12:00**（A/C 参与人：manager agent 2 + 必要时一名只读复核 worker，只读见证并记录）；最终窗口 ID/时间/时长、范围（仅 `node.win.1` 包升级+回显验证；真实引擎为可选附加，未提供 NOT RUN 不阻断）、B/ops 执行人、回滚负责人、停止条件由 Owner 最终确认；**A/C 建议窗口不是授权** | Owner（A/C 见证确认） | 未授权不得执行任何步骤（全部 NOT RUN） |
+| 2 | **目标包/commit 口径**：钉住 `4311dd9a2e06a1160b6101c082eb2fc61c4391f0` 还是最新主线 `12212f924cf94ae8ca7bc26e6a561f3d60bea2c4`（两者 `node-agent` 子树相同）；是否需构建制品（**是**，当前未构建）；候选包版本（如 `1.0.0-p1-26-item117`）与包哈希（构建后回填）；是否另行把 `node-agent/package.json` 升版本（产品 PR，不在本文） | Owner/A/C/B | 影响包身份、构建与证据；当前 NOT RUN |
+| 3 | **`context.provider.v1` 能力声明阻塞（重点）**：目标主线 `NODE_CAPABILITIES` 不含该能力，治理面会裁掉 CONTEXT；item 201 正在做小 PR/提案（dispatch `ctx_0b008f42a5a2`）。需明确：①升级包包含 item 201 合入后的主线 commit（届时核定新 commit SHA/重新构建/包哈希更新），还是②由节点注册/配置声明（当前源码为硬编码常量、未发现 env/config 覆盖路径，需明确机制与授权；直接改生产 DB 不在本窗口边界内）；否则真实生产 CONTEXT 回显保持 BLOCKED/NOT RUN | Owner/A/C + B（如另开 PR/构建） | **真实生产 CONTEXT 回显的必要前提**；不解决则 E-05/E-06 生产端只能 NOT RUN |
+| 4 | **测试 Session/Manifest/Lease 与 C-A/MARKET**：E-01 仅 human SSO，需要 ACTIVE Grant/Release/ReleaseManifest、岗位投影、资源归属/attestation、最小 Release/Context provider 等对象（详见 §2.6 最小范围）；创建需生产 DB 写入与 MARKET 写口/C-A 窗口；是否另行授权 C-A/MARKET 类窗口（含清理/回滚方案），还是本窗口只做节点升级+离线/只读验证（Session/Manifest 端到端 NOT RUN） | Owner/A/C/RUN | 决定 E-05/E-06/E-07 能否执行；默认 NOT RUN；`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 不放开 |
+| 5 | **真实引擎可用性**：A/C 无入口/凭据/可用性信息，需 Owner/环境 owner 安全渠道提供（不入库/不进聊天）；RAGFlow 端点/SecretRef/dataset/indexBuild/context provider 资产版本/评估运行（`evaluationRunId`/`verificationDigest` 来源）是否可用；是否需要变更/重启治理面 env（属窗口外变更，需扩大授权）；ContextForge 当前未实现远端（NOT RUN）是否接受；窗口前未提供/不可用 → 真实引擎项 NOT RUN、不阻断节点升级/回显验证 | Owner/环境 owner + A/C/RUN | 不可用/未授权 → E-09 NOT RUN；不得用 mock 替代；不阻断节点升级/受控回显验证 |
 | 6 | **M4-B3 对账口径/RUN 交付物**：本窗口只覆盖 node-agent 会话协议 CONTEXT 回显与节点升级；是否还需 DSH 真实激活/PEP 真机证据、Manifest 验签/DSH 装载/TaskRun 回溯的 Joint Gate 对账（哪些由 RUN/A/C 提供） | A/C/RUN/Owner | 明确本窗口在 M4-B3 中的边界；不把本窗口当作 M4 退出 |
 | 7 | **只读见证与数据访问方式**：A/C 只读查看节点健康/证据与治理面只读状态（`last_seen`/attestation/Manifest/Ready 证据）的渠道；是否允许 B/ops 执行只读 SELECT 并脱敏归档 | Owner/A/C | 影响证据完整性与见证方式 |
 | 8 | **回滚点确认**：备份目录/ACL、旧包 `p1-25-b1` 保留位置与 sha、回滚负责人、是否需要在非生产环境预演回滚步骤（本窗口前可做只读核对/演练另批） | Owner/B/A/C | 影响回滚就绪 |
 | 9 | **现网只读复核（P0）**：文档记录节点包为 `1.0.0-p1-25-b1`；如窗口前只读发现现状不同（已被变更/包不同/配置键缺失），需更新计划并重新报批 | B/ops + A/C 见证 | 任一不符 → S0 停止 |
 | 10 | **窗口内运行态写入告知**：resident 启动会按既有设计签发短期 enrollment token、心跳与 attestation 续期（非业务写入）；A/C/Owner 确认接受并在证据中写明 | Owner/A/C | 避免把既有运行态写入误判为违规；不进行任何人为 SQL 写 |
+| 11 | **草稿审阅与排期**：A/C 在本 DRAFT 发出后只读审阅；Owner 确认授权窗口后再排执行；审阅意见/修改回填本文并更新 PR | A/C/Owner/B | 审阅/授权前不执行；PR 保持 DRAFT，不自行合并 |
 
 ## 7. 明确不声称
 
@@ -454,7 +478,7 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 5. **不声称真实 mTLS/外部 RIT/QMS/ERP 已验证**：外部 RIT 节点/证书与外部 QMS/ERP 属 item 182；本窗口即使执行，也只记录节点本机既有真实 mTLS/RIT 运行事实（如采集），不冒充外部 LAB 验收。
 6. **不声称隔离 LAB 等于生产验收**：PR #171 的 15 PASS / 0 FAIL / 7 NOT RUN 与 PR #175 A/C 互核 PASS 仅证明隔离 LAB 的 CONTEXT metadata 行为；其中 node 身份为本地代理指纹头替身、引擎为夹具，真实 mTLS/真实引擎/生产节点均 NOT RUN。
 7. **不改变门禁/开关**：`MARKET_*` 保持关闭、`AUTHZ_PEP_MODE` 保持 unset、不写生产 DB、不改 schema/迁移、不重开 window1、不部署/重启治理面容器。
-8. **本文为 DRAFT**：供 A/C 审阅与 Owner 授权窗口使用；未经 Owner 明确授权不执行任何生产操作；未执行项一律 **NOT RUN**。
+8. **本文为 DRAFT**：供 A/C 审阅与 Owner 授权窗口使用；A/C 建议的 12-26/12-29 窗口不是授权；未经 Owner 明确授权不执行任何生产操作；未执行项一律 **NOT RUN**。
 
 ## 附录：参考文档与源码位置（只读核对）
 
