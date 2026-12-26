@@ -1,0 +1,172 @@
+# DRAFT ONLY - NOT RUN.
+# item 182 external LAB (LAB182 / lab -> integration evidence only; NOT production).
+#
+# Isolation contract (Owner 2026-12-25 final):
+#   - independent compose project: eaagp-lab182
+#   - independent network: eaagp-lab182-net
+#   - independent ports: lab-caddy 127.0.0.1:${LAB_CADDY_PORT:-14433}->14433,
+#     lab-postgres 127.0.0.1:${LAB_PG_PORT:-15432}->5432 (governance is NOT published on the host;
+#     it is only reachable through lab-caddy over HTTPS/mTLS, which injects X-Client-Cert-Fingerprint)
+#   - governance image: deploy-governance:window1-407bc56-20261225
+#     (must resolve to sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917)
+#   - isolated PG16 restored from current-20261225.dump (sha256 ab3c16b9...ed10), method A
+#   - LAB secrets come only from ${LAB_SECRETS_DIR} (root:root 0700; files 0600) containing ONLY
+#     qms-mysql.json, erp-oracle.json and rit-private.pem. No production secrets directory is mounted.
+#   - No production volumes, containers, networks or database are referenced.
+#
+# Usage (future window only; see README.md):
+#   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-postgres
+#   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 run --rm lab-pg-restore
+#   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-governance lab-caddy
+
+name: eaagp-lab182
+
+services:
+  lab-postgres:
+    image: postgres:16
+    container_name: eaagp-lab182-postgres
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${LAB_PG_USER:-mfg}
+      POSTGRES_PASSWORD: ${LAB_PG_PASSWORD:?LAB_PG_PASSWORD is required (generated LAB-only temp secret)}
+      POSTGRES_DB: ${LAB_PG_DB_NAME:?LAB_PG_DB_NAME is required (isolated LAB database)}
+    ports:
+      - "127.0.0.1:${LAB_PG_PORT:-15432}:5432"
+    volumes:
+      - lab182-pgdata:/var/lib/postgresql/data
+    networks:
+      - lab182-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LAB_PG_USER:-mfg} -d ${LAB_PG_DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Method A: restore the isolated PG16 container from current-20261225.dump.
+  # The dump is copied into the LAB temp directory first and mounted read-only as a LAB file;
+  # no production evidence path or volume is mounted into any LAB container.
+  lab-pg-restore:
+    image: postgres:16
+    container_name: eaagp-lab182-pg-restore
+    profiles: ["restore"]
+    restart: "no"
+    depends_on:
+      lab-postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${LAB_PG_PASSWORD:?LAB_PG_PASSWORD is required}
+      PGHOST: lab-postgres
+      PGUSER: ${LAB_PG_USER:-mfg}
+      PGDATABASE: ${LAB_PG_DB_NAME:?LAB_PG_DB_NAME is required}
+    entrypoint: ["/usr/bin/pg_restore"]
+    command:
+      - "--no-owner"
+      - "--no-privileges"
+      - "--exit-on-error"
+      - "/backup/current-20261225.dump"
+    volumes:
+      - ${LAB_DUMP_PATH:?LAB_DUMP_PATH is required (LAB temp copy of current-20261225.dump)}:/backup/current-20261225.dump:ro
+    networks:
+      - lab182-net
+
+  lab-governance:
+    image: ${LAB_GOVERNANCE_IMAGE_TAG:-deploy-governance:window1-407bc56-20261225}
+    container_name: eaagp-lab182-governance
+    restart: "no"
+    depends_on:
+      lab-postgres:
+        condition: service_healthy
+    # Deliberately NO host port mapping: the LAB node can only reach governance through
+    # lab-caddy over HTTPS/mTLS (same trust boundary as production).
+    expose:
+      - "3000"
+    environment:
+      # ---- isolated LAB identity (Owner 2026-12-25) ----
+      DEPLOYMENT_ENV: lab
+      NODE_ENV: lab
+      PORT: "3000"
+      DATABASE_URL: postgres://${LAB_PG_USER:-mfg}:${LAB_PG_PASSWORD:?}@lab-postgres:5432/${LAB_PG_DB_NAME:?}
+      JWT_SECRET: ${LAB_JWT_SECRET:?LAB_JWT_SECRET is required (generated LAB-only temp secret)}
+      AUTH_DISABLED: "false"
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_REDIRECT_URI: https://127.0.0.1:${LAB_CADDY_PORT:-14433}/auth/wecom/callback
+      SERVICE_TENANT_ID: ${LAB_NODE_TENANT:-tenant-a}
+      # No real WeCom/SSO call in the isolated LAB; login endpoint fails closed without WECOM_*.
+      # ---- enforcement flags (AUTHZ_PEP_MODE intentionally unset) ----
+      LEASE_ENFORCEMENT: enforce
+      RUNTIME_IDENTITY_MODE: enforce
+      RUNTIME_IDENTITY_LEGACY_JWT: deny
+      # ---- LAB-only temporary RIT signing key (Ed25519 PKCS8 PEM in isolated secrets dir) ----
+      RUNTIME_IDENTITY_PRIVATE_KEY_FILE: /run/secrets/rit-private.pem
+      RUNTIME_IDENTITY_KEY_PURPOSE: runtime-identity
+      # ---- real read-only QMS MySQL via SecretRef file (no plaintext credential env) ----
+      QMS_DB_MODE: mysql
+      QMS_MYSQL_SECRET: file:/run/secrets/qms-mysql.json
+      QMS_DB_POOL_MAX: "2"
+      QMS_DB_CONNECT_TIMEOUT_MS: "5000"
+      QMS_DB_QUERY_TIMEOUT_MS: "8000"
+      # Optional discovery-only pin (leave unset to use latest consumable QMS tool version):
+      # QMS_TOOL_VERSION_ID: ""
+      # ---- real read-only Oracle ERP path via SecretRef file; write path fails closed ----
+      ERP_ADAPTER_MODE: real
+      ERP_BACKEND: oracle-db
+      ERP_DB_CLIENT_LIB_DIR: /opt/oracle/instantclient_19_28
+      ERP_DB_CONNECT_STRING: ${LAB_ERP_DB_CONNECT_STRING:?LAB_ERP_DB_CONNECT_STRING is required}
+      ERP_DB_USER: ${LAB_ERP_DB_USER:?LAB_ERP_DB_USER is required}
+      ERP_DB_PASSWORD_SECRET: file:/run/secrets/erp-oracle.json
+      # Write path is fail-closed: ssh-program is selected but NO erp-ssh.json, NO ERP_SSH_* and
+      # NO ERP_SSH_HOST_KEY_SHA256 are provided, so any write attempt fails closed (ERP_CONFIG_INVALID).
+      # NOTE: governance product code still defaults ERP_SSH_DEFAULT_HOST=192.168.1.246 and
+      # ERP_SSH_DEFAULT_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json (erp-ssh-config.ts), but
+      # LAB provides neither that file nor any ERP_SSH_* / host-key pin, so the write path fails
+      # closed before any SSH connection attempt (no product code change in this draft).
+      # erp.update_work_order_status has no allow policy and must never be invoked.
+      ERP_WRITE_BACKEND: ssh-program
+      LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
+      # No NATS service in this LAB; outbox relay/delivery is not an external dependency.
+      NATS_URL: nats://127.0.0.1:4222
+      OUTBOX_DELIVERY_ENABLED: "false"
+      # MARKET_* default OFF (production stays closed): known flags are passed through with closed
+      # defaults (false/empty -> governance fail-closed). Only flags explicitly listed in
+      # LAB_ALLOWED_MARKET_FLAGS may be set in .env.lab182; preflight rejects unallowlisted flags
+      # and verifies every present flag is actually wired into this service (allowlist has effect).
+      MARKET_LISTING_ENABLED: ${MARKET_LISTING_ENABLED:-false}
+      MARKET_GRANT_ENABLED: ${MARKET_GRANT_ENABLED:-false}
+      MARKET_APPLICATION_ENABLED: ${MARKET_APPLICATION_ENABLED:-false}
+      MARKET_SUBSCRIPTION_ENABLED: ${MARKET_SUBSCRIPTION_ENABLED:-false}
+      MARKET_SUBSCRIPTION_REQUIRED: ${MARKET_SUBSCRIPTION_REQUIRED:-false}
+      MARKET_SUBSCRIPTION_REQUIRED_TENANTS: ${MARKET_SUBSCRIPTION_REQUIRED_TENANTS:-}
+    volumes:
+      - ${LAB_SECRETS_DIR:?LAB_SECRETS_DIR is required}:/run/secrets:ro
+      - ${LAB_ORACLE_INSTANTCLIENT_DIR:?LAB_ORACLE_INSTANTCLIENT_DIR is required}:/opt/oracle/instantclient_19_28:ro
+    networks:
+      - lab182-net
+
+  lab-caddy:
+    image: caddy:2
+    container_name: eaagp-lab182-caddy
+    restart: "no"
+    depends_on:
+      - lab-governance
+    ports:
+      - "127.0.0.1:${LAB_CADDY_PORT:-14433}:14433"
+    volumes:
+      - ./Caddyfile.lab182:/etc/caddy/Caddyfile:ro
+      - ${LAB_CERTS_DIR:?LAB_CERTS_DIR is required}:/etc/caddy/certs:ro
+      - lab182-caddy-data:/data
+      - lab182-caddy-config:/config
+    networks:
+      - lab182-net
+
+networks:
+  lab182-net:
+    name: eaagp-lab182-net
+    driver: bridge
+
+volumes:
+  lab182-pgdata:
+    name: eaagp-lab182-pgdata
+  lab182-caddy-data:
+    name: eaagp-lab182-caddy-data
+  lab182-caddy-config:
+    name: eaagp-lab182-caddy-config

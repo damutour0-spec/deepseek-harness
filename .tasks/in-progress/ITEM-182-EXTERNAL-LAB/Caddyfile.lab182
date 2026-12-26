@@ -1,0 +1,42 @@
+# DRAFT ONLY - NOT RUN.
+# item 182 isolated LAB reverse proxy: HTTPS/mTLS termination + fingerprint injection.
+# Listens only on container :14433; compose publishes 127.0.0.1:${LAB_CADDY_PORT:-14433}->14433.
+# Governance is NOT published directly; it is reachable only through this proxy.
+# LAB CA / server cert / key are mounted read-only from ${LAB_CERTS_DIR}.
+
+{
+    admin off
+    servers {
+        protocols h1 h2
+    }
+}
+
+:14433 {
+    encode zstd gzip
+    tls /etc/caddy/certs/server.pem /etc/caddy/certs/server.key {
+        client_auth {
+            mode request
+            trust_pool file /etc/caddy/certs/ca.pem
+        }
+    }
+
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /approvals* /healthz
+    handle @governance {
+        reverse_proxy lab-governance:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Forwarded-Host {host}
+            header_up X-Client-Cert-Fingerprint {http.request.tls.client.fingerprint}
+        }
+    }
+
+    handle {
+        respond "LAB 182 only" 404
+    }
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}
