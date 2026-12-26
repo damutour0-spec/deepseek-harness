@@ -99,7 +99,7 @@ function Assert-MaintenanceRole {
 function Assert-TaskNameAllowed([string]$Name) {
   if (-not $Name) { Throw-Error 'TASK_NAME_REQUIRED' }
   if ($Name -match '[\*\?\[\]]') { Throw-Error ("TASK_NAME_WILDCARD " + $Name) }
-  if ($Name -ceq 'MfgDshNodeAgentResident') {
+  if ($Name -eq 'MfgDshNodeAgentResident') {
     Throw-Error 'TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident (legacy Resident stays disabled; this script does not stop, start, or re-enable it)'
   }
 }
@@ -780,10 +780,13 @@ function Restore-FromBackup([string]$BackupDirectory, $Info) {
 
 function Assert-ExerciseIsolatedPath([string]$Path) {
   if (-not $env:TEMP) { Throw-Error 'EXERCISE_BACKUP_ACL_TEMP_UNSET' }
-  $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP)
-  if (-not $tempRoot.EndsWith('\')) { $tempRoot = $tempRoot + '\' }
-  $full = [System.IO.Path]::GetFullPath($Path)
-  if (-not $full.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+  $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\', '/')
+  $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+  if ($full.Equals($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Throw-Error ("EXERCISE_BACKUP_ACL_TEMP_ROOT path=" + $full)
+  }
+  $tempPrefix = $tempRoot + '\'
+  if (-not $full.StartsWith($tempPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
     Throw-Error ("EXERCISE_BACKUP_ACL_NOT_ISOLATED path=" + $full)
   }
   if ($full -match '(?i)(^|[\\/])eaagp([\\/]|$)') { Throw-Error 'EXERCISE_BACKUP_ACL_REFUSES_REAL_INSTALL' }

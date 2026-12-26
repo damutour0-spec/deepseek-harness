@@ -1,6 +1,6 @@
 # Controlled node deployment scripts (item 117 / S0-3)
 
-Status: **2A-1(b) isolated drill PASS 28/28 at the recorded PR #183 head; A/C 2A-1(b) review was PASS WITH OBSERVATIONS and witness of the new seal is PENDING. 2A-2 has not started.**
+Status: **2A-1(b) isolated drill PASS 31/31 at the recorded PR #183 head; A/C 2A-1(b) review was PASS WITH OBSERVATIONS and witness of the new seal is PENDING. 2A-2 has not started.**
 DRAFT / OFFLINE PREPARATION. These files are controlled repository copies.
 No node or production operation was performed with them. The phase 2A-1(b)
 isolated drill ran only under
@@ -30,7 +30,7 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `cdddcd08176cd95820e3f4b3af89d001c5e6080a822d03934b4c15f10bbfdf3e` |
+| `b-1-node-upgrade.ps1` | `4335bb2dbfdc0b5f9555c6de1767adf453a7cff5531d567f9989cd8c0c5a6abd` |
 | `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
@@ -174,7 +174,10 @@ Required behavior covered:
    first role-gate revision, before the role check was moved ahead of path
    resolution so Linux PowerShell does not touch `C:\` first.
    `e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972` is the
-   revision before this exercise-path and case-sensitive role closure.
+   revision before the exercise-path and case-sensitive role closure.
+   `cdddcd08176cd95820e3f4b3af89d001c5e6080a822d03934b4c15f10bbfdf3e` is the
+   revision before the case-insensitive Resident rejection and the TEMP-root
+   refusal.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
    `bundles/ontology-provider/test/provider.test.mjs` (after backup); any
@@ -202,13 +205,22 @@ Required behavior covered:
 left in place, and after `MfgDshNodeAgentSystem` is the only Enabled task.
 The script's default `-TaskName` is `MfgDshNodeAgentSystem`. It refuses
 `MfgDshNodeAgentResident` (`TASK_NAME_NOT_ALLOWED`) before any scheduled-task
-lookup, so it cannot stop, start, or re-enable the legacy Resident task.
+lookup. That name comparison is case-insensitive, matching Windows task
+names, so `mfgdshnodeagentresident` and `MFGDSHNODEAGENTRESIDENT` are
+rejected the same way. The script cannot stop, start, or re-enable the
+legacy Resident task.
 It does not call `Enable-ScheduledTask`. In the maintenance window, do not
 pass `-SkipTaskStop` or `-SkipTaskStart`: the script stops System when that
 task is running, upgrades the baseline package, and starts System again.
 Those skip switches are only for an already-quiesced isolated drill that
 uses a nonexistent fake task name. `-SkipTaskStop` still does not look up
-or enable Resident.
+or enable Resident. Two items remain and are not claimed as removed:
+the task name is not limited to only `MfgDshNodeAgentSystem`, because the
+isolated drill uses the fake name `Item117DrillTask-Nonexistent` and must
+not query the real System task; the target identity record stays in the
+script so the forbidden package can be named, and
+`-Role MaintenanceBaselineOnly` still rejects it with
+`BASELINE_ONLY_VERSION_REJECTED` before that record can be accepted.
 
 Examples (documentation only; NOT RUN in phase 1):
 
@@ -288,7 +300,7 @@ or exported by this track.
 
 Phase 2A-1(b) ran this drill on an isolated local temp copy, not on
 `node.win.1` and not with production config. The latest r2 result is PASS
-28/28, FAIL 0, NOT RUN 0, at the PR #183 head recorded in the evidence
+31/31, FAIL 0, NOT RUN 0, at the PR #183 head recorded in the evidence
 `REPORT.md`. A/C witness of that seal is **PENDING**. The original FAIL
 directory was not overwritten. The procedure below is the one that was
 executed, with `-Role MaintenanceBaselineOnly` and the baseline package:
@@ -348,15 +360,16 @@ Track 2 documentation (PR #177) should repeat this legacy-risk warning.
 ## Static validation (phase 1)
 
 - PowerShell parser: `deploy/node/b-1-node-upgrade.ps1` parses with **0 errors**
-  (9457 tokens).
+  (9485 tokens).
 - PSScriptAnalyzer: **NOT AVAILABLE** in this offline environment (module absent).
 - `tasks/MfgDshNodeAgentSystem.xml`: well-formed XML, root `Task version="1.3"`.
 - Scripts were **not executed against any node/production path**; no
   node/production writes occurred. Fail-closed tests and the five Windows ACL
   tests use isolated temporary fixtures. `-ExerciseBackupAcl` requires
-  `-Role MaintenanceBaselineOnly` and a directory under `$env:TEMP`; it
-  refuses `C:\eaagp`, any path outside TEMP, and a reparse point on that
-  path. It is not a production mode.
+  `-Role MaintenanceBaselineOnly` and a subdirectory of `$env:TEMP`; it
+  refuses the TEMP directory itself, including a trailing slash, `C:\eaagp`,
+  any path outside TEMP, and a reparse point on that path. It is not a
+  production mode.
 - Tests at this revision: static script tests in
   `deploy/test/node-scripts.test.mjs`, and
   `deploy/test/b1-upgrade-failclosed.test.mjs` (Linux CI runs the

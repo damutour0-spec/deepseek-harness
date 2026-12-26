@@ -304,6 +304,21 @@ test('role and expected version comparisons are case-sensitive', { skip: skipRea
   assert.match(out, /BASELINE_ONLY_VERSION_REJECTED/);
 });
 
+test('Resident task name is rejected regardless of case before any task lookup', { skip: roleSkip }, () => {
+  for (const name of ['mfgdshnodeagentresident', 'MFGDSHNODEAGENTRESIDENT', 'MfgDshNodeAgentRESIDENT']) {
+    const result = runScript([
+      ...PS_BASE_ARGS,
+      '-File', SCRIPT,
+      '-Role', 'MaintenanceBaselineOnly',
+      '-TaskName', name,
+    ]);
+    const out = outputOf(result);
+    assert.notEqual(result.status, 0, `${name}\n${out}`);
+    assert.match(out, /TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident/);
+    assert.equal(/TASK_STOPPED|TASK_STARTED/.test(out), false, name);
+  }
+});
+
 test('a wildcard task name is rejected before any task lookup', { skip: roleSkip }, () => {
   const result = runScript([
     ...PS_BASE_ARGS,
@@ -364,6 +379,20 @@ test('exercise ACL mode requires the baseline role and a directory under TEMP', 
     assert.match(out, /EXERCISE_BACKUP_ACL_NOT_ISOLATED/);
   } finally {
     rmSync(outside, { recursive: true, force: true });
+  }
+  const tempRoot = process.env.TEMP;
+  for (const path of [tempRoot, `${tempRoot}\\`]) {
+    const rejectedRoot = runScript([
+      ...PS_BASE_ARGS,
+      '-File', SCRIPT,
+      '-Role', 'MaintenanceBaselineOnly',
+      '-ExerciseBackupAcl',
+      '-ExerciseBackupAclPath', path,
+      '-ExerciseBackupAclMode', 'verify-only',
+    ]);
+    const rootOut = outputOf(rejectedRoot);
+    assert.notEqual(rejectedRoot.status, 0, rootOut);
+    assert.match(rootOut, /EXERCISE_BACKUP_ACL_TEMP_ROOT/);
   }
 });
 

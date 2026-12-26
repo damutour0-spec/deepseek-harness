@@ -94,6 +94,9 @@ test('upgrade script stops task before backup and has ACL/rollback hardening', (
   assert.match(script, /BASELINE_ONLY_VERSION_REJECTED/);
   assert.match(script, /BASELINE_ONLY_ROLLBACK_REJECTED/);
   assert.match(script, /TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident/);
+  assert.match(script, /\$Name -eq 'MfgDshNodeAgentResident'/);
+  assert.match(script, /EXERCISE_BACKUP_ACL_TEMP_ROOT/);
+  assert.equal(script.includes("-ceq 'MfgDshNodeAgentResident'"), false);
   assert.match(script, /TASK_NAME_WILDCARD/);
   assert.match(script, /BASELINE_ONLY_ROLLBACK_DIGEST_MISSING/);
   assert.match(script, /EXERCISE_BACKUP_ACL_NOT_ISOLATED/);
@@ -181,6 +184,7 @@ test('deploy/node/README.md documents status, hashes, delivery, drills, and lega
   assert.match(readme, /NOT EXECUTED/);
   assert.match(readme, /b-1-node-upgrade\.ps1/);
   assert.match(readme, /Rollback/);
+  assert.match(readme, /4335bb2dbfdc0b5f9555c6de1767adf453a7cff5531d567f9989cd8c0c5a6abd/);
   assert.match(readme, /cdddcd08176cd95820e3f4b3af89d001c5e6080a822d03934b4c15f10bbfdf3e/);
   assert.match(readme, /e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972/);
   assert.match(readme, /aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f/);
