@@ -10,6 +10,8 @@
 - 本文所有路径以生产现场为准（`C:\eaagp\...`）；脚本参数可覆盖，便于先在隔离目录演练。
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11-25 历史方案/脚本）**：本卡为历史迁移/打包方案，**阶段 1 未修改本卡脚本/产品代码**。Owner 2026-12-26 定案：① 唯一规范任务保留 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot 触发、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口先备份 XML 再禁用（不删除），不新增 Logon 触发；`deploy/node/install-resident-task.cmd`（PR #183，tombstone 拒绝注册/运行）与 `install-system-task.cmd`（按导出 XML、需显式 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均未执行；② S0-3 采用 C1 统一 LF 重冻结（构建器文本 payload 规范化 LF、`.gitattributes` 钉 `node-agent/**`/`bundles/**` `text eol=lf`；PR #183）；旧 `1.0.0-p1-25-b1`（`da353ff1…67ccb`）**superseded**，新基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`）/目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`）见 PR #177 §2.3；③ S0-4 方案 1（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 维护窗口补两键 + 卫生项）在单独授权维护窗口执行，**升级窗口维持零配置变更**；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案；④ 真实引擎 RAGFlow/ContextForge 凭据未交付继续 NOT RUN；⑤ 阶段 1 仅离线准备（零节点/零生产写入），节点维护窗口/重跑 P0/新 E-00 重签/升级窗口待阶段 1 A/C PASS 后另行书面授权。
+>
+> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（CI 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 ---
 

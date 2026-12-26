@@ -11,6 +11,8 @@
 - 上游阻断记录：`docs/ops/post-p1-execution-evidence.md` §3.2 / §B1（A3 会话签发被节点能力门阻断）。
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11-27 历史包/记录）**：唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停请用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `deploy/node/install-resident-task.cmd`（tombstone 拒绝注册/运行）与 `install-system-task.cmd`（按导出 XML、需 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均未执行。本卡历史包 `1.0.0-p1-22`/`60f3b923…` 保留历史；item 117 阶段 1 新 C1 LF 目标/基线身份见 PR #177 §2.3；S0-4 配置收敛在单独维护窗口，升级窗口维持零配置变更；阶段 1 零节点/零生产写入、全部 NOT RUN。
+>
+> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（CI 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 ## 0. 能力语义（先读，避免把"声明"当"权限"）
 
