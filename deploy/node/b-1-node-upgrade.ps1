@@ -277,11 +277,15 @@ function Remove-EmptyDirectories([string]$Root, [bool]$UseNodeAgentAllowlist) {
   }
 }
 
-function Test-Eol([string]$Root, $Files) {
+function Test-Eol([string]$Root, $Files, [switch]$Installed) {
   $crlf = 0
   $binary = 0
   foreach ($file in @($Files)) {
-    $p = Join-Path $Root (([string]$file.path) -replace '/', '\')
+    if ($Installed) {
+      $p = Get-InstallPathForManifestPath ([string]$file.path)
+    } else {
+      $p = Join-Path $Root (([string]$file.path) -replace '/', '\')
+    }
     $stats = Get-ByteStats $p
     if ($stats.Binary) { $binary++ } else { $crlf += $stats.Crlf }
   }
@@ -617,7 +621,7 @@ try {
   Compare-ConfigState $residentBefore $residentAfter 'resident.env'
   Say 'CONFIG_SHA256_UNCHANGED=True'
 
-  Test-Eol $InstallRoot $files
+  Test-Eol $InstallRoot $files -Installed
 
   Start-ResidentTask
   $upgradeSucceeded = $true
