@@ -26,3 +26,10 @@ docs/ops/evidence/mtls-key-custody-20261209/** -text
 .tasks/in-progress/C1-IMAGE/failure-injection-test-report.md text eol=lf
 .tasks/in-progress/C1-IMAGE/build-evidence.md text eol=lf
 .tasks/in-progress/C1-IMAGE/logs/v3-failure-injection/** text eol=lf
+
+# C1 节点包 LF 统一（item 117 / S0-3）：构建器对文本 payload 做确定性 LF 规范化，
+# 同时把 node-agent/** 与 bundles/** 钉为 LF，避免 Windows core.autocrlf=true
+# 检出出 CRLF 造成包内字节/哈希随构建机漂移。当前两目录下无二进制文件；二进制
+# 仍由构建器按内容判定原样保留（见 deploy/pkg/lib/eol.mjs）。
+node-agent/** text eol=lf
+bundles/** text eol=lf
