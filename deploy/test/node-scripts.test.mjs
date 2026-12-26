@@ -35,6 +35,12 @@ test('upgrade script enforces frozen LF1 identity inputs and approved hashes', (
   assert.match(script, /\$ApprovedIdentities/);
   assert.match(script, /782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0/);
   assert.match(script, /c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630/);
+  assert.match(script, /PayloadDigest = 'sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8'/);
+  assert.match(script, /PayloadDigest = 'sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d'/);
+  assert.match(script, /EmbeddedManifestSha256 = '6a0afaae1dc3eb8c6e264cd10c8a0ae9395eeaad9c0d0884ed1ec0a1efd62e71'/);
+  assert.match(script, /EmbeddedManifestSha256 = '42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16'/);
+  assert.match(script, /EmbeddedManifestSize = 13909/);
+  assert.match(script, /EmbeddedManifestSize = 13904/);
   assert.match(script, /MISSING_FROZEN_IDENTITY_INPUTS/);
   assert.match(script, /UNAPPROVED_FROZEN_VERSION/);
   assert.match(script, /FROZEN_FILE_COUNT_MISMATCH/);
@@ -42,6 +48,15 @@ test('upgrade script enforces frozen LF1 identity inputs and approved hashes', (
   assert.match(script, /ZIP_SIZE_MISMATCH/);
   assert.match(script, /ZIP_SHA256_MISMATCH/);
   assert.match(script, /FROZEN_IDENTITY_OK/);
+  assert.match(script, /function Test-ZipAndManifestIdentity/);
+  assert.match(script, /EXTRACT_MANIFEST_SIZE_MISMATCH/);
+  assert.match(script, /EXTRACT_MANIFEST_SHA256_MISMATCH/);
+  assert.match(script, /EXTRACT_MANIFEST_MISMATCH_ZIP_INTERNAL/);
+  assert.match(script, /PAYLOAD_DIGEST_MISMATCH/);
+  assert.match(script, /ZIP_PAYLOAD_RAW_MATCH=/);
+  assert.match(script, /ZIP_PAYLOAD_SHA256_MISMATCH/);
+  assert.match(script, /ZIP_MANIFEST_MISSING/);
+  assert.match(script, /function Resolve-RelativePath/);
 });
 
 test('upgrade script stops task before backup and has ACL/rollback hardening', () => {
@@ -53,8 +68,16 @@ test('upgrade script stops task before backup and has ACL/rollback hardening', (
   assert.match(script, /STOP_BEFORE_BACKUP_FAILED/);
   assert.match(script, /UPGRADE_ABORTED_BEFORE_BACKUP/);
   assert.match(script, /TASK_RESTORE_AFTER_STOP_FAILURE/);
+  assert.match(script, /TASK_RESTORE_AFTER_BACKUP_FAILURE/);
+  const backupTryIndex = script.indexOf('$backupCreated = $false');
+  const preManifestIndex = script.indexOf('$preNodeAgentManifest = @(Get-TreeManifest $NodeAgentDir)');
+  const backupCreateIndex = script.indexOf('New-Item -ItemType Directory -Path $backupDir');
+  assert.ok(backupTryIndex > 0 && preManifestIndex > backupTryIndex && backupCreateIndex > preManifestIndex,
+    'pre-backup tree manifest capture must be inside the guarded backup try block');
   assert.match(script, /function Protect-BackupAcl/);
+  assert.match(script, /function Initialize-BackupAclPolicy/);
   assert.match(script, /\/inheritance:r/);
+  assert.match(script, /Get-ChildItem -LiteralPath \$Path -Recurse -Force/);
   assert.match(script, /BACKUP_ACL=/);
   assert.match(script, /backup-acl\.txt/);
   assert.match(script, /BACKUP_ACL_UNEXPECTED_PRINCIPAL/);
@@ -70,8 +93,11 @@ test('upgrade script stops task before backup and has ACL/rollback hardening', (
   assert.match(script, /\$StrictUtf8/);
   assert.match(script, /AUTO_ROLLBACK_WARNING/);
   assert.match(script, /WARNING: SkipTaskStop set/);
+  assert.match(script, /ALLOW_CRLF_REQUIRES_APPROVAL_REF/);
+  assert.match(script, /AllowCrlfApproval/);
   assert.match(script, /GetEnvironmentVariable\('RESIDENT_CONFIG', 'Process'\)/);
   assert.match(script, /GetEnvironmentVariable\('RESIDENT_CONFIG', 'Machine'\)/);
+  assert.match(script, /GetEnvironmentVariable\('RESIDENT_CONFIG', 'User'\)/);
   assert.match(script, /ResidentEnvSource/);
 });
 
@@ -99,7 +125,11 @@ test('installer cmd files enforce legacy retirement and XML-based system registr
   const system = read('install-system-task.cmd');
   assert.match(system, /PENDING A\/C REVIEW/);
   assert.match(system, /\/INSTALL/);
-  assert.match(system, /net session/);
+  assert.match(system, /WindowsPrincipal/);
+  assert.match(system, /IsInRole/);
+  assert.match(system, /WindowsBuiltInRole\]::Administrator/);
+  assert.match(system, /set ELEVATED=0/);
+  assert.equal(/net session/.test(system), false);
   assert.match(system, /LEGACY_TASK_CHECK/);
   assert.match(system, /MfgDshNodeAgentResident/);
   assert.match(system, /BLOCKED: legacy task/);
@@ -122,15 +152,23 @@ test('installer cmd files enforce legacy retirement and XML-based system registr
 test('deploy/node/README.md documents status, hashes, delivery, drills, and legacy risk', () => {
   const readme = read('README.md');
   assert.match(readme, /PENDING A\/C REVIEW/);
+  assert.match(readme, /PASS WITH OBSERVATIONS/);
   assert.match(readme, /NOT EXECUTED/);
   assert.match(readme, /b-1-node-upgrade\.ps1/);
   assert.match(readme, /Rollback/);
-  assert.match(readme, /d09fa08ce9df626505b9e2c6fc98c040f60cdd36ca69e63cbfe1563bf6cbd6ba/);
-  assert.match(readme, /901e1271bdaaf80b871341e8e78ac1e9d168c545e9359ae800dd52ce1f41fb10/);
+  assert.match(readme, /bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a/);
+  assert.match(readme, /ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2/);
   assert.match(readme, /cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7/);
   assert.match(readme, /e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c/);
   assert.match(readme, /Delivery to node/);
   assert.match(readme, /Pre-window isolated dry-run and rollback drill/);
+  assert.match(readme, /Maintenance-window prerequisites/);
+  assert.match(readme, /Export-ScheduledTask/);
+  assert.match(readme, /MfgDshNodeAgentResident/);
+  assert.match(readme, /item117-resident-task/);
+  assert.match(readme, /A\/C witness/);
+  assert.match(readme, /payloadDigest = sha256:d5c6dc4b/);
+  assert.match(readme, /Process, then Machine, then User/);
   assert.match(readme, /node-agent\/install-resident-task\.cmd/);
   assert.match(readme, /FORBIDDEN/);
   assert.match(readme, /PSScriptAnalyzer: \*\*NOT AVAILABLE\*\*/);

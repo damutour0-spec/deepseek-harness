@@ -1,12 +1,15 @@
 # Controlled node deployment scripts (item 117 / S0-3)
 
-Status: **PENDING A/C REVIEW — 2026-12-26 A/C review fixes applied**
+Status: **PENDING A/C REVIEW — A/C Track 1 re-review PASS WITH OBSERVATIONS (no blockers); residual observations 1–4 closure applied**
 DRAFT / OFFLINE PREPARATION — **NOT EXECUTED**. These files are controlled
 repository copies prepared in item 117 phase 1 for A/C review. No node or
 production operation was performed with them. Track 1 review "needs fixes"
-items (CLI `summary.version`, pre-backup stop order, backup ACL, mandatory
-frozen identity, rollback config verification, XML/legacy pre-checks) are
-addressed in PR #183 and remain subject to A/C re-review.
+items and the non-blocking residual observations (payloadDigest/embedded
+manifest/zip-internal ExtractRoot cross-check, pre-backup try coverage,
+Resident XML export prerequisite/drill docs, backup ACL recursive coverage,
+AllowCrlf approval reference, Process>Machine>User RESIDENT_CONFIG precedence,
+WindowsPrincipal elevation check) are addressed in PR #183 residual commit and
+remain subject to A/C final review / pre-window isolated drill.
 
 ## Why these copies exist
 
@@ -28,8 +31,8 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `d09fa08ce9df626505b9e2c6fc98c040f60cdd36ca69e63cbfe1563bf6cbd6ba` |
-| `install-system-task.cmd` | `901e1271bdaaf80b871341e8e78ac1e9d168c545e9359ae800dd52ce1f41fb10` |
+| `b-1-node-upgrade.ps1` | `bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a` |
+| `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
 
@@ -41,6 +44,11 @@ This table excludes `README.md`; its hash is recorded in the PR/report evidence.
 |---|---|---|---|---|
 | `1.0.0-p1-26-item117-lf1` | `ed05033a66843f471a412734c3a085280289a6af` | 72 | 211043 | `782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0` |
 | `1.0.0-p1-25-b1-lf1` | `00dc6248a4fbf95118be20725e2688b982a9b3e0` | 72 | 206373 | `c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630` |
+
+Additional hardcoded identity fields in `b-1-node-upgrade.ps1`:
+
+- target `1.0.0-p1-26-item117-lf1`: `payloadDigest = sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8`; embedded `MANIFEST.json` size `13909` / sha256 `6a0afaae1dc3eb8c6e264cd10c8a0ae9395eeaad9c0d0884ed1ec0a1efd62e71`;
+- baseline `1.0.0-p1-25-b1-lf1`: `payloadDigest = sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d`; embedded `MANIFEST.json` size `13904` / sha256 `42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16`.
 
 `b-1-node-upgrade.ps1` requires all four identity arguments on every upgrade
 run (dry-run and `-Apply`): `-ExpectedVersion`, `-ExpectedFileCount`,
@@ -57,7 +65,7 @@ hash is rejected (`MISSING_FROZEN_IDENTITY_INPUTS`, `UNAPPROVED_FROZEN_VERSION`,
 |---|---|---|
 | `b-1-node-upgrade.ps1` | Controlled node package upgrade script (reconstructed from S0 evidence) | DRAFT / **NOT EXECUTED** / PENDING A/C REVIEW |
 | `tasks/MfgDshNodeAgentSystem.xml` | Canonical SYSTEM task XML reconstructed from the S0 exported XML (`02-tasks-detail.txt`) | RECONSTRUCTED / PENDING A/C REVIEW |
-| `install-system-task.cmd` | Backs up existing System task XML, checks legacy Resident task, registers `MfgDshNodeAgentSystem` from exported XML (`schtasks /Create /XML`); requires explicit `/INSTALL` | RECONSTRUCTED / **NOT EXECUTED** / PENDING A/C REVIEW |
+| `install-system-task.cmd` | Backs up existing System task XML, checks legacy Resident task, registers `MfgDshNodeAgentSystem` from exported XML (`schtasks /Create /XML`); requires explicit `/INSTALL` + Administrator role via `WindowsPrincipal.IsInRole` | RECONSTRUCTED / **NOT EXECUTED** / PENDING A/C REVIEW |
 | `install-resident-task.cmd` | Legacy `MfgDshNodeAgentResident` tombstone; refuses to run (exit 1) | LEGACY / DO NOT RUN |
 
 The XML was exported as UTF-16 during the S0 read-only investigation and is
@@ -73,21 +81,36 @@ Required behavior covered:
 
 1. Requires the approved frozen identity (`-ExpectedVersion`,
    `-ExpectedFileCount 72`, `-ExpectedZipSha256`, `-ZipPath`) and verifies the
-   zip size and SHA256 before any stop/backup/modify step.
+   zip size and SHA256 before any stop/backup/modify step. Also hardcodes the
+   approved `payloadDigest` and embedded `MANIFEST.json` size/sha256.
 2. Validates the extracted payload against `MANIFEST.json` (schema, file
-   count, `payloadDigest`, and per-file raw size + sha256) before changing
-   anything.
+   count, `payloadDigest`, and per-file raw size + sha256) **and ties
+   `ExtractRoot` to the approved `ZipPath`**: it verifies the extracted
+   `MANIFEST.json` size/sha256 against the approved embedded manifest, reads
+   the internal `MANIFEST.json` from the approved zip, requires exact byte
+   equality with the extracted manifest, verifies `payloadDigest` equals the
+   approved value, and verifies every zip payload entry raw size/sha256 and
+   entry list against that manifest (`ZIP_PAYLOAD_RAW_MATCH=72/72`). A
+   decoupled/corrupted `ExtractRoot` manifest/payload fails closed before any
+   stop/backup/modify step.
 3. **Stops the scheduled task and confirms no `resident.mjs` / `node-agent.mjs`
    process is running before creating the backup**; if the early stop/quiesce
    fails, it aborts before any backup or file change and (best effort) restarts
-   the previously running task to restore the original state.
+   the previously running task to restore the original state. The pre-backup
+   directory tree-manifest capture is inside the guarded backup try block, so a
+   failure there also triggers the abort/restore-task path
+   (`UPGRADE_ABORTED_BEFORE_MODIFY`, `TASK_RESTORE_AFTER_BACKUP_FAILURE`) with
+   no program/config file modification.
 4. Copies **both** `node-agent` and `bundles` from `-ExtractRoot` (raw bytes
    from the extracted package).
 5. Never overwrites or deletes `config.env` / `resident.env`; compares their
    sha256 before/after and fails on any change.
 6. Enforces LF payload with builder-aligned EOL rules: CRLF and lone CR both
    fail, and binary detection matches the builder (NUL byte or invalid UTF-8)
-   unless `-AllowCrlf` is explicitly passed with A/C approval.
+   unless `-AllowCrlf` is explicitly passed **with `-AllowCrlfApproval
+   <A/C approval/waiver reference>`**; using `-AllowCrlf` without a reference
+   fails closed (`ALLOW_CRLF_REQUIRES_APPROVAL_REF`) and the approval
+   reference is logged/recorded in `backup-info.json`.
 7. Backs up `node-agent`, `bundles`, `config.env` and `resident.env` to
    `<InstallRoot>\backups\item117-b1-node-upgrade-<stamp>\`, records tree
    digests in `backup-info.json` and a rollback record/command in
@@ -95,7 +118,8 @@ Required behavior covered:
    `$PSCommandPath`).
 8. **Restricts and verifies backup directory ACL** (`inheritance:r`; only
    SYSTEM `S-1-5-18`, Administrators `S-1-5-32-544`, and the current ops user
-   SID allowed; recursive verification) and records `backup-acl.txt`; ACL
+   SID allowed; recursively applies/verifies every backup file and
+   subdirectory, plus all metadata files) and records `backup-acl.txt`; ACL
    failure fails closed and removes the incomplete backup.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
@@ -113,10 +137,12 @@ Required behavior covered:
 12. `-SkipTaskStop` is for already-quiesced hosts; it still requires no
     resident/node-agent process before backup and emits explicit safety
     warnings before apply/auto-rollback.
-13. `ResidentEnv` default precedence: `-ResidentEnv` parameter, then
-    `RESIDENT_CONFIG` (Process, then Machine environment), then
+13. `ResidentEnv` precedence: `-ResidentEnv` parameter, then
+    `RESIDENT_CONFIG` **Process, then Machine, then User** environment, then
     `<InstallRoot>\secrets\resident.env`. Only the path/key name is used; no
-    config values are printed.
+    config values are printed. `ResidentEnvSource` records the selected source
+    (e.g. `RESIDENT_CONFIG-Process`, `RESIDENT_CONFIG-Machine`,
+    `RESIDENT_CONFIG-User`, `default`, `param`).
 
 Examples (documentation only; NOT RUN in phase 1):
 
@@ -160,6 +186,36 @@ out-of-band channel:
 6. Keep `backup-info.json`, `ROLLBACK.txt`, `backup-acl.txt`, `backup-*` and
    old packages until Owner/A/C close the window.
 
+## Maintenance-window prerequisites — Resident XML export (documentation only — NOT RUN)
+
+Before disabling/removing the legacy `MfgDshNodeAgentResident` task in the
+maintenance window, B/ops must **export and back up its XML separately** in
+addition to the System task backup done by `install-system-task.cmd`
+(`install-system-task.cmd` only backs up `MfgDshNodeAgentSystem` before `/F`):
+
+1. Create a restricted backup directory, e.g.
+   `C:\eaagp\backups\item117-resident-task-<stamp>\` (ACL: `inheritance:r`,
+   only SYSTEM / Administrators / designated ops account FullControl; verify
+   and record).
+2. In Windows PowerShell as administrator, export the current legacy task XML
+   **before any disable/stop change**:
+   ```powershell
+   Export-ScheduledTask -TaskName 'MfgDshNodeAgentResident' |
+     Set-Content -LiteralPath 'C:\eaagp\backups\item117-resident-task-<stamp>\MfgDshNodeAgentResident.before.xml' -Encoding Unicode
+   ```
+   If the task is absent, record that fact explicitly; do not synthesize a
+   replacement XML.
+3. Record the XML file size/sha256, task State/LastRunTime/LastTaskResult,
+   principal/trigger/settings summary, export timestamp, operator and A/C
+   witness in the window evidence. Keep the backup until Owner/A/C close the
+   window; do not delete evidence.
+4. Track 2 documentation (PR #177 runbook) must include this Resident XML
+   export prerequisite before the Resident-task disable step and repeat it in
+   the maintenance-window checklist.
+
+This prerequisite was **NOT RUN** in phase 1; no node task was read/modified
+or exported by this track.
+
 ## Pre-window isolated dry-run and rollback drill (documentation only — NOT RUN)
 
 Perform only on an isolated test host/copy (never the production node, never
@@ -172,20 +228,29 @@ with production config values), and only after A/C review:
    C:\eaagp-lab\item117-dryrun -ExtractRoot ...\extract -ZipPath <approved zip>
    -ExpectedVersion <approved> -ExpectedFileCount 72 -ExpectedZipSha256
    <approved>` **without `-Apply`**. Expect identity/preflight pass and zero
-   file changes (no backup directory created).
+   file changes (no backup directory created). Evidence to retain: command,
+   exit code, stdout showing `FROZEN_IDENTITY_OK`, `ZIP_PAYLOAD_RAW_MATCH=72/72`,
+   `EXTRACT_MANIFEST_RAW_MATCH=72/72`, `EOL_STATS crlf=0 loneCr=0`, backup root
+   absent, directory hashes before/after, timestamp, operator + A/C witness.
 2. **Isolated rollback drill**: on a separate isolated copy only, run the
    script with `-Apply -SkipTaskStop -SkipTaskStart` (no resident process on
    the isolated host), then run `-Rollback -Apply -BackupDir <backup>
    -SkipTaskStop -SkipTaskStart`; expect `ROLLBACK_CONFIG_SHA256_VERIFIED=True`,
    tree digests/config sha restored, and backup ACL `inheritance:r` only allowed
-   SIDs. Do not run this drill on `node.win.1` or with production configs.
+   SIDs (all backup files/subdirectories). Evidence: commands, exit codes,
+   `backup-info.json`, `ROLLBACK.txt`, `backup-acl.txt`, restored tree/config
+   sha256 comparison, timestamp, operator + A/C witness. Do not run this drill
+   on `node.win.1` or with production configs.
 3. **Install-system task drill**: do not run `install-system-task.cmd` during
    phase 1; in a future authorized isolated test, verify it blocks on an
    existing non-Disabled legacy Resident task and writes the pre-overwrite
    backup XML under `C:\eaagp\backups\item117-system-task-<stamp>\` before
-   `/F` replacement.
+   `/F` replacement; verify `WindowsPrincipal.IsInRole(Administrator)` elevation
+   check works even when the Server service is disabled.
 
-These drill steps are **NOT RUN** in phase 1.
+These drill steps are **NOT RUN** in phase 1; completion and evidence are
+prerequisites before any authorized node maintenance-window execution, with
+A/C witness.
 
 ## Legacy packaged `node-agent/install-*.cmd` risk (FORBIDDEN)
 
@@ -205,10 +270,12 @@ Track 2 documentation (PR #177) should repeat this legacy-risk warning.
 ## Static validation (phase 1)
 
 - PowerShell parser: `deploy/node/b-1-node-upgrade.ps1` parses with **0 errors**
-  (6467 tokens).
+  (7409 tokens).
 - PSScriptAnalyzer: **NOT AVAILABLE** in this offline environment (module absent).
 - `tasks/MfgDshNodeAgentSystem.xml`: well-formed XML, root `Task version="1.3"`.
-- Scripts were **not executed**; no node/production writes occurred.
-- Static/deployment tests: `node --test deploy/test/node-scripts.test.mjs`
-  (and the full new-test command) pass; no node execution is performed by the
-  tests.
+- Scripts were **not executed against any node/production path**; no
+  node/production writes occurred. The new fail-closed preflight tests invoke
+  the script only in dry-run mode (never `-Apply`) against isolated temporary
+  fixtures.
+- Tests: builder + static script tests **12/12**, fail-closed preflight tests
+  **7/7** (total 19/19) pass.

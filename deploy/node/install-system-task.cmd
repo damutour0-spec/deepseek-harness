@@ -35,9 +35,11 @@ if /I not "%~1"=="/INSTALL" (
   exit /b 2
 )
 
-net session >nul 2>&1
-if errorlevel 1 (
-  echo Registration requires an elevated terminal.
+REM --- elevation check via WindowsPrincipal (does not depend on Server service)
+set ELEVATED=0
+for /f "usebackq delims=" %%E in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent()); if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Output '1' } else { Write-Output '0' }"`) do set ELEVATED=%%E
+if not "%ELEVATED%"=="1" (
+  echo Registration requires an elevated terminal with Administrator role.
   exit /b 1
 )
 

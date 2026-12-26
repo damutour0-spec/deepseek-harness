@@ -47,6 +47,7 @@ param(
   [switch]$Rollback,
   [string]$BackupDir = '',
   [switch]$AllowCrlf,
+  [string]$AllowCrlfApproval = '',
   [switch]$SkipTaskStop,
   [switch]$SkipTaskStart,
   [int]$WaitSeconds = 20
@@ -55,23 +56,116 @@ param(
 $ErrorActionPreference = 'Stop'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $StrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
-$CurrentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$BackupAllowedSids = @('S-1-5-18', 'S-1-5-32-544', $CurrentUserSid) | Sort-Object -Unique
 $ApprovedIdentities = @{
   '1.0.0-p1-26-item117-lf1' = @{
     FileCount = 72
     ZipSize = 211043
     ZipSha256 = '782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0'
+    PayloadDigest = 'sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8'
+    EmbeddedManifestSize = 13909
+    EmbeddedManifestSha256 = '6a0afaae1dc3eb8c6e264cd10c8a0ae9395eeaad9c0d0884ed1ec0a1efd62e71'
   }
   '1.0.0-p1-25-b1-lf1' = @{
     FileCount = 72
     ZipSize = 206373
     ZipSha256 = 'c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630'
+    PayloadDigest = 'sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d'
+    EmbeddedManifestSize = 13904
+    EmbeddedManifestSha256 = '42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16'
   }
 }
 
 function Say([string]$Message) { Write-Host $Message }
 function Throw-Error([string]$Message) { throw $Message }
+
+function Resolve-RelativePath([string]$Root, [string]$RelPath) {
+  $native = $RelPath.Replace('/', [string][System.IO.Path]::DirectorySeparatorChar)
+  return (Join-Path $Root $native)
+}
+
+function Get-BytesSha256([byte[]]$Bytes) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = $sha.ComputeHash($Bytes)
+    return ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+function Initialize-ZipSupport {
+  if (-not ('System.IO.Compression.ZipFile' -as [type])) {
+    try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch {
+      try { Add-Type -AssemblyName System.IO.Compression.ZipFile -ErrorAction Stop } catch { }
+    }
+  }
+  if (-not ('System.IO.Compression.ZipFile' -as [type])) { Throw-Error 'ZIP_LIBRARY_UNAVAILABLE' }
+}
+
+function Read-ZipEntryBytes($Entry) {
+  $ms = New-Object System.IO.MemoryStream
+  $stream = $Entry.Open()
+  try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
+  $bytes = $ms.ToArray()
+  $ms.Dispose()
+  return ,$bytes
+}
+
+function Test-ZipAndManifestIdentity([string]$ZipPath, $Approved, [string]$ManifestPath, $Manifest) {
+  [byte[]]$extractManifestBytes = [System.IO.File]::ReadAllBytes($ManifestPath)
+  $extractManifestSha = Get-BytesSha256 $extractManifestBytes
+  if ($extractManifestBytes.Length -ne [int]$Approved.EmbeddedManifestSize) {
+    Throw-Error ("EXTRACT_MANIFEST_SIZE_MISMATCH approved=" + $Approved.EmbeddedManifestSize + " actual=" + $extractManifestBytes.Length)
+  }
+  if ($extractManifestSha -ne ([string]$Approved.EmbeddedManifestSha256).ToLowerInvariant()) {
+    Throw-Error ("EXTRACT_MANIFEST_SHA256_MISMATCH approved=" + $Approved.EmbeddedManifestSha256 + " actual=" + $extractManifestSha)
+  }
+  if ([string]$Manifest.payloadDigest -ne [string]$Approved.PayloadDigest) {
+    Throw-Error ("PAYLOAD_DIGEST_MISMATCH approved=" + $Approved.PayloadDigest + " actual=" + [string]$Manifest.payloadDigest)
+  }
+  Initialize-ZipSupport
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+  try {
+    $zipManifestEntry = $null
+    $zipPayloadEntries = @{}
+    foreach ($entry in $zip.Entries) {
+      if ($entry.FullName -eq 'MANIFEST.json') {
+        $zipManifestEntry = $entry
+      } elseif ($entry.FullName.StartsWith('node-agent/') -or $entry.FullName.StartsWith('bundles/')) {
+        $zipPayloadEntries[$entry.FullName] = $entry
+      }
+    }
+    if ($null -eq $zipManifestEntry) { Throw-Error 'ZIP_MANIFEST_MISSING' }
+    [byte[]]$zipManifestBytes = Read-ZipEntryBytes $zipManifestEntry
+    $zipManifestSha = Get-BytesSha256 $zipManifestBytes
+    if ($zipManifestBytes.Length -ne [int]$Approved.EmbeddedManifestSize) {
+      Throw-Error ("ZIP_MANIFEST_SIZE_MISMATCH approved=" + $Approved.EmbeddedManifestSize + " actual=" + $zipManifestBytes.Length)
+    }
+    if ($zipManifestSha -ne ([string]$Approved.EmbeddedManifestSha256).ToLowerInvariant()) {
+      Throw-Error ("ZIP_MANIFEST_SHA256_MISMATCH approved=" + $Approved.EmbeddedManifestSha256 + " actual=" + $zipManifestSha)
+    }
+    if ([System.Convert]::ToBase64String($zipManifestBytes) -ne [System.Convert]::ToBase64String($extractManifestBytes)) {
+      Throw-Error 'EXTRACT_MANIFEST_MISMATCH_ZIP_INTERNAL'
+    }
+    $files = @($Manifest.files)
+    $seenZip = @{}
+    foreach ($file in $files) {
+      $p = [string]$file.path
+      if (-not $zipPayloadEntries.ContainsKey($p)) { Throw-Error ("ZIP_PAYLOAD_MISSING " + $p) }
+      [byte[]]$entryBytes = Read-ZipEntryBytes $zipPayloadEntries[$p]
+      if ([int64]$entryBytes.Length -ne [int64]$file.size) { Throw-Error ("ZIP_PAYLOAD_SIZE_MISMATCH " + $p) }
+      if ((Get-BytesSha256 $entryBytes) -ne ([string]$file.sha256).ToLowerInvariant()) {
+        Throw-Error ("ZIP_PAYLOAD_SHA256_MISMATCH " + $p)
+      }
+      $seenZip[$p] = $true
+    }
+    $zipExtras = @($zipPayloadEntries.Keys | Where-Object { -not $seenZip.ContainsKey($_) })
+    if ($zipExtras.Count -gt 0) { Throw-Error ("ZIP_PAYLOAD_UNEXPECTED_ENTRIES " + ($zipExtras -join ', ')) }
+    Say ("ZIP_PAYLOAD_RAW_MATCH=" + $files.Count + "/" + $files.Count)
+  } finally {
+    $zip.Dispose()
+  }
+}
 
 function Get-Sha256([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
@@ -176,21 +270,29 @@ function Get-AclSids([string]$Path) {
   return [pscustomobject]@{ Protected = [bool]$acl.AreAccessRulesProtected; Sids = @($sids.ToArray() | Sort-Object -Unique) }
 }
 
+function Initialize-BackupAclPolicy {
+  if ($null -eq $script:BackupAllowedSids) {
+    $currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $script:BackupAllowedSids = @('S-1-5-18', 'S-1-5-32-544', $currentUserSid) | Sort-Object -Unique
+  }
+}
+
 function Protect-BackupAcl([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path -PathType Container)) { Throw-Error ("BACKUP_ACL_TARGET_MISSING " + $Path) }
+  Initialize-BackupAclPolicy
   $icacls = Get-Command icacls.exe -ErrorAction SilentlyContinue
   if (-not $icacls) { Throw-Error 'BACKUP_ACL_ICACLS_NOT_FOUND' }
   $icaclsExe = $icacls.Source
   & $icaclsExe @($Path, '/inheritance:r', '/T', '/C') | Out-Null
   if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_INHERITANCE_FAILED rc=" + $LASTEXITCODE) }
-  foreach ($sid in @($BackupAllowedSids)) {
+  foreach ($sid in @($script:BackupAllowedSids)) {
     $grant = '*' + $sid + ':(OI)(CI)F'
     & $icaclsExe @($Path, '/grant:r', $grant, '/T', '/C') | Out-Null
     if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_GRANT_FAILED sid=" + $sid + " rc=" + $LASTEXITCODE) }
   }
   $objects = @($Path)
   $objects += @(Get-ChildItem -LiteralPath $Path -Recurse -Force | ForEach-Object { $_.FullName })
-  $allowed = @($BackupAllowedSids)
+  $allowed = @($script:BackupAllowedSids)
   foreach ($item in $objects) {
     $state = Get-AclSids $item
     if (-not $state.Protected) { Throw-Error ("BACKUP_ACL_INHERITANCE_NOT_DISABLED path=" + $item) }
@@ -300,7 +402,7 @@ function Read-Manifest([string]$Path) {
 function Compare-PayloadRoot([string]$Root, $Files) {
   $matched = 0
   foreach ($file in @($Files)) {
-    $p = Join-Path $Root (([string]$file.path) -replace '/', '\')
+    $p = Resolve-RelativePath $Root ([string]$file.path)
     if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { Throw-Error ("PAYLOAD_MISSING " + [string]$file.path) }
     $item = Get-Item -LiteralPath $p
     if ([int64]$item.Length -ne [int64]$file.size) {
@@ -347,30 +449,30 @@ function Test-Eol([string]$Root, $Files, [switch]$Installed) {
     if ($Installed) {
       $p = Get-InstallPathForManifestPath ([string]$file.path)
     } else {
-      $p = Join-Path $Root (([string]$file.path) -replace '/', '\')
+    $p = Resolve-RelativePath $Root ([string]$file.path)
     }
     $stats = Get-ByteStats $p
     if ($stats.Binary) { $binary++ } else { $crlf += $stats.Crlf; $loneCr += $stats.LoneCr }
   }
   Say ("EOL_STATS crlf=" + $crlf + " loneCr=" + $loneCr + " binaryFiles=" + $binary)
   if (-not $AllowCrlf -and (($crlf + $loneCr) -gt 0)) {
-    Throw-Error ("PACKAGE_OR_INSTALL_HAS_BAD_EOL crlf=" + $crlf + " loneCr=" + $loneCr + " (LF freeze expected; use -AllowCrlf only with A/C approval)")
+    Throw-Error ("PACKAGE_OR_INSTALL_HAS_BAD_EOL crlf=" + $crlf + " loneCr=" + $loneCr + " (LF freeze expected; -AllowCrlf requires -AllowCrlfApproval and A/C approval)")
   }
 }
 
 function Copy-PayloadFiles([string]$FromRoot, [string]$ToNodeAgentDir, [string]$ToBundlesDir, $Files) {
   foreach ($file in @($Files)) {
     $p = [string]$file.path
-    $src = Join-Path $FromRoot ($p -replace '/', '\')
+    $src = Resolve-RelativePath $FromRoot $p
     if ($p.StartsWith('node-agent/')) {
       $rel = $p.Substring(11)
       if ($rel -eq 'config.env' -or $rel -eq 'resident.env') {
         Throw-Error ("PACKAGE_CONTAINS_PROTECTED_CONFIG " + $p)
       }
-      $dst = Join-Path $ToNodeAgentDir ($rel -replace '/', '\')
+      $dst = Resolve-RelativePath $ToNodeAgentDir $rel
     } elseif ($p.StartsWith('bundles/')) {
       $rel = $p.Substring(8)
-      $dst = Join-Path $ToBundlesDir ($rel -replace '/', '\')
+      $dst = Resolve-RelativePath $ToBundlesDir $rel
     } else {
       Throw-Error ("BAD_PAYLOAD_PATH " + $p)
     }
@@ -384,10 +486,10 @@ function Copy-PayloadFiles([string]$FromRoot, [string]$ToNodeAgentDir, [string]$
 
 function Get-InstallPathForManifestPath([string]$ManifestRelativePath) {
   if ($ManifestRelativePath.StartsWith('node-agent/')) {
-    return (Join-Path $NodeAgentDir (($ManifestRelativePath.Substring(11)) -replace '/', '\'))
+    return (Resolve-RelativePath $NodeAgentDir ($ManifestRelativePath.Substring(11)))
   }
   if ($ManifestRelativePath.StartsWith('bundles/')) {
-    return (Join-Path $BundlesDir (($ManifestRelativePath.Substring(8)) -replace '/', '\'))
+    return (Resolve-RelativePath $BundlesDir ($ManifestRelativePath.Substring(8)))
   }
   Throw-Error ("BAD_MANIFEST_PATH " + $ManifestRelativePath)
 }
@@ -504,11 +606,27 @@ if (-not $SecretsDir) { $SecretsDir = Join-Path $InstallRoot 'secrets' }
 if (-not $ConfigEnv) { $ConfigEnv = Join-Path $NodeAgentDir 'config.env' }
 $ResidentEnvSource = 'param'
 if (-not $ResidentEnv) {
-  $residentConfigEnv = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Process')
-  if (-not $residentConfigEnv) { $residentConfigEnv = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Machine') }
+  $residentConfigEnv = $null
+  $residentConfigEnvScope = ''
+  try {
+    $value = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Process')
+    if ($value) { $residentConfigEnv = $value; $residentConfigEnvScope = 'Process' }
+  } catch { }
+  if (-not $residentConfigEnv) {
+    try {
+      $value = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Machine')
+      if ($value) { $residentConfigEnv = $value; $residentConfigEnvScope = 'Machine' }
+    } catch { }
+  }
+  if (-not $residentConfigEnv) {
+    try {
+      $value = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'User')
+      if ($value) { $residentConfigEnv = $value; $residentConfigEnvScope = 'User' }
+    } catch { }
+  }
   if ($residentConfigEnv) {
     $ResidentEnv = $residentConfigEnv
-    $ResidentEnvSource = 'RESIDENT_CONFIG'
+    $ResidentEnvSource = 'RESIDENT_CONFIG-' + $residentConfigEnvScope
   } else {
     $ResidentEnv = Join-Path $SecretsDir 'resident.env'
     $ResidentEnvSource = 'default'
@@ -526,6 +644,12 @@ Say ('ResidentEnvSource=' + $ResidentEnvSource)
 Say ('TaskName=' + $TaskName)
 if ($SkipTaskStop) {
   Say 'WARNING: SkipTaskStop set; backup proceeds only after confirming no resident/node-agent process is running, and auto-rollback may be unsafe if a process is active.'
+}
+if ($AllowCrlf) {
+  if (-not $AllowCrlfApproval) {
+    Throw-Error 'ALLOW_CRLF_REQUIRES_APPROVAL_REF (pass -AllowCrlfApproval <A/C approval/waiver reference>)'
+  }
+  Say ('WARNING: AllowCrlf override enabled approvalRef=' + $AllowCrlfApproval)
 }
 
 if ($Rollback) {
@@ -556,6 +680,7 @@ if (-not (Test-Path -LiteralPath $ExtractRoot -PathType Container)) { Throw-Erro
 $ExtractRoot = (Resolve-Path -LiteralPath $ExtractRoot).Path
 if (-not $ManifestPath) { $ManifestPath = Join-Path $ExtractRoot 'MANIFEST.json' }
 if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) { Throw-Error ("MANIFEST_MISSING " + $ManifestPath) }
+$ManifestPath = (Resolve-Path -LiteralPath $ManifestPath).Path
 
 $missingIdentity = @()
 if (-not $ExpectedVersion) { $missingIdentity += 'ExpectedVersion' }
@@ -585,11 +710,12 @@ if ([int64]$zipItem.Length -ne [int64]$approvedIdentity.ZipSize) {
 if ($zipSha -ne ([string]$approvedIdentity.ZipSha256).ToLowerInvariant()) {
   Throw-Error ("ZIP_SHA256_MISMATCH approved=" + $approvedIdentity.ZipSha256 + " actual=" + $zipSha)
 }
-Say ("FROZEN_IDENTITY_OK version=" + $ExpectedVersion + " fileCount=" + $ExpectedFileCount + " zipSha256=" + $ExpectedZipSha256.ToLowerInvariant())
+Say ("FROZEN_IDENTITY_OK version=" + $ExpectedVersion + " fileCount=" + $ExpectedFileCount + " zipSha256=" + $ExpectedZipSha256.ToLowerInvariant() + " payloadDigest=" + [string]$approvedIdentity.PayloadDigest)
 
 $manifest = Read-Manifest $ManifestPath
 $files = @($manifest.files)
 Say ("MANIFEST version=" + [string]$manifest.package.version + " files=" + $files.Count + " payloadDigest=" + [string]$manifest.payloadDigest)
+Test-ZipAndManifestIdentity $ZipPath $approvedIdentity $ManifestPath $manifest
 
 $extractMatched = Compare-PayloadRoot $ExtractRoot $files
 Say ("EXTRACT_MANIFEST_RAW_MATCH=" + $extractMatched + "/" + $files.Count)
@@ -657,15 +783,15 @@ try {
   Throw-Error ('UPGRADE_ABORTED_BEFORE_BACKUP stop=' + $stopFailure + ' (no backup created; no files changed)')
 }
 
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backupDir = Join-Path $BackupRoot ('item117-b1-node-upgrade-' + $stamp)
-$preNodeAgentManifest = @(Get-TreeManifest $NodeAgentDir)
-$preBundlesManifest = @(Get-TreeManifest $BundlesDir)
-$preNodeAgentDigest = Get-MetaDigest $preNodeAgentManifest
-$preBundlesDigest = Get-MetaDigest $preBundlesManifest
-
+$backupDir = ''
 $backupCreated = $false
 try {
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $backupDir = Join-Path $BackupRoot ('item117-b1-node-upgrade-' + $stamp)
+  $preNodeAgentManifest = @(Get-TreeManifest $NodeAgentDir)
+  $preBundlesManifest = @(Get-TreeManifest $BundlesDir)
+  $preNodeAgentDigest = Get-MetaDigest $preNodeAgentManifest
+  $preBundlesDigest = Get-MetaDigest $preBundlesManifest
   New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
   $backupCreated = $true
   [void](Protect-BackupAcl $backupDir)
@@ -699,7 +825,9 @@ try {
     bundlesFileCount = $preBundlesManifest.Count
     manifestVersion = [string]$manifest.package.version
     manifestPayloadDigest = [string]$manifest.payloadDigest
-    backupAcl = 'inheritance:r;allowedSids=' + (@($BackupAllowedSids) -join ';')
+    allowCrlfOverride = [bool]$AllowCrlf
+    allowCrlfApprovalRef = $AllowCrlfApproval
+    backupAcl = 'inheritance:r;allowedSids=' + (@($script:BackupAllowedSids) -join ';')
   }
   Write-JsonFile (Join-Path $backupDir 'backup-info.json') $backupInfo
   $rollbackCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Rollback -Apply -BackupDir "' + $backupDir + '"'
@@ -720,7 +848,7 @@ try {
   $aclEvidenceBeforeFile = Protect-BackupAcl $backupDir
   $aclRecord = @(
     'backupDir=' + $backupDir,
-    'policy=inheritance:r;allowedSids=' + (@($BackupAllowedSids) -join ';'),
+    'policy=inheritance:r;allowedSids=' + (@($script:BackupAllowedSids) -join ';'),
     'verifiedBeforeAclFile=' + $aclEvidenceBeforeFile,
     'verifiedAtUtc=' + (Get-Date).ToUniversalTime().ToString('o')
   ) -join "`n"
@@ -754,7 +882,7 @@ $upgradeSucceeded = $false
 try {
   # Clean non-allowlisted node-agent extras before copy.
   foreach ($rel in $nodeAgentExtrasToRemove) {
-    $target = Join-Path $NodeAgentDir ($rel -replace '/', '\')
+    $target = Resolve-RelativePath $NodeAgentDir $rel
     if (Test-Path -LiteralPath $target -PathType Leaf) {
       Remove-Item -LiteralPath $target -Force
       Say ('CLEANED_NODE_AGENT_EXTRA=' + $rel)
@@ -764,7 +892,7 @@ try {
 
   # Clean the two known legacy bundles test files before copy.
   foreach ($rel in $bundleExtras) {
-    $target = Join-Path $BundlesDir ($rel -replace '/', '\')
+    $target = Resolve-RelativePath $BundlesDir $rel
     if (Test-Path -LiteralPath $target -PathType Leaf) {
       Remove-Item -LiteralPath $target -Force
       Say ('CLEANED_BUNDLES_LEGACY_EXTRA=' + $rel)
