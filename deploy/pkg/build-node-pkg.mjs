@@ -380,7 +380,7 @@ function main() {
     return;
   }
   console.log(`node package built: ${summary.zip}`);
-  console.log(`  version        = ${version}`);
+  console.log(`  version        = ${summary.version}`);
   console.log(`  files          = ${summary.fileCount} (${summary.totalBytes} bytes payload)`);
   console.log(`  payloadDigest  = ${summary.payloadDigest}`);
   console.log(`  zip sha256     = ${summary.zipSha256}`);

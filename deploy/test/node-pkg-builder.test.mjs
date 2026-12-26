@@ -6,10 +6,12 @@
 //   - MANIFEST raw size/sha256/payloadDigest consistency with ZIP entry bytes;
 //   - verify-node-pkg 15/15 checks on the produced package.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test, { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   BUNDLE_DIRS,
   NODE_AGENT_FILES,
@@ -20,6 +22,7 @@ import { readZip, sha256Hex } from '../pkg/lib/zip.mjs';
 import { verifyNodePackage } from '../pkg/verify-node-pkg.mjs';
 
 const tempDirs = [];
+const BUILDER_CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'pkg', 'build-node-pkg.mjs');
 function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
@@ -74,6 +77,11 @@ test('normalizePayloadBuffer converts CRLF/CR text to LF and preserves UTF-8', (
   assert.equal(lfOnly.kind, 'text');
   assert.equal(lfOnly.changed, false);
   assert.equal(lfOnly.data.toString('utf8'), 'already\nlf\n');
+
+  const twice = normalizePayloadBuffer(crlf.data);
+  assert.equal(twice.kind, 'text');
+  assert.equal(twice.changed, false);
+  assert.equal(twice.data.toString('utf8'), crlf.data.toString('utf8'));
 });
 
 test('normalizePayloadBuffer preserves binary buffers byte-for-byte', () => {
@@ -183,4 +191,30 @@ test('builder ships the repository payload with LF text and verified raw MANIFES
   const verified = verifyNodePackage({ zip: a.zipPath });
   assert.equal(verified.ok, true);
   assert.equal(verified.checks.length, 15);
+});
+
+test('non-json CLI exits 0 and prints the build summary', () => {
+  const sourceRoot = makeTempDir('node-pkg-cli-src-');
+  const outDir = makeTempDir('node-pkg-cli-out-');
+  makeFixture(sourceRoot, 'crlf');
+  const result = spawnSync(process.execPath, [
+    BUILDER_CLI,
+    '--source-dir', sourceRoot,
+    '--out-dir', outDir,
+    '--version', '9.9.9-cli-lf1',
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+  assert.equal(result.stderr, '');
+  assert.match(result.stdout, /node package built: /);
+  assert.match(result.stdout, /version\s+= 9\.9\.9-cli-lf1/);
+  assert.match(result.stdout, /files\s+= 43 \(2252 bytes payload\)/);
+  assert.match(result.stdout, /payloadDigest\s+= sha256:[0-9a-f]{64}/);
+  assert.match(result.stdout, /zip sha256\s+= [0-9a-f]{64}/);
+  assert.match(result.stdout, /secret scan\s+= 0 findings \(43 files\)/);
+  assert.match(result.stdout, /eol\s+= text=\d+ binary=1 normalized=\d+ crlfRemoved=\d+ loneCrRemoved=0/);
+  const zipPath = join(outDir, 'eaagp-node-pkg-9.9.9-cli-lf1.zip');
+  assert.equal(existsSync(zipPath), true);
+  const summary = JSON.parse(readFileSync(join(outDir, 'eaagp-node-pkg-9.9.9-cli-lf1.manifest.json'), 'utf8'));
+  assert.equal(summary.package.version, '9.9.9-cli-lf1');
+  assert.equal(summary.fileCount, 43);
 });

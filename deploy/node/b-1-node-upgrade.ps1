@@ -54,6 +54,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$StrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+$CurrentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$BackupAllowedSids = @('S-1-5-18', 'S-1-5-32-544', $CurrentUserSid) | Sort-Object -Unique
+$ApprovedIdentities = @{
+  '1.0.0-p1-26-item117-lf1' = @{
+    FileCount = 72
+    ZipSize = 211043
+    ZipSha256 = '782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0'
+  }
+  '1.0.0-p1-25-b1-lf1' = @{
+    FileCount = 72
+    ZipSize = 206373
+    ZipSha256 = 'c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630'
+  }
+}
 
 function Say([string]$Message) { Write-Host $Message }
 function Throw-Error([string]$Message) { throw $Message }
@@ -125,7 +140,15 @@ function Get-ByteStats([string]$Path) {
       }
     }
   }
-  return [pscustomobject]@{ Binary = $hasNul; Crlf = $crlf; LoneCr = $loneCr; Size = $bytes.Length }
+  $isBinary = $hasNul
+  if (-not $isBinary) {
+    try {
+      [void]$StrictUtf8.GetString($bytes)
+    } catch {
+      $isBinary = $true
+    }
+  }
+  return [pscustomobject]@{ Binary = $isBinary; Crlf = $crlf; LoneCr = $loneCr; Size = $bytes.Length }
 }
 
 function Read-JsonFile([string]$Path) {
@@ -136,6 +159,45 @@ function Read-JsonFile([string]$Path) {
 function Write-JsonFile([string]$Path, $Object) {
   $json = ($Object | ConvertTo-Json -Depth 10) + "`n"
   [System.IO.File]::WriteAllText($Path, $json, $Utf8NoBom)
+}
+
+function Get-AclSids([string]$Path) {
+  $acl = Get-Acl -LiteralPath $Path
+  $sids = New-Object System.Collections.Generic.List[string]
+  foreach ($rule in @($acl.Access)) {
+    $sid = ''
+    if ($rule.IdentityReference -is [System.Security.Principal.SecurityIdentifier]) {
+      $sid = $rule.IdentityReference.Value
+    } else {
+      try { $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { $sid = [string]$rule.IdentityReference.Value }
+    }
+    $sids.Add($sid) | Out-Null
+  }
+  return [pscustomobject]@{ Protected = [bool]$acl.AreAccessRulesProtected; Sids = @($sids.ToArray() | Sort-Object -Unique) }
+}
+
+function Protect-BackupAcl([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Container)) { Throw-Error ("BACKUP_ACL_TARGET_MISSING " + $Path) }
+  $icacls = Get-Command icacls.exe -ErrorAction SilentlyContinue
+  if (-not $icacls) { Throw-Error 'BACKUP_ACL_ICACLS_NOT_FOUND' }
+  $icaclsExe = $icacls.Source
+  & $icaclsExe @($Path, '/inheritance:r', '/T', '/C') | Out-Null
+  if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_INHERITANCE_FAILED rc=" + $LASTEXITCODE) }
+  foreach ($sid in @($BackupAllowedSids)) {
+    $grant = '*' + $sid + ':(OI)(CI)F'
+    & $icaclsExe @($Path, '/grant:r', $grant, '/T', '/C') | Out-Null
+    if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_GRANT_FAILED sid=" + $sid + " rc=" + $LASTEXITCODE) }
+  }
+  $objects = @($Path)
+  $objects += @(Get-ChildItem -LiteralPath $Path -Recurse -Force | ForEach-Object { $_.FullName })
+  $allowed = @($BackupAllowedSids)
+  foreach ($item in $objects) {
+    $state = Get-AclSids $item
+    if (-not $state.Protected) { Throw-Error ("BACKUP_ACL_INHERITANCE_NOT_DISABLED path=" + $item) }
+    $extra = @($state.Sids | Where-Object { $allowed -notcontains $_ })
+    if ($extra.Count -gt 0) { Throw-Error ("BACKUP_ACL_UNEXPECTED_PRINCIPAL path=" + $item + " sids=" + ($extra -join ',')) }
+  }
+  return ('ALLOWED_ONLY inheritance:r principals=' + ($allowed -join ';') + ' verifiedObjects=' + $objects.Count)
 }
 
 function Get-AgentProcesses {
@@ -279,6 +341,7 @@ function Remove-EmptyDirectories([string]$Root, [bool]$UseNodeAgentAllowlist) {
 
 function Test-Eol([string]$Root, $Files, [switch]$Installed) {
   $crlf = 0
+  $loneCr = 0
   $binary = 0
   foreach ($file in @($Files)) {
     if ($Installed) {
@@ -287,11 +350,11 @@ function Test-Eol([string]$Root, $Files, [switch]$Installed) {
       $p = Join-Path $Root (([string]$file.path) -replace '/', '\')
     }
     $stats = Get-ByteStats $p
-    if ($stats.Binary) { $binary++ } else { $crlf += $stats.Crlf }
+    if ($stats.Binary) { $binary++ } else { $crlf += $stats.Crlf; $loneCr += $stats.LoneCr }
   }
-  Say ("EOL_STATS crlf=" + $crlf + " binaryFiles=" + $binary)
-  if (-not $AllowCrlf -and $crlf -gt 0) {
-    Throw-Error ("PACKAGE_OR_INSTALL_HAS_CRLF count=" + $crlf + " (LF freeze expected; use -AllowCrlf only with A/C approval)")
+  Say ("EOL_STATS crlf=" + $crlf + " loneCr=" + $loneCr + " binaryFiles=" + $binary)
+  if (-not $AllowCrlf -and (($crlf + $loneCr) -gt 0)) {
+    Throw-Error ("PACKAGE_OR_INSTALL_HAS_BAD_EOL crlf=" + $crlf + " loneCr=" + $loneCr + " (LF freeze expected; use -AllowCrlf only with A/C approval)")
   }
 }
 
@@ -425,6 +488,11 @@ function Restore-FromBackup([string]$BackupDirectory, $Info) {
   if ($restoredBundlesDigest -ne [string]$Info.bundlesTreeDigest) {
     Throw-Error ("RESTORE_BUNDLES_DIGEST_MISMATCH " + $restoredBundlesDigest)
   }
+  $restoredConfig = Get-FileState $targetConfig
+  $restoredResident = Get-FileState $targetResident
+  Compare-ConfigState $Info.configBefore $restoredConfig 'rollback config.env'
+  Compare-ConfigState $Info.residentEnvBefore $restoredResident 'rollback resident.env'
+  Say 'ROLLBACK_CONFIG_SHA256_VERIFIED=True'
   Say ("RESTORED node-agent=" + $targetNodeAgent + " bundles=" + $targetBundles)
   Say ("RESTORED configEnv=" + $targetConfig + " residentEnv=" + $targetResident)
 }
@@ -434,7 +502,18 @@ if (-not $NodeAgentDir) { $NodeAgentDir = Join-Path $InstallRoot 'node-agent' }
 if (-not $BundlesDir) { $BundlesDir = Join-Path $InstallRoot 'bundles' }
 if (-not $SecretsDir) { $SecretsDir = Join-Path $InstallRoot 'secrets' }
 if (-not $ConfigEnv) { $ConfigEnv = Join-Path $NodeAgentDir 'config.env' }
-if (-not $ResidentEnv) { $ResidentEnv = Join-Path $SecretsDir 'resident.env' }
+$ResidentEnvSource = 'param'
+if (-not $ResidentEnv) {
+  $residentConfigEnv = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Process')
+  if (-not $residentConfigEnv) { $residentConfigEnv = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG', 'Machine') }
+  if ($residentConfigEnv) {
+    $ResidentEnv = $residentConfigEnv
+    $ResidentEnvSource = 'RESIDENT_CONFIG'
+  } else {
+    $ResidentEnv = Join-Path $SecretsDir 'resident.env'
+    $ResidentEnvSource = 'default'
+  }
+}
 if (-not $BackupRoot) { $BackupRoot = Join-Path $InstallRoot 'backups' }
 
 Say ('MODE=' + $(if ($Rollback) { 'ROLLBACK' } elseif ($Apply) { 'APPLY' } else { 'DRY-RUN' }))
@@ -443,7 +522,11 @@ Say ('NodeAgentDir=' + $NodeAgentDir)
 Say ('BundlesDir=' + $BundlesDir)
 Say ('ConfigEnv=' + $ConfigEnv)
 Say ('ResidentEnv=' + $ResidentEnv)
+Say ('ResidentEnvSource=' + $ResidentEnvSource)
 Say ('TaskName=' + $TaskName)
+if ($SkipTaskStop) {
+  Say 'WARNING: SkipTaskStop set; backup proceeds only after confirming no resident/node-agent process is running, and auto-rollback may be unsafe if a process is active.'
+}
 
 if ($Rollback) {
   if (-not $BackupDir) { Throw-Error 'ROLLBACK_REQUIRES_-BackupDir' }
@@ -474,15 +557,35 @@ $ExtractRoot = (Resolve-Path -LiteralPath $ExtractRoot).Path
 if (-not $ManifestPath) { $ManifestPath = Join-Path $ExtractRoot 'MANIFEST.json' }
 if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) { Throw-Error ("MANIFEST_MISSING " + $ManifestPath) }
 
-if ($ZipPath) {
-  if (-not (Test-Path -LiteralPath $ZipPath -PathType Leaf)) { Throw-Error ("ZIP_MISSING " + $ZipPath) }
-  $zipItem = Get-Item -LiteralPath $ZipPath
-  $zipSha = Get-Sha256 $ZipPath
-  Say ("ZIP file=" + $ZipPath + " size=" + $zipItem.Length + " sha256=" + $zipSha)
-  if ($ExpectedZipSha256 -and $zipSha -ne $ExpectedZipSha256.ToLowerInvariant()) {
-    Throw-Error ("ZIP_SHA256_MISMATCH expected=" + $ExpectedZipSha256.ToLowerInvariant() + " actual=" + $zipSha)
-  }
+$missingIdentity = @()
+if (-not $ExpectedVersion) { $missingIdentity += 'ExpectedVersion' }
+if ($ExpectedFileCount -le 0) { $missingIdentity += 'ExpectedFileCount' }
+if (-not $ExpectedZipSha256) { $missingIdentity += 'ExpectedZipSha256' }
+if (-not $ZipPath) { $missingIdentity += 'ZipPath' }
+if ($missingIdentity.Count -gt 0) {
+  Throw-Error ("MISSING_FROZEN_IDENTITY_INPUTS " + ($missingIdentity -join ',') + " (required: -ExpectedVersion -ExpectedFileCount -ExpectedZipSha256 -ZipPath)")
 }
+if (-not $ApprovedIdentities.ContainsKey($ExpectedVersion)) {
+  Throw-Error ("UNAPPROVED_FROZEN_VERSION " + $ExpectedVersion)
+}
+$approvedIdentity = $ApprovedIdentities[$ExpectedVersion]
+if ($ExpectedFileCount -ne [int]$approvedIdentity.FileCount) {
+  Throw-Error ("FROZEN_FILE_COUNT_MISMATCH approved=" + $approvedIdentity.FileCount + " provided=" + $ExpectedFileCount)
+}
+if ($ExpectedZipSha256.ToLowerInvariant() -ne ([string]$approvedIdentity.ZipSha256).ToLowerInvariant()) {
+  Throw-Error ("FROZEN_ZIP_SHA256_NOT_APPROVED version=" + $ExpectedVersion)
+}
+if (-not (Test-Path -LiteralPath $ZipPath -PathType Leaf)) { Throw-Error ("ZIP_MISSING " + $ZipPath) }
+$zipItem = Get-Item -LiteralPath $ZipPath
+$zipSha = Get-Sha256 $ZipPath
+Say ("ZIP file=" + $ZipPath + " size=" + $zipItem.Length + " sha256=" + $zipSha)
+if ([int64]$zipItem.Length -ne [int64]$approvedIdentity.ZipSize) {
+  Throw-Error ("ZIP_SIZE_MISMATCH approved=" + $approvedIdentity.ZipSize + " actual=" + $zipItem.Length)
+}
+if ($zipSha -ne ([string]$approvedIdentity.ZipSha256).ToLowerInvariant()) {
+  Throw-Error ("ZIP_SHA256_MISMATCH approved=" + $approvedIdentity.ZipSha256 + " actual=" + $zipSha)
+}
+Say ("FROZEN_IDENTITY_OK version=" + $ExpectedVersion + " fileCount=" + $ExpectedFileCount + " zipSha256=" + $ExpectedZipSha256.ToLowerInvariant())
 
 $manifest = Read-Manifest $ManifestPath
 $files = @($manifest.files)
@@ -524,8 +627,34 @@ Say ("BUNDLES_LEGACY_EXTRAS_TO_CLEAN=" + $bundleExtras.Count + " (" + ($bundleEx
 
 if (-not $Apply) {
   Say 'DRY-RUN: preflight passed; no files were changed. Add -Apply to execute.'
-  Say 'PLAN: backup node-agent/bundles/config -> stop task -> clean non-manifest extras -> copy 72 payload files -> verify 72/72 raw MANIFEST + config sha + EOL -> start task.'
+  Say 'PLAN: stop task/verify no resident process -> backup node-agent/bundles/config (ACL-restricted) -> clean non-manifest extras -> copy 72 payload files -> verify 72/72 raw MANIFEST + config sha + EOL -> start task.'
   exit 0
+}
+
+$taskStateBefore = 'Unknown'
+$taskBefore = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($taskBefore) { $taskStateBefore = [string]$taskBefore.State }
+Say ('TASK_STATE_BEFORE=' + $taskStateBefore)
+Say 'PRE_BACKUP_STOP_BEGIN'
+try {
+  Stop-ResidentTask
+  $procsBeforeBackup = @(Get-AgentProcesses)
+  if ($procsBeforeBackup.Count -gt 0) {
+    Throw-Error ("RESIDENT_PROCESS_RUNNING_BEFORE_BACKUP count=" + $procsBeforeBackup.Count)
+  }
+} catch {
+  $stopFailure = $_.Exception.Message
+  Say ('STOP_BEFORE_BACKUP_FAILED=' + $stopFailure)
+  Say 'ABORT: no backup was created and no program/config files were changed.'
+  if ($taskStateBefore -eq 'Running' -and -not $SkipTaskStop -and -not $SkipTaskStart) {
+    try {
+      Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+      Say 'TASK_RESTORE_AFTER_STOP_FAILURE=ATTEMPTED'
+    } catch {
+      Say ('TASK_RESTORE_AFTER_STOP_FAILURE=FAILED ' + $_.Exception.Message)
+    }
+  }
+  Throw-Error ('UPGRADE_ABORTED_BEFORE_BACKUP stop=' + $stopFailure + ' (no backup created; no files changed)')
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -535,60 +664,94 @@ $preBundlesManifest = @(Get-TreeManifest $BundlesDir)
 $preNodeAgentDigest = Get-MetaDigest $preNodeAgentManifest
 $preBundlesDigest = Get-MetaDigest $preBundlesManifest
 
-New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-if (Test-Path -LiteralPath $NodeAgentDir -PathType Container) {
-  Copy-Item -LiteralPath $NodeAgentDir -Destination (Join-Path $backupDir 'node-agent') -Recurse -Force
-}
-if (Test-Path -LiteralPath $BundlesDir -PathType Container) {
-  Copy-Item -LiteralPath $BundlesDir -Destination (Join-Path $backupDir 'bundles') -Recurse -Force
-}
-if ($configBefore.Exists) { Copy-Item -LiteralPath $ConfigEnv -Destination (Join-Path $backupDir 'config.env') -Force }
-if ($residentBefore.Exists) { Copy-Item -LiteralPath $ResidentEnv -Destination (Join-Path $backupDir 'resident.env') -Force }
+$backupCreated = $false
+try {
+  New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+  $backupCreated = $true
+  [void](Protect-BackupAcl $backupDir)
+  if (Test-Path -LiteralPath $NodeAgentDir -PathType Container) {
+    Copy-Item -LiteralPath $NodeAgentDir -Destination (Join-Path $backupDir 'node-agent') -Recurse -Force
+  }
+  if (Test-Path -LiteralPath $BundlesDir -PathType Container) {
+    Copy-Item -LiteralPath $BundlesDir -Destination (Join-Path $backupDir 'bundles') -Recurse -Force
+  }
+  if ($configBefore.Exists) { Copy-Item -LiteralPath $ConfigEnv -Destination (Join-Path $backupDir 'config.env') -Force }
+  if ($residentBefore.Exists) { Copy-Item -LiteralPath $ResidentEnv -Destination (Join-Path $backupDir 'resident.env') -Force }
 
-$bakNodeAgentDigest = Get-MetaDigest (Get-TreeManifest (Join-Path $backupDir 'node-agent'))
-$bakBundlesDigest = Get-MetaDigest (Get-TreeManifest (Join-Path $backupDir 'bundles'))
-if ($bakNodeAgentDigest -ne $preNodeAgentDigest) { Throw-Error 'BACKUP_NODE_AGENT_DIGEST_MISMATCH' }
-if ($bakBundlesDigest -ne $preBundlesDigest) { Throw-Error 'BACKUP_BUNDLES_DIGEST_MISMATCH' }
-$backupInfo = [ordered]@{
-  schema = 'item117-node-upgrade-backup/v1'
-  createdAtUtc = (Get-Date).ToUniversalTime().ToString('o')
-  installRoot = $InstallRoot
-  nodeAgentDir = $NodeAgentDir
-  bundlesDir = $BundlesDir
-  configEnvPath = $ConfigEnv
-  residentEnvPath = $ResidentEnv
-  taskName = $TaskName
-  configBefore = $configBefore
-  residentEnvBefore = $residentBefore
-  nodeAgentTreeDigest = $preNodeAgentDigest
-  bundlesTreeDigest = $preBundlesDigest
-  nodeAgentFileCount = $preNodeAgentManifest.Count
-  bundlesFileCount = $preBundlesManifest.Count
-  manifestVersion = [string]$manifest.package.version
-  manifestPayloadDigest = [string]$manifest.payloadDigest
+  $bakNodeAgentDigest = Get-MetaDigest (Get-TreeManifest (Join-Path $backupDir 'node-agent'))
+  $bakBundlesDigest = Get-MetaDigest (Get-TreeManifest (Join-Path $backupDir 'bundles'))
+  if ($bakNodeAgentDigest -ne $preNodeAgentDigest) { Throw-Error 'BACKUP_NODE_AGENT_DIGEST_MISMATCH' }
+  if ($bakBundlesDigest -ne $preBundlesDigest) { Throw-Error 'BACKUP_BUNDLES_DIGEST_MISMATCH' }
+  $backupInfo = [ordered]@{
+    schema = 'item117-node-upgrade-backup/v2'
+    createdAtUtc = (Get-Date).ToUniversalTime().ToString('o')
+    installRoot = $InstallRoot
+    nodeAgentDir = $NodeAgentDir
+    bundlesDir = $BundlesDir
+    configEnvPath = $ConfigEnv
+    residentEnvPath = $ResidentEnv
+    taskName = $TaskName
+    configBefore = $configBefore
+    residentEnvBefore = $residentBefore
+    nodeAgentTreeDigest = $preNodeAgentDigest
+    bundlesTreeDigest = $preBundlesDigest
+    nodeAgentFileCount = $preNodeAgentManifest.Count
+    bundlesFileCount = $preBundlesManifest.Count
+    manifestVersion = [string]$manifest.package.version
+    manifestPayloadDigest = [string]$manifest.payloadDigest
+    backupAcl = 'inheritance:r;allowedSids=' + (@($BackupAllowedSids) -join ';')
+  }
+  Write-JsonFile (Join-Path $backupDir 'backup-info.json') $backupInfo
+  $rollbackCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Rollback -Apply -BackupDir "' + $backupDir + '"'
+  $rollbackText = @(
+    'item 117 node package upgrade rollback record',
+    'backupDir=' + $backupDir,
+    'createdAtUtc=' + $backupInfo.createdAtUtc,
+    'nodeAgentDir=' + $NodeAgentDir,
+    'bundlesDir=' + $BundlesDir,
+    'configEnv=' + $ConfigEnv,
+    'residentEnv=' + $ResidentEnv,
+    'taskName=' + $TaskName,
+    'nodeAgentTreeDigest=' + $preNodeAgentDigest,
+    'bundlesTreeDigest=' + $preBundlesDigest,
+    'rollback=' + $rollbackCommand
+  ) -join "`n"
+  [System.IO.File]::WriteAllText((Join-Path $backupDir 'ROLLBACK.txt'), ($rollbackText + "`n"), $Utf8NoBom)
+  $aclEvidenceBeforeFile = Protect-BackupAcl $backupDir
+  $aclRecord = @(
+    'backupDir=' + $backupDir,
+    'policy=inheritance:r;allowedSids=' + (@($BackupAllowedSids) -join ';'),
+    'verifiedBeforeAclFile=' + $aclEvidenceBeforeFile,
+    'verifiedAtUtc=' + (Get-Date).ToUniversalTime().ToString('o')
+  ) -join "`n"
+  [System.IO.File]::WriteAllText((Join-Path $backupDir 'backup-acl.txt'), ($aclRecord + "`n"), $Utf8NoBom)
+  $aclEvidenceFinal = Protect-BackupAcl $backupDir
+  Say ('BACKUP_ACL=' + $aclEvidenceFinal)
+  Say ('BACKUP_DIR=' + $backupDir)
+} catch {
+  $backupFailure = $_.Exception.Message
+  Say ('BACKUP_FAILED=' + $backupFailure)
+  if ($backupCreated -and (Test-Path -LiteralPath $backupDir)) {
+    try {
+      Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction Stop
+      Say 'BACKUP_FAILED_CLEANUP=REMOVED'
+    } catch {
+      Say ('BACKUP_FAILED_CLEANUP=FAILED ' + $_.Exception.Message)
+    }
+  }
+  if ($taskStateBefore -eq 'Running' -and -not $SkipTaskStop -and -not $SkipTaskStart) {
+    try {
+      Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+      Say 'TASK_RESTORE_AFTER_BACKUP_FAILURE=ATTEMPTED'
+    } catch {
+      Say ('TASK_RESTORE_AFTER_BACKUP_FAILURE=FAILED ' + $_.Exception.Message)
+    }
+  }
+  Throw-Error ('UPGRADE_ABORTED_BEFORE_MODIFY backup=' + $backupFailure + ' (no program/config files changed)')
 }
-Write-JsonFile (Join-Path $backupDir 'backup-info.json') $backupInfo
-$rollbackCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File deploy\node\b-1-node-upgrade.ps1 -Rollback -Apply -BackupDir "' + $backupDir + '"'
-$rollbackText = @(
-  'item 117 node package upgrade rollback record',
-  'backupDir=' + $backupDir,
-  'createdAtUtc=' + $backupInfo.createdAtUtc,
-  'nodeAgentDir=' + $NodeAgentDir,
-  'bundlesDir=' + $BundlesDir,
-  'configEnv=' + $ConfigEnv,
-  'residentEnv=' + $ResidentEnv,
-  'taskName=' + $TaskName,
-  'nodeAgentTreeDigest=' + $preNodeAgentDigest,
-  'bundlesTreeDigest=' + $preBundlesDigest,
-  'rollback=' + $rollbackCommand
-) -join "`n"
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'ROLLBACK.txt'), ($rollbackText + "`n"), $Utf8NoBom)
-Say ('BACKUP_DIR=' + $backupDir)
 
 $upgradeSucceeded = $false
 try {
-  Stop-ResidentTask
-
   # Clean non-allowlisted node-agent extras before copy.
   foreach ($rel in $nodeAgentExtrasToRemove) {
     $target = Join-Path $NodeAgentDir ($rel -replace '/', '\')
@@ -629,9 +792,16 @@ try {
 } catch {
   $failure = $_.Exception.Message
   Say ('UPGRADE_FAILED=' + $failure)
+  if ($SkipTaskStop) {
+    Say 'AUTO_ROLLBACK_WARNING=SkipTaskStop set; verifying no resident/node-agent process is running before restoring files'
+  }
   if (Test-Path -LiteralPath $backupDir -PathType Container) {
     try {
       Stop-ResidentTask
+      $procsBeforeRollback = @(Get-AgentProcesses)
+      if ($procsBeforeRollback.Count -gt 0) {
+        Throw-Error ("ROLLBACK_PROCESS_RUNNING count=" + $procsBeforeRollback.Count + " (stop resident/node-agent before restoring)")
+      }
       Restore-FromBackup $backupDir $backupInfo
       Say 'AUTO_ROLLBACK=SUCCESS'
       try {
