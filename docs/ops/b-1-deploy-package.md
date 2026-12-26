@@ -80,7 +80,7 @@ F1–F3 的代码落点（以实际合入为准）：
 |---|---|---|---|
 | G0-1 | `9cdcdf0` 是 `R` 的祖先 | `git merge-base --is-ancestor 9cdcdf0 <R>` = 0（候选 `0235596` 已满足） | 命令输出 |
 | G0-2 | F1–F3 已进入 `R` 且 SHA 已登记 | `c96a532` 是 `R` 的祖先（候选 `0235596` 已满足；冻结时重新确认） | `git log` / `git merge-base` |
-| G0-3 | AC7 负向矩阵 **14/14 PASS** | N14 = 403；`shadowFolded=false` 覆盖 19/19 DENY 行；N12 审计 `reason_code=RUNTIME_SESSION_NOT_FOUND` — **LAB 已在 `c96a532` 取得（0 KNOWN_GAP）**；若 `R` 的代码与 `c96a532` 不同，必须在 `R` 上复跑 | `matrix.json` + `test-run.txt` |
+| G0-3 | AC7 负向矩阵 **14/14 PASS** | N14 = 403；`shadowFolded=false` 覆盖 12/12 DENY 行；N12 审计 `reason_code=RUNTIME_SESSION_NOT_FOUND` — **LAB 已在 `c96a532` 取得（0 KNOWN_GAP）**；若 `R` 的代码与 `c96a532` 不同，必须在 `R` 上复跑 | `matrix.json` + `test-run.txt` |
 | G0-4 | B-1 用例复跑 9/9 | `governance/test/b-1-node-session-discovery.test.mjs` | 本次准备已复跑 9/9 PASS（`c96a532`，F1–F3 合入后，见 [证据](evidence/b-1-policy-sql-20261208/README.md) §4） |
 | G0-5 | 目标回归全绿 | route registry / route PEP / session authz / deliv session / lease / node-agent 全量；`tsc --noEmit` exit 0 | 测试日志 |
 | G0-6 | 干净源归档 | `git archive R governance` 的 sha256 + `governance/` tree 已记录；工作区未跟踪文件未入包 | §2.3 |
@@ -95,7 +95,7 @@ F1–F3 的代码落点（以实际合入为准）：
 | release commit `R` | **`023559646a5d08848d5ffab9f74d8485a2ffe953`**（`origin/integration/eaagp-20261207` tip，2026-12-08 准备时；窗口前重新核对远端 tip，若已前进则重新冻结并重算本表） |
 | `9cdcdf0` 完整 SHA | `9cdcdf0d51fb474bb4a719292f0769ac5b425bd1` |
 | F1 / F2 / F3 commit | `c96a532`（F1–F3 同一提交；文档提交 `b55226c`） |
-| F1–F3 修复后回归证据 | `docs/ops/evidence/c1-ac7-negative-fix-20261208/`（14/14 PASS、`shadowFolded` 19/19） |
+| F1–F3 修复后回归证据 | `docs/ops/evidence/c1-ac7-negative-fix-20261208/`（14/14 PASS、`shadowFolded` 12/12） |
 | `governance/` tree（`git rev-parse R:governance`） | `6a875d6d164d2b19b5eb442314f9906767423181` |
 | `git archive --format=tar -o governance-R.tar R governance` | sha256 `bfeea409010d3228a789127108062e1fe9e7ba1f91cce3f6caa48f7b97b62f04`，**10,280,960 B**（Git 2.55.0.windows.3；同源复算两次一致） |
 | `node-agent/` tree（`git rev-parse R:node-agent`） | `45e623147495147d281ae7129ab191825ae80260` |
@@ -468,7 +468,7 @@ Get-Content C:\eaagp\logs\resident.log -Tail 200 |
 
 期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；唯一规范任务 `MfgDshNodeAgentSystem` 已写入 `pre/task-name.txt` 且遗留 `MfgDshNodeAgentResident` 为 Disabled；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
 
-> **2026-12-26 S0-4 / 任务同步**：PR #177 §2.1 更新后的 P0 要求 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径位于受限 `resident.env`（`_FILE` 优先），信任库文件（`session-trusted-public-keys.json`）存在/可读/JSON 合法/严格 ACL（仅 SYSTEM/Administrators/节点账户）/key 名非空；`config.env` inline 残留移除、UTF-8 无 BOM、ACL 收紧、陈旧 `node-agent\resident.env` 归档/移除；上述配置收敛在单独授权维护窗口执行（当前 NOT RUN），**item 117 升级窗口维持零配置变更**。
+> **2026-12-26 S0-4 / 任务同步**：PR #177 §2.1 更新后的 P0 要求 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径位于受限 `resident.env`（`_FILE` 优先），信任库文件（`session-trusted-public-keys.json`）存在/可读/JSON 合法/严格 ACL（仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL））/key 名非空；`config.env` inline 残留移除、UTF-8 无 BOM、ACL 收紧、陈旧 `node-agent\resident.env` 归档/移除；上述配置收敛在单独授权维护窗口执行（当前 NOT RUN），**item 117 升级窗口维持零配置变更**。
 
 > **配置优先级**：`resident.env` 由 supervisor 注入为进程 env，`config.env` 只在变量“未设置”时补充。因此若 `resident.env` 已含 `SESSION_PENDING_ROUTE`，必须改 `resident.env`（改 `config.env` 不会生效）。P0 必须确认它只在 `config.env` 中设置。
 
@@ -1257,7 +1257,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 ## 14. 未做 / 限制（必须保留）
 
 - **未执行**：未连生产、未跑 SQL、未改 env/compose、未构建/部署镜像、未部署/升级节点包、未重启、未在治理面/节点发请求（**例外**：C-8 于 2026-12-08 仅通过 SSH 上传节点包静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核，见 §2.3/§2.5 与 [证据](evidence/b-1-node-pkg-20261208/README.md)）。
-- **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 19/19、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
+- **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 12/12、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
 - **`R` 已冻结（C-7）**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…b62f04` / **10,280,960 B**、`R:governance` tree `6a875d6d…`；**`R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建/部署必须取 tag/archive，不得用工作分支 HEAD 代替**（详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §2）。
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
 - **B-1 已知未达成 B1-4**：纯 mTLS 节点无 RIT `runtimeBinding` → `environment.runtimeActor=null`；本窗口不修，证据中如实记录。

@@ -55,9 +55,9 @@
 ### 3.1 目标布局
 
 ```text
-C:\eaagp\secrets\                       ACL: inheritance:r; SYSTEM/Administrators F; node account RX
+C:\eaagp\secrets\                       ACL: inheritance:r; SYSTEM/Administrators F; 明确指定的节点本机 ops/交互账户 R（P0 记录实际 DOMAIN\user；禁止 Users/Authenticated Users/通配符；写权限/额外/未知主体 FAIL）
   resident.env                          # 全部运行时配置 + 密钥值 + *_FILE 指针（UTF-8 no BOM）
-  session-trusted-public-keys.json      # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL 仅 SYSTEM/Administrators/节点账户；key 名非空）
+  session-trusted-public-keys.json      # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）；key 名非空）
   erp-mcp.jwt                           # ERP MCP Bearer（迁移后从 node-agent 目录移走）
   dsh-mcp-gateway.jwt                   # permission-pep /gateway/mcp/check Bearer
   .migration-backup\<stamp>\            # config.env / resident.env / 文件的按字节备份 + migration.json
@@ -68,7 +68,7 @@ C:\eaagp\node-agent\
   （不再有 erp-mcp.jwt / resident.env / *.pem / *.key）
 ```
 
-> **S0-4 方案 1 补充（2026-12-26，NOT RUN；单独维护窗口）**：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 SYSTEM、Administrators、节点账户）/key 名非空；完成迁移验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；非打印 keyId/指纹核验；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案；**升级窗口不得夹带配置变更**。
+> **S0-4 方案 1 补充（2026-12-26，NOT RUN；单独维护窗口）**：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL））/key 名非空；完成迁移验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；非打印 keyId/指纹核验；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案；**升级窗口不得夹带配置变更**。
 
 要点：
 
@@ -150,10 +150,10 @@ RESIDENT_CONFIG=C:\eaagp\secrets\resident.env
 ```powershell
 icacls C:\eaagp\secrets /inheritance:r
 icacls C:\eaagp\secrets /grant:r "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"
-icacls C:\eaagp\secrets /grant:r "<NODE_ACCOUNT>:(OI)(CI)RX"
+icacls C:\eaagp\secrets /grant:r "<DOMAIN\user>:(OI)(CI)R"
 # 移除宽泛主体（不存在时返回非零，脚本忽略）
 icacls C:\eaagp\secrets /remove:g "BUILTIN\Users" "NT AUTHORITY\Authenticated Users" "Everyone"
-# 每个文件：/inheritance:r + SYSTEM/Administrators F + <NODE_ACCOUNT>:R
+# 每个文件：/inheritance:r + SYSTEM/Administrators F + 明确指定的节点本机 ops/交互账户(实际 DOMAIN\user，由 P0 记录):R
 ```
 
 复核（记录输出作为证据，不打印文件内容）：

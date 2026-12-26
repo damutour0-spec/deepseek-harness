@@ -32,7 +32,7 @@
    - `RUNTIME_IDENTITY_ENABLED=true`
    - `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE`
    - QMS/ERP 所需 token 文件（`C:\eaagp\secrets\...`）
-4. **磁盘/权限**：`C:\eaagp\secrets` 仅 SYSTEM/管理员可读
+4. **磁盘/权限**：`C:\eaagp\secrets` 及信任库 ACL 与 S0 实测/Track1 README 一致：NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）
 
 ## 3. 执行步骤（管理员 PowerShell）
 ```powershell
