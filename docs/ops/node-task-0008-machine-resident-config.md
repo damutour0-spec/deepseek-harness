@@ -7,7 +7,7 @@
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11 历史记录）**：S0-2 根因追溯到本卡 11-30 将 `MfgDshNodeAgentResident` 改为 SYSTEM+Logon/Boot 且未清理默认 72h/电池策略，叠加 12-07 恢复卡另注册 `MfgDshNodeAgentSystem`，导致双 SYSTEM 任务共存（MATCH_COUNT=2）；72h 到期终止未恢复（S0-1）。**Owner 2026-12-26 定案**：唯一规范任务保留 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；另行授权维护窗口先导出备份 XML 再**禁用（不删除）`MfgDshNodeAgentResident`**，**不新增 Logon 触发**；P0 显式过滤 Disabled 遗留任务并记录；PR #183 `deploy/node/install-resident-task.cmd` 为遗留 tombstone（拒绝注册/运行），`deploy/node/install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW）；均**未执行**。S0-4 配置收敛（`SESSION_PROTOCOL_ENABLED=true`、`SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径、受限 `session-trusted-public-keys.json`、卫生项）在单独授权维护窗口执行，**升级窗口维持零配置变更**；当前阶段 1 零节点/零生产写入、全部 NOT RUN。
 >
-> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（CI 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
+> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（CI 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 ## 1. 取证（只读）
 ```powershell

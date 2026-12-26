@@ -8,7 +8,7 @@
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-12-08 B-1 历史记录）**：本卡为 B-1 窗口历史操作卡；旧包 `1.0.0-p1-25-b1`/`da353ff1…67ccb` 已 **superseded**，新 C1 LF 冻结身份为基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`，206,373 B）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，211,043 B），见 PR #177 §2.3 与产品 PR #183（DRAFT/OPEN，未执行）。**唯一规范任务为 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除）；不新增 Logon 触发**；PR #183 `deploy/node/install-resident-task.cmd` 为遗留 tombstone（拒绝注册/运行），`deploy/node/install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均**未执行**。复用 N2/N4 时须显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）、复制 node-agent + bundles 两目录、保留 config/resident/信任库、启动前 72/72 raw 校验、清理 2 个非 MANIFEST 测试文件与 allowlist 外文件。item 117 升级窗口维持**零配置变更**，本卡 N5（写 `SESSION_PENDING_ROUTE=nodes`）为 B-1 历史动作，不得用于 item 117 升级窗口；S0-4 配置收敛在单独授权维护窗口。Owner 2026-12-26 定案与 S0 只读调查见 PR #177（本地 S0 证据未跟踪、不提交 PR）。
 >
-> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（push run `51894265212`/pull_request run `51894268983` 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1。**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**（不得用其注册旧 ONLOGON/72h 任务或无导出 XML 设置的任务）。
+> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（push run `51896476655`/pull_request run `51896480490` 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1。**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**（不得用其注册旧 ONLOGON/72h 任务或无导出 XML 设置的任务）。
 
 ## 0. 开窗变量（先填再执行）
 

@@ -9,7 +9,7 @@
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变历史暴露事实与授权边界）**：① 唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `deploy/node/install-resident-task.cmd` 为 tombstone（拒绝注册/运行），`install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均未执行。② S0-4 方案 1：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径（`_FILE` 优先）；生成受限 `session-trusted-public-keys.json`（JSON 合法、严格 ACL 仅 SYSTEM/Administrators/节点账户、key 名非空；非打印 keyId/指纹核验）；同批卫生：移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案。③ 配置收敛与任务修改在**单独授权维护窗口**，**升级窗口维持零配置变更**；④ S0-3 C1 LF1 新包身份见 PR #177 §2.3（旧 p1-25-b1 superseded）；⑤ 阶段 1 零节点/零生产写入、全部 NOT RUN。
 >
-> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（CI 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
+> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（CI 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 ---
 

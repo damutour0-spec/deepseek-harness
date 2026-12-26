@@ -10,7 +10,7 @@
 
 > **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本文件 2026-12-08/09 B-1 历史记录）**：本文件为 B-1 窗口历史部署包；旧节点包 `1.0.0-p1-25-b1`（`da353ff1…67ccb`，207,318 B）已 **superseded**。item 117 阶段 1 改用 **C1 LF 重冻结**身份：基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`，206,373 B）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，211,043 B）；构建器/校验器/受控部署脚本/CI 见产品 PR #183（DRAFT/OPEN，未执行），冻结记录见 PR #177 §2.3。**唯一规范任务 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除）；不新增 Logon 触发**。PR #183 `deploy/node/install-resident-task.cmd`（遗留 tombstone 拒绝注册/运行）与 `deploy/node/install-system-task.cmd`（按导出 XML 注册、需显式 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均**未执行**；`deploy/node/b-1-node-upgrade.ps1`（DRAFT 未执行）要求复制 `node-agent` + `bundles` 两目录、保留 config/resident/信任库、启动前 72/72 raw 校验、清理 2 个非 MANIFEST 测试文件/allowlist 外文件、备份/回滚。Owner 2026-12-26 定案：阶段 1 仅离线准备（零节点/零生产写入）；S0 修复/重跑 P0/新 E-00 重签/升级窗口待阶段 1 A/C PASS 后另行书面授权；S0-4 配置收敛（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 卫生项）在单独维护窗口，**升级窗口维持零配置变更**；真实引擎凭据未交付继续 NOT RUN。
 >
-> **2026-12-26 最终值补充**：PR #183 最终 head `f8d502f257ae8f48cc67c1ab07ee3a960b6fdf92`（push run `51894265212`/pull_request run `51894268983` 的 governance-node24/node-pkg-lf-refreeze/regression 全绿；A/C Track1 需补 1–4 已关闭；受控脚本仍 PENDING A/C REVIEW、未执行）；Track1 最终 `REPORT.md` 22,373 B/`045d8814…`、证据 `SHA256SUMS` 4,424 B/`e39198bb…`；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1。**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
+> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（push run `51896476655`/pull_request run `51896480490` 的 governance-node24/node-pkg-lf-refreeze/regression 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；受控脚本仍 PENDING A/C REVIEW、未执行）；Track1 最终 `REPORT.md` 27,534 B/`65b97e21…`、证据 `SHA256SUMS` 4,509 B/`3b30c0df…`；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1。**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 > **一句话：本包把 B-1 变成一次可回滚的“治理面加路由 → 单行 policy → 节点切发现路由”的变更；执行顺序、停止点、回滚与 24h 验证矩阵已固定，但本次只准备，未执行任何 SQL、未改 env/compose、未重启、未部署、未在治理面或节点制造请求。**
 >
@@ -80,7 +80,7 @@ F1–F3 的代码落点（以实际合入为准）：
 |---|---|---|---|
 | G0-1 | `9cdcdf0` 是 `R` 的祖先 | `git merge-base --is-ancestor 9cdcdf0 <R>` = 0（候选 `0235596` 已满足） | 命令输出 |
 | G0-2 | F1–F3 已进入 `R` 且 SHA 已登记 | `c96a532` 是 `R` 的祖先（候选 `0235596` 已满足；冻结时重新确认） | `git log` / `git merge-base` |
-| G0-3 | AC7 负向矩阵 **14/14 PASS** | N14 = 403；`shadowFolded=false` 覆盖 12/12 DENY 行；N12 审计 `reason_code=RUNTIME_SESSION_NOT_FOUND` — **LAB 已在 `c96a532` 取得（0 KNOWN_GAP）**；若 `R` 的代码与 `c96a532` 不同，必须在 `R` 上复跑 | `matrix.json` + `test-run.txt` |
+| G0-3 | AC7 负向矩阵 **14/14 PASS** | N14 = 403；`shadowFolded=false` 覆盖 19/19 DENY 行；N12 审计 `reason_code=RUNTIME_SESSION_NOT_FOUND` — **LAB 已在 `c96a532` 取得（0 KNOWN_GAP）**；若 `R` 的代码与 `c96a532` 不同，必须在 `R` 上复跑 | `matrix.json` + `test-run.txt` |
 | G0-4 | B-1 用例复跑 9/9 | `governance/test/b-1-node-session-discovery.test.mjs` | 本次准备已复跑 9/9 PASS（`c96a532`，F1–F3 合入后，见 [证据](evidence/b-1-policy-sql-20261208/README.md) §4） |
 | G0-5 | 目标回归全绿 | route registry / route PEP / session authz / deliv session / lease / node-agent 全量；`tsc --noEmit` exit 0 | 测试日志 |
 | G0-6 | 干净源归档 | `git archive R governance` 的 sha256 + `governance/` tree 已记录；工作区未跟踪文件未入包 | §2.3 |
@@ -95,7 +95,7 @@ F1–F3 的代码落点（以实际合入为准）：
 | release commit `R` | **`023559646a5d08848d5ffab9f74d8485a2ffe953`**（`origin/integration/eaagp-20261207` tip，2026-12-08 准备时；窗口前重新核对远端 tip，若已前进则重新冻结并重算本表） |
 | `9cdcdf0` 完整 SHA | `9cdcdf0d51fb474bb4a719292f0769ac5b425bd1` |
 | F1 / F2 / F3 commit | `c96a532`（F1–F3 同一提交；文档提交 `b55226c`） |
-| F1–F3 修复后回归证据 | `docs/ops/evidence/c1-ac7-negative-fix-20261208/`（14/14 PASS、`shadowFolded` 12/12） |
+| F1–F3 修复后回归证据 | `docs/ops/evidence/c1-ac7-negative-fix-20261208/`（14/14 PASS、`shadowFolded` 19/19） |
 | `governance/` tree（`git rev-parse R:governance`） | `6a875d6d164d2b19b5eb442314f9906767423181` |
 | `git archive --format=tar -o governance-R.tar R governance` | sha256 `bfeea409010d3228a789127108062e1fe9e7ba1f91cce3f6caa48f7b97b62f04`，**10,280,960 B**（Git 2.55.0.windows.3；同源复算两次一致） |
 | `node-agent/` tree（`git rev-parse R:node-agent`） | `45e623147495147d281ae7129ab191825ae80260` |
@@ -1257,7 +1257,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 ## 14. 未做 / 限制（必须保留）
 
 - **未执行**：未连生产、未跑 SQL、未改 env/compose、未构建/部署镜像、未部署/升级节点包、未重启、未在治理面/节点发请求（**例外**：C-8 于 2026-12-08 仅通过 SSH 上传节点包静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核，见 §2.3/§2.5 与 [证据](evidence/b-1-node-pkg-20261208/README.md)）。
-- **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 12/12、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
+- **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 19/19、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
 - **`R` 已冻结（C-7）**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…b62f04` / **10,280,960 B**、`R:governance` tree `6a875d6d…`；**`R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建/部署必须取 tag/archive，不得用工作分支 HEAD 代替**（详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §2）。
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
 - **B-1 已知未达成 B1-4**：纯 mTLS 节点无 RIT `runtimeBinding` → `environment.runtimeActor=null`；本窗口不修，证据中如实记录。
