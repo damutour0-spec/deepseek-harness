@@ -820,6 +820,9 @@ if ($ExerciseBackupAcl -or $ExerciseBackupAclMode) {
   exit 0
 }
 
+Assert-MaintenanceRole
+Assert-TaskNameAllowed $TaskName
+
 # Resolve defaults (used for every mode except explicit rollback, which uses backup-info paths).
 if (-not $NodeAgentDir) { $NodeAgentDir = Join-Path $InstallRoot 'node-agent' }
 if (-not $BundlesDir) { $BundlesDir = Join-Path $InstallRoot 'bundles' }
@@ -863,8 +866,6 @@ Say ('ConfigEnv=' + $ConfigEnv)
 Say ('ResidentEnv=' + $ResidentEnv)
 Say ('ResidentEnvSource=' + $ResidentEnvSource)
 Say ('TaskName=' + $TaskName)
-Assert-MaintenanceRole
-Assert-TaskNameAllowed $TaskName
 if ($SkipTaskStop) {
   Say 'WARNING: SkipTaskStop set; backup proceeds only after confirming no resident/node-agent process is running, and auto-rollback may be unsafe if a process is active.'
 }

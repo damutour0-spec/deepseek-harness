@@ -230,6 +230,7 @@ test('MaintenanceBaselineOnly rejects the target LF1 identity even when those ar
     ...PS_BASE_ARGS,
     '-File', SCRIPT,
     '-Role', 'MaintenanceBaselineOnly',
+    '-InstallRoot', extract,
     '-ExtractRoot', extract,
     '-ZipPath', BASELINE_ZIP,
     '-ExpectedVersion', TARGET_VERSION,
@@ -253,6 +254,7 @@ test('rollback of a non-baseline backup is rejected before any task action', { s
     ...PS_BASE_ARGS,
     '-File', SCRIPT,
     '-Role', 'MaintenanceBaselineOnly',
+    '-InstallRoot', backup,
     '-Rollback',
     '-BackupDir', backup,
   ]);

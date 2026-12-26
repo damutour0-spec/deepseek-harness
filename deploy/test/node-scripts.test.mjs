@@ -176,6 +176,7 @@ test('deploy/node/README.md documents status, hashes, delivery, drills, and lega
   assert.match(readme, /NOT EXECUTED/);
   assert.match(readme, /b-1-node-upgrade\.ps1/);
   assert.match(readme, /Rollback/);
+  assert.match(readme, /e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972/);
   assert.match(readme, /aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f/);
   assert.match(readme, /0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796/);
   assert.match(readme, /bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a/);

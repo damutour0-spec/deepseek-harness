@@ -31,7 +31,7 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f` |
+| `b-1-node-upgrade.ps1` | `e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972` |
 | `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
@@ -156,6 +156,9 @@ Required behavior covered:
    pre-fix revision retained as history. The ACL-fix revision before the
    baseline-only role gate was
    `0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796`.
+   `aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f` is the
+   first role-gate revision, before the role check was moved ahead of path
+   resolution so Linux PowerShell does not touch `C:\` first.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
    `bundles/ontology-provider/test/provider.test.mjs` (after backup); any
