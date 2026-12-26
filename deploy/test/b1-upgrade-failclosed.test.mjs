@@ -7,7 +7,7 @@
 // frozen ed05033 source; local runs can point at the frozen evidence zip).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -264,14 +264,114 @@ test('rollback of a non-baseline backup is rejected before any task action', { s
   assert.equal(/TASK_STOPPED|TASK_STARTED/.test(out), false);
 });
 
+test('rollback without a payload digest fails closed', { skip: roleSkip }, () => {
+  const backup = makeTempDir('b1-rollback-nodigest-');
+  writeFileSync(join(backup, 'backup-info.json'), `${JSON.stringify({
+    manifestVersion: BASELINE_VERSION,
+    taskName: 'MfgDshNodeAgentSystem',
+  })}\n`);
+  const result = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-InstallRoot', backup,
+    '-Rollback',
+    '-BackupDir', backup,
+  ]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /BASELINE_ONLY_ROLLBACK_DIGEST_MISSING/);
+});
+
+test('role and expected version comparisons are case-sensitive', { skip: skipReason }, () => {
+  const wrongRole = runScript([...PS_BASE_ARGS, '-File', SCRIPT, '-Role', 'maintenancebaselineonly']);
+  assert.match(outputOf(wrongRole), /ROLE_REJECTED maintenancebaselineonly/);
+  const extract = makeTempDir('b1-version-case-');
+  writeFileSync(join(extract, 'MANIFEST.json'), '{}\n');
+  const wrongVersion = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-InstallRoot', extract,
+    '-ExtractRoot', extract,
+    '-ZipPath', BASELINE_ZIP,
+    '-ExpectedVersion', '1.0.0-p1-25-b1-LF1',
+    '-ExpectedFileCount', '72',
+    '-ExpectedZipSha256', BASELINE_SHA,
+  ]);
+  const out = outputOf(wrongVersion);
+  assert.notEqual(wrongVersion.status, 0, out);
+  assert.match(out, /BASELINE_ONLY_VERSION_REJECTED/);
+});
+
+test('a wildcard task name is rejected before any task lookup', { skip: roleSkip }, () => {
+  const result = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-TaskName', 'Mfg*',
+  ]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /TASK_NAME_WILDCARD/);
+  assert.equal(/TASK_STOPPED|TASK_STARTED|Get-ScheduledTask/.test(out), false);
+});
+
+test('a tampered sibling manifest beside the baseline zip fails closed', { skip: skipReason }, () => {
+  const extract = makeTempDir('b1-sibling-tamper-');
+  const install = makeInstallRoot();
+  extractApprovedZip(extract);
+  const zipCopy = join(extract, 'input.zip');
+  copyFileSync(BASELINE_ZIP, zipCopy);
+  const siblingSrc = BASELINE_ZIP.replace(/\.zip$/i, '.manifest.json');
+  const sibling = Buffer.from(readFileSync(siblingSrc));
+  sibling[sibling.length - 2] ^= 0xff;
+  writeFileSync(zipCopy.replace(/\.zip$/i, '.manifest.json'), sibling);
+  const result = runScript(baseArgs(extract, install, zipCopy));
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /BASELINE_ONLY_SIBLING_MANIFEST_SHA256/);
+});
+
 const aclSkip = process.platform !== 'win32'
   ? 'Windows ACL exercise only'
   : (!HAS_PS ? `${PS} not available` : false);
+
+test('exercise ACL mode requires the baseline role and a directory under TEMP', { skip: aclSkip }, () => {
+  const isolated = makeTempDir('b1-acl-role-');
+  writeFileSync(join(isolated, 'config.env'), 'DRILL_FAKE_CONFIG\n');
+  const missingRole = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-ExerciseBackupAcl',
+    '-ExerciseBackupAclPath', isolated,
+    '-ExerciseBackupAclMode', 'rewrite',
+  ]);
+  assert.match(outputOf(missingRole), /ROLE_REQUIRED/);
+  assert.equal(readFileSync(join(isolated, 'config.env'), 'utf8'), 'DRILL_FAKE_CONFIG\n');
+  const outside = mkdtempSync(join(resolve('.'), 'tmp-not-isolated-'));
+  try {
+    const rejected = runScript([
+      ...PS_BASE_ARGS,
+      '-File', SCRIPT,
+      '-Role', 'MaintenanceBaselineOnly',
+      '-ExerciseBackupAcl',
+      '-ExerciseBackupAclPath', outside,
+      '-ExerciseBackupAclMode', 'rewrite',
+    ]);
+    const out = outputOf(rejected);
+    assert.notEqual(rejected.status, 0, out);
+    assert.match(out, /EXERCISE_BACKUP_ACL_NOT_ISOLATED/);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
 
 function runAcl(dir, mode) {
   const args = [
     ...PS_BASE_ARGS,
     '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
     '-ExerciseBackupAcl',
     '-ExerciseBackupAclPath', dir,
     '-ExerciseBackupAclMode', mode,

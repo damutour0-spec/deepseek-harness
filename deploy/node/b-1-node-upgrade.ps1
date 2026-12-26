@@ -90,15 +90,16 @@ function Throw-Error([string]$Message) { throw $Message }
 
 function Assert-MaintenanceRole {
   if (-not $Role) { Throw-Error 'ROLE_REQUIRED (pass -Role MaintenanceBaselineOnly; missing role is rejected)' }
-  if ($Role -ne $BaselineOnlyRole) {
-    Throw-Error ("ROLE_REJECTED " + $Role + " (only MaintenanceBaselineOnly is accepted; a target-upgrade role is not enabled)")
+  if ($Role -cne $BaselineOnlyRole) {
+    Throw-Error ("ROLE_REJECTED " + $Role + " (only MaintenanceBaselineOnly is accepted; comparison is case-sensitive; a target-upgrade role is not enabled)")
   }
   Say ('ROLE=' + $BaselineOnlyRole)
 }
 
 function Assert-TaskNameAllowed([string]$Name) {
   if (-not $Name) { Throw-Error 'TASK_NAME_REQUIRED' }
-  if ($Name -eq 'MfgDshNodeAgentResident') {
+  if ($Name -match '[\*\?\[\]]') { Throw-Error ("TASK_NAME_WILDCARD " + $Name) }
+  if ($Name -ceq 'MfgDshNodeAgentResident') {
     Throw-Error 'TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident (legacy Resident stays disabled; this script does not stop, start, or re-enable it)'
   }
 }
@@ -777,14 +778,35 @@ function Restore-FromBackup([string]$BackupDirectory, $Info) {
   Say ("RESTORED configEnv=" + $targetConfig + " residentEnv=" + $targetResident)
 }
 
+function Assert-ExerciseIsolatedPath([string]$Path) {
+  if (-not $env:TEMP) { Throw-Error 'EXERCISE_BACKUP_ACL_TEMP_UNSET' }
+  $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP)
+  if (-not $tempRoot.EndsWith('\')) { $tempRoot = $tempRoot + '\' }
+  $full = [System.IO.Path]::GetFullPath($Path)
+  if (-not $full.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Throw-Error ("EXERCISE_BACKUP_ACL_NOT_ISOLATED path=" + $full)
+  }
+  if ($full -match '(?i)(^|[\\/])eaagp([\\/]|$)') { Throw-Error 'EXERCISE_BACKUP_ACL_REFUSES_REAL_INSTALL' }
+  $item = Get-Item -LiteralPath $full -Force
+  if (Test-ReparsePointItem $item) { Throw-Error ("EXERCISE_BACKUP_ACL_REPARSE_POINT path=" + $full) }
+  $tempMarker = $tempRoot.TrimEnd('\')
+  $cursor = $item.Parent
+  while ($null -ne $cursor -and $cursor.FullName.StartsWith($tempMarker, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if ($cursor.FullName.TrimEnd('\') -eq $tempMarker) { break }
+    if (Test-ReparsePointItem $cursor) { Throw-Error ("EXERCISE_BACKUP_ACL_REPARSE_POINT path=" + $cursor.FullName) }
+    $cursor = $cursor.Parent
+  }
+  return $full
+}
+
 if ($ExerciseBackupAcl -or $ExerciseBackupAclMode) {
   if ($Apply -or $Rollback) { Throw-Error 'EXERCISE_BACKUP_ACL_NOT_WITH_APPLY' }
+  Assert-MaintenanceRole
   if (-not $ExerciseBackupAclPath) { Throw-Error 'EXERCISE_BACKUP_ACL_REQUIRES_PATH' }
   if (-not (Test-Path -LiteralPath $ExerciseBackupAclPath -PathType Container)) {
     Throw-Error ("EXERCISE_BACKUP_ACL_PATH_MISSING " + $ExerciseBackupAclPath)
   }
-  $exercisePath = (Resolve-Path -LiteralPath $ExerciseBackupAclPath).Path
-  if ($exercisePath -match '(?i)(^|[\\/])eaagp([\\/]|$)') { Throw-Error 'EXERCISE_BACKUP_ACL_REFUSES_REAL_INSTALL' }
+  $exercisePath = Assert-ExerciseIsolatedPath $ExerciseBackupAclPath
   $exerciseMode = $(if ($ExerciseBackupAclMode) { $ExerciseBackupAclMode } else { 'rewrite' })
   if ($exerciseMode -eq 'verify-only') {
     Initialize-BackupAclPolicy
@@ -882,12 +904,13 @@ if ($Rollback) {
   $infoPath = Join-Path $BackupDir 'backup-info.json'
   if (-not (Test-Path -LiteralPath $infoPath -PathType Leaf)) { Throw-Error ("BACKUP_INFO_MISSING " + $infoPath) }
   $info = Read-JsonFile $infoPath
-  if ([string]$info.manifestVersion -ne $BaselineOnlyVersion) {
+  if ([string]$info.manifestVersion -cne $BaselineOnlyVersion) {
     Throw-Error ("BASELINE_ONLY_ROLLBACK_REJECTED version=" + [string]$info.manifestVersion + " allowed=" + $BaselineOnlyVersion)
   }
   $rollbackDigest = [string]$info.manifestPayloadDigest
   $baselineDigest = [string]$ApprovedIdentities[$BaselineOnlyVersion].PayloadDigest
-  if ($rollbackDigest -and $rollbackDigest -ne $baselineDigest) {
+  if (-not $rollbackDigest) { Throw-Error 'BASELINE_ONLY_ROLLBACK_DIGEST_MISSING' }
+  if ($rollbackDigest -cne $baselineDigest) {
     Throw-Error ("BASELINE_ONLY_ROLLBACK_DIGEST_REJECTED actual=" + $rollbackDigest)
   }
   Assert-TaskNameAllowed ([string]$info.taskName)
@@ -923,7 +946,7 @@ if (-not $ZipPath) { $missingIdentity += 'ZipPath' }
 if ($missingIdentity.Count -gt 0) {
   Throw-Error ("MISSING_FROZEN_IDENTITY_INPUTS " + ($missingIdentity -join ',') + " (required: -ExpectedVersion -ExpectedFileCount -ExpectedZipSha256 -ZipPath)")
 }
-if ($ExpectedVersion -ne $BaselineOnlyVersion) {
+if ($ExpectedVersion -cne $BaselineOnlyVersion) {
   Throw-Error ("BASELINE_ONLY_VERSION_REJECTED role=" + $BaselineOnlyRole + " allowed=" + $BaselineOnlyVersion + " actual=" + $ExpectedVersion)
 }
 if (-not $ApprovedIdentities.ContainsKey($ExpectedVersion)) {

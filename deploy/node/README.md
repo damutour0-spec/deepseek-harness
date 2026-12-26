@@ -1,15 +1,14 @@
 # Controlled node deployment scripts (item 117 / S0-3)
 
-Status: **PENDING A/C REVIEW — A/C Track 1 re-review PASS WITH OBSERVATIONS (no blockers); residual observations 1–4 closure applied**
-DRAFT / OFFLINE PREPARATION — **NOT EXECUTED**. These files are controlled
-repository copies prepared in item 117 phase 1 for A/C review. No node or
-production operation was performed with them. Track 1 review "needs fixes"
-items and the non-blocking residual observations (payloadDigest/embedded
-manifest/zip-internal ExtractRoot cross-check, pre-backup try coverage,
-Resident XML export prerequisite/drill docs, backup ACL recursive coverage,
-AllowCrlf approval reference, Process>Machine>User RESIDENT_CONFIG precedence,
-WindowsPrincipal elevation check) are addressed in PR #183 residual commit and
-remain subject to A/C final review / pre-window isolated drill.
+Status: **2A-1(b) isolated drill PASS 28/28 at the recorded PR #183 head; A/C 2A-1(b) review was PASS WITH OBSERVATIONS and witness of the new seal is PENDING. 2A-2 has not started.**
+DRAFT / OFFLINE PREPARATION. These files are controlled repository copies.
+No node or production operation was performed with them. The phase 2A-1(b)
+isolated drill ran only under
+`C:\Users\刘国良\AppData\Local\Temp\item117-phase2a-1b-drill-r2`.
+The earlier FAIL directory
+`C:\Users\刘国良\AppData\Local\Temp\item117-phase2a-1b-drill`
+is unchanged (REPORT.md sha256
+`ea230e971d3c83a644d57e38ba7f4c5263109d0fac06280d00b1197807cd223a`).
 
 ## Why these copies exist
 
@@ -31,7 +30,7 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972` |
+| `b-1-node-upgrade.ps1` | `cdddcd08176cd95820e3f4b3af89d001c5e6080a822d03934b4c15f10bbfdf3e` |
 | `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
@@ -45,25 +44,40 @@ This table excludes `README.md`; its hash is recorded in the PR/report evidence.
 | `1.0.0-p1-26-item117-lf1` | `ed05033a66843f471a412734c3a085280289a6af` | 72 | 211043 | `782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0` |
 | `1.0.0-p1-25-b1-lf1` | `00dc6248a4fbf95118be20725e2688b982a9b3e0` | 72 | 206373 | `c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630` |
 
+Under `-Role MaintenanceBaselineOnly` the target row is a forbidden identity.
+The script rejects it with `BASELINE_ONLY_VERSION_REJECTED` before the
+approved-identity table can accept it. The row stays in this table so the
+forbidden package can be named. It is not an accepted upgrade role.
+
 Additional hardcoded identity fields in `b-1-node-upgrade.ps1`:
 
 - target `1.0.0-p1-26-item117-lf1`: `payloadDigest = sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8`; embedded `MANIFEST.json` size `13909` / sha256 `6a0afaae1dc3eb8c6e264cd10c8a0ae9395eeaad9c0d0884ed1ec0a1efd62e71`;
 - baseline `1.0.0-p1-25-b1-lf1`: `payloadDigest = sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d`; embedded `MANIFEST.json` size `13904` / sha256 `42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16`.
 
-`b-1-node-upgrade.ps1` requires all four identity arguments on every upgrade
-run (dry-run and `-Apply`): `-ExpectedVersion`, `-ExpectedFileCount`,
-`-ExpectedZipSha256`, `-ZipPath`. Missing, unapproved, size-mismatched or
-hash-mismatched values fail before stopping the task or creating a backup.
-The two identities above are hardcoded in the script; any other version or
-hash is rejected (`MISSING_FROZEN_IDENTITY_INPUTS`, `UNAPPROVED_FROZEN_VERSION`,
-`FROZEN_FILE_COUNT_MISMATCH`, `FROZEN_ZIP_SHA256_NOT_APPROVED`,
-`ZIP_SIZE_MISMATCH`, `ZIP_SHA256_MISMATCH`).
+`b-1-node-upgrade.ps1` requires `-Role MaintenanceBaselineOnly` on dry-run,
+`-Apply`, and `-Rollback`. The comparison is case-sensitive (`-cne`). A
+missing role is `ROLE_REQUIRED`. Any other role, including a different case
+or a future target-upgrade name, is `ROLE_REJECTED`. In that role the only
+accepted `-ExpectedVersion` is `1.0.0-p1-25-b1-lf1`, also case-sensitive.
+Passing the target version or zip sha256 fails with
+`BASELINE_ONLY_VERSION_REJECTED` before any task stop or backup. The script
+also requires `-ExpectedFileCount`, `-ExpectedZipSha256`, and `-ZipPath`.
+Missing, size-mismatched, or hash-mismatched values fail closed
+(`MISSING_FROZEN_IDENTITY_INPUTS`, `FROZEN_FILE_COUNT_MISMATCH`,
+`FROZEN_ZIP_SHA256_NOT_APPROVED`, `ZIP_SIZE_MISMATCH`,
+`ZIP_SHA256_MISMATCH`). A sibling manifest next to the zip must match the
+baseline sibling size and sha256
+(`BASELINE_ONLY_SIBLING_MANIFEST_SIZE`,
+`BASELINE_ONLY_SIBLING_MANIFEST_SHA256`). Rollback of a non-baseline
+backup is `BASELINE_ONLY_ROLLBACK_REJECTED`. A backup whose
+`manifestPayloadDigest` is missing is
+`BASELINE_ONLY_ROLLBACK_DIGEST_MISSING`.
 
 ## Files
 
 | File | Purpose | Status |
 |---|---|---|
-| `b-1-node-upgrade.ps1` | Controlled node package upgrade script (reconstructed from S0 evidence) | DRAFT / **NOT EXECUTED** / PENDING A/C REVIEW |
+| `b-1-node-upgrade.ps1` | Controlled node package upgrade script (reconstructed from S0 evidence) | DRAFT / isolated 2A-1(b) drill only / A/C witness PENDING |
 | `tasks/MfgDshNodeAgentSystem.xml` | Canonical SYSTEM task XML reconstructed from the S0 exported XML (`02-tasks-detail.txt`) | RECONSTRUCTED / PENDING A/C REVIEW |
 | `install-system-task.cmd` | Backs up existing System task XML, checks legacy Resident task, registers `MfgDshNodeAgentSystem` from exported XML (`schtasks /Create /XML`); requires explicit `/INSTALL` + Administrator role via `WindowsPrincipal.IsInRole` | RECONSTRUCTED / **NOT EXECUTED** / PENDING A/C REVIEW |
 | `install-resident-task.cmd` | Legacy `MfgDshNodeAgentResident` tombstone; refuses to run (exit 1) | LEGACY / DO NOT RUN |
@@ -159,6 +173,8 @@ Required behavior covered:
    `aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f` is the
    first role-gate revision, before the role check was moved ahead of path
    resolution so Linux PowerShell does not touch `C:\` first.
+   `e8c910da0e5626c99f8676ac123bc9238076142ae4bda1231fdfd53373453972` is the
+   revision before this exercise-path and case-sensitive role closure.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
    `bundles/ontology-provider/test/provider.test.mjs` (after backup); any
@@ -268,10 +284,17 @@ addition to the System task backup done by `install-system-task.cmd`
 This prerequisite was **NOT RUN** in phase 1; no node task was read/modified
 or exported by this track.
 
-## Pre-window isolated dry-run and rollback drill (documentation only — NOT RUN)
+## Pre-window isolated dry-run and rollback drill
+
+Phase 2A-1(b) ran this drill on an isolated local temp copy, not on
+`node.win.1` and not with production config. The latest r2 result is PASS
+28/28, FAIL 0, NOT RUN 0, at the PR #183 head recorded in the evidence
+`REPORT.md`. A/C witness of that seal is **PENDING**. The original FAIL
+directory was not overwritten. The procedure below is the one that was
+executed, with `-Role MaintenanceBaselineOnly` and the baseline package:
 
 Perform only on an isolated test host/copy (never the production node, never
-with production config values), and only after A/C review:
+with production config values):
 
 1. **Isolated dry-run**: create an isolated root such as
    `C:\eaagp-lab\item117-dryrun\` with copies of `node-agent`, `bundles`,
@@ -300,9 +323,12 @@ with production config values), and only after A/C review:
    `/F` replacement; verify `WindowsPrincipal.IsInRole(Administrator)` elevation
    check works even when the Server service is disabled.
 
-These drill steps are **NOT RUN** in phase 1; completion and evidence are
-prerequisites before any authorized node maintenance-window execution, with
-A/C witness.
+The 2A-1(b) r2 evidence is
+`C:\Users\刘国良\AppData\Local\Temp\item117-phase2a-1b-drill-r2`
+(REPORT.md, FILELIST.txt, SHA256SUMS.txt, redaction-scan.txt,
+operator-witness.json). `operator-witness.json` records
+`acWitnessStatus=NOT YET WITNESSED`. That witness is still required before
+2A-2. The install-system task drill in step 3 remains NOT RUN.
 
 ## Legacy packaged `node-agent/install-*.cmd` risk (FORBIDDEN)
 
@@ -322,12 +348,18 @@ Track 2 documentation (PR #177) should repeat this legacy-risk warning.
 ## Static validation (phase 1)
 
 - PowerShell parser: `deploy/node/b-1-node-upgrade.ps1` parses with **0 errors**
-  (7409 tokens).
+  (9457 tokens).
 - PSScriptAnalyzer: **NOT AVAILABLE** in this offline environment (module absent).
 - `tasks/MfgDshNodeAgentSystem.xml`: well-formed XML, root `Task version="1.3"`.
 - Scripts were **not executed against any node/production path**; no
-  node/production writes occurred. The new fail-closed preflight tests invoke
-  the script only in dry-run mode (never `-Apply`) against isolated temporary
-  fixtures.
-- Tests: builder + static script tests **12/12**, fail-closed preflight tests
-  **7/7** (total 19/19) pass.
+  node/production writes occurred. Fail-closed tests and the five Windows ACL
+  tests use isolated temporary fixtures. `-ExerciseBackupAcl` requires
+  `-Role MaintenanceBaselineOnly` and a directory under `$env:TEMP`; it
+  refuses `C:\eaagp`, any path outside TEMP, and a reparse point on that
+  path. It is not a production mode.
+- Tests at this revision: static script tests in
+  `deploy/test/node-scripts.test.mjs`, and
+  `deploy/test/b1-upgrade-failclosed.test.mjs` (Linux CI runs the
+  non-Windows cases; the five ACL cases plus the exercise-isolation case
+  run on Windows). The sealed r2 log `logs/windows-unit-tests.txt` is the
+  Windows `node --test` run.
