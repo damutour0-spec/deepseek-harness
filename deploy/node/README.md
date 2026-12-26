@@ -31,7 +31,7 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796` |
+| `b-1-node-upgrade.ps1` | `aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f` |
 | `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
@@ -79,10 +79,22 @@ Without `-Apply` the script performs read-only preflight and changes nothing.
 
 Required behavior covered:
 
-1. Requires the approved frozen identity (`-ExpectedVersion`,
-   `-ExpectedFileCount 72`, `-ExpectedZipSha256`, `-ZipPath`) and verifies the
-   zip size and SHA256 before any stop/backup/modify step. Also hardcodes the
-   approved `payloadDigest` and embedded `MANIFEST.json` size/sha256.
+1. Requires `-Role MaintenanceBaselineOnly`. A missing, unknown, or forged
+   role fails closed (`ROLE_REQUIRED`, `ROLE_REJECTED`). In this role the
+   only accepted identity is the baseline package `1.0.0-p1-25-b1-lf1`
+   (72 files, zip sha256 `c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630`,
+   payloadDigest `sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d`,
+   embedded manifest `42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16` /
+   13904 bytes, sibling manifest `b97fffeb4f6ee1c2ed21871cb36d3f0aba1382b5f5b261aa0c5f36d664073e3b` /
+   14078 bytes when that sibling file is present beside the zip). The target
+   package `1.0.0-p1-26-item117-lf1` / `782963ab…` is rejected
+   (`BASELINE_ONLY_VERSION_REJECTED`) even if those values are passed as
+   `-ExpectedVersion` and `-ExpectedZipSha256`. Dry-run, `-Apply`, and
+   `-Rollback` all require this role. A target-upgrade role is not
+   implemented and would need a separate authorization and commit. The
+   script also requires `-ExpectedFileCount 72`, `-ExpectedZipSha256`, and
+   `-ZipPath`, and verifies zip size and SHA256 before any stop, backup, or
+   modify step.
 2. Validates the extracted payload against `MANIFEST.json` (schema, file
    count, `payloadDigest`, and per-file raw size + sha256) **and ties
    `ExtractRoot` to the approved `ZipPath`**: it verifies the extracted
@@ -128,7 +140,9 @@ Required behavior covered:
    `SecurityIdentifier` values. Reparse points and junctions are rejected
    and are not followed. Verification requires every object to be protected,
    `AccessCount>0`, each allowed SID present as Allow FullControl, and no
-   extra, unknown, inherited, or Deny ACE. A zero-ACE object fails closed
+   extra, unknown, inherited, or Deny ACE, and the current operator must
+   actually be able to list each directory and open each file
+   (`BACKUP_ACL_NOT_READABLE`). A zero-ACE object fails closed
    (`BACKUP_ACL_EMPTY_DACL` / `BACKUP_ACL_ALLOWED_SID_MISSING`). ACL or later
    backup failure restores current-ops access and removes the incomplete
    backup (`BACKUP_FAILED_CLEANUP`) so the attempt does not leave an
@@ -139,7 +153,9 @@ Required behavior covered:
    Linux CI still runs the dry-run fail-closed tests). The previous
    `b-1-node-upgrade.ps1` hash
    `bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a` is the
-   pre-fix revision retained as history.
+   pre-fix revision retained as history. The ACL-fix revision before the
+   baseline-only role gate was
+   `0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796`.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
    `bundles/ontology-provider/test/provider.test.mjs` (after backup); any
@@ -163,22 +179,36 @@ Required behavior covered:
     (e.g. `RESIDENT_CONFIG-Process`, `RESIDENT_CONFIG-Machine`,
     `RESIDENT_CONFIG-User`, `default`, `param`).
 
+2A-2 uses this script only after the Resident task has been disabled and
+left in place, and after `MfgDshNodeAgentSystem` is the only Enabled task.
+The script's default `-TaskName` is `MfgDshNodeAgentSystem`. It refuses
+`MfgDshNodeAgentResident` (`TASK_NAME_NOT_ALLOWED`) before any scheduled-task
+lookup, so it cannot stop, start, or re-enable the legacy Resident task.
+It does not call `Enable-ScheduledTask`. In the maintenance window, do not
+pass `-SkipTaskStop` or `-SkipTaskStart`: the script stops System when that
+task is running, upgrades the baseline package, and starts System again.
+Those skip switches are only for an already-quiesced isolated drill that
+uses a nonexistent fake task name. `-SkipTaskStop` still does not look up
+or enable Resident.
+
 Examples (documentation only; NOT RUN in phase 1):
 
 ```powershell
-# Dry-run preflight (identity arguments are mandatory)
+# 2A-2 dry-run. Baseline only. Default task name is MfgDshNodeAgentSystem.
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\ops\item117-<stamp>\b-1-node-upgrade.ps1 `
-  -ExtractRoot C:\eaagp\nodepkg-1.0.0-p1-26-item117-lf1 `
-  -ZipPath C:\eaagp\eaagp-node-pkg-1.0.0-p1-26-item117-lf1.zip `
-  -ExpectedVersion 1.0.0-p1-26-item117-lf1 -ExpectedFileCount 72 `
-  -ExpectedZipSha256 782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0
+  -Role MaintenanceBaselineOnly `
+  -ExtractRoot C:\eaagp\nodepkg-1.0.0-p1-25-b1-lf1 `
+  -ZipPath C:\eaagp\eaagp-node-pkg-1.0.0-p1-25-b1-lf1.zip `
+  -ExpectedVersion 1.0.0-p1-25-b1-lf1 -ExpectedFileCount 72 `
+  -ExpectedZipSha256 c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630
 
-# Apply after authorization (same identity arguments + -Apply)
-# ... -Apply
+# 2A-2 apply after A/C authorization. No -SkipTaskStop and no -SkipTaskStart.
+# ... -Role MaintenanceBaselineOnly -Apply
 
-# Restore a recorded backup (script path is the one recorded in ROLLBACK.txt)
+# Restore the recorded baseline backup (command is also written in ROLLBACK.txt)
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\ops\item117-<stamp>\b-1-node-upgrade.ps1 `
-  -Rollback -Apply -BackupDir C:\eaagp\backups\item117-b1-node-upgrade-<stamp>
+  -Role MaintenanceBaselineOnly -Rollback -Apply `
+  -BackupDir C:\eaagp\backups\item117-b1-node-upgrade-<stamp>
 ```
 
 ## Delivery to node (documentation only — NOT RUN)

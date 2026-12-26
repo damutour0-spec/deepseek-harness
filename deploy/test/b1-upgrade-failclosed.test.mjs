@@ -15,7 +15,10 @@ import { fileURLToPath } from 'node:url';
 import { readZip } from '../pkg/lib/zip.mjs';
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'node', 'b-1-node-upgrade.ps1');
-const APPROVED_ZIP = process.env.ITEM117_APPROVED_TARGET_ZIP || '';
+const BASELINE_ZIP = process.env.ITEM117_APPROVED_BASELINE_ZIP || '';
+const TARGET_ZIP = process.env.ITEM117_APPROVED_TARGET_ZIP || '';
+const BASELINE_VERSION = '1.0.0-p1-25-b1-lf1';
+const BASELINE_SHA = 'c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630';
 const TARGET_VERSION = '1.0.0-p1-26-item117-lf1';
 const TARGET_SHA = '782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0';
 const PS = process.env.ITEM117_PS || (process.platform === 'win32' ? 'powershell.exe' : 'pwsh');
@@ -44,11 +47,11 @@ const HAS_PS = (() => {
 })();
 const skipReason = !HAS_PS
   ? `${PS} not available`
-  : (!APPROVED_ZIP || !existsSync(APPROVED_ZIP) ? 'ITEM117_APPROVED_TARGET_ZIP not set/not found' : false);
+  : (!BASELINE_ZIP || !existsSync(BASELINE_ZIP) ? 'ITEM117_APPROVED_BASELINE_ZIP not set/not found' : false);
 
 function extractApprovedZip(dest) {
   mkdirSync(dest, { recursive: true });
-  for (const entry of readZip(readFileSync(APPROVED_ZIP))) {
+  for (const entry of readZip(readFileSync(BASELINE_ZIP))) {
     const abs = join(dest, ...entry.name.split('/'));
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, entry.data);
@@ -71,9 +74,10 @@ function baseArgs(extractRoot, installRoot, zipPath) {
     '-ZipPath', zipPath,
     '-InstallRoot', installRoot,
     '-ResidentEnv', join(installRoot, 'secrets', 'resident.env'),
-    '-ExpectedVersion', TARGET_VERSION,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-ExpectedVersion', BASELINE_VERSION,
     '-ExpectedFileCount', '72',
-    '-ExpectedZipSha256', TARGET_SHA,
+    '-ExpectedZipSha256', BASELINE_SHA,
   ];
 }
 
@@ -89,10 +93,14 @@ test('approved LF1 zip + extracted payload passes dry-run preflight without writ
   const extract = makeTempDir('b1-extract-ok-');
   extractApprovedZip(extract);
   const install = makeInstallRoot();
-  const result = runScript(baseArgs(extract, install, APPROVED_ZIP));
+  const result = runScript(baseArgs(extract, install, BASELINE_ZIP));
   const out = outputOf(result);
   assert.equal(result.status, 0, out);
-  assert.match(out, /FROZEN_IDENTITY_OK version=1\.0\.0-p1-26-item117-lf1 fileCount=72/);
+  assert.match(out, /ROLE=MaintenanceBaselineOnly/);
+  assert.match(out, /FROZEN_IDENTITY_OK version=1\.0\.0-p1-25-b1-lf1 fileCount=72/);
+  if (existsSync(BASELINE_ZIP.replace(/\.zip$/i, '.manifest.json'))) {
+    assert.match(out, /SIBLING_MANIFEST_OK/);
+  }
   assert.match(out, /ZIP_PAYLOAD_RAW_MATCH=72\/72/);
   assert.match(out, /EXTRACT_MANIFEST_RAW_MATCH=72\/72/);
   assert.match(out, /EOL_STATS crlf=0 loneCr=0 binaryFiles=0/);
@@ -107,6 +115,7 @@ test('missing frozen identity inputs fail closed before any action', { skip: ski
   const result = runScript([
     ...PS_BASE_ARGS,
     '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
     '-ExtractRoot', extract,
     '-InstallRoot', install,
     '-ResidentEnv', join(install, 'secrets', 'resident.env'),
@@ -122,7 +131,7 @@ test('tampered zip sha fails closed', { skip: skipReason }, () => {
   extractApprovedZip(extract);
   const install = makeInstallRoot();
   const badZip = join(makeTempDir('b1-bad-zip-'), 'target.zip');
-  const bytes = Buffer.from(readFileSync(APPROVED_ZIP));
+  const bytes = Buffer.from(readFileSync(BASELINE_ZIP));
   bytes[bytes.length - 1] ^= 0xFF;
   writeFileSync(badZip, bytes);
   const result = runScript(baseArgs(extract, install, badZip));
@@ -140,7 +149,7 @@ test('tampered ExtractRoot payload file fails closed', { skip: skipReason }, () 
   const tampered = Buffer.from(original);
   tampered[0] = tampered[0] === 0x2F ? 0x21 : 0x2F;
   writeFileSync(targetFile, tampered);
-  const result = runScript(baseArgs(extract, install, APPROVED_ZIP));
+  const result = runScript(baseArgs(extract, install, BASELINE_ZIP));
   const out = outputOf(result);
   assert.notEqual(result.status, 0);
   assert.match(out, /PAYLOAD_SHA256_MISMATCH node-agent\/README\.md/);
@@ -154,7 +163,7 @@ test('tampered manifest payloadDigest fails closed', { skip: skipReason }, () =>
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   manifest.payloadDigest = `sha256:${'0'.repeat(64)}`;
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  const result = runScript(baseArgs(extract, install, APPROVED_ZIP));
+  const result = runScript(baseArgs(extract, install, BASELINE_ZIP));
   const out = outputOf(result);
   assert.notEqual(result.status, 0);
   assert.match(out, /MANIFEST_PAYLOAD_DIGEST_MISMATCH/);
@@ -167,7 +176,7 @@ test('decoupled ExtractRoot manifest (different bytes from approved zip) fails c
   const manifestPath = join(extract, 'MANIFEST.json');
   const text = readFileSync(manifestPath, 'utf8');
   writeFileSync(manifestPath, text.replace(/\n/g, '\r\n'));
-  const result = runScript(baseArgs(extract, install, APPROVED_ZIP));
+  const result = runScript(baseArgs(extract, install, BASELINE_ZIP));
   const out = outputOf(result);
   assert.notEqual(result.status, 0);
   assert.match(out, /EXTRACT_MANIFEST_(SIZE_MISMATCH|SHA256_MISMATCH|MISMATCH_ZIP_INTERNAL)/);
@@ -177,12 +186,80 @@ test('AllowCrlf requires an explicit approval reference', { skip: skipReason }, 
   const extract = makeTempDir('b1-extract-allow-crlf-');
   extractApprovedZip(extract);
   const install = makeInstallRoot();
-  const args = baseArgs(extract, install, APPROVED_ZIP);
+  const args = baseArgs(extract, install, BASELINE_ZIP);
   args.push('-AllowCrlf');
   const result = runScript(args);
   const out = outputOf(result);
   assert.notEqual(result.status, 0);
   assert.match(out, /ALLOW_CRLF_REQUIRES_APPROVAL_REF/);
+});
+
+const roleSkip = !HAS_PS ? `${PS} not available` : false;
+
+test('missing role fails closed before upgrade inputs are accepted', { skip: roleSkip }, () => {
+  const result = runScript([...PS_BASE_ARGS, '-File', SCRIPT]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0);
+  assert.match(out, /ROLE_REQUIRED/);
+});
+
+test('unknown role is rejected and does not accept a target-upgrade role', { skip: roleSkip }, () => {
+  const result = runScript([...PS_BASE_ARGS, '-File', SCRIPT, '-Role', 'TargetUpgrade']);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0);
+  assert.match(out, /ROLE_REJECTED TargetUpgrade/);
+});
+
+test('MaintenanceBaselineOnly rejects the legacy Resident task name before any task action', { skip: roleSkip }, () => {
+  const result = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-TaskName', 'MfgDshNodeAgentResident',
+  ]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0);
+  assert.match(out, /TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident/);
+  assert.equal(/TASK_STOPPED|TASK_STARTED|TASK_STATE/.test(out), false);
+});
+
+test('MaintenanceBaselineOnly rejects the target LF1 identity even when those arguments are supplied', { skip: skipReason }, () => {
+  const extract = makeTempDir('b1-target-rejected-');
+  writeFileSync(join(extract, 'MANIFEST.json'), '{}\n');
+  const result = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-ExtractRoot', extract,
+    '-ZipPath', BASELINE_ZIP,
+    '-ExpectedVersion', TARGET_VERSION,
+    '-ExpectedFileCount', '72',
+    '-ExpectedZipSha256', TARGET_SHA,
+  ]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /BASELINE_ONLY_VERSION_REJECTED/);
+  assert.match(out, new RegExp(TARGET_VERSION.replace(/[.]/g, '\\.')));
+});
+
+test('rollback of a non-baseline backup is rejected before any task action', { skip: roleSkip }, () => {
+  const backup = makeTempDir('b1-rollback-target-');
+  writeFileSync(join(backup, 'backup-info.json'), `${JSON.stringify({
+    manifestVersion: TARGET_VERSION,
+    manifestPayloadDigest: 'sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8',
+    taskName: 'MfgDshNodeAgentSystem',
+  })}\n`);
+  const result = runScript([
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-Role', 'MaintenanceBaselineOnly',
+    '-Rollback',
+    '-BackupDir', backup,
+  ]);
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /BASELINE_ONLY_ROLLBACK_REJECTED/);
+  assert.equal(/TASK_STOPPED|TASK_STARTED/.test(out), false);
 });
 
 const aclSkip = process.platform !== 'win32'

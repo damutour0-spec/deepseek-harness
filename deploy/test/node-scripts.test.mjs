@@ -87,6 +87,14 @@ test('upgrade script stops task before backup and has ACL/rollback hardening', (
   assert.match(script, /BACKUP_ACL_DENY_ACE/);
   assert.match(script, /BACKUP_ACL_REPARSE_POINT/);
   assert.match(script, /BACKUP_ACL_ICACLS_NOT_FOUND/);
+  assert.match(script, /BACKUP_ACL_NOT_READABLE/);
+  assert.match(script, /BACKUP_ACL_SID_SET_MISMATCH/);
+  assert.match(script, /ROLE_REQUIRED/);
+  assert.match(script, /ROLE_REJECTED/);
+  assert.match(script, /BASELINE_ONLY_VERSION_REJECTED/);
+  assert.match(script, /BASELINE_ONLY_ROLLBACK_REJECTED/);
+  assert.match(script, /TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident/);
+  assert.equal(script.includes('Enable-ScheduledTask'), false);
   assert.match(script, /Get-ChildItem -LiteralPath \$dir -Force/);
   assert.equal(script.includes("/inheritance:r"), false);
   assert.equal(script.includes("Get-ChildItem -LiteralPath $Path -Recurse -Force"), false);
@@ -168,6 +176,7 @@ test('deploy/node/README.md documents status, hashes, delivery, drills, and lega
   assert.match(readme, /NOT EXECUTED/);
   assert.match(readme, /b-1-node-upgrade\.ps1/);
   assert.match(readme, /Rollback/);
+  assert.match(readme, /aa1a200957b8f49bb291abc0bd79f5698a0bea84e0e50d8acb636134c9dc0c5f/);
   assert.match(readme, /0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796/);
   assert.match(readme, /bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a/);
   assert.match(readme, /ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2/);

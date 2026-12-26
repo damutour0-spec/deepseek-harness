@@ -33,6 +33,7 @@ param(
   [string]$ResidentEnv = '',
   [string]$ConfigEnv = '',
   [string]$TaskName = 'MfgDshNodeAgentSystem',
+  [string]$Role = '',
   [string]$ExpectedVersion = '',
   [string]$ExpectedZipSha256 = '',
   [string]$ZipPath = '',
@@ -77,11 +78,30 @@ $ApprovedIdentities = @{
     PayloadDigest = 'sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d'
     EmbeddedManifestSize = 13904
     EmbeddedManifestSha256 = '42c6fca1b922aca0adb708b55a28139a82617ea68868cd8f29b85cd75e5feb16'
+    SiblingManifestSize = 14078
+    SiblingManifestSha256 = 'b97fffeb4f6ee1c2ed21871cb36d3f0aba1382b5f5b261aa0c5f36d664073e3b'
   }
 }
+$BaselineOnlyVersion = '1.0.0-p1-25-b1-lf1'
+$BaselineOnlyRole = 'MaintenanceBaselineOnly'
 
 function Say([string]$Message) { Write-Host $Message }
 function Throw-Error([string]$Message) { throw $Message }
+
+function Assert-MaintenanceRole {
+  if (-not $Role) { Throw-Error 'ROLE_REQUIRED (pass -Role MaintenanceBaselineOnly; missing role is rejected)' }
+  if ($Role -ne $BaselineOnlyRole) {
+    Throw-Error ("ROLE_REJECTED " + $Role + " (only MaintenanceBaselineOnly is accepted; a target-upgrade role is not enabled)")
+  }
+  Say ('ROLE=' + $BaselineOnlyRole)
+}
+
+function Assert-TaskNameAllowed([string]$Name) {
+  if (-not $Name) { Throw-Error 'TASK_NAME_REQUIRED' }
+  if ($Name -eq 'MfgDshNodeAgentResident') {
+    Throw-Error 'TASK_NAME_NOT_ALLOWED MfgDshNodeAgentResident (legacy Resident stays disabled; this script does not stop, start, or re-enable it)'
+  }
+}
 
 function Resolve-RelativePath([string]$Root, [string]$RelPath) {
   $native = $RelPath.Replace('/', [string][System.IO.Path]::DirectorySeparatorChar)
@@ -358,6 +378,19 @@ function Assert-BackupAclObject([string]$Path, $State) {
   }
   foreach ($sid in $allowed) {
     if (-not $present.ContainsKey($sid)) { Throw-Error ("BACKUP_ACL_ALLOWED_SID_MISSING path=" + $Path + " sid=" + $sid) }
+  }
+  if ($present.Count -ne $allowed.Count) {
+    Throw-Error ("BACKUP_ACL_SID_SET_MISMATCH path=" + $Path)
+  }
+  try {
+    if ($item.PSIsContainer) {
+      Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop | Out-Null
+    } else {
+      $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+      try { } finally { $stream.Dispose() }
+    }
+  } catch {
+    Throw-Error ("BACKUP_ACL_NOT_READABLE path=" + $Path)
   }
 }
 
@@ -830,6 +863,8 @@ Say ('ConfigEnv=' + $ConfigEnv)
 Say ('ResidentEnv=' + $ResidentEnv)
 Say ('ResidentEnvSource=' + $ResidentEnvSource)
 Say ('TaskName=' + $TaskName)
+Assert-MaintenanceRole
+Assert-TaskNameAllowed $TaskName
 if ($SkipTaskStop) {
   Say 'WARNING: SkipTaskStop set; backup proceeds only after confirming no resident/node-agent process is running, and auto-rollback may be unsafe if a process is active.'
 }
@@ -846,6 +881,15 @@ if ($Rollback) {
   $infoPath = Join-Path $BackupDir 'backup-info.json'
   if (-not (Test-Path -LiteralPath $infoPath -PathType Leaf)) { Throw-Error ("BACKUP_INFO_MISSING " + $infoPath) }
   $info = Read-JsonFile $infoPath
+  if ([string]$info.manifestVersion -ne $BaselineOnlyVersion) {
+    Throw-Error ("BASELINE_ONLY_ROLLBACK_REJECTED version=" + [string]$info.manifestVersion + " allowed=" + $BaselineOnlyVersion)
+  }
+  $rollbackDigest = [string]$info.manifestPayloadDigest
+  $baselineDigest = [string]$ApprovedIdentities[$BaselineOnlyVersion].PayloadDigest
+  if ($rollbackDigest -and $rollbackDigest -ne $baselineDigest) {
+    Throw-Error ("BASELINE_ONLY_ROLLBACK_DIGEST_REJECTED actual=" + $rollbackDigest)
+  }
+  Assert-TaskNameAllowed ([string]$info.taskName)
   if (-not $Apply) {
     Say ('ROLLBACK_PLAN backupDir=' + $BackupDir)
     Say ('ROLLBACK_PLAN nodeAgent=' + [string]$info.nodeAgentDir)
@@ -878,6 +922,9 @@ if (-not $ZipPath) { $missingIdentity += 'ZipPath' }
 if ($missingIdentity.Count -gt 0) {
   Throw-Error ("MISSING_FROZEN_IDENTITY_INPUTS " + ($missingIdentity -join ',') + " (required: -ExpectedVersion -ExpectedFileCount -ExpectedZipSha256 -ZipPath)")
 }
+if ($ExpectedVersion -ne $BaselineOnlyVersion) {
+  Throw-Error ("BASELINE_ONLY_VERSION_REJECTED role=" + $BaselineOnlyRole + " allowed=" + $BaselineOnlyVersion + " actual=" + $ExpectedVersion)
+}
 if (-not $ApprovedIdentities.ContainsKey($ExpectedVersion)) {
   Throw-Error ("UNAPPROVED_FROZEN_VERSION " + $ExpectedVersion)
 }
@@ -897,6 +944,22 @@ if ([int64]$zipItem.Length -ne [int64]$approvedIdentity.ZipSize) {
 }
 if ($zipSha -ne ([string]$approvedIdentity.ZipSha256).ToLowerInvariant()) {
   Throw-Error ("ZIP_SHA256_MISMATCH approved=" + $approvedIdentity.ZipSha256 + " actual=" + $zipSha)
+}
+if ($ZipPath.ToLowerInvariant().EndsWith('.zip')) {
+  $siblingPath = $ZipPath.Substring(0, $ZipPath.Length - 4) + '.manifest.json'
+  if (Test-Path -LiteralPath $siblingPath -PathType Leaf) {
+    $siblingItem = Get-Item -LiteralPath $siblingPath
+    if ([int64]$siblingItem.Length -ne [int64]$approvedIdentity.SiblingManifestSize) {
+      Throw-Error ("BASELINE_ONLY_SIBLING_MANIFEST_SIZE approved=" + $approvedIdentity.SiblingManifestSize + " actual=" + $siblingItem.Length)
+    }
+    $siblingSha = Get-Sha256 $siblingPath
+    if ($siblingSha -ne ([string]$approvedIdentity.SiblingManifestSha256).ToLowerInvariant()) {
+      Throw-Error ("BASELINE_ONLY_SIBLING_MANIFEST_SHA256 approved=" + $approvedIdentity.SiblingManifestSha256 + " actual=" + $siblingSha)
+    }
+    Say ("SIBLING_MANIFEST_OK sha256=" + $siblingSha + " size=" + $siblingItem.Length)
+  } else {
+    Say 'SIBLING_MANIFEST=ABSENT'
+  }
 }
 Say ("FROZEN_IDENTITY_OK version=" + $ExpectedVersion + " fileCount=" + $ExpectedFileCount + " zipSha256=" + $ExpectedZipSha256.ToLowerInvariant() + " payloadDigest=" + [string]$approvedIdentity.PayloadDigest)
 
@@ -1005,6 +1068,7 @@ try {
     configEnvPath = $ConfigEnv
     residentEnvPath = $ResidentEnv
     taskName = $TaskName
+    role = $BaselineOnlyRole
     configBefore = $configBefore
     residentEnvBefore = $residentBefore
     nodeAgentTreeDigest = $preNodeAgentDigest
@@ -1018,7 +1082,7 @@ try {
     backupAcl = 'inheritance:r;allowedSids=' + (@($script:BackupAllowedSids) -join ';')
   }
   Write-JsonFile (Join-Path $backupDir 'backup-info.json') $backupInfo
-  $rollbackCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Rollback -Apply -BackupDir "' + $backupDir + '"'
+  $rollbackCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Role ' + $BaselineOnlyRole + ' -Rollback -Apply -BackupDir "' + $backupDir + '"'
   $rollbackText = @(
     'item 117 node package upgrade rollback record',
     'backupDir=' + $backupDir,

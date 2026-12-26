@@ -58,15 +58,12 @@ jobs:
           console.log('TARGET_LF1_LINUX_MATCH', build.zipSha256, manifestSha);
           "
 
-      - name: Run controlled script fail-closed preflight tests
-        env:
-          ITEM117_APPROVED_TARGET_ZIP: /tmp/item117-freeze-target/dist/eaagp-node-pkg-1.0.0-p1-26-item117-lf1.zip
-        run: node --test deploy/test/b1-upgrade-failclosed.test.mjs
-
       - name: Rebuild frozen baseline package from 00dc624 on Linux
         run: |
           set -euo pipefail
-          work="$(mktemp -d)"
+          work="/tmp/item117-freeze-baseline"
+          rm -rf "$work"
+          mkdir -p "$work"
           git worktree add --detach "$work/src-00dc624" 00dc6248a4fbf95118be20725e2688b982a9b3e0
           node deploy/pkg/build-node-pkg.mjs --source-dir "$work/src-00dc624" --version 1.0.0-p1-25-b1-lf1 --out-dir "$work/dist" --json | tee "$work/build.json"
           node deploy/pkg/verify-node-pkg.mjs "$work/dist/eaagp-node-pkg-1.0.0-p1-25-b1-lf1.zip" --json | tee "$work/verify.json"
@@ -92,6 +89,12 @@ jobs:
           }
           console.log('BASELINE_LF1_LINUX_MATCH', build.zipSha256, manifestSha);
           "
+
+      - name: Run controlled script fail-closed preflight tests
+        env:
+          ITEM117_APPROVED_TARGET_ZIP: /tmp/item117-freeze-target/dist/eaagp-node-pkg-1.0.0-p1-26-item117-lf1.zip
+          ITEM117_APPROVED_BASELINE_ZIP: /tmp/item117-freeze-baseline/dist/eaagp-node-pkg-1.0.0-p1-25-b1-lf1.zip
+        run: node --test deploy/test/b1-upgrade-failclosed.test.mjs
 
   governance-node24:
     runs-on: ubuntu-latest
