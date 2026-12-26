@@ -2,7 +2,7 @@
 // EAAGP node package builder (P1-8b).
 //
 // One command produces a reproducible, credential-free runtime package:
-//   node deploy/pkg/build-node-pkg.mjs [--version <ver>] [--out-dir deploy/dist] [--include-tests]
+//   node deploy/pkg/build-node-pkg.mjs [--version <ver>] [--out-dir deploy/dist] [--source-dir <dir>] [--include-tests]
 //
 // Layout inside the archive (matches the existing manual node-pkg-*.zip convention):
 //   INSTALL.txt
@@ -13,14 +13,16 @@
 // Guarantees:
 //   - allow-listed payload: no runtime config, no .jwt/.pem/.key/.p12/.pfx, no backups;
 //   - content scan fails the build on JWT / enrollment token / private key / API key patterns;
+//   - text payload is normalized to LF (CRLF/CR -> LF) before hashing and packing;
+//     binary payload (NUL byte or invalid UTF-8) is preserved byte-for-byte;
 //   - deterministic archive: sorted entries, fixed 1980-01-01 timestamp, no extra metadata;
 //   - MANIFEST.json records every file's size and sha256 plus a payload digest;
 //   - sibling <zip>.manifest.json and <zip>.sha256 are written for distribution verification.
 // The build never talks to the network and never reads a credential.
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizePayloadBuffer } from './lib/eol.mjs';
 import { buildZip, sha256Hex } from './lib/zip.mjs';
 import { isDeniedFileName, looksLikeText, scanText } from './lib/secrets.mjs';
 
@@ -30,7 +32,7 @@ const SCHEMA = 'eaagp.node-pkg-manifest/v1';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Runtime payload of node-agent. Keep in sync with node-agent/README.md and the install scripts.
-const NODE_AGENT_FILES = [
+export const NODE_AGENT_FILES = [
   'README.md',
   'config.env.example',
   'resident.env.example',
@@ -66,7 +68,7 @@ const NODE_AGENT_FILES = [
 ];
 
 // DSH-side bundles shipped to the node. `sdk-preset-binding` intentionally has no package.json.
-const BUNDLE_DIRS = [
+export const BUNDLE_DIRS = [
   'artifact-skill-provider',
   'erp-mcp-tool-scope',
   'ontology-provider',
@@ -82,11 +84,12 @@ const EXCLUDED_DIRS = new Set(['node_modules', 'test', 'tests', 'artifacts', '.r
 const EXCLUDED_FILE = /(?:^|\/)(?:package-lock\.json|npm-debug\.log)$|\.bak-|\.before-|~$/;
 
 function parseArgs(argv) {
-  const options = { version: '', outDir: 'deploy/dist', includeTests: false, json: false, help: false };
+  const options = { version: '', outDir: 'deploy/dist', sourceDir: '', includeTests: false, json: false, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--version') options.version = argv[++i] ?? '';
     else if (arg === '--out-dir') options.outDir = argv[++i] ?? '';
+    else if (arg === '--source-dir') options.sourceDir = argv[++i] ?? '';
     else if (arg === '--include-tests') options.includeTests = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
@@ -103,6 +106,7 @@ function usage() {
     'Options:',
     '  --version <ver>    package version (default: node-agent/package.json version)',
     '  --out-dir <dir>    output directory relative to repo root (default: deploy/dist)',
+    '  --source-dir <dir> source tree containing node-agent/ and bundles/ (default: repo root)',
     '  --include-tests    also ship node-agent/test and bundles/*/test',
     '  --json             print a machine-readable summary',
     '  --help',
@@ -129,21 +133,21 @@ function walkFiles(rootAbs, rootRel, options, out) {
   }
 }
 
-function collectPayload(options) {
+function collectPayload(options, sourceRoot) {
   const files = [];
   for (const rel of NODE_AGENT_FILES) {
-    const abs = join(REPO_ROOT, 'node-agent', ...rel.split('/'));
+    const abs = join(sourceRoot, 'node-agent', ...rel.split('/'));
     if (!existsSync(abs)) throw new Error(`missing required node-agent file: node-agent/${rel}`);
     files.push({ abs, path: `node-agent/${rel}` });
   }
 
   if (options.includeTests) {
-    const testRoot = join(REPO_ROOT, 'node-agent', 'test');
+    const testRoot = join(sourceRoot, 'node-agent', 'test');
     if (existsSync(testRoot)) walkFiles(testRoot, 'node-agent/test', options, files);
   }
 
   for (const bundle of BUNDLE_DIRS) {
-    const abs = join(REPO_ROOT, 'bundles', bundle);
+    const abs = join(sourceRoot, 'bundles', bundle);
     if (!existsSync(abs)) throw new Error(`missing required bundle: bundles/${bundle}`);
     walkFiles(abs, `bundles/${bundle}`, options, files);
   }
@@ -195,10 +199,10 @@ function buildInstallText(version, fileCount) {
   ].join('\n');
 }
 
-function readComponents() {
-  const nodeAgentPkg = readJson(join(REPO_ROOT, 'node-agent', 'package.json'));
+function readComponents(sourceRoot) {
+  const nodeAgentPkg = readJson(join(sourceRoot, 'node-agent', 'package.json'));
   const bundles = BUNDLE_DIRS.map((dir) => {
-    const pkgPath = join(REPO_ROOT, 'bundles', dir, 'package.json');
+    const pkgPath = join(sourceRoot, 'bundles', dir, 'package.json');
     if (!existsSync(pkgPath)) return { dir, name: `@mfg/${dir}`, version: null };
     const pkg = readJson(pkgPath);
     return { dir, name: pkg.name ?? `@mfg/${dir}`, version: pkg.version ?? null };
@@ -206,38 +210,48 @@ function readComponents() {
   return { nodeAgentPkg, bundles };
 }
 
-function main() {
-  let options;
-  try {
-    options = parseArgs(process.argv.slice(2));
-  } catch (error) {
-    console.error(`build-node-pkg: ${error.message}`);
-    console.error(usage());
-    process.exit(2);
-  }
-  if (options.help) {
-    console.log(usage());
-    return;
-  }
-
-  const { nodeAgentPkg, bundles } = readComponents();
-  const version = options.version || nodeAgentPkg.version;
+export function validateVersion(version) {
   if (!/^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/.test(version)) {
-    console.error(`build-node-pkg: invalid version "${version}" (allowed: [0-9A-Za-z._-], max 64)`);
-    process.exit(2);
+    const error = new Error(`invalid version "${version}" (allowed: [0-9A-Za-z._-], max 64)`);
+    error.exitCode = 2;
+    throw error;
   }
+}
 
-  const payload = collectPayload(options);
+export function buildNodePackage(options = {}) {
+  const normalized = {
+    ...options,
+    includeTests: options.includeTests === true,
+    outDir: options.outDir || 'deploy/dist',
+  };
+  const sourceRoot = resolve(options.sourceDir || REPO_ROOT);
+  if (!existsSync(sourceRoot)) throw new Error(`source dir not found: ${sourceRoot}`);
+  const { nodeAgentPkg, bundles } = readComponents(sourceRoot);
+  const version = normalized.version || nodeAgentPkg.version;
+  validateVersion(version);
+
+  const payload = collectPayload(normalized, sourceRoot);
   const scanFindings = [];
   const manifestFiles = [];
   const payloadEntries = [];
+  const eol = { textFiles: 0, binaryFiles: 0, normalizedFiles: 0, crlfRemoved: 0, loneCrRemoved: 0 };
 
   for (const file of payload) {
     const rel = file.path;
     if (isDeniedFileName(rel)) throw new Error(`refusing to package credential-like file: ${rel}`);
-    const data = readFileSync(file.abs);
+    const raw = readFileSync(file.abs);
     const stat = statSync(file.abs);
     if (!stat.isFile()) throw new Error(`not a regular file: ${rel}`);
+    const normalized = normalizePayloadBuffer(raw);
+    const data = normalized.data;
+    if (normalized.kind === 'binary') {
+      eol.binaryFiles += 1;
+    } else {
+      eol.textFiles += 1;
+      eol.crlfRemoved += normalized.crlf;
+      eol.loneCrRemoved += normalized.loneCr;
+      if (normalized.changed) eol.normalizedFiles += 1;
+    }
     if (looksLikeText(data)) {
       for (const finding of scanText(rel, data.toString('utf8'))) scanFindings.push(finding);
     }
@@ -246,11 +260,9 @@ function main() {
   }
 
   if (scanFindings.length > 0) {
-    console.error('build-node-pkg: secret scan FAILED; archive not written:');
-    for (const finding of scanFindings) {
-      console.error(`  ${finding.file}:${finding.line}  pattern=${finding.pattern}`);
-    }
-    process.exit(1);
+    const error = new Error('secret scan FAILED; archive not written');
+    error.secretFindings = scanFindings;
+    throw error;
   }
 
   const totalBytes = manifestFiles.reduce((sum, file) => sum + file.size, 0);
@@ -264,13 +276,14 @@ function main() {
     components: {
       nodeAgent: { name: nodeAgentPkg.name, version: nodeAgentPkg.version, files: nodeAgentFileCount },
       bundles,
-      includeTests: options.includeTests,
+      includeTests: normalized.includeTests,
     },
     build: {
       tool: TOOL,
       deterministic: true,
       zipTimestamp: '1980-01-01T00:00:00Z',
       compression: 'deflate-9-with-store-fallback',
+      eolNormalization: 'utf8-text-lf-binary-preserved',
     },
     payloadDigest,
     fileCount: manifestFiles.length,
@@ -288,7 +301,7 @@ function main() {
   const zipName = `${PKG_NAME}-${version}.zip`;
   const manifestName = `${PKG_NAME}-${version}.manifest.json`;
 
-  const outDirAbs = resolve(REPO_ROOT, options.outDir);
+  const outDirAbs = resolve(REPO_ROOT, normalized.outDir);
   mkdirSync(outDirAbs, { recursive: true });
   const zipPath = join(outDirAbs, zipName);
   const manifestPath = join(outDirAbs, manifestName);
@@ -318,25 +331,72 @@ function main() {
     totalBytes,
     payloadDigest,
     secretFindings: scanFindings.length,
+    eol,
   };
 
+  return {
+    summary,
+    manifest,
+    archiveManifest,
+    zipBuffer,
+    zipPath,
+    manifestPath,
+    shaPath,
+    eol,
+  };
+}
+
+function main() {
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`build-node-pkg: ${error.message}`);
+    console.error(usage());
+    process.exit(2);
+  }
+  if (options.help) {
+    console.log(usage());
+    return;
+  }
+
+  let result;
+  try {
+    result = buildNodePackage(options);
+  } catch (error) {
+    if (Array.isArray(error.secretFindings)) {
+      console.error('build-node-pkg: secret scan FAILED; archive not written:');
+      for (const finding of error.secretFindings) {
+        console.error(`  ${finding.file}:${finding.line}  pattern=${finding.pattern}`);
+      }
+      process.exit(1);
+    }
+    console.error(`build-node-pkg: ${error.message}`);
+    process.exit(error.exitCode ?? 1);
+  }
+  const { summary } = result;
   if (options.json) {
     console.log(JSON.stringify(summary, null, 2));
     return;
   }
   console.log(`node package built: ${summary.zip}`);
-  console.log(`  version        = ${version}`);
+  console.log(`  version        = ${summary.version}`);
   console.log(`  files          = ${summary.fileCount} (${summary.totalBytes} bytes payload)`);
   console.log(`  payloadDigest  = ${summary.payloadDigest}`);
   console.log(`  zip sha256     = ${summary.zipSha256}`);
   console.log(`  zip size       = ${summary.zipSize}`);
   console.log(`  manifest       = ${summary.manifest}`);
   console.log(`  secret scan    = 0 findings (${summary.fileCount} files)`);
+  console.log(`  eol            = text=${summary.eol.textFiles} binary=${summary.eol.binaryFiles} normalized=${summary.eol.normalizedFiles} crlfRemoved=${summary.eol.crlfRemoved} loneCrRemoved=${summary.eol.loneCrRemoved}`);
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`build-node-pkg: ${error.message}`);
-  process.exit(1);
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  const invoked = resolve(process.argv[1]);
+  const modulePath = resolve(fileURLToPath(import.meta.url));
+  return process.platform === 'win32'
+    ? invoked.toLowerCase() === modulePath.toLowerCase()
+    : invoked === modulePath;
 }
+
+if (isDirectInvocation()) main();
