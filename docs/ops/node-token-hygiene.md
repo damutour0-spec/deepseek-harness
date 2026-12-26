@@ -7,9 +7,9 @@
 > 本文编写环境**没有节点机、生产 DB、生产 Caddy 的访问权限**；节点路径/文件的描述来自 E2E 现场证据，
 > 未在本机复核。执行任何一步前需 Human 授权并留窗口与回滚。
 
-> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变历史暴露事实与授权边界）**：① 唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `deploy/node/install-resident-task.cmd` 为 tombstone（拒绝注册/运行），`install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均未执行。② S0-4 方案 1：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径（`_FILE` 优先）；生成受限 `session-trusted-public-keys.json`（JSON 合法、严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）、key 名非空；非打印 keyId/指纹核验）；同批卫生：移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案。③ 配置收敛与任务修改在**单独授权维护窗口**，**升级窗口维持零配置变更**；④ S0-3 C1 LF1 新包身份见 PR #177 §2.3（旧 p1-25-b1 superseded）；⑤ 阶段 1 零节点/零生产写入、全部 NOT RUN。
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变历史暴露事实与授权边界）**：① 唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `deploy/node/install-resident-task.cmd` 为 tombstone（拒绝注册/运行），`install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均未执行。② S0-4 方案 1：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径（`_FILE` 优先）；生成受限 `session-trusted-public-keys.json`（JSON 合法、严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read（白名单：仅允许 Read，任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；如维护窗口明确采用 ReadAndExecute 自定义须与 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）、key 名非空；非打印 keyId/指纹核验）；同批卫生：移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案。③ 配置收敛与任务修改在**单独授权维护窗口**，**升级窗口维持零配置变更**；④ S0-3 C1 LF1 新包身份见 PR #177 §2.3（旧 p1-25-b1 superseded）；⑤ 阶段 1 零节点/零生产写入、全部 NOT RUN。
 >
-> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（CI 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；受控脚本仍 PENDING A/C REVIEW、未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
+> **2026-12-26 最终值补充**：PR #183 最终 head `4e3b1402cff4bbf091ac53c3804b1a84fd9b1e0e`（CI 全绿；A/C Track1 最终复评 PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；13 文件/4 线性提交；Stage1 最终 PASS（2026-12-26；Track1 PR #183 @4e3b1402 = PASS WO；Track2 PR #177 @fb94ac6 = PASS；A/C 报告 AC-STAGE1-MERGE-REVIEW-20261226-R2.md 12,518 B/ba07f354…7aaf，item 202）；本 2A-1 文档观察修订 commit 待 A/C 复核；Owner 2026-12-26 14:28 CST item 208 event e2789 仅授权 2A-1/2A-2 独立节点维护（仅装 LF1 基线）/2A-3 重跑 P0；未授权目标升级包 1.0.0-p1-26-item117-lf1（782963ab…）部署/W-0..W-5 升级窗口；新 E-00 未签；2A-1/2A-2/2A-3 另行执行/待 A/C 见证；受控脚本未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
 
 ---
 
@@ -100,7 +100,7 @@ C:\eaagp\node-agent\
 （若暂时仍用当前登录用户，见 3.1 末尾的限制说明）。
 
 ```powershell
-# 以管理员 PowerShell 执行；$opsAccount 填明确指定的节点本机 ops/交互账户（DOMAIN\user；P0 记录实际值；禁止 Users/Authenticated Users/通配符；该账户写权限/额外/未知主体 FAIL）
+# 以管理员 PowerShell 执行；$opsAccount 填明确指定的节点本机 ops/交互账户（DOMAIN\user；P0/W-2 记录并强制实际值；禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user/不可解析；该账户仅允许 Read 白名单，其它权限位 FAIL；额外/未知主体 FAIL）
 $opsAccount = 'DOMAIN\user'   # 实际值由 P0 记录；示例占位
 $secrets = 'C:\eaagp\secrets'
 New-Item -ItemType Directory -Force $secrets | Out-Null
@@ -135,7 +135,7 @@ Get-ChildItem $secrets | Select-Object Name,Length,LastWriteTime
 ```text
 C:\eaagp\secrets\
   resident.env          # NODE_ID/INSTANCE_ID/TENANT_ID + secret env（含 *_FILE 指针）  ACL 受限
-  session-trusted-public-keys.json  # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）；key 名非空）
+  session-trusted-public-keys.json  # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read（白名单：仅允许 Read，任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；如维护窗口明确采用 ReadAndExecute 自定义须与 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）；key 名非空）
   erp-mcp.jwt           # ERP MCP Bearer
   dsh-mcp-gateway.jwt   # permission-pep /gateway/mcp/check Bearer（建议与 erp-mcp 分开）
 
@@ -144,7 +144,7 @@ C:\eaagp\node-agent\
   resident.env          # 历史副本；推荐整体迁到 secrets 并用 RESIDENT_CONFIG 指向；S0-4 要求归档/移除陈旧 node-agent\resident.env
 ```
 
-> **S0-4 方案 1 配置口径（2026-12-26；NOT RUN，单独维护窗口）**：`C:\eaagp\secrets\resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read；P0 记录实际 DOMAIN\user，禁止 Users/Authenticated Users 或通配符；该账户写权限/额外主体/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL））/key 名非空；验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；只记录键名/存在性/sha/ACL，不打印内容；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案。
+> **S0-4 方案 1 配置口径（2026-12-26；NOT RUN，单独维护窗口）**：`C:\eaagp\secrets\resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read（白名单：仅允许 Read，任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；如维护窗口明确采用 ReadAndExecute 自定义须与 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL））/key 名非空；验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；只记录键名/存在性/sha/ACL，不打印内容；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案。
 
 节点计划任务/启动脚本设置（机器级或任务级，二者择一）：
 
