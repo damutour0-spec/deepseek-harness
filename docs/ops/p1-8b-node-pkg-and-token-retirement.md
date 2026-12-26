@@ -9,6 +9,8 @@
   未改运行语义、未执行生产操作、未使用真实凭据、未 push。
 - 本文所有路径以生产现场为准（`C:\eaagp\...`）；脚本参数可覆盖，便于先在隔离目录演练。
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11-25 历史方案/脚本）**：本卡为历史迁移/打包方案，**阶段 1 未修改本卡脚本/产品代码**。Owner 2026-12-26 定案：① 唯一规范任务保留 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot 触发、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口先备份 XML 再禁用（不删除），不新增 Logon 触发；`deploy/node/install-resident-task.cmd`（PR #183，tombstone 拒绝注册/运行）与 `install-system-task.cmd`（按导出 XML、需显式 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均未执行；② S0-3 采用 C1 统一 LF 重冻结（构建器文本 payload 规范化 LF、`.gitattributes` 钉 `node-agent/**`/`bundles/**` `text eol=lf`；PR #183）；旧 `1.0.0-p1-25-b1`（`da353ff1…67ccb`）**superseded**，新基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`）/目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`）见 PR #177 §2.3；③ S0-4 方案 1（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 维护窗口补两键 + 卫生项）在单独授权维护窗口执行，**升级窗口维持零配置变更**；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案；④ 真实引擎 RAGFlow/ContextForge 凭据未交付继续 NOT RUN；⑤ 阶段 1 仅离线准备（零节点/零生产写入），节点维护窗口/重跑 P0/新 E-00 重签/升级窗口待阶段 1 A/C PASS 后另行书面授权。
+
 ---
 
 ## 1. 交付物
@@ -41,7 +43,7 @@
 2. 确认节点无 `RUNNING` TaskRun、`accept_new_tasks=false`；
 3. 管理员 PowerShell（`icacls`、写入 `C:\eaagp`、可选设置机器级 env）；
 4. 已明确节点运行账号：SYSTEM 计划任务用 `NT AUTHORITY\SYSTEM`；
-   `MfgDshNodeAgentResident`（当前用户 ONLOGON）用当前用户；
+   历史任务 `MfgDshNodeAgentResident`（当前用户 ONLOGON；**2026-12-26 起为遗留禁用任务，不得再作为规范入口**）用当前用户；当前唯一规范任务为 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许；见上方同步注记）；
 5. 已按字节备份 `config.env` / `resident.env`（脚本会自动备份到受限目录）。
 
 ---
@@ -53,15 +55,18 @@
 ```text
 C:\eaagp\secrets\                       ACL: inheritance:r; SYSTEM/Administrators F; node account RX
   resident.env                          # 全部运行时配置 + 密钥值 + *_FILE 指针（UTF-8 no BOM）
+  session-trusted-public-keys.json      # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL 仅 SYSTEM/Administrators/节点账户；key 名非空）
   erp-mcp.jwt                           # ERP MCP Bearer（迁移后从 node-agent 目录移走）
   dsh-mcp-gateway.jwt                   # permission-pep /gateway/mcp/check Bearer
   .migration-backup\<stamp>\            # config.env / resident.env / 文件的按字节备份 + migration.json
   .retire-backup\<stamp>\               # 退役脚本的备份 + retire.json
 
 C:\eaagp\node-agent\
-  config.env                            # 只留非密配置；无密钥、无 *_FILE 指针
+  config.env                            # 只留非密配置；无密钥、无 *_FILE 指针；S0-4 卫生后移除 inline SESSION_TRUSTED_PUBLIC_KEYS、UTF-8 无 BOM、ACL 收紧
   （不再有 erp-mcp.jwt / resident.env / *.pem / *.key）
 ```
+
+> **S0-4 方案 1 补充（2026-12-26，NOT RUN；单独维护窗口）**：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 SYSTEM、Administrators、节点账户）/key 名非空；完成迁移验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；非打印 keyId/指纹核验；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案；**升级窗口不得夹带配置变更**。
 
 要点：
 
@@ -101,7 +106,8 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   -NodeAgentDir C:\eaagp\node-agent -SecretsDir C:\eaagp\secrets `
   -NodeAccount "NT AUTHORITY\SYSTEM" -Apply
 
-# 2) 若节点用当前用户 ONLOGON 任务运行：-NodeAccount 用当前身份（脚本默认值），不要传 SYSTEM
+# 2) 若节点用历史当前用户 ONLOGON 任务运行：-NodeAccount 用当前身份（脚本默认值），不要传 SYSTEM
+#    （2026-12-26 同步：当前规范任务为 MfgDshNodeAgentSystem/SYSTEM；遗留 ONLOGON Resident 已按维护窗口禁用）
 # 3) 仅在需要时设置机器级 RESIDENT_CONFIG（脚本不会自动重启）
 ... -Apply -SetMachineEnv
 ```
@@ -111,6 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 - 删除 `DEEPSEEK_API_KEY` / `ENROLLMENT_TOKEN` / `ERP_MCP_TOKEN` / `DSH_MCP_GATEWAY_TOKEN`；
 - 删除 7 个密钥/指针键（`ERP_MCP_TOKEN_FILE`、`DSH_MCP_GATEWAY_TOKEN_FILE`、`MTLS_*`、
   `SESSION_RESOURCE_PRIVATE_KEY`、`SESSION_TRUSTED_PUBLIC_KEYS_FILE`）及其注释行，避免路径残留；
+  （**2026-12-26 同步**：S0-4 要求 `SESSION_PROTOCOL_ENABLED` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 最终位于受限 `resident.env`，不在 `config.env`；`config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 迁移验证后移除；本卡脚本不改语义，执行需另批授权）
 - 保留 `CONTROL_PLANE` / `NODE_ID` / `INSTANCE_ID` / `DSH_*` / `ERP_MCP_ENABLED` / `ERP_MCP_URL` /
   心跳与并发等非密配置；
 - 不写入任何 `C:\eaagp\secrets` 绝对路径（只在 `RESIDENT_CONFIG` 指向的受限文件里出现）。
@@ -163,7 +170,8 @@ cd C:\eaagp\node-agent
 npm run resident
 # 或 plan task：schtasks /End /TN "MfgDshNodeAgentResident"; schtasks /Run /TN "MfgDshNodeAgentResident"
 # 主任务：      schtasks /End /TN "MfgDshNodeAgentSystem";  schtasks /Run /TN "MfgDshNodeAgentSystem"
-# 两个入口共享锁，不得同时启动
+# 2026-12-26 同步：唯一规范任务为 MfgDshNodeAgentSystem（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；
+# 遗留 MfgDshNodeAgentResident 已按单独维护窗口禁用（不删除），不得启动；两个入口共享锁，不得同时启动
 
 Get-Content C:\eaagp\node-agent\.runtime\node-agent-resident.out.log -Tail 80 |
   Select-String 'DSH gateway token|erp MCP|ready|activate'
@@ -264,6 +272,7 @@ deploy/dist/eaagp-node-pkg-<version>.sha256          # "<sha256>  <zipname>"
 - 压缩：deflate level 9；压不小则 STORE（同一输入结果确定）；
 - 清单不含构建时间、绝对路径、用户名、主机名；
 - 版本默认取自 `node-agent/package.json`；覆盖版本只影响文件名与清单，不改变内容 digest。
+- **2026-12-26 C1 LF 重冻结同步（PR #183）**：构建器在计算 size/sha256/payloadDigest/打包前对文本 payload 统一规范化 LF（CRLF/CR→LF；二进制保持不变；幂等）；`.gitattributes` 钉 `node-agent/**`、`bundles/**` `text eol=lf`；新冻结身份为基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`，206,373 B）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，211,043 B），72/72 全 LF/0 CRLF；旧 `1.0.0-p1-25-b1`/`da353ff1…` 已 superseded（保留历史/回滚点）。
 
 ### 4.5 校验（发布前/节点上）
 
@@ -279,7 +288,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 ```
 
 节点侧也可先跑同一脚本（只需 Node，不执行包内代码），再按 `INSTALL.txt` 解压/复制；
-**不要覆盖 `config.env` / `resident.env`**。
+**不要覆盖 `config.env` / `resident.env` / 信任库**。**2026-12-26 同步**：item 117 升级窗口须复制 `node-agent` 与 `bundles` 两目录、备份后清理 2 个非 MANIFEST 测试文件与 allowlist 外文件，并在启动前完成 72/72 raw MANIFEST 校验（0 CRLF）；受控脚本草稿见 PR #183 `deploy/node/b-1-node-upgrade.ps1`（未执行，待 A/C review）。
 
 ### 4.6 发布（NOT RUN）
 
@@ -420,6 +429,8 @@ fileCount      = 64
 | 真实节点 D1-C 验证（日志/工具面/401） | 需生产节点与治理面权限 |
 | 历史 `task_run.result.events` 清理 | 与 task-82 一致：默认不执行 |
 | 跨 Node 版本可复现性 | 只验证同环境两次一致；跨版本未验证 |
+| item 117 阶段 1 C1 LF1 包 | 仅本地离线构建/校验与 PR #183 CI；**未发布/未部署/未安装节点**；旧 p1-25-b1 已 superseded |
+| S0-4 方案 1 配置收敛（补两键/受限信任库/卫生项） | 需单独授权维护窗口；**NOT RUN**；升级窗口维持零配置变更 |
 
 ---
 

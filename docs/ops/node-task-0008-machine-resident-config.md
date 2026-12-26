@@ -5,16 +5,18 @@
 - 目标：补齐 D-G 遗留——`RESIDENT_CONFIG` 从 User 级提升为 **Machine 级**，并复核开机计划任务，使 SYSTEM/开机启动也能读到 resident 配置。
 - 前置：secrets 已迁至 `C:\eaagp\secrets`（卡 0004 已完成）；`resident.env` 存在且 ACL 已收紧。
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11 历史记录）**：S0-2 根因追溯到本卡 11-30 将 `MfgDshNodeAgentResident` 改为 SYSTEM+Logon/Boot 且未清理默认 72h/电池策略，叠加 12-07 恢复卡另注册 `MfgDshNodeAgentSystem`，导致双 SYSTEM 任务共存（MATCH_COUNT=2）；72h 到期终止未恢复（S0-1）。**Owner 2026-12-26 定案**：唯一规范任务保留 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；另行授权维护窗口先导出备份 XML 再**禁用（不删除）`MfgDshNodeAgentResident`**，**不新增 Logon 触发**；P0 显式过滤 Disabled 遗留任务并记录；PR #183 `deploy/node/install-resident-task.cmd` 为遗留 tombstone（拒绝注册/运行），`deploy/node/install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW）；均**未执行**。S0-4 配置收敛（`SESSION_PROTOCOL_ENABLED=true`、`SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径、受限 `session-trusted-public-keys.json`、卫生项）在单独授权维护窗口执行，**升级窗口维持零配置变更**；当前阶段 1 零节点/零生产写入、全部 NOT RUN。
+
 ## 1. 取证（只读）
 ```powershell
 [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
 [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','User')
 Test-Path 'C:\eaagp\secrets\resident.env'
-Get-ScheduledTask -TaskName 'MfgDshNodeAgentResident' | Select-Object TaskName,State
-(Get-ScheduledTask -TaskName 'MfgDshNodeAgentResident').Actions | Format-List
-(Get-ScheduledTask -TaskName 'MfgDshNodeAgentResident').Triggers | Format-List
+Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' } | Select-Object TaskName,State
+(Get-ScheduledTask -TaskName 'MfgDshNodeAgentSystem').Actions | Format-List
+(Get-ScheduledTask -TaskName 'MfgDshNodeAgentSystem').Triggers | Format-List
 ```
-期望：Machine 级为空、User 级有值；任务存在；Action 指向 resident 启动脚本/`node resident.mjs`；Trigger 含 AtStartup/AtLogon。
+期望：Machine 级为空、User 级有值；唯一规范任务 `MfgDshNodeAgentSystem` 存在；Action 指向 resident 启动脚本/`node resident.mjs`；Trigger 仅 Boot（不新增 Logon）；遗留 `MfgDshNodeAgentResident` 由维护窗口禁用（不删除）。（历史卡 0008 原命令针对 `MfgDshNodeAgentResident`；已按 2026-12-26 定案同步。）
 
 ## 2. 设置 Machine 级（需管理员）
 ```powershell
@@ -24,8 +26,8 @@ Get-ScheduledTask -TaskName 'MfgDshNodeAgentResident' | Select-Object TaskName,S
 
 ## 3. 复核开机任务（如 Action/Trigger 缺失则修复）
 ```powershell
-# 示例：确保任务以 SYSTEM 运行、开机触发（按现场现有任务结构核对后再改）
-$t = Get-ScheduledTask -TaskName 'MfgDshNodeAgentResident'
+# 示例：确保规范任务 MfgDshNodeAgentSystem 以 SYSTEM/Highest 运行、仅 Boot 触发（按现场现有结构核对后再改）
+$t = Get-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'
 $t.Principal | Format-List
 $t.Triggers | Format-List
 ```

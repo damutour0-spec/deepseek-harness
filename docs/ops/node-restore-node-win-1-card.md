@@ -5,6 +5,8 @@
 - 适用：测试机 / 原生产节点机（Windows，管理员 PowerShell）
 - 状态：**PREPARED — 待测试机执行**
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-12-07 历史记录）**：S0 只读调查（PR #177/本地证据）确认 `node.win.1` 仍离线且两 SYSTEM 任务共存（`MfgDshNodeAgentResident` 72h 到期终止未恢复；`MfgDshNodeAgentSystem` 仅 Boot 触发、开机竞争返回 1）。**Owner 2026-12-26 定案**：唯一规范任务保留 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot 触发、`ExecutionTimeLimit=PT0S`、RestartOnFailure 3×PT1M、电池允许），另行授权维护窗口先导出备份 XML 再**禁用（不删除）`MfgDshNodeAgentResident`**，**不新增 Logon 触发**；`deploy/node/install-resident-task.cmd`（PR #183，遗留 tombstone 拒绝注册/运行）不得使用；`deploy/node/install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW）；`deploy/node/tasks/MfgDshNodeAgentSystem.xml` 为重建 XML；均**未执行**。旧包 `1.0.0-p1-24`/`p1-25-b1` 为历史身份（旧 `p1-25-b1` 已 superseded）；item 117 新 C1 LF 身份为基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，见 PR #177 §2.3/PR #183）。本卡仅历史恢复参考，不构成当前执行授权；阶段 1 零节点/零生产写入，节点维护窗口/重跑 P0/新 E-00 重签/升级窗口待阶段 1 A/C PASS 后由决策助理提请 Owner 另行书面授权。
+
 ## 1. 当前事实（治理面只读）
 | 项 | 值 |
 |---|---|
@@ -63,9 +65,13 @@ ARTIFACT_ROOT=C:\eaagp\artifacts
 RESIDENT_LOG_DIR=C:\eaagp\logs
 '@ | Set-Content C:\eaagp\node-agent\resident.env -Encoding UTF8
 
-# 5) 注册 SYSTEM 开机任务（管理员）
-# 复用仓库 deploy/install-system-task-elevated.ps1，或按 0011 卡配置
-# 任务：SYSTEM / RunLevel Highest / AtStartup / C:\eaagp\node-agent\resident.mjs
+# 5) 注册/确认唯一规范 SYSTEM 开机任务（管理员；2026-12-26 同步）
+# 规范任务：MfgDshNodeAgentSystem（SYSTEM / RunLevel Highest / 仅 Boot 触发 / ExecutionTimeLimit=PT0S /
+#           RestartOnFailure 3×PT1M / 电池允许 / C:\eaagp\node-agent\resident.mjs）
+# 优先按 PR #183 重建 XML `deploy/node/tasks/MfgDshNodeAgentSystem.xml` + `deploy/node/install-system-task.cmd`
+# （需显式 /INSTALL；RECONSTRUCTED/PENDING A/C REVIEW；未执行），或按现场导出 XML 核对；
+# 先导出备份 XML，再禁用（不删除）遗留 MfgDshNodeAgentResident；不新增 Logon 触发；
+# 不使用遗留 tombstone `deploy/node/install-resident-task.cmd`（拒绝注册/运行）。
 
 # 6) 启动并验证
 Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'
@@ -77,7 +83,7 @@ Get-Content C:\eaagp\logs\resident.log -Tail 50
 2. 节点 `registration_status=REGISTERED`，证书指纹与记录一致
 3. capabilities 含 `knowledge.reference.v1`、`ontology.artifact.v1`
 4. RIT 获取成功（source=rit）；QMS MCP tokenSource=rit
-5. 任务为 SYSTEM / RunLevel Highest / AtStartup，restart=0
+5. 唯一规范任务 `MfgDshNodeAgentSystem` 为 SYSTEM / RunLevel Highest / 仅 Boot 触发（AtStartup）/ `ExecutionTimeLimit=PT0S` / RestartOnFailure 3×PT1M / 电池允许；遗留 `MfgDshNodeAgentResident` 已备份 XML 后禁用（不删除）；不新增 Logon 触发；restart=0
 6. 无 `digest mismatch`、`INV-01`、mTLS/证书错误
 7. C1 enforce 正向验收可执行（不再是“节点不在线”）
 
@@ -88,7 +94,7 @@ Get-Content C:\eaagp\logs\resident.log -Tail 50
 - 出现能力/工件异常 → 保留日志，不降级绕过
 
 ## 6. 回滚
-- 停止 SYSTEM 任务；恢复旧实验室任务（若需）
+- 停止规范任务；按备份 XML 恢复旧任务/遗留任务状态（若需）；不得删除备份 XML/旧任务；回滚后仍须遵守唯一启用任务约束
 - 保留 `C:\eaagp` 日志与配置，不删除证据
 - 治理面节点状态若被重新注册，需管理员确认旧指纹/新证书映射
 

@@ -8,6 +8,8 @@
   卡 0008（Machine 级 `RESIDENT_CONFIG`）遗留项按现场状态处理（不阻塞本卡）。
 - 上游阻断记录：`docs/ops/post-p1-execution-evidence.md` §10。
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-11-30 历史包/记录）**：唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停请用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `install-resident-task.cmd`（tombstone）与 `install-system-task.cmd`（按导出 XML、需 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均未执行。本卡历史包 `1.0.0-p1-23`/`134be5d3…` 保留历史；item 117 阶段 1 新 C1 LF 身份见 PR #177 §2.3；S0-4 配置收敛在单独维护窗口，升级窗口维持零配置变更；阶段 1 零节点/零生产写入、全部 NOT RUN。
+
 ## 0. 故障语义（先读，避免误判为治理面回归）
 
 - **现象**：节点 1.0.0-p1-22 已把 `knowledge.reference.v1` 写进心跳 `capabilities`，治理面因此在
@@ -58,8 +60,7 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.Comm
 # 期望无输出
 ```
 
-- 若 resident 由计划任务托管（`MfgDshNodeAgentResident`，见卡 0008），先 `Stop-ScheduledTask -TaskName 'MfgDshNodeAgentResident'`，
-  避免停掉后又被任务拉起导致文件占用。
+- 若 resident 由计划任务托管（当前唯一规范任务 `MfgDshNodeAgentSystem`，见卡 0008 同步注记；遗留 `MfgDshNodeAgentResident` 已禁用、不得启动），先 `Stop-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`（并记录遗留任务 Disabled），避免停掉后又被任务拉起导致文件占用。
 - 本卡**不修改** `resident.env` / `config.env`；包不覆盖这两个文件。
 
 ## 3. 解包并复制 payload（保留 config/resident.env）
@@ -93,7 +94,7 @@ Start-Sleep -Seconds 30
 Get-Content C:\eaagp\runtime\node-agent-resident.err.log -Tail 60
 ```
 
-若 resident 由计划任务托管，改回 `Start-ScheduledTask -TaskName 'MfgDshNodeAgentResident'` 启动，不重复拉进程。
+若 resident 由计划任务托管，改回 `Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'` 启动（遗留 `MfgDshNodeAgentResident` 保持 Disabled，不得启动），不重复拉进程。
 
 期望：
 - 启动正常、心跳持续（无 401 / `RUNTIME_LEGACY_JWT_FORBIDDEN` / `RUNTIME_AUDIT_UNAVAILABLE`）

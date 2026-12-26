@@ -8,6 +8,8 @@
 - 关联：[B-1 问题登记](b-1-get-sessions-pdp-issue.md)、[B-1 修复实现](b-1-fix-implementation.md)、[C1 AC7 负向矩阵](c1-ac7-negative-matrix.md)、[C1 Enforce 变更单](c1-enforce-change-record-20261208.md)、[B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md)、[2026-12-09 执行证据（ABORTED @ S4）](b-1-deployment-evidence-20261209.md)、[节点侧 Ops 一页卡](b-1-node-side-ops-card.md)、[mTLS 私钥保管复核](mtls-private-key-custody-review.md)
 - 交付物：本文件 + [`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql) + [`deploy/b-1-policy-selftest.mjs`](../../deploy/b-1-policy-selftest.mjs)（复跑脚本）+ [`policy SQL 自测证据`](evidence/b-1-policy-sql-20261208/README.md) + [`节点侧 Ops 一页卡`](b-1-node-side-ops-card.md)
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本文件 2026-12-08/09 B-1 历史记录）**：本文件为 B-1 窗口历史部署包；旧节点包 `1.0.0-p1-25-b1`（`da353ff1…67ccb`，207,318 B）已 **superseded**。item 117 阶段 1 改用 **C1 LF 重冻结**身份：基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`，206,373 B）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，211,043 B）；构建器/校验器/受控部署脚本/CI 见产品 PR #183（DRAFT/OPEN，未执行），冻结记录见 PR #177 §2.3。**唯一规范任务 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由单独授权维护窗口备份 XML 后禁用（不删除）；不新增 Logon 触发**。PR #183 `deploy/node/install-resident-task.cmd`（遗留 tombstone 拒绝注册/运行）与 `deploy/node/install-system-task.cmd`（按导出 XML 注册、需显式 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均**未执行**；`deploy/node/b-1-node-upgrade.ps1`（DRAFT 未执行）要求复制 `node-agent` + `bundles` 两目录、保留 config/resident/信任库、启动前 72/72 raw 校验、清理 2 个非 MANIFEST 测试文件/allowlist 外文件、备份/回滚。Owner 2026-12-26 定案：阶段 1 仅离线准备（零节点/零生产写入）；S0 修复/重跑 P0/新 E-00 重签/升级窗口待阶段 1 A/C PASS 后另行书面授权；S0-4 配置收敛（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 卫生项）在单独维护窗口，**升级窗口维持零配置变更**；真实引擎凭据未交付继续 NOT RUN。
+
 > **一句话：本包把 B-1 变成一次可回滚的“治理面加路由 → 单行 policy → 节点切发现路由”的变更；执行顺序、停止点、回滚与 24h 验证矩阵已固定，但本次只准备，未执行任何 SQL、未改 env/compose、未重启、未部署、未在治理面或节点制造请求。**
 >
 > **本文件不是执行授权。** 实际执行需 Human 对具体窗口单独放行，并由执行人 + 见证人按 §12 签署后开窗。
@@ -23,7 +25,7 @@
 | 治理面镜像 | **NOT BUILT** | 生产当前镜像 `sha256:055be0b3…4ac46`；本包未构建、未 push、未部署 |
 | policy 行 | **NOT APPLIED** | 未写 DB；SQL 仅在本地 embedded PostgreSQL 做过 13/13 自测（§6.4） |
 | **policy 基线（F-13 A）** | **`policy#13` 已登记为已知基线** | 生产 `policy` 表恰 **1 行**：`id=13 / node.win.1 / knowledge:knowledge.mfg-quality@1.0.0 / knowledge.retrieve / tenant-a / allow`（2026-12-09 `pre/policy-before.tsv` 实测）；B-1 目标行 **0**；该行自 P1-C1 起既有，**不修改、不删除、不纳入本窗口的“其他 allow”门禁** |
-| 节点包 p1-25 | **BUILT / PUBLISHED（C-8）** | 已构建 `1.0.0-p1-25-b1`（sha256 `da353ff1…67ccb`，207,318 B）并发布到 `/tools/`（HTTP 200）；**未升级节点**（生产仍 `1.0.0-p1-24`）；证据 [`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
+| 节点包 p1-25 | **BUILT / PUBLISHED（C-8；旧身份已 superseded）** | 已构建 `1.0.0-p1-25-b1`（sha256 `da353ff1…67ccb`，207,318 B）并发布到 `/tools/`（HTTP 200）；**未升级节点**（生产仍 `1.0.0-p1-24`）；证据 [`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md)。**2026-12-26 起旧身份 superseded；item 117 阶段 1 新 C1 LF 身份见顶部同步注记与 PR #177 §2.3** |
 | 节点切换 | **NOT RUN** | 未改 `C:\eaagp\node-agent\config.env`、未重启 resident |
 | `AUTHZ_PEP_MODE` | **未设（shadow）** | 本包**不设置、不修改**；新路由仍以 handler 级 PDP 执行授权 |
 | `RUNTIME_IDENTITY_MODE` | **`enforce`（C1，既有）** | 本包**不动**；F1–F3 合入后需回归 C1 运行态（§9 V14） |
@@ -177,13 +179,15 @@ $node = 'C:\Program Files\nodejs\node.exe'
 
 | 项 | 要求 |
 |---|---|
-| 版本 | **`1.0.0-p1-25-b1`**（显式 `--version`；`node-agent/package.json` 仍是 `1.0.0-p1-24`，MANIFEST 的 `components.nodeAgent.version` 显示 p1-24，属已知标注差异，不是缺陷） |
+| 版本 | **`1.0.0-p1-25-b1`**（历史身份，已 **superseded**；显式 `--version`；`node-agent/package.json` 仍是 `1.0.0-p1-24`，MANIFEST 的 `components.nodeAgent.version` 显示 p1-24，属已知标注差异，不是缺陷；item 117 C1 LF1 新身份见顶部同步注记/PR #177 §2.3） |
 | 内容 | 必须含 B-1 的 `node-agent/session-client.mjs`（`nodeSessions` / `pendingRoute`）与 `node-agent/node-agent.mjs` |
 | 校验 | `verify-node-pkg.mjs` 全项 PASS；`MANIFEST.json` 的 payloadDigest、文件 sha256 一致；secret scan 0 |
 | 发布 | 复制到服务器 `/opt/eaagp/console/dist/tools/`（Caddy `/srv/console`），URL `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip` |
 | 留证 | zip sha256、manifest、发布后 `curl -I` 的 200/Content-Length |
 
 > **C-8 执行记录（2026-12-08）**：已从 `HEAD=00dc624` 干净检出构建（`node-agent`/`bundles` 树与 `R=0235596` 一致），zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`、207,318 B、72 文件、payloadDigest `sha256:8e97ac33…1d385`、secret scan 0；`verify-node-pkg` **15/15 PASS**，确定性重建同 sha；node-agent 全量 **298/298 PASS**。已发布 `/opt/eaagp/console/dist/tools/`（zip + manifest + sha256，644），URL 实测 **200 / `application/zip` / 207,318 B**，下载体与已安装文件逐字节一致。**未部署节点**；C-8 的 `RESIDENT_CONFIG` 实际路径取证 **NOT RUN**（需在 `node.win.1` 执行）。证据：[`evidence/b-1-node-pkg-20261208/README.md`](evidence/b-1-node-pkg-20261208/README.md)。
+>
+> **2026-12-26 同步**：上述 C-8 记录为历史身份（已 superseded）；C1 LF1 重冻结后旧 `1.0.0-p1-25-b1`/`da353ff1…` 保留为历史/回滚点、不覆盖；新基线/目标身份与构建器/CI 见顶部同步注记、PR #177 §2.3 与 PR #183。C-8 记录本身不改写。
 
 ### 2.6 生产基线（执行前必须只读复核，与 C1 证据对齐）
 
@@ -442,19 +446,27 @@ SELECT count(*) FROM policy;
 ```powershell
 (Get-Content C:\eaagp\node-agent\package.json -Raw | ConvertFrom-Json).version      # 1.0.0-p1-24
 [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')                   # supervisor 实际加载的 resident.env（记录到证据）
+$cfgResident = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine'); if (-not $cfgResident) { $cfgResident = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','User') }
+# 2026-12-26 S0-4 方案 1：会话开关/信任库指针以受限 resident.env 为准（_FILE 优先）；只列键名/存在性，不打印值/密钥
+Get-Content $cfgResident | Select-String -Pattern '^(NODE_ID|INSTANCE_ID|SESSION_PROTOCOL_ENABLED|SESSION_RESOURCE_ID|SESSION_TENANT_ID|SESSION_PENDING_ROUTE|SESSION_TRUSTED_PUBLIC_KEYS_FILE)='
 Get-Content C:\eaagp\node-agent\config.env | Select-String -Pattern '^(NODE_ID|INSTANCE_ID|SESSION_PROTOCOL_ENABLED|SESSION_RESOURCE_ID|SESSION_TENANT_ID|SESSION_API_BASE|SESSION_PENDING_ROUTE)='
 foreach ($r in @('C:\eaagp\secrets\resident.env','C:\eaagp\node-agent\resident.env')) {
   if (Test-Path $r) { "FILE=$r"; Select-String -Path $r -Pattern '^(NODE_ID|INSTANCE_ID|TENANT_ID|CONTROL_PLANE|SESSION_PENDING_ROUTE)=' | ForEach-Object { $_.Line } }
 }   # 仅非 secret 键；不得打印整文件
 Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' } | Select-Object TaskName,State
-# 记录实际托管 resident 的任务名到 pre/task-name.txt；不得假定只有 MfgDshNodeAgentSystem
+# 显式过滤 Disabled 遗留任务：唯一规范任务应为 MfgDshNodeAgentSystem，遗留 MfgDshNodeAgentResident 必须 Disabled 并记录
+$enabledTasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' -and $_.State -ne 'Disabled' })
+if ($enabledTasks.Count -ne 1 -or $enabledTasks[0].TaskName -ne 'MfgDshNodeAgentSystem') { throw "PRE_TASK_AMBIGUITY enabled=$($enabledTasks.Count) names=$($enabledTasks.TaskName -join ',')" }
+"TASK_NAME=$($enabledTasks[0].TaskName)" | Tee-Object -FilePath pre/task-name.txt
 Get-Content C:\eaagp\logs\resident.log -Tail 30
 # F-4：日志判据必须用 resident.log 实际打印的 message；`SESSION_FETCH_FAILED` 只在错误对象 .code，日志不打印
 Get-Content C:\eaagp\logs\resident.log -Tail 200 |
   Select-String -Pattern '会话清单拉取失败|list pending sessions failed' | Measure-Object | Select-Object Count   # 期望 0
 ```
 
-期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；实际托管任务名已写入 `pre/task-name.txt`；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
+期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；唯一规范任务 `MfgDshNodeAgentSystem` 已写入 `pre/task-name.txt` 且遗留 `MfgDshNodeAgentResident` 为 Disabled；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
+
+> **2026-12-26 S0-4 / 任务同步**：PR #177 §2.1 更新后的 P0 要求 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径位于受限 `resident.env`（`_FILE` 优先），信任库文件（`session-trusted-public-keys.json`）存在/可读/JSON 合法/严格 ACL（仅 SYSTEM/Administrators/节点账户）/key 名非空；`config.env` inline 残留移除、UTF-8 无 BOM、ACL 收紧、陈旧 `node-agent\resident.env` 归档/移除；上述配置收敛在单独授权维护窗口执行（当前 NOT RUN），**item 117 升级窗口维持零配置变更**。
 
 > **配置优先级**：`resident.env` 由 supervisor 注入为进程 env，`config.env` 只在变量“未设置”时补充。因此若 `resident.env` 已含 `SESSION_PENDING_ROUTE`，必须改 `resident.env`（改 `config.env` 不会生效）。P0 必须确认它只在 `config.env` 中设置。
 
@@ -647,9 +659,9 @@ if [ $((10#$now)) -le 140000 ]; then echo "G1_TOO_EARLY=$now -> STOP(S0)"; exit 
 | # | 动作 | 命令/检查 | 期望 |
 |---|---|---|---|
 | N1 | 下载 + 校验节点包 | 节点侧下载 `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip` + `.manifest.json`；`Get-FileHash` | zip sha256 = `da353ff1…67ccb`、207,318 B；`MANIFEST.package.version=1.0.0-p1-25-b1`；解包后 `session-client.mjs` 含 `nodeSessions`/`pendingRoute` |
-| N2 | 停 resident | 先按 §5.3 记录的实际任务名（`MfgDshNodeAgent*`，**不得假定只有 `MfgDshNodeAgentSystem`**）`Stop-ScheduledTask`；确认无 `resident.mjs`/`node-agent.mjs` 进程 | 任务 Ready/Disabled；进程 0；最后心跳 ≤ 30s 前 |
+| N2 | 停 resident | 显式过滤 Disabled 遗留任务，唯一规范任务应为 `MfgDshNodeAgentSystem`（遗留 `MfgDshNodeAgentResident` 必须 Disabled 并记录）；按 §5.3 记录的规范任务名 `Stop-ScheduledTask`；确认无 `resident.mjs`/`node-agent.mjs` 进程 | 规范任务 Ready/Disabled；遗留任务 Disabled；进程 0；最后心跳 ≤ 30s 前 |
 | N3 | 备份 | §4.4（若开窗时未做） | 目录、config/resident、bundles 均在；`RESIDENT_CONFIG` 实际路径已记录 |
-| N4 | 解包 + 复制 | `Expand-Archive` 到 `C:\eaagp\nodepkg-1.0.0-p1-25-b1`；复制 `node-agent\*` 到 `C:\eaagp\node-agent`；复制 `bundles\*` | **保留** `config.env` / `resident.env`（不覆盖；复制前后 sha 不变） |
+| N4 | 解包 + 复制 | `Expand-Archive` 到 `C:\eaagp\nodepkg-1.0.0-p1-25-b1`；复制 `node-agent\*` 到 `C:\eaagp\node-agent`；复制 `bundles\*`；**item 117 同步**：按 PR #183 受控脚本在备份后清理 2 个非 MANIFEST 测试文件与 allowlist 外文件、复制两目录、启动前 72/72 raw MANIFEST 校验（0 CRLF） | **保留** `config.env` / `resident.env`/信任库（不覆盖；复制前后 sha 不变）；raw 72/72 匹配 |
 | N5 | 改配置 | 按 B0/P0 记录的 `RESIDENT_CONFIG` 实际路径在 supervisor **实际加载**的那份配置中增加一行 `SESSION_PENDING_ROUTE=nodes`；若 P0 证明该变量只由 `config.env` 提供，则写 `config.env`。**不假定只有 `config.env`**。确认 `NODE_ID=node.win.1` 且与治理面登记一致 | `Select-String -Pattern '^SESSION_PENDING_ROUTE='` 恰好 1 行；`NODE_ID` 一致；不打印文件其他内容 |
 | N6 | 启动 | 启动 N2 记录的实际任务；看 `resident.log` | 任务 Running；`resident.log` 无 `会话清单拉取失败`（ASCII：`list pending sessions failed`）/ mTLS / digest 错误 |
 | N7 | 路径与授权 | **节点侧**：本机 mTLS `GET /api/v1/nodes/node.win.1/sessions?resourceId=…` → 200 + `items`；**治理面**：决策 `routeId=mkt.session.node.list`、`PERMIT`、`EXPLICIT_ALLOW`，legacy `mkt.session.list` 新行停止增长 | 节点侧 200；15s 级轮询出现；5 分钟内 ≥ 10 次 PERMIT；legacy delta = 0；**记录 `T_switch` = 首个节点轮询 PERMIT 的 `decided_at`（UTC）** |
@@ -701,12 +713,14 @@ if ($markers -lt 1) { throw 'N1_B1_MARKERS=0' }
 "N1_OK zip_sha=$sha size=$((Get-Item $zip).Length) markers=$markers manifest=$($m.package.version)" |
   Tee-Object "$E\n1-verify.txt"
 
-# ===== N2 停 resident（按实际任务名，不假定只有 System） =====
-$tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' })
+# ===== N2 停 resident（显式过滤 Disabled 遗留任务；唯一规范任务 MfgDshNodeAgentSystem） =====
+$tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' } | Sort-Object TaskName)
 $tasks | Select-Object TaskName,State | Tee-Object "$E\n2-tasks-before.txt"
-$active = @($tasks | Where-Object { $_.State -in @('Running','Ready') })
-if ($active.Count -ne 1) { throw "N2_ACTIVE_TASK_COUNT=$($active.Count) -> STOP and report" }
-$taskName = $active[0].TaskName
+$enabled = @($tasks | Where-Object { $_.State -ne 'Disabled' })
+$legacy = @($tasks | Where-Object { $_.TaskName -eq 'MfgDshNodeAgentResident' })
+if ($enabled.Count -ne 1 -or $enabled[0].TaskName -ne 'MfgDshNodeAgentSystem') { throw "N2_ENABLED_TASK_COUNT=$($enabled.Count) -> STOP and report (S0-2)" }
+if ($legacy.Count -eq 1 -and $legacy[0].State -ne 'Disabled') { throw "N2_LEGACY_TASK_NOT_DISABLED=$($legacy[0].State) -> STOP" }
+$taskName = $enabled[0].TaskName
 "TASK_NAME=$taskName" | Tee-Object "$E\n2-task-name.txt"
 Stop-ScheduledTask -TaskName $taskName
 Start-Sleep -Seconds 5
@@ -739,7 +753,10 @@ if (Test-Path $cfg) {
 $bk | Tee-Object "$E\n3-backup-path.txt"
 Get-ChildItem $bk | Select-Object Name,Length | Tee-Object "$E\n3-backup-list.txt"
 
-# ===== N4 解包 + 复制（保留 config.env / resident.env） =====
+# ===== N4 解包 + 复制（保留 config.env / resident.env；下方为 B-1 历史命令） =====
+# 2026-12-26 item 117 同步：升级窗口按 PR #177/PR #183 受控脚本复制 node-agent+bundles 两目录、保留 config/resident/信任库、
+# 备份后清理 2 个非 MANIFEST 测试文件（bundles/artifact-skill-provider/test/provider.test.mjs、bundles/ontology-provider/test/provider.test.mjs）
+# 与 node-agent allowlist 外文件，并在启动前做 72/72 raw MANIFEST 校验（0 CRLF）；不得跳过校验。
 $cfgBefore = if (Test-Path C:\eaagp\node-agent\config.env) { (Get-FileHash C:\eaagp\node-agent\config.env -Algorithm SHA256).Hash } else { 'MISSING' }
 $resBefore = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } else { 'MISSING' }
 Copy-Item -Force "$pkgDir\node-agent\*" C:\eaagp\node-agent
@@ -749,7 +766,7 @@ $resAfter = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } e
 if ($cfgBefore -ne $cfgAfter -or $resBefore -ne $resAfter) { throw 'N4_CONFIG_CHANGED_BY_COPY' }
 "N4_OK config_sha=$cfgAfter resident_sha=$resAfter" | Tee-Object "$E\n4-copy.txt"
 
-# ===== N5 写 SESSION_PENDING_ROUTE=nodes（只改 supervisor 实际加载的配置） =====
+# ===== N5 写 SESSION_PENDING_ROUTE=nodes（B-1 历史配置动作；item 117 升级窗口零配置变更，不得执行） =====
 if (-not (Test-Path $cfg)) { throw "N5_RESIDENT_CONFIG_NOT_FOUND=$cfg" }
 Copy-Item $cfg "$cfg.b1-$stamp"
 $lines = @(Get-Content $cfg)
@@ -1288,3 +1305,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 | 2026-12-08 | **C-7 `R` 冻结（技术闭合）+ C-9 企业 CA 探针（部分闭合）+ `deploy/*.sql` eol=lf**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…7b62f04`/10,280,960 B、`R:governance`=`HEAD:governance`=`6a875d6d…`、policy SQL `ba4b2dd8…dd29` 未变；**注意 `R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建必须用 tag/archive**；`.gitattributes` 增加 `deploy/*.sql text eol=lf`（`a693acf`）；企业 CA 只读探针 `deploy/b-1-enterprise-ca-probe.mjs`（固定 `GET /healthz`、`rejectUnauthorized:true`、无 token/无写入、失败 exit 2）LAB 9/9（200/TLSv1.3/authorized、错误 CA、无客户端证书 alert 116、404、参数错误；Node 24 + 16），发布 `/opt/eaagp/console/dist/tools/b1/`：200 / `text/javascript` / sha `2ff406f4…` / 逐字节一致。**C-6 未闭合（具名见证人/QA/SEC 属 Human，不代签）；C-9 企业 CA/生产只读连通与见证人 `NOT RUN`；未部署、未改生产、未连生产 healthz。** 详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) 与 [`evidence/b-1-c9-enterprise-probe-20261208/`](evidence/b-1-c9-enterprise-probe-20261208/README.md) |
 | 2026-12-08 | **C-9 → PASS（企业 CA 只读连通）；C-6/C-5 → CLOSED（Human-attested relay）；E-6 override**：Ops 在 `node.win.1` 实测 `https://eaagp.lcetron.com:4433/healthz` = **HTTP 200 / TLSv1.3 / `TLS_AES_128_GCM_SHA256` / CN `*.lcetron.com` / SENT+AUTHORIZED=true / 90 ms / ERROR none / PASS**（输出归档 [`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)；精确时分/`PROBE_BODY` 待补）；Human 2026-12-08 14:40 转达黄国庆确认 W-0…W-9 → **C-6 CLOSED（Human-attested，非亲笔）**、**C-5 见证确认 CLOSED（Human-attested）**；具名 QA/SEC 按 **E-6** 本窗口豁免、准入前必须补；§0/§12.2/§12.5 同步。**仍未部署、未写库、未改 env/compose、未切节点；准入仍 `NOT ADMITTED`。** |
 | **2026-12-09** | **v2 修订（文档层；未执行）**：上一窗口 **ABORTED @ S4 / R3 已回滚**（[证据](b-1-deployment-evidence-20261209.md)）。**F-13 采用 Human 裁定 A**：`policy#13` 登记为已知基线，检查限定 `market-session:*` / `mkt.session.read`（含 `action='*'`），前移到 **§5.0 / S0**；**V9 改为双分支**（无 `resourceId` 400 `SES_RESOURCE_REQUIRED`；有 `resourceId` 403 `NODE_IDENTITY_REQUIRED`）；**G1 严格 >14:00:00 CST 并留证，提前即 S0**；**F-8 修正**（`.bak-*` 为 git 跟踪发布源，88 个；`rsync --delete` 清未跟踪残留）；新增 **§8.1 节点侧 Ops N1–N7**（下载/校验/备份/停/替换/写 `SESSION_PENDING_ROUTE=nodes`/启动/节点侧 200/治理面 PERMIT），明确**不得在治理面主机使用 node 私钥**；新增 [节点侧 Ops 一页卡](b-1-node-side-ops-card.md) 与 [mTLS 私钥保管复核](mtls-private-key-custody-review.md)；§0/§2.2/§2.4/§2.6/§3.2/§5–§16 同步。**未改 SQL（sha256 `ba4b2dd8…dd29`）、未部署、未写库、未改 env/compose、未动私钥。** |
+| **2026-12-26** | **item 117 阶段 1 文档同步（docs-only；未执行任何生产步骤）**：按 Owner 2026-12-26 定案（阶段 1 仅离线准备；12-26 升级窗口取消）同步 B-1 历史运维文档——旧节点包 `1.0.0-p1-25-b1`/`da353ff1…` 标 **superseded**，C1 LF 冻结身份（基线 `1.0.0-p1-25-b1-lf1`/`c1db68ad…91630`；目标 `1.0.0-p1-26-item117-lf1`/`782963ab…bd2a0`）见 PR #177 §2.3 与 PR #183；唯一规范任务改为 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许），遗留 `MfgDshNodeAgentResident` 由单独维护窗口备份 XML 后禁用（不删除）、不新增 Logon 触发；PR #183 `install-resident-task.cmd`（tombstone）与 `install-system-task.cmd`（按导出 XML、需 `/INSTALL`，RECONSTRUCTED/PENDING A/C REVIEW）均未执行；N2 显式过滤 Disabled 遗留任务；N4 同步复制两目录/清理 2 非清单测试文件/allowlist/启动前 72/72 raw 校验；S0-4 配置收敛（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 卫生项）在单独维护窗口，升级窗口维持零配置变更；真实引擎凭据未交付 E-09 NOT RUN；不称 M4 PASS/准入/item 182 已验证。**未改 SQL、未部署、未写库、未改 env/compose、未动节点/生产。** |

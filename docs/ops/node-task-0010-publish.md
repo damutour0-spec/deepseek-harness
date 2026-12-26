@@ -7,6 +7,8 @@
 - `taskId`：`node-task-0010-knowledge-entry-support`
 - 报告接口：`POST https://eaagp.lcetron.com:4433/api/v1/node-tasks/node-task-0010-knowledge-entry-support/report`
 
+> **2026-12-26 item 117 阶段 1 同步注记**：任务卡本地版本已加入运维同步注记（唯一规范任务 `MfgDshNodeAgentSystem`、遗留 `MfgDshNodeAgentResident` 备份 XML 后禁用、不新增 Logon 触发等）；本发布说明记录的服务器发布副本与卡片 sha `/ 2026-11-30` 为历史发布版本，保持原样、**未重新发布**；重新发布须另批授权。
+
 ## 1. 卡片发布证据（2026-11-30）
 
 | 项 | 值 |
