@@ -31,7 +31,7 @@ normalization; they are superseded by the controlled files here.
 
 | File | SHA256 |
 |---|---|
-| `b-1-node-upgrade.ps1` | `bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a` |
+| `b-1-node-upgrade.ps1` | `0eac78b24f1e7438c13756b52bd9b0a9c300f803b7ea58a7f6937d5d2ab35796` |
 | `install-system-task.cmd` | `ec7864001318dd15d3636b13c9eeceee715e697c7721b1481652b52ca7b727c2` |
 | `install-resident-task.cmd` | `cc0b064b60c62ed96479897700c270f2c5eee3983454dc866ac2b2ae141f43e7` |
 | `tasks/MfgDshNodeAgentSystem.xml` | `e53fd67e362d6201513ea7e42bbdd5984e581de8711c622bc58a47f2c291ac3c` |
@@ -116,11 +116,30 @@ Required behavior covered:
    digests in `backup-info.json` and a rollback record/command in
    `ROLLBACK.txt` (rollback command uses the actual script path
    `$PSCommandPath`).
-8. **Restricts and verifies backup directory ACL** (`inheritance:r`; only
-   SYSTEM `S-1-5-18`, Administrators `S-1-5-32-544`, and the current ops user
-   SID allowed; recursively applies/verifies every backup file and
-   subdirectory, plus all metadata files) and records `backup-acl.txt`; ACL
-   failure fails closed and removes the incomplete backup.
+8. **Restricts and verifies backup directory ACL** on every backup directory
+   and file, including metadata. `icacls.exe` must be present or the script
+   fails closed (`BACKUP_ACL_ICACLS_NOT_FOUND`) before it changes the backup
+   DACL. The DACL write does **not** call `icacls /inheritance:r /T` before
+   granting. It uses the .NET access section only: explicit FullControl allow
+   ACEs for SYSTEM `S-1-5-18`, Administrators `S-1-5-32-544`, and the current
+   ops user SID are added first, then inheritance is disabled. Directories
+   receive ContainerInherit+ObjectInherit; files receive an explicit
+   FullControl ACE with no inheritance flags. SIDs are compared as
+   `SecurityIdentifier` values. Reparse points and junctions are rejected
+   and are not followed. Verification requires every object to be protected,
+   `AccessCount>0`, each allowed SID present as Allow FullControl, and no
+   extra, unknown, inherited, or Deny ACE. A zero-ACE object fails closed
+   (`BACKUP_ACL_EMPTY_DACL` / `BACKUP_ACL_ALLOWED_SID_MISSING`). ACL or later
+   backup failure restores current-ops access and removes the incomplete
+   backup (`BACKUP_FAILED_CLEANUP`) so the attempt does not leave an
+   unreadable `config.env` / `resident.env` / `backup-info.json` /
+   `ROLLBACK.txt` copy or a half-installed tree. Evidence is recorded in
+   `backup-acl.txt`. Windows regression coverage is in
+   `deploy/test/b1-upgrade-failclosed.test.mjs` (5 ACL tests, Windows only;
+   Linux CI still runs the dry-run fail-closed tests). The previous
+   `b-1-node-upgrade.ps1` hash
+   `bfbf59186a41e8a34c8f9ca12839df8a154b7517b809a4f05d36c899c051849a` is the
+   pre-fix revision retained as history.
 9. Cleans the two known non-manifest legacy bundle files
    `bundles/artifact-skill-provider/test/provider.test.mjs` and
    `bundles/ontology-provider/test/provider.test.mjs` (after backup); any

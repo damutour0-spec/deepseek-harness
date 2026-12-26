@@ -50,7 +50,12 @@ param(
   [string]$AllowCrlfApproval = '',
   [switch]$SkipTaskStop,
   [switch]$SkipTaskStart,
-  [int]$WaitSeconds = 20
+  [int]$WaitSeconds = 20,
+  # Offline regression only. Never combine with -Apply/-Rollback. Refuses C:\eaagp.
+  [switch]$ExerciseBackupAcl,
+  [string]$ExerciseBackupAclPath = '',
+  [ValidateSet('', 'rewrite', 'verify-only', 'fail-cleanup')]
+  [string]$ExerciseBackupAclMode = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -255,21 +260,6 @@ function Write-JsonFile([string]$Path, $Object) {
   [System.IO.File]::WriteAllText($Path, $json, $Utf8NoBom)
 }
 
-function Get-AclSids([string]$Path) {
-  $acl = Get-Acl -LiteralPath $Path
-  $sids = New-Object System.Collections.Generic.List[string]
-  foreach ($rule in @($acl.Access)) {
-    $sid = ''
-    if ($rule.IdentityReference -is [System.Security.Principal.SecurityIdentifier]) {
-      $sid = $rule.IdentityReference.Value
-    } else {
-      try { $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { $sid = [string]$rule.IdentityReference.Value }
-    }
-    $sids.Add($sid) | Out-Null
-  }
-  return [pscustomobject]@{ Protected = [bool]$acl.AreAccessRulesProtected; Sids = @($sids.ToArray() | Sort-Object -Unique) }
-}
-
 function Initialize-BackupAclPolicy {
   if ($null -eq $script:BackupAllowedSids) {
     $currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -277,29 +267,184 @@ function Initialize-BackupAclPolicy {
   }
 }
 
+function Test-ReparsePointItem($Item) {
+  return (($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+function Get-BackupAclObjects([string]$Root) {
+  $rootItem = Get-Item -LiteralPath $Root -Force
+  if (Test-ReparsePointItem $rootItem) { Throw-Error ("BACKUP_ACL_REPARSE_POINT " + $rootItem.FullName) }
+  if (-not $rootItem.PSIsContainer) { Throw-Error ("BACKUP_ACL_TARGET_MISSING " + $Root) }
+  $list = New-Object System.Collections.Generic.List[string]
+  $queue = New-Object System.Collections.Generic.Queue[string]
+  $queue.Enqueue($rootItem.FullName)
+  while ($queue.Count -gt 0) {
+    $dir = $queue.Dequeue()
+    $list.Add($dir)
+    foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force)) {
+      if (Test-ReparsePointItem $child) { Throw-Error ("BACKUP_ACL_REPARSE_POINT " + $child.FullName) }
+      if ($child.PSIsContainer) { $queue.Enqueue($child.FullName) } else { $list.Add($child.FullName) }
+    }
+  }
+  return @($list.ToArray())
+}
+
+function ConvertTo-RuleSid($Identity) {
+  if ($null -eq $Identity) { return '' }
+  if ($Identity -is [System.Security.Principal.SecurityIdentifier]) { return $Identity.Value }
+  try { return $Identity.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return '' }
+}
+
+function New-BackupAllowRule([string]$Sid, [bool]$IsDirectory) {
+  $id = New-Object System.Security.Principal.SecurityIdentifier($Sid)
+  $rights = [System.Security.AccessControl.FileSystemRights]::FullControl
+  $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+  if ($IsDirectory) {
+    $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+  }
+  $prop = [System.Security.AccessControl.PropagationFlags]::None
+  $allow = [System.Security.AccessControl.AccessControlType]::Allow
+  return New-Object System.Security.AccessControl.FileSystemAccessRule($id, $rights, $inherit, $prop, $allow)
+}
+
+function Get-AclSids([string]$Path) {
+  $item = Get-Item -LiteralPath $Path -Force
+  $acl = $item.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+  $rules = New-Object System.Collections.Generic.List[object]
+  foreach ($rule in @($acl.Access)) {
+    $rules.Add([pscustomobject]@{
+      Sid = (ConvertTo-RuleSid $rule.IdentityReference)
+      AccessType = [string]$rule.AccessControlType
+      Rights = $rule.FileSystemRights
+      Inheritance = $rule.InheritanceFlags
+      Propagation = $rule.PropagationFlags
+      Inherited = [bool]$rule.IsInherited
+    }) | Out-Null
+  }
+  $sidValues = @($rules | ForEach-Object { $_.Sid } | Sort-Object -Unique)
+  return [pscustomobject]@{
+    Protected = [bool]$acl.AreAccessRulesProtected
+    AccessCount = @($acl.Access).Count
+    Rules = @($rules.ToArray())
+    Sids = $sidValues
+  }
+}
+
+function Assert-BackupAclObject([string]$Path, $State) {
+  $item = Get-Item -LiteralPath $Path -Force
+  if ($State.AccessCount -le 0) { Throw-Error ("BACKUP_ACL_EMPTY_DACL path=" + $Path) }
+  if (-not $State.Protected) { Throw-Error ("BACKUP_ACL_INHERITANCE_NOT_DISABLED path=" + $Path) }
+  $allowed = @($script:BackupAllowedSids)
+  $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+  $expectedInherit = [System.Security.AccessControl.InheritanceFlags]::None
+  if ($item.PSIsContainer) {
+    $expectedInherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+  }
+  $noneProp = [System.Security.AccessControl.PropagationFlags]::None
+  $present = @{}
+  foreach ($rule in @($State.Rules)) {
+    if ($rule.Inherited) { Throw-Error ("BACKUP_ACL_INHERITED_ACE path=" + $Path + " sid=" + $rule.Sid) }
+    if ($rule.AccessType -ne 'Allow') { Throw-Error ("BACKUP_ACL_DENY_ACE path=" + $Path + " sid=" + $rule.Sid) }
+    if (-not $rule.Sid) { Throw-Error ("BACKUP_ACL_UNKNOWN_PRINCIPAL path=" + $Path) }
+    if ($allowed -notcontains $rule.Sid) { Throw-Error ("BACKUP_ACL_UNEXPECTED_PRINCIPAL path=" + $Path + " sids=" + $rule.Sid) }
+    $rights = [System.Security.AccessControl.FileSystemRights]$rule.Rights
+    if (($rights -band $full) -ne $full) { Throw-Error ("BACKUP_ACL_NOT_FULL_CONTROL path=" + $Path + " sid=" + $rule.Sid) }
+    $inherit = [System.Security.AccessControl.InheritanceFlags]$rule.Inheritance
+    $prop = [System.Security.AccessControl.PropagationFlags]$rule.Propagation
+    if ($inherit -ne $expectedInherit -or $prop -ne $noneProp) {
+      Throw-Error ("BACKUP_ACL_INHERITANCE_FLAGS path=" + $Path + " sid=" + $rule.Sid)
+    }
+    $present[$rule.Sid] = $true
+  }
+  foreach ($sid in $allowed) {
+    if (-not $present.ContainsKey($sid)) { Throw-Error ("BACKUP_ACL_ALLOWED_SID_MISSING path=" + $Path + " sid=" + $sid) }
+  }
+}
+
+function Set-BackupObjectAcl([string]$Path) {
+  $item = Get-Item -LiteralPath $Path -Force
+  $isDir = $item.PSIsContainer
+  # Grant explicit allows before disabling inheritance so this object stays readable.
+  $acl = $item.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+  foreach ($sid in @($script:BackupAllowedSids)) {
+    $acl.AddAccessRule((New-BackupAllowRule $sid $isDir))
+  }
+  $item.SetAccessControl($acl)
+  $acl2 = $item.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+  $acl2.SetAccessRuleProtection($true, $false)
+  foreach ($rule in @($acl2.Access)) { [void]$acl2.RemoveAccessRule($rule) }
+  foreach ($sid in @($script:BackupAllowedSids)) {
+    $acl2.AddAccessRule((New-BackupAllowRule $sid $isDir))
+  }
+  $item.SetAccessControl($acl2)
+}
+
 function Protect-BackupAcl([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path -PathType Container)) { Throw-Error ("BACKUP_ACL_TARGET_MISSING " + $Path) }
   Initialize-BackupAclPolicy
   $icacls = Get-Command icacls.exe -ErrorAction SilentlyContinue
   if (-not $icacls) { Throw-Error 'BACKUP_ACL_ICACLS_NOT_FOUND' }
-  $icaclsExe = $icacls.Source
-  & $icaclsExe @($Path, '/inheritance:r', '/T', '/C') | Out-Null
-  if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_INHERITANCE_FAILED rc=" + $LASTEXITCODE) }
-  foreach ($sid in @($script:BackupAllowedSids)) {
-    $grant = '*' + $sid + ':(OI)(CI)F'
-    & $icaclsExe @($Path, '/grant:r', $grant, '/T', '/C') | Out-Null
-    if ($LASTEXITCODE -ne 0) { Throw-Error ("BACKUP_ACL_GRANT_FAILED sid=" + $sid + " rc=" + $LASTEXITCODE) }
-  }
-  $objects = @($Path)
-  $objects += @(Get-ChildItem -LiteralPath $Path -Recurse -Force | ForEach-Object { $_.FullName })
+  # Enumerate without -Recurse so a junction is rejected before it is followed.
+  $objects = @(Get-BackupAclObjects $Path)
+  foreach ($objectPath in $objects) { Set-BackupObjectAcl $objectPath }
+  foreach ($objectPath in $objects) { Assert-BackupAclObject $objectPath (Get-AclSids $objectPath) }
   $allowed = @($script:BackupAllowedSids)
-  foreach ($item in $objects) {
-    $state = Get-AclSids $item
-    if (-not $state.Protected) { Throw-Error ("BACKUP_ACL_INHERITANCE_NOT_DISABLED path=" + $item) }
-    $extra = @($state.Sids | Where-Object { $allowed -notcontains $_ })
-    if ($extra.Count -gt 0) { Throw-Error ("BACKUP_ACL_UNEXPECTED_PRINCIPAL path=" + $item + " sids=" + ($extra -join ',')) }
-  }
   return ('ALLOWED_ONLY inheritance:r principals=' + ($allowed -join ';') + ' verifiedObjects=' + $objects.Count)
+}
+
+function Enable-BackupCleanupAccess([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return }
+  Initialize-BackupAclPolicy
+  $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $pending = New-Object System.Collections.Generic.Queue[string]
+  $pending.Enqueue((Get-Item -LiteralPath $Path -Force).FullName)
+  while ($pending.Count -gt 0) {
+    $current = $pending.Dequeue()
+    try { $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop } catch { continue }
+    if (Test-ReparsePointItem $item) { continue }
+    try {
+      $acl = $item.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+      $acl.AddAccessRule((New-BackupAllowRule $sid $item.PSIsContainer))
+      $item.SetAccessControl($acl)
+    } catch { }
+    if ($item.PSIsContainer) {
+      try {
+        foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue)) {
+          if (-not (Test-ReparsePointItem $child)) { $pending.Enqueue($child.FullName) }
+        }
+      } catch { }
+    }
+  }
+}
+
+function Remove-FailedBackup([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) {
+    Say 'BACKUP_FAILED_CLEANUP=REMOVED'
+    return
+  }
+  Enable-BackupCleanupAccess $Path
+  try {
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+    Say 'BACKUP_FAILED_CLEANUP=REMOVED'
+    return
+  } catch {
+    try {
+      Enable-BackupCleanupAccess $Path
+      Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+      Say 'BACKUP_FAILED_CLEANUP=REMOVED'
+      return
+    } catch {
+      Say ('BACKUP_FAILED_CLEANUP=FAILED ' + $_.Exception.Message)
+    }
+  }
+  Enable-BackupCleanupAccess $Path
+  $empty = $false
+  try {
+    $state = Get-AclSids $Path
+    if ($state.AccessCount -le 0) { $empty = $true }
+  } catch { $empty = $true }
+  if ($empty) { Say ('BACKUP_FAILED_CLEANUP=STILL_UNREADABLE path=' + $Path) }
+  else { Say ('BACKUP_FAILED_CLEANUP=RETAINED_READABLE path=' + $Path) }
 }
 
 function Get-AgentProcesses {
@@ -599,6 +744,49 @@ function Restore-FromBackup([string]$BackupDirectory, $Info) {
   Say ("RESTORED configEnv=" + $targetConfig + " residentEnv=" + $targetResident)
 }
 
+if ($ExerciseBackupAcl -or $ExerciseBackupAclMode) {
+  if ($Apply -or $Rollback) { Throw-Error 'EXERCISE_BACKUP_ACL_NOT_WITH_APPLY' }
+  if (-not $ExerciseBackupAclPath) { Throw-Error 'EXERCISE_BACKUP_ACL_REQUIRES_PATH' }
+  if (-not (Test-Path -LiteralPath $ExerciseBackupAclPath -PathType Container)) {
+    Throw-Error ("EXERCISE_BACKUP_ACL_PATH_MISSING " + $ExerciseBackupAclPath)
+  }
+  $exercisePath = (Resolve-Path -LiteralPath $ExerciseBackupAclPath).Path
+  if ($exercisePath -match '(?i)(^|[\\/])eaagp([\\/]|$)') { Throw-Error 'EXERCISE_BACKUP_ACL_REFUSES_REAL_INSTALL' }
+  $exerciseMode = $(if ($ExerciseBackupAclMode) { $ExerciseBackupAclMode } else { 'rewrite' })
+  if ($exerciseMode -eq 'verify-only') {
+    Initialize-BackupAclPolicy
+    $exerciseObjects = @(Get-BackupAclObjects $exercisePath)
+    foreach ($objectPath in $exerciseObjects) { Assert-BackupAclObject $objectPath (Get-AclSids $objectPath) }
+    Say ('BACKUP_ACL_VERIFY_OK objects=' + $exerciseObjects.Count)
+    exit 0
+  }
+  if ($exerciseMode -eq 'fail-cleanup') {
+    try {
+      [void](Protect-BackupAcl $exercisePath)
+      $exerciseObjects = @(Get-BackupAclObjects $exercisePath)
+      for ($exerciseIndex = $exerciseObjects.Count - 1; $exerciseIndex -ge 0; $exerciseIndex--) {
+        $objectPath = $exerciseObjects[$exerciseIndex]
+        $objectItem = Get-Item -LiteralPath $objectPath -Force
+        if ($objectItem.PSIsContainer) { $emptyAcl = New-Object System.Security.AccessControl.DirectorySecurity }
+        else { $emptyAcl = New-Object System.Security.AccessControl.FileSecurity }
+        $emptyAcl.SetAccessRuleProtection($true, $false)
+        $objectItem.SetAccessControl($emptyAcl)
+      }
+      Throw-Error 'EXERCISE_BACKUP_ACL_FORCED_FAILURE'
+    } catch {
+      $backupFailure = $_.Exception.Message
+      Say ('BACKUP_FAILED=' + $backupFailure)
+      Remove-FailedBackup $exercisePath
+      Throw-Error ('UPGRADE_ABORTED_BEFORE_MODIFY backup=' + $backupFailure + ' (no program/config files changed)')
+    }
+  }
+  $aclPass1 = Protect-BackupAcl $exercisePath
+  Say ('BACKUP_ACL_PASS1=' + $aclPass1)
+  $aclPass2 = Protect-BackupAcl $exercisePath
+  Say ('BACKUP_ACL=' + $aclPass2)
+  exit 0
+}
+
 # Resolve defaults (used for every mode except explicit rollback, which uses backup-info paths).
 if (-not $NodeAgentDir) { $NodeAgentDir = Join-Path $InstallRoot 'node-agent' }
 if (-not $BundlesDir) { $BundlesDir = Join-Path $InstallRoot 'bundles' }
@@ -859,14 +1047,7 @@ try {
 } catch {
   $backupFailure = $_.Exception.Message
   Say ('BACKUP_FAILED=' + $backupFailure)
-  if ($backupCreated -and (Test-Path -LiteralPath $backupDir)) {
-    try {
-      Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction Stop
-      Say 'BACKUP_FAILED_CLEANUP=REMOVED'
-    } catch {
-      Say ('BACKUP_FAILED_CLEANUP=FAILED ' + $_.Exception.Message)
-    }
-  }
+  if ($backupCreated -and $backupDir) { Remove-FailedBackup $backupDir }
   if ($taskStateBefore -eq 'Running' -and -not $SkipTaskStop -and -not $SkipTaskStart) {
     try {
       Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop

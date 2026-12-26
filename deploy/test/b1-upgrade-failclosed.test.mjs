@@ -30,7 +30,12 @@ function makeTempDir(prefix) {
   return dir;
 }
 after(() => {
-  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs) {
+    if (process.platform === 'win32' && existsSync(dir)) {
+      spawnSync('icacls.exe', [dir, '/reset', '/T', '/C'], { encoding: 'utf8' });
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const HAS_PS = (() => {
@@ -178,4 +183,135 @@ test('AllowCrlf requires an explicit approval reference', { skip: skipReason }, 
   const out = outputOf(result);
   assert.notEqual(result.status, 0);
   assert.match(out, /ALLOW_CRLF_REQUIRES_APPROVAL_REF/);
+});
+
+const aclSkip = process.platform !== 'win32'
+  ? 'Windows ACL exercise only'
+  : (!HAS_PS ? `${PS} not available` : false);
+
+function runAcl(dir, mode) {
+  const args = [
+    ...PS_BASE_ARGS,
+    '-File', SCRIPT,
+    '-ExerciseBackupAcl',
+    '-ExerciseBackupAclPath', dir,
+    '-ExerciseBackupAclMode', mode,
+  ];
+  return runScript(args);
+}
+
+function writePopulatedBackup(root) {
+  const deep = join(root, 'bundles', 'artifact-skill-provider', 'test');
+  mkdirSync(deep, { recursive: true });
+  writeFileSync(join(deep, 'provider.test.mjs'), 'fixture\n');
+  writeFileSync(join(root, 'config.env'), 'DRILL_FAKE_CONFIG\n');
+  writeFileSync(join(root, 'resident.env'), 'DRILL_FAKE_RESIDENT\n');
+  writeFileSync(join(root, 'backup-info.json'), '{}\n');
+  writeFileSync(join(root, 'ROLLBACK.txt'), 'rollback\n');
+}
+
+test('second Protect-BackupAcl on a populated backup tree keeps every object readable', { skip: aclSkip }, () => {
+  const root = makeTempDir('b1-acl-populated-');
+  writePopulatedBackup(root);
+  const result = runAcl(root, 'rewrite');
+  const out = outputOf(result);
+  assert.equal(result.status, 0, out);
+  assert.match(out, /BACKUP_ACL_PASS1=ALLOWED_ONLY inheritance:r /);
+  assert.match(out, /BACKUP_ACL=ALLOWED_ONLY inheritance:r /);
+  assert.match(out, /verifiedObjects=9/);
+  for (const rel of [
+    'config.env',
+    'resident.env',
+    'backup-info.json',
+    'ROLLBACK.txt',
+    join('bundles', 'artifact-skill-provider', 'test', 'provider.test.mjs'),
+  ]) {
+    assert.ok(readFileSync(join(root, rel), 'utf8').length > 0, rel);
+  }
+  const verify = runAcl(root, 'verify-only');
+  const verifyOut = outputOf(verify);
+  assert.equal(verify.status, 0, verifyOut);
+  assert.match(verifyOut, /BACKUP_ACL_VERIFY_OK objects=9/);
+});
+
+test('verify-only rejects a protected zero-ACE backup file', { skip: aclSkip }, () => {
+  const root = makeTempDir('b1-acl-empty-');
+  const file = join(root, 'config.env');
+  writeFileSync(file, 'DRILL_FAKE_CONFIG\n');
+  const prepared = runAcl(root, 'rewrite');
+  assert.equal(prepared.status, 0, outputOf(prepared));
+  const broken = spawnSync(PS, [
+    ...PS_BASE_ARGS,
+    '-Command',
+    `$item = Get-Item -LiteralPath '${file.replace(/'/g, "''")}'; $empty = New-Object System.Security.AccessControl.FileSecurity; $empty.SetAccessRuleProtection($true, $false); $item.SetAccessControl($empty)`,
+  ], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(broken.status, 0, outputOf(broken));
+  const result = runAcl(root, 'verify-only');
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /BACKUP_ACL_EMPTY_DACL path=/);
+});
+
+test('verify-only rejects Deny and unexpected allow SIDs', { skip: aclSkip }, () => {
+  const root = makeTempDir('b1-acl-deny-');
+  writeFileSync(join(root, 'config.env'), 'DRILL_FAKE_CONFIG\n');
+  writeFileSync(join(root, 'resident.env'), 'DRILL_FAKE_RESIDENT\n');
+  const prepared = runAcl(root, 'rewrite');
+  assert.equal(prepared.status, 0, outputOf(prepared));
+  const mutate = spawnSync(PS, [
+    ...PS_BASE_ARGS,
+    '-Command',
+    `$config = Get-Item -LiteralPath '${join(root, 'config.env').replace(/'/g, "''")}'; $resident = Get-Item -LiteralPath '${join(root, 'resident.env').replace(/'/g, "''")}'; $configAcl = $config.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access); $deny = New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-546')), 'Read', 'None', 'None', 'Deny'); $configAcl.AddAccessRule($deny); $config.SetAccessControl($configAcl); $residentAcl = $resident.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access); $extra = New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')), 'FullControl', 'None', 'None', 'Allow'); $residentAcl.AddAccessRule($extra); $resident.SetAccessControl($residentAcl)`,
+  ], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(mutate.status, 0, outputOf(mutate));
+  const denied = runAcl(root, 'verify-only');
+  const deniedOut = outputOf(denied);
+  assert.notEqual(denied.status, 0, deniedOut);
+  assert.match(deniedOut, /BACKUP_ACL_DENY_ACE path=/);
+  const repairDeny = spawnSync(PS, [
+    ...PS_BASE_ARGS,
+    '-Command',
+    `$config = Get-Item -LiteralPath '${join(root, 'config.env').replace(/'/g, "''")}'; $acl = $config.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access); foreach ($rule in @($acl.Access)) { if ($rule.AccessControlType -eq 'Deny') { [void]$acl.RemoveAccessRule($rule) } }; $config.SetAccessControl($acl)`,
+  ], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(repairDeny.status, 0, outputOf(repairDeny));
+  const unexpected = runAcl(root, 'verify-only');
+  const unexpectedOut = outputOf(unexpected);
+  assert.notEqual(unexpected.status, 0, unexpectedOut);
+  assert.match(unexpectedOut, /BACKUP_ACL_UNEXPECTED_PRINCIPAL path=/);
+});
+
+test('backup ACL failure cleanup removes an unreadable protected tree', { skip: aclSkip }, () => {
+  const root = makeTempDir('b1-acl-cleanup-');
+  writePopulatedBackup(root);
+  const result = runAcl(root, 'fail-cleanup');
+  const out = outputOf(result);
+  assert.notEqual(result.status, 0, out);
+  assert.match(out, /EXERCISE_BACKUP_ACL_FORCED_FAILURE/);
+  assert.match(out, /BACKUP_FAILED_CLEANUP=REMOVED/);
+  assert.match(out, /UPGRADE_ABORTED_BEFORE_MODIFY backup=/);
+  assert.equal(existsSync(root), false);
+  assert.equal(/BACKUP_FAILED_CLEANUP=FAILED/.test(out), false);
+  assert.equal(/STILL_UNREADABLE/.test(out), false);
+});
+
+test('Protect-BackupAcl rejects a junction without following it', { skip: aclSkip }, () => {
+  const root = makeTempDir('b1-acl-reparse-');
+  const backup = join(root, 'backup');
+  const target = join(root, 'target');
+  mkdirSync(backup, { recursive: true });
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(backup, 'config.env'), 'DRILL_FAKE_CONFIG\n');
+  writeFileSync(join(target, 'secret.txt'), 'not-a-secret-fixture\n');
+  const link = join(backup, 'link');
+  const linked = spawnSync('cmd.exe', ['/c', 'mklink', '/J', link, target], { encoding: 'utf8' });
+  assert.equal(linked.status, 0, outputOf(linked));
+  try {
+    const result = runAcl(backup, 'rewrite');
+    const out = outputOf(result);
+    assert.notEqual(result.status, 0, out);
+    assert.match(out, /BACKUP_ACL_REPARSE_POINT /);
+    assert.equal(readFileSync(join(target, 'secret.txt'), 'utf8'), 'not-a-secret-fixture\n');
+  } finally {
+    spawnSync('cmd.exe', ['/c', 'rmdir', link], { encoding: 'utf8' });
+  }
 });
