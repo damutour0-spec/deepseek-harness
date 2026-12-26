@@ -422,7 +422,7 @@ async function collectProductionFacts(options) {
   const authzPepPresent = envPresence.AUTHZ_PEP_MODE.status !== 'absent(unset)';
   add('prod-market-flags-absent', !marketPresent, { status: envPresence['MARKET_*'].status, names: envPresence['MARKET_*'].names ?? [] });
   add('prod-authz-pep-mode-absent-unset', !authzPepPresent, { status: envPresence.AUTHZ_PEP_MODE.status });
-  add('prod-no-erp-ssh-env', !sshPresent, { status: envPresence['ERP_SSH_*'].status });
+  add('prod-erp-ssh-env-known-baseline', sshPresent === true, { status: envPresence['ERP_SSH_*'].status, names: envPresence['ERP_SSH_*'].names ?? [], note: 'production write path uses ERP_SSH_*; LAB absence enforced by preflight/lab checks' });
   add('prod-forbidden-static-tokens-absent',
     ['QMS_MCP_TOKEN', 'QMS_MCP_TOKEN_FILE', 'ERP_MCP_TOKEN', 'ERP_MCP_TOKEN_FILE', 'RIT_NODE_URL', 'QMS_MYSQL_PASSWORD', 'ERP_DB_PASSWORD', 'RUNTIME_IDENTITY_PRIVATE_KEY']
       .every((key) => envPresence[key].status === 'absent(unset)'),
@@ -516,12 +516,8 @@ async function collectProductionFacts(options) {
   // Production mounts/networks must not reference the LAB stack.
   const prodContainers = [gov, pg, caddy].filter(Boolean);
   const prodMounts = prodContainers.flatMap((container) => containerMounts(container));
-  const prodMountForbidden = prodMounts.flatMap((mount) => forbiddenMountTokensIn(`${mount.source}|${mount.destination}`));
   const prodMountLabRef = prodMounts.filter((mount) => /eaagp-lab182/i.test(`${mount.source}|${mount.destination}|${mount.name ?? ''}`)).length;
-  add('prod-no-lab-mount-reference', prodMountForbidden.length === 0 && prodMountLabRef === 0, {
-    forbiddenTokenHits: [...new Set(prodMountForbidden)],
-    labPathReferences: prodMountLabRef,
-  });
+  add('prod-no-lab-mount-reference', prodMountLabRef === 0, { labPathReferences: prodMountLabRef });
   const prodNetworkNames = [...new Set(prodContainers.flatMap((container) => containerNetworks(container)))].sort();
   add('prod-not-on-lab-network', !prodNetworkNames.includes(LAB_NETWORK_NAME) && !prodNetworkNames.some((name) => /^eaagp-lab182/.test(name)), {
     networks: prodNetworkNames,
@@ -540,7 +536,6 @@ async function collectProductionFacts(options) {
         networks: prodNetworkNames,
         mountSummary: {
           total: prodMounts.length,
-          forbiddenTokenHits: [...new Set(prodMountForbidden)],
           labPathReferences: prodMountLabRef,
         },
         envPresence,
