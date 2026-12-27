@@ -8,13 +8,15 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createD1CliAdapters, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
-import { generateLabMaterials, opensslAvailable, readCertFacts, ritAuthorizationHeader, verifyLabRit } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
+import { assessReadonlySecretFile, assertReadonlyCopySource, generateLabMaterials, opensslAvailable, readCertFacts, ritAuthorizationHeader, verifyLabRit } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
 import { B2_CANDIDATE_BASE, buildB2FreezeManifest, evaluateB2FreezeManifest, evaluateB2SealedFreeze, lfBlob } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs';
 import { buildB2HostPlan, evaluateB2HostPlan, probeDockerComposeConfig, validateComposeSources, validateLab182EnvText } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs';
 import { provisionRunTree, scanPublicRunFiles, teardownRunTree } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-run-tree.mjs';
 import { governedHttps } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs';
 import { preflightN9TimestampSamples, quoteTimestamp } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-n9-timestamp.mjs';
 import { runWave2Preflight } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-preflight.mjs';
+import { judgeOwnerNotRunCase } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import { acceptChildResult, buildExecutedProof } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -85,7 +87,10 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
     },
   });
   assert.equal(proxy.cases[0].verdict, 'NOT RUN');
-  assert.equal(proxy.cases[0].ownerAccepted, false);
+  assert.equal(proxy.cases[0].ownerAccepted, true);
+  assert.equal(proxy.cases[0].ownerAcceptedNotRun, true);
+  assert.equal(proxy.cases[0].passForbidden, true);
+  assert.notEqual(proxy.cases[0].verdict, 'PASS');
   assert.equal(proxy.cases[0].governanceCalled, false);
   assert.equal(proxyCalls, 0);
   const n6 = await runD1Cases(gateInput({ only: ['N6-node-cached-old-allow-replay'], tenantId: 'tenant.lab' }), {
@@ -94,7 +99,8 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
   });
   assert.equal(n6.cases[0].verdict, 'NOT RUN');
   assert.equal(n6.cases[0].nodeAgentCache, false);
-  assert.equal(n6.cases[0].ownerAccepted, false);
+  assert.equal(n6.cases[0].ownerAccepted, true);
+  assert.equal(n6.cases[0].ownerAcceptedNotRun, true);
   const dsh = await runD1Cases(gateInput({
     only: ['DSH-full-task'],
     template: 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\nRIT_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n',
@@ -105,8 +111,34 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
     async http() { return { status: 200, body: { taskCompleted: true } }; },
   });
   assert.equal(dsh.cases[0].verdict, 'NOT RUN');
-  assert.equal(dsh.cases[0].ownerAccepted, false);
+  assert.equal(dsh.cases[0].ownerAccepted, true);
+  assert.equal(dsh.cases[0].ownerAcceptedNotRun, true);
+  assert.equal(dsh.cases[0].taskCompleted, false);
   assert.ok(dsh.cases[0].requires.includes('real DSH CLI'));
+  const accepted = [n6.cases[0], proxy.cases[0], dsh.cases[0]].map((item) => judgeOwnerNotRunCase(item));
+  assert.equal(accepted.every((item) => item.ok), true, JSON.stringify(accepted));
+  assert.equal(judgeOwnerNotRunCase({ id: 'N6-node-cached-old-allow-replay', verdict: 'PASS', ownerAccepted: true, ownerAcceptedNotRun: true, nodeAgentCache: false }).ok, false);
+  assert.equal(judgeOwnerNotRunCase({ id: 'P0-lab-stack-isolation', verdict: 'NOT RUN' }).reasons.includes('unexpected-not-run'), true);
+  assert.equal(judgeOwnerNotRunCase({ id: 'D3_TOOL_GRANT', verdict: 'NOT RUN', ownerAccepted: true, exclusion: true }).reasons.includes('exclusion-accepted'), true);
+  assert.equal(judgeOwnerNotRunCase({ id: 'D2_REAL_ENGINES', verdict: 'PASS', exclusion: true }).reasons.includes('exclusion-pass'), true);
+  const parent = buildExecutedProof('09-step6-dsh.json', {
+    ok: true,
+    cases: [
+      { id: 'N8-503-run-grant-store', verdict: 'PASS' },
+      n6.cases[0],
+      proxy.cases[0],
+      dsh.cases[0],
+    ],
+  });
+  assert.equal(acceptChildResult({ stdout: parent, status: 0, expectedEvidence: '09-step6-dsh.json' }).ok, true);
+  const unmarked = buildExecutedProof('09-step6-dsh.json', { ok: true, cases: [{ id: 'DSH-full-task', verdict: 'NOT RUN', taskCompleted: false }] });
+  assert.equal(acceptChildResult({ stdout: unmarked, status: 0, expectedEvidence: '09-step6-dsh.json' }).ok, false);
+  const flipped = buildExecutedProof('09-step6-dsh.json', { ok: true, cases: [{ id: 'N6-node-cached-old-allow-replay', verdict: 'PASS', ownerAccepted: true, ownerAcceptedNotRun: true, nodeAgentCache: false }] });
+  assert.equal(acceptChildResult({ stdout: flipped, status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-pass'), true);
+  const other = buildExecutedProof('09-step6-dsh.json', { ok: true, cases: [{ id: 'N9-lease-expiry-while-authorized', verdict: 'NOT RUN' }] });
+  assert.equal(acceptChildResult({ stdout: other, status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('unexpected-not-run'), true);
+  const d3 = buildExecutedProof('08-step5-matrix.json', { ok: true, results: [{ id: 'D3_TOOL_GRANT', verdict: 'NOT RUN', ownerAccepted: true, exclusion: true }] });
+  assert.equal(acceptChildResult({ stdout: d3, status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('exclusion-accepted'), true);
 });
 
 test('governed HTTPS requires the CA, localhost SNI, and auth headers', async () => {
@@ -170,6 +202,9 @@ test('freeze manifest and host plan stay unfilled and offline', () => {
   assert.equal(manifest.frozenHead, null);
   assert.equal(manifest.dumpPresent, false);
   assert.equal(manifest.ownerAcceptedNotRun, false);
+  assert.equal(manifest.ownerDecision.decidedAt, '2026-12-27T22:22:00+08:00');
+  assert.deepEqual(manifest.ownerDecision.cases.map((item) => item.caseId), ['N6-node-cached-old-allow-replay', 'N8-502-b-run-helper', 'DSH-full-task']);
+  assert.equal(manifest.ownerDecision.cases.every((item) => item.verdict === 'NOT RUN' && item.ownerAccepted === true && item.passForbidden === true), true);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: '0'.repeat(40) }), /frozen-head/);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: B2_CANDIDATE_BASE }), /frozen-head/);
   assert.throws(() => buildB2FreezeManifest(root, ['missing-controlled.txt']), /missing-controlled-file/);
@@ -192,7 +227,10 @@ test('freeze manifest and host plan stay unfilled and offline', () => {
   const plan = buildB2HostPlan();
   assert.equal(evaluateB2HostPlan(plan).ok, true);
   assert.equal(plan.steps.every((step) => step.status === 'NOT_RUN'), true);
-  assert.equal(plan.hostPreflight.every((item) => item.status === 'NOT_CONFIRMED_OFFLINE'), true);
+  assert.equal(plan.hostPreflight.every((item) => item.status === 'AUTHORIZED_NOT_RUN' && item.executed === false), true);
+  assert.equal(plan.ownerDecisionCases.every((item) => item.verdict === 'NOT RUN' && item.ownerAccepted === true && item.passForbidden === true), true);
+  assert.equal(plan.steps.find((step) => step.id === 'runtime-prep').status, 'NOT_RUN');
+  assert.equal(plan.hostStarted, false);
   assert.equal(validateComposeSources(root).ok, true, validateComposeSources(root).reasons.join(','));
   const dir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
   const refused = spawnSync(process.execPath, [`${dir}wave2-b2-host-plan.mjs`, '--ssh'], { encoding: 'utf8' });
@@ -270,10 +308,27 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     assert.equal(header.startsWith('Bearer '), true);
     assert.equal(header.slice('Bearer '.length) === token, true);
     assert.equal(header.split('.').length, 3);
-    const qms = JSON.parse(readFileSync(join(runDir, 'secrets', 'qms-mysql.json'), 'utf8'));
+    const qmsText = readFileSync(join(runDir, 'secrets', 'qms-mysql.json'), 'utf8');
+    const qms = JSON.parse(qmsText);
     assert.equal(qms.host, 'qms.lab.invalid');
     assert.equal(qms.readOnly, true);
     assert.equal(JSON.stringify(built).includes(qms.password), false);
+    const qmsShape = assessReadonlySecretFile('qms-mysql.json', qmsText);
+    assert.equal(qmsShape.ok, true, qmsShape.reasons.join(','));
+    assert.equal(JSON.stringify(qmsShape).includes(qms.password), false);
+    const erpText = readFileSync(join(runDir, 'secrets', 'erp-oracle.json'), 'utf8');
+    const erp = JSON.parse(erpText);
+    assert.equal(erp.user, 'LCCS');
+    const erpShape = assessReadonlySecretFile('erp-oracle.json', erpText);
+    assert.equal(erpShape.ok, true, erpShape.reasons.join(','));
+    assert.equal(JSON.stringify(erpShape).includes(erp.password), false);
+    assert.equal(assessReadonlySecretFile('erp-ssh.json', erpText).reasons.includes('erp-ssh'), true);
+    assert.equal(assertReadonlyCopySource('/opt/eaagp/.runtime/security/qms-mysql.json').ok, false);
+    assert.match(envText, /LAB_QMS_SAMPLE_PRODUCT_NO=3000042352/);
+    assert.match(envText, /LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001/);
+    assert.match(envText, /LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001/);
+    assert.match(envText, /LAB_ERP_DB_USER=LCCS/);
+    assert.match(envText, /MARKET_LISTING_ENABLED=false/);
     const caddy = readFileSync(join(runDir, 'compose', 'Caddyfile.lab182'), 'utf8');
     assert.match(caddy, /\/etc\/caddy\/certs\/server\.pem/);
     const probed = probeDockerComposeConfig({

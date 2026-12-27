@@ -15,6 +15,57 @@ const RIT_SCOPES = Object.freeze(['erp.tool.invoke', 'qms.tool.invoke', 'mkt.ses
 const FORBIDDEN_RIT_CLAIMS = Object.freeze(['sessionId', 'session_id', 'taskId', 'task_id', 'delegatedBy']);
 const PRODUCTION_SECRET_HOSTS = Object.freeze(['10.0.6.179', '192.168.1.246']);
 
+export const READONLY_LAB_SAMPLES = Object.freeze({
+  qmsProductNo: '3000042352',
+  erpWorkOrder: 'AEMF-21120001',
+  erpMaterialCode: '01-3-001-1157001',
+  erpReadOnlyUser: 'LCCS',
+});
+
+export function assertReadonlyCopySource(sourcePath) {
+  const text = String(sourcePath ?? '').replace(/\\/g, '/');
+  const reasons = [];
+  if (!text) reasons.push('source');
+  if (text.includes('.env.prod') || text.includes('/opt/eaagp/.runtime/security') || text.includes('node.win.1')) reasons.push('production-source');
+  if (text.endsWith('erp-ssh.json') || text.includes('/erp-ssh.json')) reasons.push('erp-ssh');
+  return { ok: reasons.length === 0, reasons, copied: false };
+}
+
+export function assessReadonlySecretFile(name, text) {
+  const base = String(name ?? '').replace(/\\/g, '/').split('/').pop();
+  if (base === 'erp-ssh.json') return { ok: false, reasons: ['erp-ssh'], copied: false };
+  if (/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(String(text ?? ''))) return { ok: false, reasons: ['private-key'], copied: false };
+  let parsed;
+  try {
+    parsed = JSON.parse(String(text ?? ''));
+  } catch {
+    return { ok: false, reasons: ['json'], copied: false };
+  }
+  const reasons = [];
+  let shape = {};
+  if (base === 'qms-mysql.json') {
+    for (const key of ['host', 'port', 'database', 'user', 'password']) {
+      if (parsed?.[key] == null || parsed[key] === '') reasons.push(`missing:${key}`);
+    }
+    shape = {
+      file: base,
+      hostPresent: typeof parsed.host === 'string' && parsed.host.length > 0,
+      port: Number.isInteger(parsed.port) ? parsed.port : null,
+      databasePresent: typeof parsed.database === 'string' && parsed.database.length > 0,
+      userPresent: typeof parsed.user === 'string' && parsed.user.length > 0,
+      passwordPresent: typeof parsed.password === 'string' && parsed.password.length > 0,
+      readOnly: parsed.readOnly === true,
+    };
+  } else if (base === 'erp-oracle.json') {
+    if (parsed?.user !== READONLY_LAB_SAMPLES.erpReadOnlyUser) reasons.push('user');
+    if (typeof parsed?.password !== 'string' || parsed.password.length === 0) reasons.push('missing:password');
+    shape = { file: base, user: parsed?.user === READONLY_LAB_SAMPLES.erpReadOnlyUser ? READONLY_LAB_SAMPLES.erpReadOnlyUser : null, passwordPresent: typeof parsed?.password === 'string' && parsed.password.length > 0, readOnly: parsed.readOnly === true };
+  } else reasons.push('name');
+  const packed = JSON.stringify(shape);
+  if (packed.includes(String(parsed?.password ?? '___none___'))) reasons.push('printed-secret');
+  return { ok: reasons.length === 0, reasons, shape, copied: false };
+}
+
 function writeRestricted(path, text) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text, { encoding: 'utf8', mode: 0o600 });
@@ -219,7 +270,7 @@ function writeIsolationSecrets(root) {
     source: 'isolated-lab-placeholder',
   };
   const erp = {
-    user: 'lab_erp_unset',
+    user: READONLY_LAB_SAMPLES.erpReadOnlyUser,
     password: erpPassword,
     readOnly: true,
     source: 'isolated-lab-placeholder',

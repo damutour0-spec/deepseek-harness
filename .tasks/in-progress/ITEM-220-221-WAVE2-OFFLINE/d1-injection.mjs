@@ -14,6 +14,7 @@ import {
   evaluateN6OldEpoch409,
   evaluateN8Case,
   evaluateN9LeaseFault,
+  ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
@@ -306,7 +307,7 @@ async function runN8(spec, ctx, adapters) {
       transport: 'in_process_helper',
       governanceCalled: false,
       ownerWrittenDecisionRequired: true,
-      ownerAccepted: false,
+      ...ownerNotRunStamp(spec.caseId),
       b2: B2_DELIVERY[spec.caseId],
       source,
     });
@@ -366,7 +367,7 @@ async function runN6Cache() {
     nodeAgentHasDecisionCache: false,
     component: 'wave2-decision-replay.mjs',
     ownerWrittenDecisionRequired: true,
-    ownerAccepted: false,
+    ...ownerNotRunStamp('N6-node-cached-old-allow-replay'),
     b2: B2_DELIVERY['N6-node-cached-old-allow-replay'],
   });
 }
@@ -496,8 +497,9 @@ async function runDsh(ctx) {
     command: 'node node-agent/node-agent.mjs',
     weakened: false,
     absentEndpoint: REJECTED_DSH_MOCK,
+    taskCompleted: false,
     ownerWrittenDecisionRequired: true,
-    ownerAccepted: false,
+    ...ownerNotRunStamp('DSH-full-task'),
     requires: [
       'real DSH CLI',
       'session trusted public keys',

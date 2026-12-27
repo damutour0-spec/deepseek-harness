@@ -10,13 +10,13 @@
 2. D1 与 item220 的 CLI HTTP 使用 `node:https`。信任来自 `caFile`，`servername` 固定 `localhost`，`rejectUnauthorized` 固定 true。请求带 `authorization`、`x-dsh-resource-id`、`x-eaagp-session-id`、`x-eaagp-task-id`、`x-eaagp-resource-id`。RIT 从窗口文件读入内存，不写进证据。
 3. `generateLabMaterials` / `provisionRunTree` 按 `compose.lab182.yml` 与 `Caddyfile.lab182` 生成材料，写进 `/tmp/eaagp-wave2-YYYYMMDD-<id>`。证书目录有 `ca.pem`、`server.pem`/`server.key`（serverAuth，SAN `localhost`/`lab-caddy`）、`node.pem` 与 `node.lab.182.pem`（clientAuth，SAN `node.lab.wave2`/`node.lab.182`）、治理证书。CA 私钥在 `keys/ca.key`，不放进 Caddy 挂载目录。`secrets/` 有 Ed25519 PKCS8 `rit-private.pem`、隔离占位 `qms-mysql.json` 与 `erp-oracle.json`。RIT 用与治理 `signRuntimeIdentityToken` 相同的前缀和 EdDSA compact JWS 签发，`typ=EAAGP-RIT/v1`，受众 `eaagp-gateway`，scope 为 `erp.tool.invoke`、`qms.tool.invoke`、`mkt.session.read`。治理 claims 禁止把 `sessionId` 放进 RIT，会话只留在 `auth/context.json` 和 HTTP 头。私钥、口令、RIT 文件是 0600。仓库里没有这些密钥。QMS/ERP 文件是不可路由的隔离占位，不是生产凭证，也不是已接通的只读连接。
 4. RUN 树复制 `node-agent/` 里启动所需的运行时文件（含 `package.json`、`rit.mjs`、`session-*.mjs`、`transport.mjs`、`qms-mcp.mjs`、`erp-mcp.mjs`、`context-delivery.mjs`）。排除 `test/`、`*.example`、`*.ps1`、`*.cmd`。`package.json` 没有依赖，仓库里没有 `node-agent/package-lock.json`，所以不复制 `node_modules`，也不在离线步骤里执行 `npm ci`。`node --check`、动态 import 和缺 `NODE_ID` 的启动会停在配置校验；缺证书、占位路径、以及 production 下的 HTTP 控制面都会 fail-closed，并且不留常驻进程。
-5. `.env.lab182` 的 `LAB_CERTS_DIR`、`LAB_SECRETS_DIR`、`LAB_DUMP_PATH`、`LAB_ORACLE_INSTANTCLIENT_DIR` 与 compose 挂载一致，`LAB_CADDY_HOST=localhost`。`LAB_PGDATA` 只是宿主备注：compose 使用命名卷 `eaagp-lab182-pgdata`，不是这个目录的 bind。dump 文件和 Instant Client 都还没有，不能当成已准备。
+5. `.env.lab182` 的 `LAB_CERTS_DIR`、`LAB_SECRETS_DIR`、`LAB_DUMP_PATH`、`LAB_ORACLE_INSTANTCLIENT_DIR` 与 compose 挂载一致，`LAB_CADDY_HOST=localhost`。只读样例是 `LAB_QMS_SAMPLE_PRODUCT_NO=3000042352`、`LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001`、`LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001`，ERP 只读用户名是 `LCCS`，`MARKET_*` 为 false。`LAB_PGDATA` 只是宿主备注：compose 使用命名卷 `eaagp-lab182-pgdata`，不是这个目录的 bind。dump 文件和 Instant Client 都还没有，不能当成已准备。QMS/ERP JSON 只做字段形状检查，口令不进入摘要。禁止 `erp-ssh.json` 和生产私钥。
 6. `wave2-b2-freeze.mjs` 按 LF 字节列出 Wave2 脚本、item 182 的 05e 模板与脚本、相关文档与测试、以及 `node-agent/` 顶层受控文件的 sha256 和大小。候选基线仍是 `38abbeef17d6b88427234990a0e54659a308c911`。`frozenHead` 默认为空；传入全 0 或候选基线会被拒绝。远端 PREP/RUN、closure、`04-prewindow`、`SHA256SUMS`、`FILELIST`、redaction、operator witness 都是 PENDING。imageBuild 保持 `NOT_RUN`，imageId 为 null，不替换 `830ec81c`。
-7. `wave2-b2-host-plan.mjs` 的步骤全部是 `NOT_RUN`。宿主预检项是 `NOT_CONFIRMED_OFFLINE`：Node/tsx、postgres 客户端、dump sha256、Instant Client、QMS/ERP 只读来源替换、以及宿主上的 `docker compose config`（exit 0，不 up、不 build）。离线只做 compose/Caddy 的结构与变量校验。
+7. `wave2-b2-host-plan.mjs` 的步骤全部是 `NOT_RUN`，`hostStarted` 为 false。Owner 2026-12-27 22:22 已授权稍后的只读运行时准备，预检状态是 `AUTHORIZED_NOT_RUN` 且 `executed=false`：Node、node-rt、tsx、pg、dump sha256、Instant Client、QMS/ERP 只读复制（root:root 0600，只查形状，不打印值，禁止 `erp-ssh.json` 和生产私钥），以及 A/C PASS 并合并之后宿主上的 `docker compose config`（exit 0，不 up、不 build）。本 PR 不执行这些复制，也不读生产 secret。离线只做 compose/Caddy 的结构与变量校验。
 
-## 如实 NOT RUN，需 Owner 书面决定
+## Owner 2026-12-27 22:22 接受的三项 NOT RUN
 
-下列三项父层测量矩阵会当成步骤失败。本 PR 不把它们写成 PASS，也不宣称 Owner 已书面接受：
+Owner item 229 选项 1 书面接受恰好下列三项保持 verdict `NOT RUN`。接受时间是 `2026-12-27T22:22:00+08:00`。它们带 `ownerAcceptedNotRun`，父层可以记录，但不得改成 PASS。`nodeAgentCache` 保持 false，N8-502 的记录来源不是 fault proxy，DSH 的 `taskCompleted` 保持 false。其余 NOT RUN 以及 D3/D2 仍 fail-closed。这不表示 D1 已经全部完成。
 
 | Case | 为什么现在不能判 PASS | B-2 若要接通还缺什么 |
 |---|---|---|
@@ -29,7 +29,7 @@
 这些命令不由本 PR 执行。
 
 1. 在隔离主机的 RUN_DIR 生成材料并装配完整 node-agent 运行时、`.env.lab182` 和 compose 文件副本。窗口授权与 lab marker 只在另行书面授权后放入。
-2. 宿主预检确认 Node、需要时的 tsx、本机已有的 `postgres:16` 与 `node:22-slim`（不 pull）、dump 的 sha256 `ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10`、Instant Client 19.28，以及用授权的只读来源替换 QMS/ERP 占位文件。不要读取生产 secret 或 `.env.prod`。
+2. A/C PASS 并且本 PR 合并之后，宿主才做 Owner 22:22 授权的只读准备：复制 `qms-mysql.json` 与 `erp-oracle.json`（0600，只查形状，不打印值，禁止 `erp-ssh.json` 和生产私钥）、只读复制 `current-20261225.dump` 并核对 sha256 `ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10`（不写生产库）、检查 Node、node-rt、tsx、pg 与 Instant Client，并生成新的隔离 LAB CA、Ed25519 RIT 和 `.env.lab182`（随机 `LAB_PG`/`JWT`，样例 `3000042352`、`AEMF-21120001`、`01-3-001-1157001`，只读用户 `LCCS`，`MARKET_*` 关闭）。隔离治理镜像只供 LAB，不 push 生产，不替换 `830ec81c`。这些步骤现在都是 `NOT_RUN`。
 3. 在干净环境执行 `docker compose -f compose.lab182.yml --env-file .env.lab182 config`，记录 exit 0。不执行 up、build 或 pull。
 4. 生成完整 LF 冻结清单。PR 合并之后才能把真实 HEAD 写入 `frozenHead`。然后归档新证据目录，回填 archive sha256、config digest 和 image id。这些值现在都是空的。
 5. 远端冻结要带上 PREP/RUN 树、closure、`04-prewindow`、`SHA256SUMS`、`FILELIST`、redaction scan 和 PENDING 的 operator witness。禁止覆盖 `evidence-20261226`、`evidence-20261227`、`evidence-20261228`。清理只删除当次 RUN_DIR 的 realpath。不接触 `node.win.1`，不替换 `830ec81c`。

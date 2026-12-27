@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
+import { OWNER_ACCEPTED_NOT_RUN_CASES, OWNER_NOT_RUN_DECISION, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
 
 export const B2_CANDIDATE_BASE = '38abbeef17d6b88427234990a0e54659a308c911';
 export const B2_SCHEMA = 'wave2-b2-freeze-manifest-20261227';
@@ -154,6 +154,16 @@ export function buildB2FreezeManifest(rootDir, files = null, options = {}) {
     touchesNodeWin1: false,
     ownerAcceptedNotRun: false,
     ownerDecisionCases: [...OWNER_DECISION_CASES],
+    ownerDecision: {
+      ...OWNER_NOT_RUN_DECISION,
+      cases: OWNER_ACCEPTED_NOT_RUN_CASES.map((caseId) => ({
+        caseId,
+        verdict: 'NOT RUN',
+        ownerAccepted: true,
+        ownerAcceptedNotRun: true,
+        passForbidden: true,
+      })),
+    },
     expectedDumpSha256: EXPECTED_DUMP_SHA256,
     dumpPresent: false,
     buildInput: {
@@ -171,6 +181,25 @@ export function buildB2FreezeManifest(rootDir, files = null, options = {}) {
 
 function hashPlaceholder(value) {
   return value === '0'.repeat(64) || value === 'PENDING' || value === 'sha256:forged';
+}
+
+function ownerDecisionProblems(record) {
+  const reasons = [];
+  const decisionCases = record?.ownerDecision?.cases ?? [];
+  if (record?.ownerDecision?.item !== OWNER_NOT_RUN_DECISION.item) reasons.push('owner-decision-item');
+  if (record?.ownerDecision?.decidedAt !== OWNER_NOT_RUN_DECISION.decidedAt) reasons.push('owner-decision-time');
+  if (decisionCases.length !== OWNER_ACCEPTED_NOT_RUN_CASES.length) reasons.push('owner-decision-count');
+  for (const id of OWNER_ACCEPTED_NOT_RUN_CASES) {
+    const row = decisionCases.find((item) => item.caseId === id);
+    if (!row || row.verdict !== 'NOT RUN' || row.ownerAccepted !== true || row.ownerAcceptedNotRun !== true || row.passForbidden !== true) {
+      reasons.push(`owner-decision:${id}`);
+    }
+  }
+  for (const row of decisionCases) {
+    if (!OWNER_ACCEPTED_NOT_RUN_CASES.includes(row?.caseId)) reasons.push('owner-decision-extra');
+    if (row?.verdict === 'PASS') reasons.push('owner-decision-pass');
+  }
+  return reasons;
 }
 
 export function evaluateB2FreezeManifest(record) {
@@ -191,6 +220,7 @@ export function evaluateB2FreezeManifest(record) {
   if (record?.pushed !== false || record?.deployed !== false || record?.productionWrite !== false) reasons.push('production-action');
   if (record?.remoteLab !== false || record?.touchesNodeWin1 !== false) reasons.push('remote');
   if (record?.ownerAcceptedNotRun !== false) reasons.push('owner-accepted-claimed');
+  reasons.push(...ownerDecisionProblems(record));
   if (record?.dumpPresent !== false) reasons.push('dump-claimed');
   const cases = record?.ownerDecisionCases ?? [];
   for (const id of OWNER_DECISION_CASES) {
@@ -244,6 +274,7 @@ export function evaluateB2SealedFreeze(record, expectedHead) {
   if (record?.remoteFreeze?.operatorWitness?.signed !== false) reasons.push('witness');
   if (record?.remoteFreeze?.safety?.historicalEvidenceOverwrite !== false) reasons.push('historical-evidence');
   if (!Array.isArray(record?.files) || record.files.length <= 11) reasons.push('files-incomplete');
+  reasons.push(...ownerDecisionProblems(record));
   return { ok: reasons.length === 0, reasons, execution: 'NOT_RUN' };
 }
 

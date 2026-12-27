@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { B2_CANDIDATE_BASE, EXPECTED_DUMP_SHA256, OWNER_DECISION_CASES } from './wave2-b2-freeze.mjs';
-import { PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
+import { OWNER_NOT_RUN_DECISION, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
 
 const LAB_DIR = '.tasks/in-progress/ITEM-182-EXTERNAL-LAB';
 const COMPOSE_TOKENS = Object.freeze([
@@ -53,12 +53,12 @@ const REQUIRED_STEPS = Object.freeze([
 ]);
 
 export const B2_HOST_PREFLIGHT = Object.freeze([
-  { id: 'node-runtime', status: 'NOT_CONFIRMED_OFFLINE', detail: 'Host Node, and tsx when a governance script needs it, are not installed by this offline tree.' },
-  { id: 'postgres-client', status: 'NOT_CONFIRMED_OFFLINE', detail: 'psql, pg_restore, and the postgres:16 image are not invoked here. The image must already be local; this script does not pull.' },
-  { id: 'dump-file', status: 'NOT_CONFIRMED_OFFLINE', detail: `Place an isolated copy of current-20261225.dump at LAB_DUMP_PATH and match sha256 ${EXPECTED_DUMP_SHA256}. The dump is not in git and was not read.` },
-  { id: 'instantclient', status: 'NOT_CONFIRMED_OFFLINE', detail: 'Oracle Instant Client 19.28 is not downloaded. LAB_ORACLE_INSTANTCLIENT_DIR is only an empty mount point.' },
-  { id: 'qms-erp-readonly', status: 'NOT_CONFIRMED_OFFLINE', detail: 'qms-mysql.json and erp-oracle.json are isolated placeholders. Replace them from an authorized read-only source during the host window. Do not read production secrets or .env.prod.' },
-  { id: 'docker-compose-config', status: 'NOT_CONFIRMED_OFFLINE', detail: 'The host preflight runs docker compose config with a clean environment and records exit 0. It must not up, build, or pull.' },
+  { id: 'node-runtime', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner 2026-12-27 22:22 authorized a later read-only check of Node, node-rt, and tsx. This offline tree does not install or start them.' },
+  { id: 'postgres-client', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized a later read-only check of psql, pg_restore, and a local postgres:16 image. This script does not pull or restore.' },
+  { id: 'dump-file', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: `Owner authorized a later read-only copy of current-20261225.dump to LAB_DUMP_PATH with sha256 ${EXPECTED_DUMP_SHA256}. The dump was not read and production databases are not written.` },
+  { id: 'instantclient', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized placing Oracle Instant Client on the lab host later. This offline tree does not download it.' },
+  { id: 'qms-erp-readonly', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized a later read-only copy of qms-mysql.json and erp-oracle.json, mode 0600, shape check only, values not printed. erp-ssh.json and production private keys are forbidden. This script does not read production secrets or .env.prod.' },
+  { id: 'docker-compose-config', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'After A/C PASS and merge, the host runs docker compose config with a clean env and records exit 0. It must not up, build, or pull. This offline plan does not invoke it as a host start.' },
 ]);
 
 export function buildB2HostPlan() {
@@ -72,17 +72,20 @@ export function buildB2HostPlan() {
     replacesProductionImage830ec81c: false,
     productionImageId: PRODUCTION_IMAGE_ID,
     forbiddenTargets: ['10.0.6.185 ssh from this offline script', 'node.win.1', 'production compose', 'sealed evidence directories'],
+    ownerDecision: { ...OWNER_NOT_RUN_DECISION },
     ownerDecisionCases: OWNER_DECISION_CASES.map((caseId) => ({
       caseId,
       verdict: 'NOT RUN',
-      ownerAccepted: false,
+      ownerAccepted: true,
+      ownerAcceptedNotRun: true,
+      passForbidden: true,
     })),
     hostPreflight: B2_HOST_PREFLIGHT.map((item) => ({ ...item })),
     steps: [
       { id: 'materials', status: 'NOT_RUN', action: 'generate CA, server.pem/server.key, node client cert, governance cert, trusted public keys, Ed25519 rit-private.pem, a signed RIT, and isolated qms/erp secret files under RUN_DIR with mode 0600' },
       { id: 'run-tree', status: 'NOT_RUN', action: 'copy the node-agent runtime except tests, install scripts, and examples; write config.env, lab.env, and .env.lab182 with no placeholders' },
       { id: 'compose-config', status: 'NOT_RUN', action: 'check compose variables and Caddy cert paths offline, then on the host run docker compose config with a clean env and record exit 0; do not up or build' },
-      { id: 'runtime-prep', status: 'NOT_RUN', action: 'host confirms Node, tsx if needed, postgres client, dump sha256, Instant Client, and replacement of placeholder QMS/ERP secrets from an authorized read-only source' },
+      { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.decidedAt, action: 'after PR 189 A/C PASS and merge, read-only copy qms-mysql.json and erp-oracle.json (0600, shape only, no erp-ssh.json), read-only copy current-20261225.dump, and check Node, node-rt, tsx, pg, and Instant Client; do not start that work from this offline script' },
       { id: 'window-auth', status: 'NOT_RUN', action: 'place the window authorization, lab marker, and isolated .env.lab182 on the host after a later written authorization' },
       { id: 'freeze-manifest', status: 'NOT_RUN', action: 'write the full LF controlled-file manifest, remote PREP/RUN closure, 04-prewindow, SHA256SUMS, FILELIST, redaction scan, and a PENDING operator witness; do not overwrite historical evidence' },
       { id: 'archive', status: 'NOT_RUN', action: 'archive only the new evidence directory for this window' },
@@ -112,12 +115,16 @@ export function evaluateB2HostPlan(plan) {
   const decisions = plan?.ownerDecisionCases ?? [];
   for (const id of OWNER_DECISION_CASES) {
     const row = decisions.find((item) => item.caseId === id);
-    if (!row || row.verdict !== 'NOT RUN' || row.ownerAccepted !== false) reasons.push(`owner:${id}`);
+    if (!row || row.verdict !== 'NOT RUN' || row.ownerAccepted !== true || row.ownerAcceptedNotRun !== true || row.passForbidden !== true) reasons.push(`owner:${id}`);
+    if (row?.verdict === 'PASS') reasons.push(`owner-pass:${id}`);
   }
+  if (decisions.length !== OWNER_DECISION_CASES.length) reasons.push('owner-count');
+  const prep = steps.find((step) => step.id === 'runtime-prep');
+  if (prep?.authorized !== true || prep?.status !== 'NOT_RUN') reasons.push('runtime-prep');
   const preflight = Array.isArray(plan?.hostPreflight) ? plan.hostPreflight : [];
   for (const item of B2_HOST_PREFLIGHT) {
     const row = preflight.find((entry) => entry.id === item.id);
-    if (!row || row.status !== 'NOT_CONFIRMED_OFFLINE') reasons.push(`preflight:${item.id}`);
+    if (!row || row.status !== 'AUTHORIZED_NOT_RUN' || row.executed !== false) reasons.push(`preflight:${item.id}`);
   }
   return { ok: reasons.length === 0, reasons, execution: 'NOT_RUN' };
 }
@@ -187,6 +194,14 @@ export function validateLab182EnvText(text, runDir) {
   if (values.QMS_MYSQL_SECRET !== 'file:/run/secrets/qms-mysql.json') reasons.push('qms-secret-ref');
   if (values.ERP_DB_PASSWORD_SECRET !== 'file:/run/secrets/erp-oracle.json') reasons.push('erp-secret-ref');
   if (values.RUNTIME_IDENTITY_PRIVATE_KEY_FILE !== '/run/secrets/rit-private.pem') reasons.push('rit-key-ref');
+  if (values.LAB_ERP_DB_USER !== 'LCCS') reasons.push('erp-user');
+  if (values.LAB_QMS_SAMPLE_PRODUCT_NO !== '3000042352') reasons.push('qms-sample');
+  if (values.LAB_ERP_SAMPLE_WORK_ORDER !== 'AEMF-21120001') reasons.push('erp-work-order');
+  if (values.LAB_ERP_SAMPLE_MATERIAL_CODE !== '01-3-001-1157001') reasons.push('erp-material');
+  for (const key of ['MARKET_LISTING_ENABLED', 'MARKET_GRANT_ENABLED', 'MARKET_APPLICATION_ENABLED', 'MARKET_SUBSCRIPTION_ENABLED', 'MARKET_SUBSCRIPTION_REQUIRED']) {
+    if (values[key] !== 'false') reasons.push(`market:${key}`);
+  }
+  if (text.includes('erp-ssh.json')) reasons.push('erp-ssh');
   const dumpPresent = existsSync(values.LAB_DUMP_PATH ?? '');
   const instantClientReady = existsSync(resolve(root, 'instantclient', 'libclntsh.so'))
     || existsSync(resolve(root, 'instantclient', 'oci.dll'));
