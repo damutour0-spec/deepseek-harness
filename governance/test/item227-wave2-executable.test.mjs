@@ -425,13 +425,17 @@ function hookAdapters(observations, extras = {}) {
     async http(request) { calls.push(request.body.params.name); return { status: 200 }; },
     async query(spec) {
       calls.push(spec.name);
-      if (spec.name === 'decisions') {
-        const qmsActor = extras.qmsActor ?? actor;
-        return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'wave2-qms-call', environment: { runtimeActor: qmsActor, requestId: 'wave2-qms-call', sessionId: qmsActor.sessionId, taskRunId: qmsActor.taskId, grantId: qmsActor.grantId } }] };
-      }
       if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
-      const rowActor = extras.writeActor ?? writeActor;
-      return { rows: [{ action: 'erp.update_work_order_status', decision: 'DENY', request_id: 'wave2-write-call', tenant_id: 'tenant-write', environment: { runtimeActor: rowActor, requestId: 'wave2-write-call', sessionId: rowActor.sessionId, taskRunId: rowActor.taskId, grantId: rowActor.grantId } }] };
+      if (spec.name === 'qms-decisions-before' || spec.name === 'write-decisions-before') return { rows: [] };
+      if (spec.name === 'qms-decisions-after') {
+        const qmsActor = extras.qmsActor ?? actor;
+        return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'server-uuid-qms', environment: { runtimeActor: qmsActor, requestId: 'server-uuid-qms', sessionId: qmsActor.sessionId, taskRunId: qmsActor.taskId, grantId: qmsActor.grantId } }] };
+      }
+      if (spec.name === 'write-decisions-after') {
+        const rowActor = extras.writeActor ?? writeActor;
+        return { rows: [{ action: 'erp.update_work_order_status', decision: 'DENY', request_id: 'server-uuid-write', tenant_id: 'tenant-write', environment: { runtimeActor: rowActor, requestId: 'server-uuid-write', sessionId: rowActor.sessionId, taskRunId: rowActor.taskId, grantId: rowActor.grantId } }] };
+      }
+      return { rows: [] };
     },
     async cleanup(spec) { calls.push(spec.sql); return { tenantId: spec.tenantId, touchedN7: extras.touchedN7 === true }; },
   };
@@ -481,6 +485,13 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
   const pass = await runItem220Hook(hookInput(), adapters);
   assert.equal(pass.exitCode, 0, JSON.stringify(pass.results));
   assert.equal(pass.results.filter((item) => item.verdict === 'PASS').length, RETAINED_EXECUTABLE_CASES.length + 2);
+  const qmsResult = pass.results.find((item) => item.id === 'P2-qms-runtimeActor-six-fields');
+  assert.equal(qmsResult.before, 0);
+  assert.equal(qmsResult.after, 1);
+  assert.equal(qmsResult.requestIdCorrelation, 'server-generated; selector not callId');
+  const writeResult = pass.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(writeResult.before, 0);
+  assert.equal(writeResult.after, 1);
   assert.ok(adapters.calls.includes('qms.search_quality_records'));
   assert.ok(adapters.calls.includes('erp.update_work_order_status'));
   const missing = hookAdapters(retainedObservations(), { qmsActor: { ...actor, grantId: '' } });

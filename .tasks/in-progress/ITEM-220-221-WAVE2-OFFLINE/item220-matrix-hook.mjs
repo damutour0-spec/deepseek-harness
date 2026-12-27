@@ -28,6 +28,7 @@ import {
   evaluateErpWriteGateRuntimeActorCase,
   evaluateExclusion,
   evaluateQmsRuntimeActorCase,
+  selectFixtureDecisions,
 } from './wave2-offline-contracts.mjs';
 import { D1_FIXTURE_IDS, QMS_FIXTURE, WRITE_GATE_FIXTURE, fixtureDeleteStatements, fixturePsqlCommand } from './wave2-b3-fixtures.mjs';
 import { LAB182_DIR, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
@@ -260,22 +261,60 @@ export function buildItem220Plan() {
   };
 }
 
-function decisionSelect(action, tenantId, ctx, decision) {
+export const REQUEST_ID_CORRELATION = 'server-generated; selector not callId';
+
+export function decisionSelect(action, tenantId, ctx, decision) {
   const columns = ['action', 'decision', 'environment', 'tenant_id', 'request_id'];
-  const inner = `SELECT ${columns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${labId(ctx.sessionId, 'session')}' AND environment->>'taskRunId' = '${labId(ctx.taskId, 'task')}' AND environment->>'grantId' = '${labId(ctx.grantId, 'grant')}' AND (request_id = '${labId(ctx.callId, 'call')}' OR environment->>'requestId' = '${labId(ctx.callId, 'call')}')`;
+  const inner = `SELECT ${columns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${labId(ctx.sessionId, 'session')}' AND environment->>'taskRunId' = '${labId(ctx.taskId, 'task')}' AND environment->>'grantId' = '${labId(ctx.grantId, 'grant')}'`;
   return { columns, sql: jsonAggregate(inner, columns) };
 }
 
-async function collectSixFields(adapters, action, tenantId, input) {
+function selectorSummary(action, tenantId, ctx, decision) {
+  return {
+    tenantId,
+    action,
+    decision,
+    sessionId: ctx.sessionId,
+    taskId: ctx.taskId,
+    grantId: ctx.grantId,
+  };
+}
+
+export async function collectSixFields(adapters, action, tenantId, input) {
   const kind = action === 'qms.tool.invoke' ? 'qms' : 'write';
   const ctx = requestContext(input, kind);
+  const decision = action === 'qms.tool.invoke' ? 'PERMIT' : 'DENY';
+  const query = decisionSelect(action, tenantId, ctx, decision);
+  const selector = selectorSummary(action, tenantId, ctx, decision);
+  const before = await adapters.query({ name: `${kind}-decisions-before`, sql: query.sql, columns: query.columns, format: 'json' });
+  const beforeRows = selectFixtureDecisions(before.rows ?? [], selector);
+  const beforeCount = beforeRows.length;
+  if (beforeCount !== 0) {
+    return {
+      rows: beforeRows,
+      before: beforeCount,
+      after: null,
+      blocked: 'old-decision',
+      selector,
+      requestIdCorrelation: REQUEST_ID_CORRELATION,
+      response: null,
+    };
+  }
   const request = action === 'qms.tool.invoke'
     ? mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', tenantId, ctx)
     : mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', tenantId, ctx);
-  await adapters.http(request);
-  const decision = action === 'qms.tool.invoke' ? 'PERMIT' : 'DENY';
-  const query = decisionSelect(action, tenantId, ctx, decision);
-  return adapters.query({ name: 'decisions', sql: query.sql, columns: query.columns, format: 'json' });
+  const response = await adapters.http(request);
+  const after = await adapters.query({ name: `${kind}-decisions-after`, sql: query.sql, columns: query.columns, format: 'json' });
+  const afterRows = selectFixtureDecisions(after.rows ?? [], selector);
+  return {
+    rows: afterRows,
+    before: 0,
+    after: afterRows.length,
+    blocked: null,
+    selector,
+    requestIdCorrelation: REQUEST_ID_CORRELATION,
+    response,
+  };
 }
 
 export async function runItem220Hook(input = {}, adapters = {}) {
@@ -345,12 +384,23 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   }
   const qmsCtx = requestContext(input, 'qms');
   const qmsRows = await collectSixFields(adapters, 'qms.tool.invoke', labId(input.qmsTenantId ?? n7Tenant, 'qms-tenant'), input);
-  const qms = evaluateQmsRuntimeActorCase({
-    evidence: { authorizationDecisions: qmsRows.rows ?? [] },
-    expectedActor: input.expectedQmsActor,
-    selector: { sessionId: qmsCtx.sessionId, taskId: qmsCtx.taskId, grantId: qmsCtx.grantId, callId: qmsCtx.callId },
+  const qms = qmsRows.blocked
+    ? { ok: false, reasons: [qmsRows.blocked] }
+    : evaluateQmsRuntimeActorCase({
+      evidence: { authorizationDecisions: qmsRows.rows ?? [] },
+      expectedActor: input.expectedQmsActor,
+      selector: { sessionId: qmsCtx.sessionId, taskId: qmsCtx.taskId, grantId: qmsCtx.grantId },
+    });
+  const qmsReasons = qmsRows.after > 1 ? [...new Set([...qms.reasons, 'duplicate-decision'])] : qms.reasons;
+  results.push({
+    id: 'P2-qms-runtimeActor-six-fields',
+    verdict: qms.ok && qmsRows.after === 1 ? 'PASS' : 'FAIL',
+    reasons: qmsReasons,
+    before: qmsRows.before,
+    after: qmsRows.after,
+    selector: qmsRows.selector,
+    requestIdCorrelation: qmsRows.requestIdCorrelation,
   });
-  results.push({ id: 'P2-qms-runtimeActor-six-fields', verdict: qms.ok ? 'PASS' : 'FAIL', reasons: qms.reasons });
   if (!n7Pass) {
     results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'NOT RUN', reasons: ['n7-not-sealed'] });
   } else {
@@ -365,14 +415,20 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'FAIL', reasons: ['n7-measurement'] });
     } else {
       const writeCtx = requestContext(input, 'write');
-      const writeResponse = await adapters.http(mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', writeTenant, writeCtx));
-      const writeQuery = decisionSelect('erp.update_work_order_status', writeTenant, writeCtx, 'DENY');
-      const decisionRows = await adapters.query({
-        name: 'write-gate-decisions',
-        sql: writeQuery.sql,
-        columns: writeQuery.columns,
-        format: 'json',
-      });
+      const collected = await collectSixFields(adapters, 'erp.update_work_order_status', writeTenant, input);
+      if (collected.blocked) {
+        results.push({
+          id: 'ERP-write-gate-runtimeActor-six-fields',
+          verdict: 'FAIL',
+          reasons: [collected.blocked],
+          before: collected.before,
+          after: collected.after,
+          selector: collected.selector,
+          requestIdCorrelation: collected.requestIdCorrelation,
+        });
+      } else {
+      const writeResponse = collected.response;
+      const decisionRows = { rows: collected.rows };
       const wrote = writeResponse?.succeededWriteCount > 0 || writeResponse?.body?.sshInvoked === true;
       const evidence = {
         ...(input.writeGate?.evidence ?? {}),
@@ -466,15 +522,21 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       const six = evaluateErpWriteGateRuntimeActorCase({
         evidence,
         expectedActor: input.writeGate?.expectedActor,
-        selector: { sessionId: writeCtx.sessionId, taskId: writeCtx.taskId, grantId: writeCtx.grantId, callId: writeCtx.callId },
+        selector: { sessionId: writeCtx.sessionId, taskId: writeCtx.taskId, grantId: writeCtx.grantId },
       });
+      const sixReasons = collected.after > 1 ? [...new Set([...six.reasons, 'duplicate-decision'])] : six.reasons;
       results.push({
         id: 'ERP-write-gate-runtimeActor-six-fields',
-        verdict: isolation.ok && (input.writeGate?.claimSixFieldPass !== true || six.ok) ? 'PASS' : 'FAIL',
-        reasons: [...isolation.reasons, ...(six.ok ? [] : six.reasons)],
+        verdict: isolation.ok && collected.after === 1 && (input.writeGate?.claimSixFieldPass !== true || six.ok) ? 'PASS' : 'FAIL',
+        reasons: [...isolation.reasons, ...(six.ok && collected.after === 1 ? [] : sixReasons)],
+        before: collected.before,
+        after: collected.after,
+        selector: collected.selector,
+        requestIdCorrelation: collected.requestIdCorrelation,
       });
       if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || n7After !== 0) {
         results.push({ id: 'cleanup', verdict: 'FAIL', reasons: ['cleanup-scope'] });
+      }
       }
     }
   }

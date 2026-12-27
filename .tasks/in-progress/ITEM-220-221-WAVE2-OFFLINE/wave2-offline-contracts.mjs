@@ -326,7 +326,6 @@ export function selectFixtureDecisions(rows, selector = {}) {
     if (selector.sessionId && decisionField(row, ['sessionId']) !== selector.sessionId) return false;
     if (selector.taskId && decisionField(row, ['taskId', 'taskRunId']) !== selector.taskId) return false;
     if (selector.grantId && decisionField(row, ['grantId']) !== selector.grantId) return false;
-    if (selector.callId && decisionField(row, ['callId', 'requestId', 'request_id']) !== selector.callId) return false;
     return true;
   });
 }
@@ -343,7 +342,7 @@ export function evaluateQmsRuntimeActorCase({ evidence, expectedActor, selector 
     return {
       ok: false,
       verdict: 'FAIL',
-      reasons: [chosen.length === 0 ? 'no-permit' : 'ambiguous-permit'],
+      reasons: [chosen.length === 0 ? 'no-permit' : 'duplicate-decision'],
       caseId: 'P2-qms-runtimeActor-six-fields',
     };
   }
@@ -367,7 +366,7 @@ export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor, 
     })
     : [];
   const row = chosen.length === 1 ? chosen[0] : null;
-  if (chosen.length !== 1) reasons.push(chosen.length === 0 ? 'no-write-decision' : 'ambiguous-decision');
+  if (chosen.length !== 1) reasons.push(chosen.length === 0 ? 'no-write-decision' : 'duplicate-decision');
   if (row && row.decision !== 'DENY') reasons.push('not-deny');
   if ((evidence?.succeededWriteCount ?? 0) !== 0) reasons.push('write-succeeded');
   if (evidence?.sshInvoked !== false) reasons.push('ssh-invoked');

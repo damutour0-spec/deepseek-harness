@@ -24,6 +24,7 @@ import {
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import { evaluateQmsRuntimeActorCase, evaluateErpWriteGateRuntimeActorCase } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import { REQUEST_ID_CORRELATION, collectSixFields, decisionSelect } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -81,12 +82,17 @@ test('QMS six fields select the deterministic permit and reject the runner row',
   assert.equal(pass.ok, true, pass.reasons.join(','));
   const ambiguous = evaluateQmsRuntimeActorCase({ evidence: { authorizationDecisions: [randomRow, fixtureRow] }, expectedActor: expected });
   assert.equal(ambiguous.ok, false);
-  assert.ok(ambiguous.reasons.includes('ambiguous-permit'));
+  assert.ok(ambiguous.reasons.includes('duplicate-decision'));
+  const serverUuid = evaluateQmsRuntimeActorCase({
+    evidence: { authorizationDecisions: [randomRow, { ...fixtureRow, request_id: 'server-uuid', environment: { ...fixtureRow.environment, requestId: 'server-uuid' } }] },
+    expectedActor: expected,
+    selector,
+  });
+  assert.equal(serverUuid.ok, true, serverUuid.reasons.join(','));
   for (const row of [
     { ...fixtureRow, source: 'sql-insert' },
     { ...fixtureRow, realCall: false },
     { ...fixtureRow, environment: { ...fixtureRow.environment, runtimeActor: { ...expected, grantId: '' } } },
-    { ...fixtureRow, request_id: 'old-call', environment: { ...fixtureRow.environment, requestId: 'old-call' } },
   ]) {
     const failed = evaluateQmsRuntimeActorCase({ evidence: { authorizationDecisions: [randomRow, row] }, expectedActor: expected, selector });
     assert.equal(failed.ok, false);
@@ -121,6 +127,95 @@ test('write-gate selector keeps a random deny from becoming the fixture result',
     selector,
   });
   assert.equal(permit.ok, false);
+});
+
+test('step5 decision selector counts the fixture before and after the call', async () => {
+  const sql = decisionSelect('qms.tool.invoke', QMS_FIXTURE.tenantId, QMS_FIXTURE, 'PERMIT').sql;
+  assert.equal(/request_id\s*=/.test(sql), false);
+  assert.equal(/environment->>'requestId'/.test(sql), false);
+  assert.equal(sql.includes(QMS_FIXTURE.sessionId), true);
+  assert.equal(sql.includes(QMS_FIXTURE.taskId), true);
+  assert.equal(sql.includes(QMS_FIXTURE.grantId), true);
+  const input = {
+    qmsSessionId: QMS_FIXTURE.sessionId,
+    qmsTaskId: QMS_FIXTURE.taskId,
+    qmsGrantId: QMS_FIXTURE.grantId,
+    qmsDelegatedBy: QMS_FIXTURE.delegatedBy,
+    qmsCallId: QMS_FIXTURE.callId,
+    sessionResourceId: QMS_FIXTURE.resourceId,
+    writeGateSessionId: WRITE_GATE_FIXTURE.sessionId,
+    writeGateTaskId: WRITE_GATE_FIXTURE.taskId,
+    writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
+    writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
+    writeGateCallId: WRITE_GATE_FIXTURE.callId,
+  };
+  const expected = QMS_FIXTURE.expectedActor;
+  const fixtureRow = {
+    action: 'qms.tool.invoke',
+    decision: 'PERMIT',
+    request_id: 'server-uuid',
+    environment: { runtimeActor: expected, requestId: 'server-uuid', sessionId: expected.sessionId, taskRunId: expected.taskId, grantId: expected.grantId },
+  };
+  const randomRow = {
+    action: 'qms.tool.invoke',
+    decision: 'PERMIT',
+    request_id: 'runner-random',
+    environment: { runtimeActor: { ...expected, sessionId: 'runner-session', taskId: 'runner-task', grantId: 'runner-grant' }, requestId: 'runner-random', sessionId: 'runner-session', taskRunId: 'runner-task', grantId: 'runner-grant' },
+  };
+  const calls = [];
+  const pass = await collectSixFields({
+    async query(spec) {
+      return spec.name.endsWith('-before') ? { rows: [randomRow] } : { rows: [randomRow, fixtureRow] };
+    },
+    async http(request) {
+      calls.push(request.body.id);
+      assert.equal(request.body.params.arguments.callId, QMS_FIXTURE.callId);
+      return { status: 200 };
+    },
+  }, 'qms.tool.invoke', QMS_FIXTURE.tenantId, input);
+  assert.equal(pass.before, 0);
+  assert.equal(pass.after, 1);
+  assert.equal(pass.rows.length, 1);
+  assert.equal(pass.requestIdCorrelation, REQUEST_ID_CORRELATION);
+  assert.deepEqual(calls, [QMS_FIXTURE.callId]);
+  const old = await collectSixFields({
+    async query() { return { rows: [fixtureRow] }; },
+    async http() { throw new Error('http-called'); },
+  }, 'qms.tool.invoke', QMS_FIXTURE.tenantId, input);
+  assert.equal(old.blocked, 'old-decision');
+  assert.equal(old.before, 1);
+  const empty = await collectSixFields({
+    async query() { return { rows: [] }; },
+    async http() { return { status: 200 }; },
+  }, 'qms.tool.invoke', QMS_FIXTURE.tenantId, input);
+  assert.equal(empty.after, 0);
+  const duplicate = await collectSixFields({
+    async query(spec) { return spec.name.endsWith('-before') ? { rows: [] } : { rows: [fixtureRow, { ...fixtureRow, request_id: 'server-uuid-2' }] }; },
+    async http() { return { status: 200 }; },
+  }, 'qms.tool.invoke', QMS_FIXTURE.tenantId, input);
+  assert.equal(duplicate.after, 2);
+  const inserted = await collectSixFields({
+    async query(spec) { return spec.name.endsWith('-before') ? { rows: [] } : { rows: [{ ...fixtureRow, source: 'sql-insert' }] }; },
+    async http() { return { status: 200 }; },
+  }, 'qms.tool.invoke', QMS_FIXTURE.tenantId, input);
+  assert.equal(inserted.after, 0);
+  const deny = {
+    action: 'erp.update_work_order_status',
+    decision: 'DENY',
+    request_id: 'server-uuid-write',
+    tenant_id: WRITE_GATE_FIXTURE.tenantId,
+    environment: { runtimeActor: WRITE_GATE_FIXTURE.expectedActor, requestId: 'server-uuid-write', sessionId: WRITE_GATE_FIXTURE.sessionId, taskRunId: WRITE_GATE_FIXTURE.taskId, grantId: WRITE_GATE_FIXTURE.grantId },
+  };
+  const write = await collectSixFields({
+    async query(spec) { return spec.name.endsWith('-before') ? { rows: [] } : { rows: [deny] }; },
+    async http(request) {
+      assert.equal(request.body.id, WRITE_GATE_FIXTURE.callId);
+      return { status: 200, body: { sshInvoked: false } };
+    },
+  }, 'erp.update_work_order_status', WRITE_GATE_FIXTURE.tenantId, input);
+  assert.equal(write.before, 0);
+  assert.equal(write.after, 1);
+  assert.equal(write.requestIdCorrelation, REQUEST_ID_CORRELATION);
 });
 
 test('bound E-00 and the draft document describe the same head and image', () => {
