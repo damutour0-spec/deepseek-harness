@@ -1,6 +1,6 @@
 # 波次2 B-2 离线交付（item 228；NOT RUN）
 
-本文件是 B-2 宿主机构建之前的离线交付说明。它不授权 ssh、镜像构建、容器启动、生产写入或 `node.win.1`。B-2 宿主机操作仍未开始。候选基线是 `38abbeef17d6b88427234990a0e54659a308c911`。冻结 HEAD、镜像 ref、digest、archive sha256 和 config digest 都还空着。生产镜像 `sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917` 不替换。
+本文件是 B-2 宿主机构建之前的离线交付说明。它不授权 ssh、镜像构建、容器启动、生产写入或 `node.win.1`。B-2 宿主机操作仍未开始。候选基线是 `38abbeef17d6b88427234990a0e54659a308c911`。窗口绑定的 frozen HEAD 是 `PENDING_THIS_PR_MERGE`，基线是 `ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1`，绑定镜像是 `sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5`，治理 context archive 前缀是 `7ab03c75`。`00-e00.json` 与 E-00 使用同一组字段。image ref、archive sha256 和 config digest 在合并后由 B 回填，占位是 `PENDING_B_REFILL_AFTER_MERGE`。历史 `b96c18b36b073eb22d7cdac7721e7cb776e0384b` 不是当前 frozen HEAD。窗口状态是 `PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO`。生产镜像 `sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917` 不替换。
 
 这不是全量验证，不是 M4 PASS，也不是准入。
 

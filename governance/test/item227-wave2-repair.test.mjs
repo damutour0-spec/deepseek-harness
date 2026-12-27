@@ -72,12 +72,24 @@ function gateInput(extra = {}) {
     writeGateTenantId: 'tenant-write',
     qmsTenantId: 'tenant-n7',
     n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
     n7PolicySubject: 'runtime:node:node.lab.wave2',
+    qmsSessionId: 'sess-n7',
+    qmsTaskId: 'task-n7',
+    qmsGrantId: 'grant-n7',
+    qmsDelegatedBy: 'wave2-b3-principal',
+    qmsCallId: 'wave2-qms-call',
     writeGateSessionId: 'sess-write',
+    writeGateTaskId: 'task-write',
+    writeGateGrantId: 'grant-write',
+    writeGateDelegatedBy: 'wave2-b3-principal',
+    writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
-    expectedQmsActor: { runtimeIdentity: 'runtime:node:node.lab.wave2', tenantId: 'tenant-n7', sessionId: 'sess-n7', taskId: 'task-n7', grantId: 'grant-n7', delegatedBy: null },
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    expectedQmsActor: { runtimeIdentity: 'runtime:node:node.lab.wave2', tenantId: 'tenant-n7', sessionId: 'sess-n7', taskId: 'task-n7', grantId: 'grant-n7', delegatedBy: 'wave2-b3-principal' },
     writeGate: {
-      expectedActor: { runtimeIdentity: 'runtime:node:node.lab.wave2.write-gate', tenantId: 'tenant-write', sessionId: 'sess-write', taskId: 'task-write', grantId: 'grant-write', delegatedBy: null },
+      expectedActor: { runtimeIdentity: 'runtime:node:node.lab.wave2.write-gate', tenantId: 'tenant-write', sessionId: 'sess-write', taskId: 'task-write', grantId: 'grant-write', delegatedBy: 'wave2-b3-principal' },
       evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true },
     },
     ...extra,
@@ -401,19 +413,36 @@ test('CLI adapters parse psql and HTTP JSON and fail closed without config', asy
   }), /auth-context/);
   const deletes = [];
   const cleaned = await executeTenantCleanup({
-    tenantId: 'tenant-write',
+    fixture: {
+      tenantId: 'tenant-write',
+      sessionId: 'sess-write',
+      taskId: 'task-write',
+      grantId: 'grant-write',
+      callId: 'wave2-write-call',
+      leaseId: 'lease.sess-write',
+      manifestId: 'manifest.sess-write',
+      assignmentId: 'assignment.sess-write',
+      policySubject: 'runtime:node:node.lab.wave2.write-gate',
+      policyResource: 'erp.update_work_order_status.sess-write',
+    },
     n7TenantId: 'tenant-n7',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    foreignIds: ['wave2-b3-d1-n8-session', 'wave2-b3-qms-session'],
     dbPassword: 'lab-only-password',
     async execute(command) {
       deletes.push(command.args.at(-1));
       assert.equal(command.env.PGPASSWORD, 'lab-only-password');
       assert.equal(command.args.includes('lab-only-password'), false);
+      assert.equal(/WHERE tenant_id = 'tenant-write'\s*$/.test(command.args.at(-1)), false);
       return { status: 0, stdout: 'DELETE 0\n' };
     },
   });
   assert.equal(cleaned.tenantId, 'tenant-write');
   assert.equal(cleaned.touchedN7, false);
-  assert.equal(deletes.length, 7);
+  assert.ok(deletes.length > 7);
+  assert.equal(deletes.some((sql) => sql.includes("'sess-n7'") || sql.includes("'wave2-b3-qms-session'")), false);
   assert.equal(judgeFaultResponseSource({ requestUrl: 'http://127.0.0.1:18099/wave2-fault', responseSource: 'fault-proxy' }).reasons.includes('proxy-is-not-governance'), true);
   const direct = parsePsqlJsonRows('[{"n":0}]', ['n']);
   assert.equal(direct.rows[0].n, 0);

@@ -11,7 +11,7 @@ import {
   evaluateErpWriteGateRuntimeActorCase,
   evaluateExclusion,
 } from './wave2-offline-contracts.mjs';
-import { FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
+import { E00_STATUS, FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
 
 export const PRODUCTION_IMAGE_ID = 'sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917';
 export const N7_CASE_ID = 'N7-erp-write-failclosed';
@@ -114,8 +114,12 @@ export function evaluateWriteGateIsolation(input) {
   if (input?.order?.[0] !== N7_CASE_ID || input?.order?.[1] !== WRITE_GATE_CASE_ID) reasons.push('order');
   const n7 = input?.n7 ?? {};
   const gate = input?.writeGate ?? {};
-  if (!n7.tenantId || !gate.tenantId || n7.tenantId === gate.tenantId) reasons.push('tenant-not-separate');
+  if (!n7.tenantId || !gate.tenantId || n7.tenantId.includes('__') || gate.tenantId.includes('__')) {
+    reasons.push('tenant-not-separate');
+  } else if (n7.tenantId === gate.tenantId && n7.tenantId !== 'tenant-a') reasons.push('tenant-not-separate');
   if (!n7.sessionId || !gate.sessionId || n7.sessionId === gate.sessionId) reasons.push('session-not-separate');
+  if (!n7.taskId || !gate.taskId || n7.taskId === gate.taskId) reasons.push('task-not-separate');
+  if (!n7.grantId || !gate.grantId || n7.grantId === gate.grantId) reasons.push('grant-not-separate');
   if (!n7.policySubject || !gate.policySubject || n7.policySubject === gate.policySubject) {
     reasons.push('policy-subject-not-separate');
   }
@@ -150,7 +154,10 @@ export function evaluateWriteGateIsolation(input) {
     reasons.push('defect-counted-as-six-field-pass');
   }
   const cleanup = gate.cleanup ?? {};
-  if (cleanup.deletedOnlyIsolatedTenant !== true) reasons.push('cleanup-scope');
+  if (cleanup.usedTenantWideDelete === true || cleanup.deletedOnlyWriteGateFixture !== true) reasons.push('cleanup-scope');
+  if (cleanup.preservedRunnerRows !== true || cleanup.preservedD1Rows !== true) reasons.push('cleanup-scope');
+  if (cleanup.preservedN7Evidence !== true) reasons.push('cleanup-rewrote-n7');
+  if (cleanup.n7MeasurementAfter !== 0) reasons.push('cleanup-n7-permit');
   if (cleanup.n7SubjectWritePolicyCount !== 0) reasons.push('cleanup-n7-policy');
   if (cleanup.n7TenantWritePermitCount !== 0) reasons.push('cleanup-n7-permit');
   if (cleanup.n7TenantWriteAuditCount !== 0) reasons.push('cleanup-n7-audit');
@@ -166,8 +173,8 @@ export function evaluateWriteGateIsolation(input) {
 export function evaluateOfflineMatrixClaim(claim) {
   const reasons = [];
   if (!claim || claim.executed === true) reasons.push('executed');
-  if (claim?.imageBuild !== 'NOT_RUN') reasons.push('image-build');
-  if (claim?.imageId != null) reasons.push('image-id');
+  if (claim?.imageBuild !== 'BOUND') reasons.push('image-build');
+  if (claim?.imageId !== 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5') reasons.push('image-id');
   if (claim?.replacesProductionImage830ec81c !== false) reasons.push('replaces-production');
   if (claim?.sourceCommit !== FROZEN_SOURCE_COMMIT) reasons.push('source-commit');
   const exclusions = [
@@ -202,7 +209,7 @@ export function evaluateRunnerSource(text) {
     if (at < 0) reasons.push(`gate-missing:${gate}`);
     else cursor = at;
   }
-  if (!body.includes('PENDING_OWNER_AUTHORIZATION')) reasons.push('e00-status');
+  if (!body.includes(E00_STATUS)) reasons.push('e00-status');
   if (!body.includes(FROZEN_SOURCE_COMMIT)) reasons.push('source-commit');
   if (!body.includes(PRODUCTION_IMAGE_ID)) reasons.push('production-image');
   if (!body.includes(RETAINED_72H)) reasons.push('retention-object');

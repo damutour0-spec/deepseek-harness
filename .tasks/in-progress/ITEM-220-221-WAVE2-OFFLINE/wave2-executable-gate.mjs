@@ -8,7 +8,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
-import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
+import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT, boundE00Record } from './wave2-e00-draft.mjs';
 import { assessDshTemplate, judgeOwnerNotRunCase } from './wave2-offline-contracts.mjs';
 import {
   LAB182_DIR,
@@ -373,7 +373,19 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   N7_SESSION_ID: 'n7SessionId',
   N7_POLICY_SUBJECT: 'n7PolicySubject',
   WRITE_GATE_SESSION_ID: 'writeGateSessionId',
+  WRITE_GATE_TASK_ID: 'writeGateTaskId',
+  WRITE_GATE_GRANT_ID: 'writeGateGrantId',
+  WRITE_GATE_DELEGATED_BY: 'writeGateDelegatedBy',
+  WRITE_GATE_CALL_ID: 'writeGateCallId',
   WRITE_GATE_POLICY_SUBJECT: 'writeGatePolicySubject',
+  N7_TASK_ID: 'n7TaskId',
+  N7_GRANT_ID: 'n7GrantId',
+  QMS_SESSION_ID: 'qmsSessionId',
+  QMS_TASK_ID: 'qmsTaskId',
+  QMS_GRANT_ID: 'qmsGrantId',
+  QMS_DELEGATED_BY: 'qmsDelegatedBy',
+  QMS_CALL_ID: 'qmsCallId',
+  FIXTURE_SEED_SCRIPT: 'fixtureSeedScript',
   LAB_RIT_TOKEN_FILE: 'ritTokenFile',
   LAB_PG_PASSWORD: 'dbPassword',
 });
@@ -382,8 +394,9 @@ const AUTHORIZED_STRINGS = Object.freeze([
   'authorizationPath', 'markerPath', 'runDir', 'caFile', 'sessionResourceId',
   'nodeId', 'instanceId',
   'nodeCertFile', 'nodeKeyFile', 'sessionKeysFile', 'releaseKeysFile', 'caddyPort',
-  'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject',
-  'writeGateSessionId', 'writeGatePolicySubject',
+  'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject',
+  'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject',
+  'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript',
 ]);
 
 export function parseEnvAssignments(text) {
@@ -714,11 +727,12 @@ export function buildWindowPlan(input = {}) {
     nodeStep('G3-baseline-post', `${LAB182_DIR}/baseline-prod-readonly.mjs`, ['--capture', '--phase', 'post', '--baseline', `${evidenceDir}/01-g1-baseline-pre.json`, '--env-file', envFile, '--evidence-dir', evidenceDir], baselineEnv, '11-g3-baseline-post.json', { cleanup: true }),
   ];
   return {
+    ...boundE00Record(),
     schema: 'wave2-window-plan-20261227',
     sourceCommit: FROZEN_SOURCE_COMMIT,
     e00: E00_STATUS,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
+    imageBuild: 'BOUND',
+    imageId: boundE00Record().imageId,
     productionImageId: PRODUCTION_IMAGE_ID,
     replacesProductionImage830ec81c: false,
     evidenceDir,
@@ -745,7 +759,19 @@ export function buildWindowPlan(input = {}) {
       n7SessionId: input.n7SessionId ?? null,
       n7PolicySubject: input.n7PolicySubject ?? null,
       writeGateSessionId: input.writeGateSessionId ?? null,
+      writeGateTaskId: input.writeGateTaskId ?? null,
+      writeGateGrantId: input.writeGateGrantId ?? null,
+      writeGateDelegatedBy: input.writeGateDelegatedBy ?? null,
+      writeGateCallId: input.writeGateCallId ?? null,
       writeGatePolicySubject: input.writeGatePolicySubject ?? null,
+      qmsSessionId: input.qmsSessionId ?? null,
+      qmsTaskId: input.qmsTaskId ?? null,
+      qmsGrantId: input.qmsGrantId ?? null,
+      qmsDelegatedBy: input.qmsDelegatedBy ?? null,
+      qmsCallId: input.qmsCallId ?? null,
+      n7TaskId: input.n7TaskId ?? null,
+      n7GrantId: input.n7GrantId ?? null,
+      fixtureSeedScript: input.fixtureSeedScript ?? null,
       markerPath: input.markerPath ?? '',
     },
     steps,
@@ -942,12 +968,8 @@ export async function runWave2Window(input = {}, deps = {}) {
   const results = [];
   let failed = false;
   await rememberEvidence(runtime, '00-e00.json', canonicalJson({
-    e00: E00_STATUS,
-    sourceCommit: FROZEN_SOURCE_COMMIT,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
-    replacesProductionImage830ec81c: false,
-    execution: 'EXECUTED',
+    ...boundE00Record(),
+    evidence: '00-e00.json',
   }));
   for (const step of plan.steps) {
     if (failed && step.cleanup !== true) {

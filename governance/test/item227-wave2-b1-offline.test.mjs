@@ -105,7 +105,12 @@ function isolation(overrides = {}) {
     erpSshSecretPresent: false,
     sshEnvPresent: false,
     cleanup: {
-      deletedOnlyIsolatedTenant: true,
+      deletedOnlyWriteGateFixture: true,
+      usedTenantWideDelete: false,
+      preservedN7Evidence: true,
+      preservedRunnerRows: true,
+      preservedD1Rows: true,
+      n7MeasurementAfter: 0,
       n7SubjectWritePolicyCount: 0,
       n7TenantWritePermitCount: 0,
       n7TenantWriteAuditCount: 0,
@@ -121,6 +126,8 @@ function isolation(overrides = {}) {
     n7: {
       tenantId: 'tenant-lab-n7',
       sessionId: 'sess-n7',
+      taskId: 'task-n7',
+      grantId: 'grant-n7',
       policySubject: 'runtime:node:node.lab.wave2',
       sealedBeforeWriteGate: true,
       evidenceRewritten: false,
@@ -130,6 +137,8 @@ function isolation(overrides = {}) {
     writeGate: {
       tenantId: 'tenant-lab-write-gate',
       sessionId: 'sess-write-gate',
+      taskId: 'task-write-gate',
+      grantId: 'grant-write-gate',
       policySubject: 'runtime:node:node.lab.wave2.write-gate',
       ...gate,
     },
@@ -140,13 +149,13 @@ test('E-00 draft binds the frozen HEAD and keeps the image build NOT RUN', () =>
   const result = validateE00Document(root);
   assert.deepEqual(result.reasons, []);
   assert.equal(result.execution, 'NOT_RUN');
-  assert.equal(FROZEN_SOURCE_COMMIT, 'b96c18b36b073eb22d7cdac7721e7cb776e0384b');
+  assert.equal(FROZEN_SOURCE_COMMIT, 'PENDING_THIS_PR_MERGE');
   assert.notEqual(FROZEN_SOURCE_COMMIT, HISTORICAL_OFFLINE_BASE);
-  assert.equal(FROZEN_SOURCE_TREE, '713dab8afba86ae12e962b113471d6e2ef3a2588');
+  assert.equal(FROZEN_SOURCE_TREE, 'PENDING_THIS_PR_MERGE');
   const forged = evaluateE00DraftRecord({
     schema: 'wave2-e00-draft-20261227',
     e00Id: 'E-00-WAVE2-ITEM220-D1',
-    status: 'PENDING_OWNER_AUTHORIZATION',
+    status: 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO',
     windowStarted: false,
     sourceCommit: HISTORICAL_OFFLINE_BASE,
     sourceTree: FROZEN_SOURCE_TREE,
@@ -344,8 +353,8 @@ test('D1 designs stay fail-closed and D3 or D2 PASS is a failure', () => {
   assert.equal(completedWave2ExitCode([{ verdict: 'NOT RUN' }]), 1);
   const claim = evaluateOfflineMatrixClaim({
     executed: false,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
+    imageBuild: 'BOUND',
+    imageId: 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5',
     replacesProductionImage830ec81c: false,
     sourceCommit: FROZEN_SOURCE_COMMIT,
     d3: 'NOT_RUN',
@@ -353,7 +362,7 @@ test('D1 designs stay fail-closed and D3 or D2 PASS is a failure', () => {
     caseIds: [...RETAINED_EXECUTABLE_CASES, ...ADDED_CASE_IDS],
   });
   assert.equal(claim.ok, true, claim.reasons.join(','));
-  assert.equal(evaluateOfflineMatrixClaim({ ...claim, d3: 'PASS', executed: false, imageBuild: 'NOT_RUN', imageId: null, replacesProductionImage830ec81c: false, sourceCommit: FROZEN_SOURCE_COMMIT, d2: 'NOT_RUN', caseIds: [...RETAINED_EXECUTABLE_CASES, ...ADDED_CASE_IDS] }).ok, false);
+  assert.equal(evaluateOfflineMatrixClaim({ ...claim, d3: 'PASS', executed: false, imageBuild: 'BOUND', imageId: 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5', replacesProductionImage830ec81c: false, sourceCommit: FROZEN_SOURCE_COMMIT, d2: 'NOT_RUN', caseIds: [...RETAINED_EXECUTABLE_CASES, ...ADDED_CASE_IDS] }).ok, false);
 });
 
 test('archive names are new window directories and scripts refuse execution', () => {
@@ -367,9 +376,9 @@ test('archive names are new window directories and scripts refuse execution', ()
   assert.equal(EXECUTION_AUTHORIZED, false);
   const plan = planOfflineRun();
   assert.equal(plan.runStatus, 'NOT RUN');
-  assert.equal(plan.imageId, null);
+  assert.equal(plan.imageId, 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5');
   assert.equal(plan.sourceCommit, FROZEN_SOURCE_COMMIT);
-  assert.equal(plan.e00, 'PENDING_OWNER_AUTHORIZATION');
+  assert.equal(plan.e00, 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO');
   assert.equal(assessInvocation(parseWave2Args(['--docker'])).code, 'WAVE2_LAB_REFUSED');
   assert.equal(assessInvocation(parseWave2Args(['--i-understand-lab-only'])).exitCode, 2);
   assert.equal(assessInvocation(parseWave2Args(['--evidence-dir', 'evidence-20261228-05e-window'])).ok, false);
@@ -393,7 +402,7 @@ test('preflight and runner syntax check and print NOT RUN', () => {
   const runnerRun = spawnSync(process.execPath, [runner], { encoding: 'utf8' });
   assert.equal(runnerRun.status, 0, runnerRun.stderr);
   assert.match(runnerRun.stdout, /WAVE2_LAB_NOT_RUN/);
-  assert.match(runnerRun.stdout, /"imageBuild":"NOT_RUN"/);
+  assert.match(runnerRun.stdout, /"imageBuild":"BOUND"/);
   const execute = spawnSync(process.execPath, [runner, '--execute'], { encoding: 'utf8' });
   assert.equal(execute.status, 2);
   assert.match(execute.stderr, /WAVE2_LAB_REFUSED/);

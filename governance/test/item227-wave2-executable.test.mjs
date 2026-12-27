@@ -26,7 +26,7 @@ const actor = Object.freeze({
   sessionId: 'sess-n7',
   taskId: 'task-n7',
   grantId: 'grant-n7',
-  delegatedBy: null,
+  delegatedBy: 'wave2-b3-principal',
 });
 const writeActor = Object.freeze({ ...actor, runtimeIdentity: 'runtime:node:node.lab.wave2.write-gate', tenantId: 'tenant-write', sessionId: 'sess-write', taskId: 'task-write', grantId: 'grant-write' });
 const warm = Object.freeze({
@@ -68,9 +68,21 @@ function gateInput(extra = {}) {
     writeGateTenantId: 'tenant-write',
     qmsTenantId: 'tenant-n7',
     n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
     n7PolicySubject: 'runtime:node:node.lab.wave2',
+    qmsSessionId: 'sess-n7',
+    qmsTaskId: 'task-n7',
+    qmsGrantId: 'grant-n7',
+    qmsDelegatedBy: 'wave2-b3-principal',
+    qmsCallId: 'wave2-qms-call',
     writeGateSessionId: 'sess-write',
+    writeGateTaskId: 'task-write',
+    writeGateGrantId: 'grant-write',
+    writeGateDelegatedBy: 'wave2-b3-principal',
+    writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
     expectedQmsActor: actor,
     writeGate: {
       expectedActor: writeActor,
@@ -143,8 +155,8 @@ test('dry-run prints the real command plan and does not execute it', async () =>
   assert.match(blob, /https:\/\/localhost:14433\/healthz/);
   assert.equal(blob.includes('10.0.6.185'), false);
   assert.equal(/\bssh\b/.test(blob), false);
-  assert.equal(result.plan.imageBuild, 'NOT_RUN');
-  assert.equal(result.plan.imageId, null);
+  assert.equal(result.plan.imageBuild, 'BOUND');
+  assert.equal(result.plan.imageId, 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5');
   assert.equal(result.results.some((item) => item.verdict === 'PASS'), false);
   assert.match(blob, /lab-postgres/);
   assert.match(blob, /lab-governance/);
@@ -369,10 +381,12 @@ function hookAdapters(observations, extras = {}) {
     async query(spec) {
       calls.push(spec.name);
       if (spec.name === 'decisions') {
-        return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', environment: { runtimeActor: extras.qmsActor ?? actor } }] };
+        const qmsActor = extras.qmsActor ?? actor;
+        return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'wave2-qms-call', environment: { runtimeActor: qmsActor, requestId: 'wave2-qms-call', sessionId: qmsActor.sessionId, taskRunId: qmsActor.taskId, grantId: qmsActor.grantId } }] };
       }
       if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
-      return { rows: [{ action: 'erp.update_work_order_status', decision: 'DENY', environment: { runtimeActor: extras.writeActor ?? writeActor }, tenant_id: 'tenant-write' }] };
+      const rowActor = extras.writeActor ?? writeActor;
+      return { rows: [{ action: 'erp.update_work_order_status', decision: 'DENY', request_id: 'wave2-write-call', tenant_id: 'tenant-write', environment: { runtimeActor: rowActor, requestId: 'wave2-write-call', sessionId: rowActor.sessionId, taskRunId: rowActor.taskId, grantId: rowActor.grantId } }] };
     },
     async cleanup(spec) { calls.push(spec.sql); return { tenantId: spec.tenantId, touchedN7: extras.touchedN7 === true }; },
   };

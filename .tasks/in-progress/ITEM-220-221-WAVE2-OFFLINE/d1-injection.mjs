@@ -135,8 +135,10 @@ function errorOf(body) {
   };
 }
 
-function taskRunSql(taskRunId, tenantId) {
-  return `SELECT status FROM task_run WHERE id = '${labId(taskRunId, 'task-run')}' AND tenant_id = '${labId(tenantId, 'tenant')}'`;
+function taskRunSql(taskRunId, sessionId) {
+  const id = labId(taskRunId, 'task-run');
+  if (!sessionId) return `SELECT status FROM task_run WHERE id = '${id}'`;
+  return `SELECT status FROM task_run WHERE id = '${id}' AND session_id = '${labId(sessionId, 'session')}'`;
 }
 
 const N8_SPECS = Object.freeze([
@@ -179,7 +181,7 @@ export function buildD1Plan(ctx = {}) {
       ? { kind: 'sql', apply: `REVOKE SELECT ON TABLE ${spec.relation} FROM ${role}`, clear: `GRANT SELECT ON TABLE ${spec.relation} TO ${role}` }
       : { kind: 'proxy', name: spec.proxyFault, component: 'wave2-fault-proxy.mjs', url: faultProxyUrl(), forwardsToGovernance: false, measurement: 'NOT_RUN' },
     request: httpRequest(spec.path(safe), { decisionId: safe.decisionId }),
-    probe: taskRunSql(safe.taskRunId, safe.tenantId),
+    probe: taskRunSql(safe.taskRunId, safe.sessionId),
   }));
   return {
     schema: 'wave2-d1-injection-plan-20261227',
@@ -202,7 +204,7 @@ export function buildD1Plan(ctx = {}) {
         injected: false,
         execution: 'NOT_RUN',
         request: httpRequest('/api/v1/task-runs/task.lab/authorization-decision', { revocationEpoch: 'current-1' }),
-        probe: taskRunSql(safe.taskRunId, safe.tenantId),
+        probe: taskRunSql(safe.taskRunId, safe.sessionId),
       },
       {
         caseId: 'N9-lease-expiry-while-authorized',
@@ -353,7 +355,7 @@ async function runN8(spec, ctx, adapters) {
   }
   const target = ctx.db;
   const owner = labOwnerTarget(target);
-  const beforeSql = taskRunSql(ctx.taskRunId, ctx.tenantId);
+  const beforeSql = taskRunSql(ctx.taskRunId, ctx.sessionId);
   const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql, columns: ['status'] });
   let clear = null;
   let beforeAcl = null;
@@ -416,7 +418,7 @@ async function runN6Epoch(ctx, adapters) {
   const tenantId = labId(ctx.tenantId, 'tenant');
   const before = await queryChecked(adapters, ctx.db, {
     name: 'epoch-before',
-    sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+    sql: taskRunSql(taskRunId, ctx.sessionId),
     columns: ['status'],
   });
   const permit = await queryChecked(adapters, ctx.db, {
@@ -431,7 +433,7 @@ async function runN6Epoch(ctx, adapters) {
   ));
   const after = await queryChecked(adapters, ctx.db, {
     name: 'epoch-after',
-    sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+    sql: taskRunSql(taskRunId, ctx.sessionId),
     columns: ['status'],
   });
   const permitAfter = await queryChecked(adapters, ctx.db, {
@@ -482,7 +484,7 @@ async function runN9(mode, ctx, adapters) {
     const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, { generation: saved.rows?.[0]?.generation ?? null }, ctx));
     const after = await queryChecked(adapters, ctx.db, {
       name: 'n9-status',
-      sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+      sql: taskRunSql(taskRunId, ctx.sessionId),
       columns: ['status'],
     });
     const finalStatus = after.rows?.[0]?.status ?? null;

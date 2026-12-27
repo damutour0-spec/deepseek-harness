@@ -3,11 +3,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { extractJsonBySchema, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
 
-export const FROZEN_SOURCE_COMMIT = 'b96c18b36b073eb22d7cdac7721e7cb776e0384b';
-export const FROZEN_SOURCE_TREE = '713dab8afba86ae12e962b113471d6e2ef3a2588';
+export const PR_BASE_COMMIT = 'ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1';
+export const HISTORICAL_B1_SOURCE_COMMIT = 'b96c18b36b073eb22d7cdac7721e7cb776e0384b';
+export const HISTORICAL_B1_SOURCE_TREE = '713dab8afba86ae12e962b113471d6e2ef3a2588';
+export const FROZEN_SOURCE_COMMIT = 'PENDING_THIS_PR_MERGE';
+export const FROZEN_SOURCE_TREE = 'PENDING_THIS_PR_MERGE';
 export const HISTORICAL_OFFLINE_BASE = '4c46b0ff410e92254201a975cd42f9afff9176ca';
+export const BOUND_IMAGE_ID = 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5';
+export const CONTEXT_ARCHIVE_PREFIX = '7ab03c75';
 export const E00_ID = 'E-00-WAVE2-ITEM220-D1';
-export const E00_STATUS = 'PENDING_OWNER_AUTHORIZATION';
+export const E00_STATUS = 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO';
 export const E00_SCHEMA = 'wave2-e00-draft-20261227';
 export const E00_DOC = 'docs/ops/item227-wave2-e00-draft-20261227.md';
 
@@ -29,6 +34,10 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   'item 227',
   FROZEN_SOURCE_COMMIT,
   FROZEN_SOURCE_TREE,
+  PR_BASE_COMMIT,
+  HISTORICAL_B1_SOURCE_COMMIT,
+  BOUND_IMAGE_ID,
+  CONTEXT_ARCHIVE_PREFIX,
   HISTORICAL_OFFLINE_BASE,
   E00_ID,
   E00_STATUS,
@@ -68,6 +77,46 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   '不改写只读副本',
 ]);
 
+export function boundE00Record() {
+  return {
+    schema: E00_SCHEMA,
+    e00Id: E00_ID,
+    status: E00_STATUS,
+    windowStarted: false,
+    sourceCommit: FROZEN_SOURCE_COMMIT,
+    sourceTree: FROZEN_SOURCE_TREE,
+    prBase: PR_BASE_COMMIT,
+    historicalB1SourceCommit: HISTORICAL_B1_SOURCE_COMMIT,
+    historicalB1SourceTree: HISTORICAL_B1_SOURCE_TREE,
+    historicalOfflineBase: HISTORICAL_OFFLINE_BASE,
+    includedMerges: INCLUDED_MERGES.map((row) => ({ ...row })),
+    imageBuild: 'BOUND',
+    imageId: BOUND_IMAGE_ID,
+    imageRef: 'PENDING_B_REFILL_AFTER_MERGE',
+    contextArchivePrefix: CONTEXT_ARCHIVE_PREFIX,
+    contextArchiveSha256: 'PENDING_B_REFILL_AFTER_MERGE',
+    configDigest: 'PENDING_B_REFILL_AFTER_MERGE',
+    replacesProductionImage830ec81c: false,
+    productionImageId: PRODUCTION_IMAGE_ID,
+    pushed: false,
+    deployed: false,
+    productionWrite: false,
+    remoteLab: false,
+    remoteBuild: false,
+    dockerInvoked: false,
+    touchesNodeWin1: false,
+    executionAuthorized: false,
+    buildInputCheck: {
+      sourceCommitMatchesFrozenHead: false,
+      frozenHeadPendingMerge: true,
+      treeRecorded: true,
+      imageDigestForged: false,
+      boundImageId: BOUND_IMAGE_ID,
+      context: 'governance/',
+    },
+  };
+}
+
 export function evaluateE00DraftRecord(record) {
   const reasons = [];
   if (!record || record.schema !== E00_SCHEMA) reasons.push('schema');
@@ -76,12 +125,18 @@ export function evaluateE00DraftRecord(record) {
   if (record?.windowStarted !== false) reasons.push('window-started');
   if (record?.sourceCommit !== FROZEN_SOURCE_COMMIT) reasons.push('source-commit');
   if (record?.sourceTree !== FROZEN_SOURCE_TREE) reasons.push('source-tree');
-  if (record?.sourceCommit === HISTORICAL_OFFLINE_BASE) reasons.push('bound-to-historical-base');
+  if (record?.sourceCommit === HISTORICAL_OFFLINE_BASE || record?.sourceCommit === HISTORICAL_B1_SOURCE_COMMIT) {
+    reasons.push('stale-frozen-head');
+  }
+  if (record?.prBase !== PR_BASE_COMMIT) reasons.push('pr-base');
+  if (record?.historicalB1SourceCommit !== HISTORICAL_B1_SOURCE_COMMIT) reasons.push('historical-b1');
   if (record?.historicalOfflineBase !== HISTORICAL_OFFLINE_BASE) reasons.push('historical-base-note');
-  if (record?.imageBuild !== 'NOT_RUN') reasons.push('image-build');
-  if (record?.imageId != null) reasons.push('image-id-forged');
-  if (record?.configDigest != null) reasons.push('config-digest-forged');
-  if (record?.archiveSha256 != null) reasons.push('archive-sha-forged');
+  if (record?.imageBuild !== 'BOUND') reasons.push('image-build');
+  if (record?.imageId !== BOUND_IMAGE_ID) reasons.push('image-id-forged');
+  if (record?.contextArchivePrefix !== CONTEXT_ARCHIVE_PREFIX) reasons.push('context-archive');
+  if (record?.imageRef !== 'PENDING_B_REFILL_AFTER_MERGE') reasons.push('image-ref');
+  if (record?.configDigest !== 'PENDING_B_REFILL_AFTER_MERGE') reasons.push('config-digest-forged');
+  if (record?.contextArchiveSha256 !== 'PENDING_B_REFILL_AFTER_MERGE') reasons.push('archive-sha-forged');
   if (record?.replacesProductionImage830ec81c !== false) reasons.push('replaces-production');
   if (record?.productionImageId !== PRODUCTION_IMAGE_ID) reasons.push('production-image');
   if (record?.pushed !== false) reasons.push('pushed');
@@ -98,7 +153,8 @@ export function evaluateE00DraftRecord(record) {
     if (!found) reasons.push(`merge:${expected.pr}`);
   }
   const build = record?.buildInputCheck ?? {};
-  if (build.sourceCommitMatchesFrozenHead !== true) reasons.push('build-input-commit');
+  if (build.frozenHeadPendingMerge !== true || build.sourceCommitMatchesFrozenHead !== false) reasons.push('build-input-commit');
+  if (build.boundImageId !== BOUND_IMAGE_ID) reasons.push('build-input-image');
   if (build.treeRecorded !== true) reasons.push('build-input-tree');
   if (build.imageDigestForged !== false) reasons.push('build-input-digest');
   if (build.context !== 'governance/') reasons.push('build-input-context');

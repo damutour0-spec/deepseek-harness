@@ -305,31 +305,69 @@ export function evaluateRuntimeActorSixFields({ actor, expected, sessionScoped =
   return verdictOf(reasons);
 }
 
-export function evaluateQmsRuntimeActorCase({ evidence, expectedActor }) {
+function decisionField(row, names) {
+  const actor = row?.environment?.runtimeActor ?? {};
+  const env = row?.environment ?? {};
+  for (const name of names) {
+    if (row?.[name] != null && row[name] !== '') return row[name];
+    if (env[name] != null && env[name] !== '') return env[name];
+    if (actor[name] != null && actor[name] !== '') return actor[name];
+  }
+  return null;
+}
+
+export function selectFixtureDecisions(rows, selector = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((row) => {
+    if (!row || typeof row !== 'object') return false;
+    if (row.source === 'sql-insert' || row.forged === true || row.realCall === false) return false;
+    if (selector.action && row.action !== selector.action) return false;
+    if (selector.decision && row.decision !== selector.decision) return false;
+    if (selector.sessionId && decisionField(row, ['sessionId']) !== selector.sessionId) return false;
+    if (selector.taskId && decisionField(row, ['taskId', 'taskRunId']) !== selector.taskId) return false;
+    if (selector.grantId && decisionField(row, ['grantId']) !== selector.grantId) return false;
+    if (selector.callId && decisionField(row, ['callId', 'requestId', 'request_id']) !== selector.callId) return false;
+    return true;
+  });
+}
+
+export function evaluateQmsRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) {
     return { ok: false, verdict: 'FAIL', reasons: ['decisions'], caseId: 'P2-qms-runtimeActor-six-fields' };
   }
-  const row = rows.find((item) => item?.decision === 'PERMIT' && item?.action === 'qms.tool.invoke');
-  if (!row) {
-    return { ok: false, verdict: 'FAIL', reasons: ['no-permit'], caseId: 'P2-qms-runtimeActor-six-fields' };
+  const chosen = selector
+    ? selectFixtureDecisions(rows, { ...selector, action: 'qms.tool.invoke', decision: 'PERMIT' })
+    : selectFixtureDecisions(rows, { action: 'qms.tool.invoke', decision: 'PERMIT' });
+  if (chosen.length !== 1) {
+    return {
+      ok: false,
+      verdict: 'FAIL',
+      reasons: [chosen.length === 0 ? 'no-permit' : 'ambiguous-permit'],
+      caseId: 'P2-qms-runtimeActor-six-fields',
+    };
   }
   const actorResult = evaluateRuntimeActorSixFields({
-    actor: row.environment?.runtimeActor,
+    actor: chosen[0].environment?.runtimeActor,
     expected: expectedActor,
     sessionScoped: true,
   });
   return { ...actorResult, caseId: 'P2-qms-runtimeActor-six-fields' };
 }
 
-export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor }) {
+export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
   const reasons = [];
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) reasons.push('decisions');
-  const row = Array.isArray(rows)
-    ? rows.find((item) => item?.action === 'erp.update_work_order_status')
-    : null;
-  if (!row) reasons.push('no-write-decision');
+  const chosen = Array.isArray(rows)
+    ? selectFixtureDecisions(rows, {
+      ...(selector ?? {}),
+      action: 'erp.update_work_order_status',
+      ...(selector ? { decision: 'DENY' } : {}),
+    })
+    : [];
+  const row = chosen.length === 1 ? chosen[0] : null;
+  if (chosen.length !== 1) reasons.push(chosen.length === 0 ? 'no-write-decision' : 'ambiguous-decision');
   if (row && row.decision !== 'DENY') reasons.push('not-deny');
   if ((evidence?.succeededWriteCount ?? 0) !== 0) reasons.push('write-succeeded');
   if (evidence?.sshInvoked !== false) reasons.push('ssh-invoked');

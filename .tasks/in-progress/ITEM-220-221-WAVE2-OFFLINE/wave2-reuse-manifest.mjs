@@ -44,6 +44,7 @@ export const NEW_WAVE2_SCRIPTS = Object.freeze([
   `${WAVE2_DIR}/wave2-b2-run-tree.mjs`,
   `${WAVE2_DIR}/wave2-b2-freeze.mjs`,
   `${WAVE2_DIR}/wave2-b2-host-plan.mjs`,
+  `${WAVE2_DIR}/wave2-b3-fixtures.mjs`,
 ]);
 
 // Scripts invoked by the driver. The assertion module and the prereg SQL module
