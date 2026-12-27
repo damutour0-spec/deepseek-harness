@@ -1660,6 +1660,7 @@ async function main() {
   }
   const envFile = resolve(args.envFile ?? join(HERE, '.env.lab182'));
   const evidenceDirArg = args.evidenceDir ?? process.env.LAB_EVIDENCE_DIR;
+  // The same .env.lab182 supplies LAB_GOVERNANCE_IMAGE_* and WAVE2_EXPECTED_IMAGE_* to preflight.
   const preflight = await runPreflight({
     envFile,
     evidenceDir: evidenceDirArg ?? join(tmpdir(), `eaagp-lab182-preflight-${Date.now()}`),

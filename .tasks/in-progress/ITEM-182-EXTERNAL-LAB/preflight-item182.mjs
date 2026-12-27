@@ -29,6 +29,26 @@ export const REPO_ROOT = resolve(HERE, '..', '..', '..');
 
 export const REQUIRED_IMAGE_TAG = 'deploy-governance:window1-407bc56-20261225';
 export const REQUIRED_IMAGE_ID = 'sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917';
+export const WAVE2_IMAGE_TAG_SHAPE = /^deploy-governance:wave2-lab-[a-z0-9._-]+$/;
+
+export function resolveExpectedGovernanceImage({ env = {}, cliTag = '', cliId = '' } = {}) {
+  const envTag = String(env.WAVE2_EXPECTED_IMAGE_TAG ?? '').trim();
+  const envId = String(env.WAVE2_EXPECTED_IMAGE_ID ?? '').trim();
+  const tag = String(cliTag ?? '').trim() || envTag;
+  const id = String(cliId ?? '').trim() || envId;
+  const requested = Boolean(String(cliTag ?? '').trim() || String(cliId ?? '').trim() || envTag || envId);
+  if (!requested) {
+    return { ok: true, wave2NewImage: false, tag: REQUIRED_IMAGE_TAG, id: REQUIRED_IMAGE_ID, reasons: [] };
+  }
+  const reasons = [];
+  if (!tag || !id) reasons.push('wave2-expected-incomplete');
+  if (tag && !WAVE2_IMAGE_TAG_SHAPE.test(tag)) reasons.push('wave2-tag-shape');
+  if (tag === REQUIRED_IMAGE_TAG || (tag && tag.includes('window1-407bc56-20261225'))) reasons.push('production-tag');
+  if (id && !/^sha256:[0-9a-f]{64}$/.test(id)) reasons.push('wave2-id-shape');
+  if (id === REQUIRED_IMAGE_ID) reasons.push('production-image-id');
+  const unique = [...new Set(reasons)];
+  return { ok: unique.length === 0, wave2NewImage: unique.length === 0, tag, id, reasons: unique };
+}
 export const REQUIRED_DUMP_SHA256 = 'ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10';
 export const REQUIRED_DUMP_NAME = 'current-20261225.dump';
 export const REQUIRED_PROJECT = 'eaagp-lab182';
@@ -371,6 +391,7 @@ export async function runPreflight(options = {}) {
   const caddyFile = resolve(options.caddyFile ?? join(taskDir, 'Caddyfile.lab182'));
   const evidenceDir = resolve(options.evidenceDir ?? process.env.LAB_EVIDENCE_DIR ?? join(tmpdir(), `eaagp-lab182-preflight-${Date.now()}`));
   const processEnv = options.processEnv ?? process.env;
+  const spawnImpl = options.spawnImpl ?? spawnSync;
   const { checks, add } = createCheckCollector();
   const evidenceDirIsolated = isUnderTempLabDir(evidenceDir)
     && !isInside(evidenceDir, REPO_ROOT)
@@ -440,6 +461,19 @@ export async function runPreflight(options = {}) {
     });
   }
   fingerprint.envPresence = buildEnvPresence(env, processEnv);
+  const expectedImage = resolveExpectedGovernanceImage({
+    env,
+    cliTag: options.expectedImageTag,
+    cliId: options.expectedImageId,
+  });
+  const useLegacyImage = expectedImage.ok && expectedImage.wave2NewImage !== true;
+  if (expectedImage.wave2NewImage) {
+    fingerprint.notRun = fingerprint.notRun.map((line) => (
+      line.startsWith('Image 830ec81c')
+        ? 'Wave-2 isolated image is selected by WAVE2_EXPECTED_IMAGE_TAG and WAVE2_EXPECTED_IMAGE_ID. Preflight does not run P2 or replace production image 830ec81c.'
+        : line
+    ));
+  }
 
   // ---------- 2. compose project / ports / network ----------
   const composeOk = existsSync(composeFile);
@@ -478,10 +512,15 @@ export async function runPreflight(options = {}) {
       && ![8080, 3000, 5432].includes(Number(env.LAB_CADDY_PORT))
       && Number(env.LAB_CADDY_PORT) !== Number(env.LAB_PG_PORT),
       { hostPort: Number(env.LAB_CADDY_PORT) || null });
-    add('compose-image-tag-matches',
-      stripped.includes(`\${LAB_GOVERNANCE_IMAGE_TAG:-${REQUIRED_IMAGE_TAG}}`)
-      && String(env.LAB_GOVERNANCE_IMAGE_TAG ?? '').trim() === REQUIRED_IMAGE_TAG,
-      { imageTag: REQUIRED_IMAGE_TAG });
+    const composeDefaultKept = stripped.includes(`\${LAB_GOVERNANCE_IMAGE_TAG:-${REQUIRED_IMAGE_TAG}}`);
+    const envImageTag = String(env.LAB_GOVERNANCE_IMAGE_TAG ?? '').trim();
+    if (useLegacyImage) {
+      add('compose-image-tag-matches', composeDefaultKept && envImageTag === REQUIRED_IMAGE_TAG, { imageTag: REQUIRED_IMAGE_TAG });
+    } else {
+      add('compose-image-tag-matches',
+        expectedImage.ok && composeDefaultKept && envImageTag === expectedImage.tag,
+        { imageTag: expectedImage.tag || null, wave2NewImage: expectedImage.wave2NewImage });
+    }
     add('compose-no-production-mounts',
       !/\.runtime\/security/.test(stripped)
       && !/docker-compose\.prod/.test(stripped)
@@ -513,7 +552,7 @@ export async function runPreflight(options = {}) {
       note: 'Unset/absent flags stay closed (false/empty) in the LAB container; allowlisted flags set in .env.lab182 reach lab-governance.',
     });
     // Validate the compose model when docker compose is available (read-only config rendering).
-    const composeProbe = spawnSync('docker', ['compose', '-p', REQUIRED_PROJECT, '-f', composeFile, '--env-file', envFile, 'config', '--quiet'], { encoding: 'utf8' });
+    const composeProbe = spawnImpl('docker', ['compose', '-p', REQUIRED_PROJECT, '-f', composeFile, '--env-file', envFile, 'config', '--quiet'], { encoding: 'utf8' });
     add('compose-config-valid', composeProbe.status === 0, composeProbe.status === 0 ? null : { exitCode: composeProbe.status });
     // If the docker compose config succeeds, record the resolved project/services names only.
     fingerprint.compose = {
@@ -522,7 +561,8 @@ export async function runPreflight(options = {}) {
       services: composeServiceNames,
       servicesAllowed: LAB_SERVICES_ALLOWED,
       imageTag: env.LAB_GOVERNANCE_IMAGE_TAG ?? null,
-      requiredImageId: REQUIRED_IMAGE_ID,
+      requiredImageId: expectedImage.ok ? expectedImage.id : null,
+      wave2NewImage: expectedImage.wave2NewImage,
       ports: {
         labCaddyHostLoopback: Number(env.LAB_CADDY_PORT) || null,
         labPostgresHostLoopback: Number(env.LAB_PG_PORT) || null,
@@ -553,19 +593,36 @@ export async function runPreflight(options = {}) {
 
   // ---------- 4. image digest recorded / verified ----------
   const imageIdEnv = String(env.LAB_GOVERNANCE_IMAGE_ID ?? '').trim();
-  add('image-id-recorded', imageIdEnv === REQUIRED_IMAGE_ID, { matchesRequired: imageIdEnv === REQUIRED_IMAGE_ID });
-  const dockerInspect = spawnSync('docker', ['image', 'inspect', '--format', '{{.Id}}', REQUIRED_IMAGE_TAG], { encoding: 'utf8' });
-  const inspectedId = dockerInspect.status === 0 ? String(dockerInspect.stdout ?? '').trim() : '';
-  add('image-id-inspected', dockerInspect.status === 0 && inspectedId === REQUIRED_IMAGE_ID, {
-    inspectStatus: dockerInspect.status,
-    matchesRequired: inspectedId === REQUIRED_IMAGE_ID,
+  if (!useLegacyImage) {
+    add('wave2-expected-image', expectedImage.ok, { reasons: expectedImage.reasons, wave2NewImage: expectedImage.wave2NewImage });
+    add('image-not-production',
+      expectedImage.ok && expectedImage.id !== REQUIRED_IMAGE_ID && expectedImage.tag !== REQUIRED_IMAGE_TAG,
+      { wave2NewImage: expectedImage.wave2NewImage });
+  }
+  add('image-id-recorded', expectedImage.ok && imageIdEnv === expectedImage.id, { matchesRequired: expectedImage.ok && imageIdEnv === expectedImage.id });
+  let inspectStatus = null;
+  let inspectedId = '';
+  if (expectedImage.ok) {
+    const dockerInspect = spawnImpl('docker', ['image', 'inspect', '--format', '{{.Id}}', expectedImage.tag], { encoding: 'utf8' });
+    inspectStatus = dockerInspect.status;
+    inspectedId = dockerInspect.status === 0 ? String(dockerInspect.stdout ?? '').trim() : '';
+  }
+  add('image-id-inspected', expectedImage.ok && inspectStatus === 0 && inspectedId === expectedImage.id, {
+    inspectStatus,
+    matchesRequired: expectedImage.ok && inspectedId === expectedImage.id,
   });
   fingerprint.image = {
-    requiredTag: REQUIRED_IMAGE_TAG,
-    requiredId: REQUIRED_IMAGE_ID,
-    recordedIdMatches: imageIdEnv === REQUIRED_IMAGE_ID,
-    inspectedIdMatches: inspectedId === REQUIRED_IMAGE_ID,
+    requiredTag: expectedImage.ok ? expectedImage.tag : null,
+    requiredId: expectedImage.ok ? expectedImage.id : null,
+    recordedIdMatches: expectedImage.ok && imageIdEnv === expectedImage.id,
+    inspectedIdMatches: expectedImage.ok && inspectedId === expectedImage.id,
+    wave2NewImage: expectedImage.wave2NewImage,
+    expectedTag: expectedImage.wave2NewImage ? expectedImage.tag : null,
+    expectedId: expectedImage.wave2NewImage ? expectedImage.id : null,
   };
+  fingerprint.wave2NewImage = expectedImage.wave2NewImage;
+  fingerprint.expectedTag = expectedImage.wave2NewImage ? expectedImage.tag : null;
+  fingerprint.expectedId = expectedImage.wave2NewImage ? expectedImage.id : null;
 
   // ---------- 5. secrets directory + SecretRef files + temp LAB RIT key ----------
   const secretsDir = env.LAB_SECRETS_DIR ? resolve(env.LAB_SECRETS_DIR) : '';
@@ -904,7 +961,16 @@ export async function runPreflight(options = {}) {
     source: 'isolated LAB only; production stays MARKET_* closed',
     recorded: true,
   };
-  fingerprint.knownImageLimitations = {
+  fingerprint.knownImageLimitations = expectedImage.wave2NewImage ? {
+    imageId: expectedImage.id,
+    wave2NewImage: true,
+    qmsReadGateRuntimeActorSixFields:
+      'in scope of the wave-2 isolated image that includes PR #170; preflight does not execute P2',
+    erpWriteGateRuntimeActorSixFields:
+      'in scope of the wave-2 isolated image that includes PR #172; preflight does not invoke erp.update_work_order_status',
+    literalToolGrant: 'NOT RUN (stripped by Owner; public.tool_grant / ADR-0010 out of scope)',
+    replacesProductionImage830ec81c: false,
+  } : {
     imageId: REQUIRED_IMAGE_ID,
     qmsReadGateRuntimeActorSixFields:
       'NOT RUN / NOT COVERED by 830ec81c (built from 407bc56 before PR #170 / 838c778); verify only after a new image build including #170 (Owner/A-C pre-window decision)',
@@ -1227,7 +1293,7 @@ export async function runPreflight(options = {}) {
 }
 
 function parseArgs(argv) {
-  const args = { envFile: null, evidenceDir: null, composeFile: null, caddyFile: null };
+  const args = { envFile: null, evidenceDir: null, composeFile: null, caddyFile: null, expectedImageTag: null, expectedImageId: null };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     const next = argv[i + 1];
@@ -1235,6 +1301,8 @@ function parseArgs(argv) {
     else if (token === '--evidence-dir' && next) { args.evidenceDir = next; i += 1; }
     else if (token === '--compose-file' && next) { args.composeFile = next; i += 1; }
     else if (token === '--caddy-file' && next) { args.caddyFile = next; i += 1; }
+    else if (token === '--expected-image-tag' && next) { args.expectedImageTag = next; i += 1; }
+    else if (token === '--expected-image-id' && next) { args.expectedImageId = next; i += 1; }
     else if (token === '--help' || token === '-h') { args.help = true; }
     else if (token.startsWith('--')) { throw new Error(`unknown option ${token}`); }
   }
@@ -1258,6 +1326,8 @@ async function main() {
     evidenceDir: args.evidenceDir ?? undefined,
     composeFile: args.composeFile ?? undefined,
     caddyFile: args.caddyFile ?? undefined,
+    expectedImageTag: args.expectedImageTag ?? undefined,
+    expectedImageId: args.expectedImageId ?? undefined,
   });
   const summary = {
     label: LABEL,

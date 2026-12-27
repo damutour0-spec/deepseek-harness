@@ -63,6 +63,9 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   '3600',
   'LAB_ERP_DB_CONNECT_STRING',
   '波次3',
+  '192.168.1.246:1521/topprod',
+  '没有 connectString',
+  '不改写只读副本',
 ]);
 
 export function evaluateE00DraftRecord(record) {
@@ -106,7 +109,7 @@ export function evaluateE00DraftRecord(record) {
 export function validateItem228OwnerAlignment(rootDir) {
   const text = readFileSync(resolve(rootDir, 'docs/ops/item228-wave2-b2-deliverables-20261227.md'), 'utf8');
   const reasons = [];
-  for (const phrase of ['2026-12-27T22:22:00+08:00', '不再作为 B-2 冻结前置', 'item 221', 'auth/rit.token', '3600', 'LAB_ERP_DB_CONNECT_STRING', 'LCCS', '.invalid', 'erp-ssh.json', '波次3', 'prewindow']) {
+  for (const phrase of ['2026-12-27T22:22:00+08:00', '不再作为 B-2 冻结前置', 'item 221', 'auth/rit.token', '3600', 'LAB_ERP_DB_CONNECT_STRING', 'LCCS', '.invalid', 'erp-ssh.json', '波次3', 'prewindow', '192.168.1.246:1521/topprod', '没有 connectString', '不改写只读副本']) {
     if (!text.includes(phrase)) reasons.push(`item228:${phrase}`);
   }
   if (!text.includes('未授权')) reasons.push('item228:wave3');

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import https from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCaPem, buildExecutedProof, defaultExecute, defaultProbeTcp, loadWindowConfig, localInterfacesIncludeLab, nodeAgentLogPath, redactEvidence, runWave2Window, writeControlledConfig } from './wave2-executable-gate.mjs';
+import { assertCaPem, buildExecutedProof, defaultExecute, defaultProbeTcp, loadWindowConfig, localInterfacesIncludeLab, nodeAgentLogPath, parseEnvAssignments, redactEvidence, resolveWindowGovernanceImage, runWave2Window, writeControlledConfig } from './wave2-executable-gate.mjs';
 import { WAVE2_CONFIRM_ENV } from './wave2-reuse-manifest.mjs';
 
 function parseArgs(argv) {
@@ -171,6 +171,15 @@ async function main() {
     }
   }
   const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
+  const image = resolveWindowGovernanceImage({
+    env: parseEnvAssignments(envText),
+    imageRef: args.imageRef,
+    expectedImageDigest: args.expectedImageDigest,
+  });
+  if (!image.ok) {
+    console.error(`WAVE2_WINDOW_REFUSED ${image.reasons.join(',')}`);
+    process.exit(2);
+  }
   const loaded = loadWindowConfig(envText, authorization);
   const runDir = args.runDir ?? loaded.config.runDir ?? null;
   const result = await runWave2Window({
@@ -187,8 +196,8 @@ async function main() {
     persistEvidence: wants,
     envFile: args.envFile ?? undefined,
     runDir,
-    imageRef: args.imageRef ?? undefined,
-    expectedImageDigest: args.expectedImageDigest ?? undefined,
+    imageRef: image.imageRef || undefined,
+    expectedImageDigest: image.expectedImageDigest || undefined,
     argv: [],
   }, {
     async execute(command) { return defaultExecute(command); },

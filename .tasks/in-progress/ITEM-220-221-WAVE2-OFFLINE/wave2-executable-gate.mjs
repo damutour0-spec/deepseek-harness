@@ -42,6 +42,57 @@ export function checkControlledLf(files) {
   return { ok: reasons.length === 0, reasons };
 }
 
+const WAVE2_IMAGE_TAG_SHAPE = /^deploy-governance:wave2-lab-[a-z0-9._-]+$/;
+const PRODUCTION_IMAGE_TAG = 'deploy-governance:window1-407bc56-20261225';
+
+export function resolveWindowGovernanceImage({ env = {}, imageRef = '', expectedImageDigest = '' } = {}) {
+  const labTag = String(env.LAB_GOVERNANCE_IMAGE_TAG ?? '').trim();
+  const labId = String(env.LAB_GOVERNANCE_IMAGE_ID ?? '').trim();
+  const waveTag = String(env.WAVE2_EXPECTED_IMAGE_TAG ?? '').trim();
+  const waveId = String(env.WAVE2_EXPECTED_IMAGE_ID ?? '').trim();
+  const cliTag = String(imageRef ?? '').trim();
+  const cliId = String(expectedImageDigest ?? '').trim();
+  const envRequested = Boolean(waveTag || waveId);
+  if (!envRequested && !cliTag && !cliId) {
+    return { ok: true, requested: false, wave2NewImage: false, imageRef: '', expectedImageDigest: '', reasons: [] };
+  }
+  if (!envRequested) {
+    const reasons = [];
+    if (!cliTag || !cliId) reasons.push('image-pair');
+    if (cliId === PRODUCTION_IMAGE_ID || cliTag === PRODUCTION_IMAGE_TAG || cliTag.includes('window1-407bc56-20261225')) reasons.push('production-image');
+    return {
+      ok: reasons.length === 0,
+      requested: true,
+      wave2NewImage: false,
+      imageRef: cliTag,
+      expectedImageDigest: cliId,
+      reasons,
+    };
+  }
+  const reasons = [];
+  if (!waveTag || !waveId || !labTag || !labId) reasons.push('image-pair');
+  if (waveTag && labTag && waveTag !== labTag) reasons.push('image-tag-mismatch');
+  if (waveId && labId && waveId !== labId) reasons.push('image-id-mismatch');
+  const tag = waveTag;
+  const id = waveId;
+  if (tag && !WAVE2_IMAGE_TAG_SHAPE.test(tag)) reasons.push('wave2-tag-shape');
+  if (tag === PRODUCTION_IMAGE_TAG || tag.includes('window1-407bc56-20261225')) reasons.push('production-tag');
+  if (id && !/^sha256:[0-9a-f]{64}$/.test(id)) reasons.push('wave2-id-shape');
+  if (id === PRODUCTION_IMAGE_ID) reasons.push('production-image-id');
+  if ((cliTag && !cliId) || (!cliTag && cliId)) reasons.push('cli-pair');
+  if (cliTag && tag && cliTag !== tag) reasons.push('cli-tag-mismatch');
+  if (cliId && id && cliId !== id) reasons.push('cli-id-mismatch');
+  const unique = [...new Set(reasons)];
+  return {
+    ok: unique.length === 0,
+    requested: true,
+    wave2NewImage: unique.length === 0,
+    imageRef: tag,
+    expectedImageDigest: id,
+    reasons: unique,
+  };
+}
+
 export function evaluateImageInspect({ imageId, productionImageId = PRODUCTION_IMAGE_ID } = {}) {
   if (imageId == null || imageId === '') {
     return { ok: true, reasons: [], imageBuild: 'NOT_RUN', imageId: null, replacesProductionImage830ec81c: false };
@@ -298,6 +349,8 @@ export function configValuesFromInput(input = {}) {
     LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE: input.sessionKeysFile,
     LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE: input.releaseKeysFile,
     DSH_CLI_PATH_OR_UNUSED_PLACEHOLDER: input.dshCli ?? 'unused',
+    LAB_NODE_ID: input.nodeId ?? 'node.lab.182',
+    LAB_NODE_INSTANCE_ID: input.instanceId ?? 'dsh.lab182.node.lab.182',
     ...(input.configValues ?? {}),
   };
 }
@@ -312,6 +365,7 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   LAB_NODE_RESOURCE_ID: 'sessionResourceId',
   LAB_SESSION_RESOURCE_ID: 'sessionResourceId',
   LAB_NODE_ID: 'nodeId',
+  LAB_NODE_INSTANCE_ID: 'instanceId',
   LAB_RUN_DIR: 'runDir',
   N7_TENANT_ID: 'n7TenantId',
   WRITE_GATE_TENANT_ID: 'writeGateTenantId',
@@ -326,6 +380,7 @@ const WINDOW_ENV_FIELDS = Object.freeze({
 
 const AUTHORIZED_STRINGS = Object.freeze([
   'authorizationPath', 'markerPath', 'runDir', 'caFile', 'sessionResourceId',
+  'nodeId', 'instanceId',
   'nodeCertFile', 'nodeKeyFile', 'sessionKeysFile', 'releaseKeysFile', 'caddyPort',
   'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject',
   'writeGateSessionId', 'writeGatePolicySubject',
@@ -395,11 +450,12 @@ export function assessAuthorizedConfig(input = {}) {
 export function nodeAgentEnv(input = {}) {
   const resource = input.sessionResourceId ?? '';
   const port = input.caddyPort ?? '14433';
+  // 05e lab identity. node.lab.wave2 is only a certificate SAN and an explicit test fixture.
   return {
     CONTROL_PLANE: `https://localhost:${port}`,
     DEPLOYMENT_ENV: 'lab',
-    NODE_ID: input.nodeId ?? 'node.lab.wave2',
-    INSTANCE_ID: input.instanceId ?? 'dsh.lab.wave2.node',
+    NODE_ID: input.nodeId ?? 'node.lab.182',
+    INSTANCE_ID: input.instanceId ?? 'dsh.lab182.node.lab.182',
     MTLS_CLIENT_CERT_FILE: input.nodeCertFile ?? '',
     MTLS_CLIENT_KEY_FILE: input.nodeKeyFile ?? '',
     MTLS_CA_FILE: input.caFile ?? '',
@@ -675,6 +731,8 @@ export function buildWindowPlan(input = {}) {
     },
     windowConfig: {
       caFile: input.caFile ?? null,
+      nodeId: input.nodeId ?? null,
+      instanceId: input.instanceId ?? null,
       sessionResourceId: input.sessionResourceId ?? null,
       nodeCertFile: input.nodeCertFile ?? null,
       nodeKeyFile: input.nodeKeyFile ?? null,
