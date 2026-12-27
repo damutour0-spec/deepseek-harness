@@ -12,6 +12,7 @@ import { applyReadonlySecretHandoff, assessLabRitForUse, assessReadonlySecretFil
 import { B2_CANDIDATE_BASE, buildB2FreezeManifest, evaluateB2FreezeManifest, evaluateB2SealedFreeze, lfBlob } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs';
 import { buildB2HostPlan, evaluateB2HostPlan, probeDockerComposeConfig, validateComposeSources, validateLab182EnvText } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs';
 import { provisionRunTree, scanPublicRunFiles, teardownRunTree } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-run-tree.mjs';
+import { assertPreregTarget, labNodeIds } from '../../.tasks/in-progress/ITEM-182-EXTERNAL-LAB/lab182-node-prereg.mjs';
 import { governedHttps } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs';
 import { preflightN9TimestampSamples, quoteTimestamp } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-n9-timestamp.mjs';
 import { runWave2Preflight } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-preflight.mjs';
@@ -300,11 +301,54 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     const publicKey = readFileSync(join(runDir, 'keys', 'rit-public.pem'), 'utf8');
     const verified = verifyLabRit(token, publicKey, {
       kid: built.materials.publicKeyIds.rit,
-      nodeId: 'node.lab.wave2',
-      resourceId: 'dshres.lab',
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
       tenantId: 'tenant-a',
     });
     assert.equal(verified.ok, true, verified.reasons.join(','));
+    assert.equal(built.materials.resourceId, 'dshres.lab182.node.lab.182');
+    assert.equal(built.identity.nodeId, 'node.lab.182');
+    assert.equal(built.identity.instanceId, 'dsh.lab182.node.lab.182');
+    const configEnv = readFileSync(join(runDir, 'node-agent', 'config.env'), 'utf8');
+    const labEnv = readFileSync(join(runDir, 'lab.env'), 'utf8');
+    const context = JSON.parse(readFileSync(join(runDir, 'auth', 'context.json'), 'utf8'));
+    assert.match(configEnv, /^NODE_ID=node\.lab\.182$/m);
+    assert.match(configEnv, /^INSTANCE_ID=dsh\.lab182\.node\.lab\.182$/m);
+    assert.match(configEnv, /^RIT_RESOURCE_ID=dshres\.lab182\.node\.lab\.182$/m);
+    assert.match(configEnv, /^SESSION_RESOURCE_ID=dshres\.lab182\.node\.lab\.182$/m);
+    assert.match(labEnv, /^LAB_SESSION_RESOURCE_ID=dshres\.lab182\.node\.lab\.182$/m);
+    assert.match(envText, /^LAB_NODE_ID=node\.lab\.182$/m);
+    assert.match(envText, /^LAB_NODE_INSTANCE_ID=dsh\.lab182\.node\.lab\.182$/m);
+    assert.match(envText, /^LAB_NODE_RESOURCE_ID=dshres\.lab182\.node\.lab\.182$/m);
+    assert.match(envText, /^LAB_NODE_TENANT=tenant-a$/m);
+    assert.equal(context.resourceId, 'dshres.lab182.node.lab.182');
+    const example = readFileSync(join(root, '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/env.lab182.example'), 'utf8');
+    for (const line of ['LAB_NODE_ID=node.lab.182', 'LAB_NODE_INSTANCE_ID=dsh.lab182.node.lab.182', 'LAB_NODE_RESOURCE_ID=dshres.lab182.node.lab.182', 'LAB_NODE_TENANT=tenant-a']) {
+      assert.equal(example.includes(line), true, line);
+      assert.equal(envText.includes(line), true, line);
+    }
+    const ids = labNodeIds({
+      LAB_NODE_INSTANCE_ID: 'dsh.lab182.node.lab.182',
+      LAB_NODE_RESOURCE_ID: 'dshres.lab182.node.lab.182',
+    });
+    assert.equal(ids.nodeId, 'node.lab.182');
+    assert.equal(ids.instanceId, 'dsh.lab182.node.lab.182');
+    assert.equal(ids.resourceId, 'dshres.lab182.node.lab.182');
+    assertPreregTarget({
+      nodeId: ids.nodeId,
+      instanceId: ids.instanceId,
+      resourceId: ids.resourceId,
+      tenantId: 'tenant-a',
+      nodeFingerprint: `${'AA:'.repeat(31)}AA`,
+      host: '127.0.0.1',
+      port: 15432,
+      database: 'mfg_governance_lab',
+      env: {
+        LAB_NODE_ID: 'node.lab.182',
+        LAB_NODE_INSTANCE_ID: ids.instanceId,
+        LAB_NODE_RESOURCE_ID: ids.resourceId,
+      },
+    });
     const header = ritAuthorizationHeader(token);
     assert.equal(header.startsWith('Bearer '), true);
     assert.equal(header.slice('Bearer '.length) === token, true);

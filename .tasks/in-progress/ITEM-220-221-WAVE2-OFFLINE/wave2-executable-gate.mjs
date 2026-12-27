@@ -298,6 +298,8 @@ export function configValuesFromInput(input = {}) {
     LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE: input.sessionKeysFile,
     LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE: input.releaseKeysFile,
     DSH_CLI_PATH_OR_UNUSED_PLACEHOLDER: input.dshCli ?? 'unused',
+    LAB_NODE_ID: input.nodeId ?? 'node.lab.182',
+    LAB_NODE_INSTANCE_ID: input.instanceId ?? 'dsh.lab182.node.lab.182',
     ...(input.configValues ?? {}),
   };
 }

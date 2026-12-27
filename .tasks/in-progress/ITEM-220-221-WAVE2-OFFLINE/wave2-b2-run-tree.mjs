@@ -17,6 +17,10 @@ import { generateLabMaterials, labEnvTemplate } from './wave2-b2-materials.mjs';
 import { validateLab182EnvText } from './wave2-b2-host-plan.mjs';
 
 const LAB_DIR = '.tasks/in-progress/ITEM-182-EXTERNAL-LAB';
+export const LAB182_NODE_ID = 'node.lab.182';
+export const LAB182_INSTANCE_ID = 'dsh.lab182.node.lab.182';
+export const LAB182_RESOURCE_ID = 'dshres.lab182.node.lab.182';
+export const LAB182_TENANT_ID = 'tenant-a';
 
 export const NODE_AGENT_COPY_EXCLUDED = Object.freeze([
   'test',
@@ -137,7 +141,7 @@ export function smokeNodeAgent(runDir) {
   };
 }
 
-function composeEnvText(root, materials, password, jwt) {
+function composeEnvText(root, materials, password, jwt, identity) {
   // LAB_ERP_DB_CONNECT_STRING stays on the non-routable placeholder until B-2
   // copies the read-only secrets without rewriting them. applyReadonlySecretHandoff
   // then writes the non-secret connect basis into this env.
@@ -189,8 +193,10 @@ function composeEnvText(root, materials, password, jwt) {
     'MARKET_SUBSCRIPTION_ENABLED=false',
     'MARKET_SUBSCRIPTION_REQUIRED=false',
     'MARKET_SUBSCRIPTION_REQUIRED_TENANTS=',
-    `LAB_NODE_ID=${materials.nodeId}`,
-    'LAB_NODE_TENANT=tenant-a',
+    `LAB_NODE_ID=${identity.nodeId}`,
+    `LAB_NODE_INSTANCE_ID=${identity.instanceId}`,
+    `LAB_NODE_RESOURCE_ID=${identity.resourceId}`,
+    `LAB_NODE_TENANT=${identity.tenantId}`,
     'LAB_CADDY_HOST=localhost',
     `LAB_NODE_CERT_FILE=${root}/certs/node.lab.182.pem`,
     `LAB_NODE_KEY_FILE=${root}/certs/node.lab.182.key`,
@@ -202,7 +208,17 @@ function composeEnvText(root, materials, password, jwt) {
   ].join('\n');
 }
 
-export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', sessionId = 'session.lab', taskId = 'task.lab', principal = 'service.wave2-lab' } = {}) {
+export function provisionRunTree({
+  runDir,
+  repoRoot,
+  nodeId = LAB182_NODE_ID,
+  resourceId = LAB182_RESOURCE_ID,
+  instanceId = LAB182_INSTANCE_ID,
+  tenantId = LAB182_TENANT_ID,
+  sessionId = 'session.lab',
+  taskId = 'task.lab',
+  principal = 'service.wave2-lab',
+} = {}) {
   const checked = assertCleanupPath(runDir);
   if (!checked.ok) return { ok: false, reasons: checked.reasons };
   const root = String(runDir).replace(/\\/g, '/');
@@ -215,7 +231,8 @@ export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', 
   } catch {
     return { ok: false, reasons: ['repo-file'] };
   }
-  const materials = generateLabMaterials(root, { nodeId: 'node.lab.wave2', resourceId, tenantId: 'tenant-a' });
+  const identity = { nodeId, instanceId, resourceId, tenantId };
+  const materials = generateLabMaterials(root, { nodeId, resourceId, tenantId });
   if (!materials.ok) return { ok: false, reasons: [materials.tlsReason || 'materials', ...(materials.reasons ?? [])], materials };
   const agentDir = join(root, 'node-agent');
   const copied = copyNodeAgentRuntime(repo, agentDir);
@@ -234,6 +251,8 @@ export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', 
     sessionKeysFile: materials.paths.sessionKeysFile,
     releaseKeysFile: materials.paths.releaseKeysFile,
     dshCli: 'unused',
+    nodeId,
+    instanceId,
   });
   let configText = materializeNodeConfig(template, values);
   if (existsSync(bundles)) configText = configText.replace('DSH_BUNDLE_ROOT=../bundles', `DSH_BUNDLE_ROOT=${bundles}`);
@@ -261,7 +280,7 @@ export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', 
   const labPath = join(root, 'lab.env');
   writeFileSync(labPath, labText, { encoding: 'utf8', mode: 0o600 });
   try { chmodSync(labPath, 0o600); } catch { /* host ACL */ }
-  const composeEnv = composeEnvText(root, materials, password, jwt);
+  const composeEnv = composeEnvText(root, materials, password, jwt, identity);
   const composeEnvPath = join(root, '.env.lab182');
   writeFileSync(composeEnvPath, composeEnv, { encoding: 'utf8', mode: 0o600 });
   try { chmodSync(composeEnvPath, 0o600); } catch { /* host ACL */ }
@@ -310,7 +329,8 @@ export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', 
       namedVolume: envCheck.namedVolume,
     },
     logPath,
-    materials: { tls: materials.tls, paths: materials.paths, publicKeyIds: materials.publicKeyIds, rit: materials.rit, isolation: materials.isolation },
+    materials: { tls: materials.tls, paths: materials.paths, publicKeyIds: materials.publicKeyIds, rit: materials.rit, isolation: materials.isolation, nodeId: materials.nodeId, resourceId: materials.resourceId, tenantId: materials.tenantId },
+    identity,
     readonlyHandoff: {
       status: 'PLACEHOLDER',
       executed: false,

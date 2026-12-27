@@ -686,7 +686,8 @@ function generateTls(dir, bin, nodeId) {
   writeReqConfig(join(certs, 'node.cnf'), nodeId);
   writeReqConfig(join(certs, 'governance.cnf'), 'localhost');
   writeRestricted(join(certs, 'server.ext'), 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:lab-caddy\n');
-  writeRestricted(join(certs, 'node.ext'), `basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=DNS:${nodeId},DNS:node.lab.182\n`);
+  const san = [...new Set([nodeId, 'node.lab.182', 'node.lab.wave2'])].map((name) => `DNS:${name}`).join(',');
+  writeRestricted(join(certs, 'node.ext'), `basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=${san}\n`);
   runOpenssl(bin, ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '30', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-config', 'ca.cnf', '-extensions', 'v3_ca'], certs);
   runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-config', 'server.cnf'], certs);
   runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'node.key', '-out', 'node.csr', '-config', 'node.cnf'], certs);
