@@ -21,6 +21,7 @@ import {
 } from '../ITEM-182-EXTERNAL-LAB/item182-matrix-assertions.mjs';
 import { psqlCommand } from './d1-injection.mjs';
 import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
+import { governedHttps } from './wave2-lab-https.mjs';
 import { completedWave2ExitCode, evaluateWriteGateIsolation } from './wave2-lab-contracts.mjs';
 import {
   RETAINED_EXECUTABLE_CASES,
@@ -110,6 +111,7 @@ function mcpRequest(path, tool, tenantId, ctx = {}) {
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
+      'x-dsh-resource-id': ctx.resourceId ?? '',
       'x-eaagp-session-id': ctx.sessionId ?? '',
       'x-eaagp-task-id': ctx.taskId ?? '',
       'x-eaagp-resource-id': ctx.resourceId ?? '',
@@ -418,31 +420,15 @@ function parseArgs(argv) {
   return args;
 }
 
-export function createItem220CliAdapters({ dbPassword, ritToken, execute = defaultExecute, fetchImpl = globalThis.fetch } = {}) {
+export function createItem220CliAdapters({ dbPassword, ritToken, execute = defaultExecute, readFile, requestHttps } = {}) {
   return {
     async execute(command) { return execute(command); },
     async readText(file) { return readFileSync(file, 'utf8'); },
     async http(request) {
-      assertLabHttpUrl(request.url);
-      if (!request.caFile || String(request.caFile).includes('__')) throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
-      const session = request.headers?.['x-eaagp-session-id'];
-      const resource = request.headers?.['x-eaagp-resource-id'];
-      if (!session || !resource || request.body?.jsonrpc !== '2.0' || request.body?.method !== 'tools/call') {
+      if (request.body?.jsonrpc !== '2.0' || request.body?.method !== 'tools/call') {
         throw Object.assign(new Error('auth-context'), { code: 'auth-context' });
       }
-      if (typeof ritToken !== 'string' || ritToken === '' || ritToken.includes('__')) {
-        throw Object.assign(new Error('auth-context'), { code: 'auth-context' });
-      }
-      const response = await fetchImpl(request.url, {
-        method: 'POST',
-        headers: { ...request.headers, authorization: `Bearer ${ritToken}` },
-        body: JSON.stringify(request.body),
-      });
-      const text = typeof response.text === 'function' ? await response.text() : String(response.body ?? '');
-      let body;
-      try { body = JSON.parse(text); } catch { throw Object.assign(new Error('http-json'), { code: 'http-json' }); }
-      if (!body || typeof body !== 'object' || typeof body === 'string') throw Object.assign(new Error('http-json'), { code: 'http-json' });
-      return { status: response.status, body, requestUrl: request.url, responseSource: 'governance' };
+      return governedHttps(request, { ritToken, readFile, requestHttps });
     },
     async query(spec) {
       if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {

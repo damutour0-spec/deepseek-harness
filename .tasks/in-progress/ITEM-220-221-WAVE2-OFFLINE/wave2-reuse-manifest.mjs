@@ -38,6 +38,12 @@ export const NEW_WAVE2_SCRIPTS = Object.freeze([
   `${WAVE2_DIR}/wave2-reuse-manifest.mjs`,
   `${WAVE2_DIR}/wave2-fault-proxy.mjs`,
   `${WAVE2_DIR}/wave2-decision-replay.mjs`,
+  `${WAVE2_DIR}/wave2-n9-timestamp.mjs`,
+  `${WAVE2_DIR}/wave2-lab-https.mjs`,
+  `${WAVE2_DIR}/wave2-b2-materials.mjs`,
+  `${WAVE2_DIR}/wave2-b2-run-tree.mjs`,
+  `${WAVE2_DIR}/wave2-b2-freeze.mjs`,
+  `${WAVE2_DIR}/wave2-b2-host-plan.mjs`,
 ]);
 
 // Scripts invoked by the driver. The assertion module and the prereg SQL module

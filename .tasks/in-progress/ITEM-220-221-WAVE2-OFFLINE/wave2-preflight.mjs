@@ -5,6 +5,8 @@ import { validateRepositoryPlans } from './wave2-offline-contracts.mjs';
 import { validateE00Document } from './wave2-e00-draft.mjs';
 import { validateWave2ScriptSurface } from './wave2-lab-contracts.mjs';
 import { validateExecutableSurface } from './wave2-executable-gate.mjs';
+import { preflightN9TimestampSamples } from './wave2-n9-timestamp.mjs';
+import { validateComposeSources } from './wave2-b2-host-plan.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const REFUSED = new Set(['--build', '--push', '--up', '--ssh', '--docker']);
@@ -16,11 +18,15 @@ export function runWave2Preflight(rootDir = root, argv = []) {
   const e00 = validateE00Document(rootDir);
   const surface = validateWave2ScriptSurface(rootDir);
   const executable = validateExecutableSurface(rootDir);
+  const n9 = preflightN9TimestampSamples();
+  const compose = validateComposeSources(rootDir);
   const reasons = [
     ...historical.reasons.map((item) => `historical:${item}`),
     ...e00.reasons.map((item) => `e00:${item}`),
     ...surface.reasons.map((item) => `surface:${item}`),
     ...executable.reasons.map((item) => `executable:${item}`),
+    ...n9.reasons.map((item) => `n9:${item}`),
+    ...compose.reasons.map((item) => `compose:${item}`),
   ];
   return {
     ok: reasons.length === 0,

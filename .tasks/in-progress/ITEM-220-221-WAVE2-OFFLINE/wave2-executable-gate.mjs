@@ -9,7 +9,7 @@ import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
 import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
-import { assessDshTemplate } from './wave2-offline-contracts.mjs';
+import { assessDshTemplate, judgeOwnerNotRunCase } from './wave2-offline-contracts.mjs';
 import {
   LAB182_DIR,
   NEW_WAVE2_SCRIPTS,
@@ -225,9 +225,14 @@ function caseVerdictProblem(item) {
   const notRun = verdict === 'NOT RUN' || verdict === 'NOT_RUN';
   if (exclusion) {
     if (verdict === 'PASS') return 'exclusion-pass';
+    if (item?.ownerAccepted === true || item?.ownerAcceptedNotRun === true) return 'exclusion-accepted';
     if (notRun) return null;
     return 'case-verdict';
   }
+  const judged = judgeOwnerNotRunCase(item);
+  if (judged.whitelisted && notRun && item?.ownerAccepted === true && item?.ownerAcceptedNotRun === true && item?.passForbidden === true && judged.ok) return null;
+  if (judged.whitelisted && verdict === 'PASS') return 'whitelist-pass';
+  if (!judged.ok) return judged.reasons[0];
   if (verdict !== 'PASS') return 'case-verdict';
   return null;
 }

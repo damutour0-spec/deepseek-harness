@@ -463,7 +463,7 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
 
 test('entrypoint syntax check and CLI dry-run stay offline', () => {
   const dir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
-  const scripts = ['run-wave2-window.mjs', 'd1-injection.mjs', 'item220-matrix-hook.mjs', 'wave2-executable-gate.mjs', 'wave2-reuse-manifest.mjs', 'wave2-fault-proxy.mjs', 'wave2-decision-replay.mjs'];
+  const scripts = ['run-wave2-window.mjs', 'd1-injection.mjs', 'item220-matrix-hook.mjs', 'wave2-executable-gate.mjs', 'wave2-reuse-manifest.mjs', 'wave2-fault-proxy.mjs', 'wave2-decision-replay.mjs', 'wave2-n9-timestamp.mjs', 'wave2-lab-https.mjs', 'wave2-b2-materials.mjs', 'wave2-b2-run-tree.mjs', 'wave2-b2-freeze.mjs', 'wave2-b2-host-plan.mjs'];
   for (const name of scripts) {
     const checked = spawnSync(process.execPath, ['--check', `${dir}${name}`], { encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr);

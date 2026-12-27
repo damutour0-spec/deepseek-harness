@@ -56,6 +56,13 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   'evidence-',
   '不弱化',
   '零生产写入',
+  'item 229',
+  '22:22',
+  '不再作为 B-2 冻结前置',
+  'auth/rit.token',
+  '3600',
+  'LAB_ERP_DB_CONNECT_STRING',
+  '波次3',
 ]);
 
 export function evaluateE00DraftRecord(record) {
@@ -96,6 +103,17 @@ export function evaluateE00DraftRecord(record) {
   return { ok, verdict: ok ? 'NOT_RUN' : 'FAIL', reasons };
 }
 
+export function validateItem228OwnerAlignment(rootDir) {
+  const text = readFileSync(resolve(rootDir, 'docs/ops/item228-wave2-b2-deliverables-20261227.md'), 'utf8');
+  const reasons = [];
+  for (const phrase of ['2026-12-27T22:22:00+08:00', '不再作为 B-2 冻结前置', 'item 221', 'auth/rit.token', '3600', 'LAB_ERP_DB_CONNECT_STRING', 'LCCS', '.invalid', 'erp-ssh.json', '波次3', 'prewindow']) {
+    if (!text.includes(phrase)) reasons.push(`item228:${phrase}`);
+  }
+  if (!text.includes('未授权')) reasons.push('item228:wave3');
+  if (text.includes('B-2 若要接通还缺什么')) reasons.push('item228:b2-prerequisite-column');
+  return { ok: reasons.length === 0, reasons };
+}
+
 export function validateE00Document(rootDir) {
   const text = readFileSync(resolve(rootDir, E00_DOC), 'utf8');
   const record = extractJsonBySchema(text, E00_SCHEMA);
@@ -106,6 +124,10 @@ export function validateE00Document(rootDir) {
   }
   if (/imageBuild"\s*:\s*"PASS"/.test(text)) reasons.push('forged-image-pass');
   if (/已替换\s*`?830ec81c/.test(text)) reasons.push('claims-image-replaced');
+  if (text.includes('本文件不授权 B-2')) reasons.push('b2-denied');
+  if (text.includes('B-2 在冻结前仍需交付')) reasons.push('b2-old-prerequisite');
+  const item228 = validateItem228OwnerAlignment(rootDir);
+  reasons.push(...item228.reasons);
   return {
     ok: reasons.length === 0,
     reasons,

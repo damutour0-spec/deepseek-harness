@@ -363,12 +363,17 @@ test('CLI adapters parse psql and HTTP JSON and fail closed without config', asy
       assert.equal(command.args.includes('lab-only-password'), false);
       return { status: 0, stdout: '[{"action":"qms.tool.invoke","decision":"PERMIT","environment":{"runtimeActor":{"runtimeIdentity":"runtime:node:node.lab.wave2"}}}]' };
     },
-    async fetchImpl(url, init) {
-      assert.equal(url, 'https://localhost:14433/api/v1/integrations/qms/mcp');
-      assert.equal(init.headers.authorization, 'Bearer rit-token-value');
-      assert.equal(init.headers['x-eaagp-session-id'], 'sess-n7');
-      assert.equal(JSON.parse(init.body).jsonrpc, '2.0');
-      return { status: 200, async text() { return '{"jsonrpc":"2.0","result":{"isError":false}}'; } };
+    readFile() { return '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'; },
+    async requestHttps(options) {
+      assert.equal(options.url, 'https://localhost:14433/api/v1/integrations/qms/mcp');
+      assert.equal(options.servername, 'localhost');
+      assert.equal(options.rejectUnauthorized, true);
+      assert.match(String(options.ca), /BEGIN CERTIFICATE/);
+      assert.equal(options.headers.authorization, 'Bearer rit-token-value');
+      assert.equal(options.headers['x-eaagp-session-id'], 'sess-n7');
+      assert.equal(options.headers['x-dsh-resource-id'], 'dshres.lab');
+      assert.equal(JSON.parse(options.body).jsonrpc, '2.0');
+      return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":false}}' };
     },
   });
   const rows = await hook.query({ sql, columns: ['action', 'decision', 'environment'], format: 'json' });
@@ -376,16 +381,20 @@ test('CLI adapters parse psql and HTTP JSON and fail closed without config', asy
   const http = await hook.http({
     method: 'POST',
     url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
     caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
-    headers: { 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-task-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab', accept: 'application/json', 'content-type': 'application/json' },
+    headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-task-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab', accept: 'application/json', 'content-type': 'application/json' },
     body: { jsonrpc: '2.0', id: 'wave2', method: 'tools/call', params: { name: 'qms.search_quality_records', arguments: { tenantId: 'tenant-n7' } } },
   });
   assert.equal(http.body.result.isError, false);
   assert.equal(typeof http.body, 'object');
   await assert.rejects(() => createItem220CliAdapters({ dbPassword: 'lab-only-password', ritToken: '' }).http({
     url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
     caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
-    headers: { 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab' },
+    headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab' },
     body: { jsonrpc: '2.0', method: 'tools/call', params: { name: 'qms.search_quality_records' } },
   }), /auth-context/);
   const deletes = [];

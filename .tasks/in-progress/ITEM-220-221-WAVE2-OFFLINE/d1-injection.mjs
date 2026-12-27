@@ -7,11 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { assertReplayPath, startDecisionReplay } from './wave2-decision-replay.mjs';
 import { faultProxyUrl, startFaultProxy } from './wave2-fault-proxy.mjs';
 import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
+import { governedHttps } from './wave2-lab-https.mjs';
+import { n9SelectSql, quoteGeneration, quoteTimestamp } from './wave2-n9-timestamp.mjs';
 import {
   evaluateFullDshTask,
   evaluateN6OldEpoch409,
   evaluateN8Case,
   evaluateN9LeaseFault,
+  judgeOwnerNotRunCase,
+  OWNER_ACCEPTED_NOT_RUN_CASES,
+  ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
@@ -98,11 +103,22 @@ export function assertAdapterRowAgreement(left, right) {
 function httpRequest(path, body, ctx = null) {
   const url = `${WAVE2_LAB_ORIGIN}${path}`;
   assertLabHttpUrl(url);
+  const resource = ctx?.sessionResourceId ?? '';
+  const session = ctx?.sessionId ?? ctx?.n7SessionId ?? '';
+  const task = ctx?.taskRunId ?? ctx?.taskId ?? '';
   const request = {
     method: 'POST',
     url,
     body,
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'x-dsh-resource-id': resource,
+      'x-eaagp-session-id': session,
+      'x-eaagp-task-id': task,
+      'x-eaagp-resource-id': resource,
+      ...(ctx?.principal ? { 'x-eaagp-principal': String(ctx.principal) } : {}),
+    },
     servername: 'localhost',
     rejectUnauthorized: true,
   };
@@ -244,6 +260,43 @@ export function notConnectedCase(caseId, reason, extra = {}) {
   };
 }
 
+const D1_EXCLUSIONS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
+
+export function isOwnerAcceptedNotRunCase(item) {
+  const judged = judgeOwnerNotRunCase(item);
+  return judged.whitelisted === true
+    && judged.ok === true
+    && item?.verdict === 'NOT RUN'
+    && item?.ok !== true
+    && item?.ownerAccepted === true
+    && item?.ownerAcceptedNotRun === true
+    && item?.passForbidden === true;
+}
+
+export function d1CaseBlocksRun(item) {
+  if (isOwnerAcceptedNotRunCase(item)) return false;
+  const id = String(item?.caseId ?? item?.id ?? '');
+  if (OWNER_ACCEPTED_NOT_RUN_CASES.includes(id)) return true;
+  if (item?.exclusion === true || D1_EXCLUSIONS.has(id)) return item?.verdict === 'PASS' || item?.ok === true;
+  if (item?.verdict === 'NOT RUN' || item?.verdict === 'NOT_RUN') return true;
+  if (item?.ok !== true) return true;
+  if (item?.verdict && item.verdict !== 'PASS') return true;
+  return false;
+}
+
+export function summarizeD1Cases(cases) {
+  const list = Array.isArray(cases) ? cases : [];
+  const blocking = list.filter((item) => d1CaseBlocksRun(item)).map((item) => String(item?.caseId ?? item?.id ?? 'unknown'));
+  const failed = blocking.length > 0;
+  return {
+    ok: !failed,
+    exitCode: failed ? 1 : 0,
+    code: failed ? 'WAVE2_D1_FAIL' : 'WAVE2_D1_EXECUTED',
+    runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
+    reasons: failed ? blocking.map((id) => `case:${id}`) : [],
+  };
+}
+
 export const B2_DELIVERY = Object.freeze({
   'N6-node-cached-old-allow-replay': Object.freeze([
     'governance or consumer URL',
@@ -290,6 +343,10 @@ async function runN8(spec, ctx, adapters) {
     const source = judgeFaultResponseSource({ requestUrl: ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort), responseSource: 'fault-proxy' });
     return notConnectedCase(spec.caseId, 'governance-fault-not-connected', {
       faultProxy: { component: 'wave2-fault-proxy.mjs', forwardsToGovernance: false, responseSource: 'fault-proxy' },
+      transport: 'in_process_helper',
+      governanceCalled: false,
+      ownerWrittenDecisionRequired: true,
+      ...ownerNotRunStamp(spec.caseId),
       b2: B2_DELIVERY[spec.caseId],
       source,
     });
@@ -346,7 +403,10 @@ async function runN8(spec, ctx, adapters) {
 async function runN6Cache() {
   return notConnectedCase('N6-node-cached-old-allow-replay', 'governance-consumer-not-connected', {
     nodeAgentCache: false,
+    nodeAgentHasDecisionCache: false,
     component: 'wave2-decision-replay.mjs',
+    ownerWrittenDecisionRequired: true,
+    ...ownerNotRunStamp('N6-node-cached-old-allow-replay'),
     b2: B2_DELIVERY['N6-node-cached-old-allow-replay'],
   });
 }
@@ -411,7 +471,7 @@ async function runN9(mode, ctx, adapters) {
   const column = mode === 'expiry' ? 'expires_at' : 'generation';
   const saved = await queryChecked(adapters, ctx.db, {
     name: 'n9-save',
-    sql: `SELECT ${column} FROM task_run_lease_binding WHERE task_run_id = '${taskRunId}' AND status = 'ACTIVE'`,
+    sql: n9SelectSql(mode, taskRunId),
     columns: [column],
   });
   const injectSql = mode === 'expiry'
@@ -442,20 +502,6 @@ async function runN9(mode, ctx, adapters) {
       sql: `UPDATE task_run_lease_binding SET ${column} = ${literal} WHERE task_run_id = '${taskRunId}' AND status = 'ACTIVE'`,
     });
   }
-}
-
-function quoteTimestamp(value) {
-  const text = String(value ?? '');
-  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(text)) {
-    throw Object.assign(new Error('timestamp'), { code: 'timestamp' });
-  }
-  return `'${text}'`;
-}
-
-function quoteGeneration(value) {
-  const generation = Number(value);
-  if (!Number.isInteger(generation) || generation < 0) throw Object.assign(new Error('generation'), { code: 'generation' });
-  return String(generation);
 }
 
 export function renderDshEnv(template, values) {
@@ -489,6 +535,19 @@ async function runDsh(ctx) {
     b2: B2_DELIVERY['DSH-full-task'],
     command: 'node node-agent/node-agent.mjs',
     weakened: false,
+    absentEndpoint: REJECTED_DSH_MOCK,
+    taskCompleted: false,
+    ownerWrittenDecisionRequired: true,
+    ...ownerNotRunStamp('DSH-full-task'),
+    requires: [
+      'real DSH CLI',
+      'session trusted public keys',
+      'release trusted public keys',
+      'REQUIRE_RELEASE_SIGNATURE stays required',
+      'audience check stays enabled',
+      'epoch check stays enabled',
+      'completed task evidence in 09-step6-dsh.json',
+    ],
   });
 }
 
@@ -555,14 +614,14 @@ export async function runD1Cases(input = {}, adapters = {}) {
       cases.push({ ok: false, verdict: 'FAIL', caseId, reasons: [error.code || 'error'] });
     }
   }
-  const failed = cases.some((item) => item.ok !== true);
+  const summary = summarizeD1Cases(cases);
   return {
-    ok: !failed,
-    exitCode: failed ? 1 : 0,
-    code: failed ? 'WAVE2_D1_FAIL' : 'WAVE2_D1_EXECUTED',
-    runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
+    ok: summary.ok,
+    exitCode: summary.exitCode,
+    code: summary.code,
+    runStatus: summary.runStatus,
     executionAuthorized: true,
-    reasons: [],
+    reasons: summary.reasons,
     cases: redactEvidence(cases),
     lifecycle,
   };
@@ -574,7 +633,7 @@ export async function runD1Cases(input = {}, adapters = {}) {
   }
 }
 
-export function createD1CliAdapters({ dbPassword, execute = defaultExecute, fetchImpl = globalThis.fetch } = {}) {
+export function createD1CliAdapters({ dbPassword, auth = {}, execute = defaultExecute, readFile, requestHttps } = {}) {
   const passwordOk = typeof dbPassword === 'string' && dbPassword !== '' && !dbPassword.includes('__') && !/PRIVATE KEY/.test(dbPassword);
   return {
     async query(spec) {
@@ -593,18 +652,7 @@ export function createD1CliAdapters({ dbPassword, execute = defaultExecute, fetc
       return parsePsqlTuples(stdout, spec.columns);
     },
     async http(request) {
-      assertLabHttpUrl(request.url);
-      if (!request.caFile || String(request.caFile).includes('__')) throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
-      const response = await fetchImpl(request.url, {
-        method: request.method ?? 'POST',
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      });
-      const text = typeof response.text === 'function' ? await response.text() : String(response.body ?? '');
-      let body;
-      try { body = JSON.parse(text); } catch { throw Object.assign(new Error('http-json'), { code: 'http-json' }); }
-      if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('http-json'), { code: 'http-json' });
-      return { status: response.status, body, requestUrl: request.url, responseSource: 'governance' };
+      return governedHttps(request, { ritToken: auth.ritToken, readFile, requestHttps });
     },
     async execute(command) { return execute(command); },
     async writeFile(path, text) {
@@ -664,6 +712,10 @@ async function main() {
   }
   const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
   const loaded = loadWindowConfig(envText, authorization);
+  let ritToken = '';
+  if (loaded.config.ritTokenFile) {
+    try { ritToken = readFileSync(loaded.config.ritTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
+  }
   const result = await runD1Cases({
     ...loaded.config,
     understand: args.understand && !args.dryRun,
@@ -676,7 +728,7 @@ async function main() {
     evidenceDir: args.evidenceDir ?? loaded.config.evidenceDir,
     envFile: args.envFile,
     argv: [],
-  }, createD1CliAdapters({ dbPassword: loaded.dbPassword }));
+  }, createD1CliAdapters({ dbPassword: loaded.dbPassword, auth: { ritToken } }));
   if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
     console.log(buildExecutedProof('09-step6-dsh.json', { id: 'Step6-dsh', ok: result.ok === true, cases: result.cases, lifecycle: result.lifecycle }));
   } else {

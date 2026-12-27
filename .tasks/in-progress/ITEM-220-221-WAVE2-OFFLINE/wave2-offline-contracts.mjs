@@ -36,6 +36,58 @@ export const RETAINED_EXECUTABLE_CASES = Object.freeze([
   'N9-lease-vs-decision',
 ]);
 
+export const OWNER_NOT_RUN_DECISION = Object.freeze({
+  item: 229,
+  decidedAt: '2026-12-27T22:22:00+08:00',
+  option: 1,
+  scope: 'three-cases-only',
+});
+
+export const OWNER_ACCEPTED_NOT_RUN_CASES = Object.freeze([
+  'N6-node-cached-old-allow-replay',
+  'N8-502-b-run-helper',
+  'DSH-full-task',
+]);
+
+const OWNER_EXCLUSIONS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
+
+export function ownerNotRunStamp(caseId) {
+  if (!OWNER_ACCEPTED_NOT_RUN_CASES.includes(caseId)) {
+    throw Object.assign(new Error('owner-not-run'), { code: 'owner-not-run' });
+  }
+  return {
+    verdict: 'NOT RUN',
+    ownerAccepted: true,
+    ownerAcceptedNotRun: true,
+    ownerDecisionItem: OWNER_NOT_RUN_DECISION.item,
+    ownerDecisionAt: OWNER_NOT_RUN_DECISION.decidedAt,
+    passForbidden: true,
+  };
+}
+
+export function judgeOwnerNotRunCase(item) {
+  const id = String(item?.id ?? item?.caseId ?? '');
+  const verdict = item?.verdict;
+  const notRun = verdict === 'NOT RUN' || verdict === 'NOT_RUN';
+  const accepted = item?.ownerAccepted === true || item?.ownerAcceptedNotRun === true;
+  const exclusion = item?.exclusion === true || OWNER_EXCLUSIONS.has(id);
+  const whitelisted = OWNER_ACCEPTED_NOT_RUN_CASES.includes(id);
+  const reasons = [];
+  if (verdict === 'PASS' && (whitelisted || exclusion)) reasons.push(whitelisted ? 'whitelist-pass' : 'exclusion-pass');
+  if (exclusion && accepted) reasons.push('exclusion-accepted');
+  if (accepted && !whitelisted) reasons.push('accept-outside-whitelist');
+  if (whitelisted && verdict === 'PASS') reasons.push('whitelist-pass');
+  else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
+  else if (whitelisted && !accepted) reasons.push('whitelist-unaccepted');
+  else if (whitelisted && accepted && notRun) {
+    if (item?.ownerAccepted !== true || item?.ownerAcceptedNotRun !== true || item?.passForbidden !== true) reasons.push('owner-flags');
+    if (id === 'N6-node-cached-old-allow-replay' && item.nodeAgentCache !== false) reasons.push('n6-disclosure');
+    if (id === 'N8-502-b-run-helper' && (item.governanceCalled !== false || item.responseSource === 'fault-proxy' || item.faultProxy?.forwardsToGovernance === true)) reasons.push('n8-disclosure');
+    if (id === 'DSH-full-task' && item.taskCompleted !== false) reasons.push('dsh-disclosure');
+  } else if (notRun && !exclusion) reasons.push('unexpected-not-run');
+  return { ok: reasons.length === 0, reasons, whitelisted, exclusion };
+}
+
 export const ADDED_CASE_IDS = Object.freeze([
   'P2-qms-runtimeActor-six-fields',
   'ERP-write-gate-runtimeActor-six-fields',
