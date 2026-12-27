@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createD1CliAdapters, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
-import { generateLabMaterials, opensslAvailable } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
-import { buildB2FreezeManifest, evaluateB2FreezeManifest, lfBlob } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs';
-import { buildB2HostPlan, evaluateB2HostPlan } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs';
+import { generateLabMaterials, opensslAvailable, readCertFacts, ritAuthorizationHeader, verifyLabRit } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
+import { B2_CANDIDATE_BASE, buildB2FreezeManifest, evaluateB2FreezeManifest, evaluateB2SealedFreeze, lfBlob } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs';
+import { buildB2HostPlan, evaluateB2HostPlan, probeDockerComposeConfig, validateComposeSources, validateLab182EnvText } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs';
 import { provisionRunTree, scanPublicRunFiles, teardownRunTree } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-run-tree.mjs';
 import { governedHttps } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs';
 import { preflightN9TimestampSamples, quoteTimestamp } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-n9-timestamp.mjs';
@@ -159,10 +159,30 @@ test('governed HTTPS requires the CA, localhost SNI, and auth headers', async ()
 
 test('freeze manifest and host plan stay unfilled and offline', () => {
   const manifest = buildB2FreezeManifest(root);
-  assert.equal(evaluateB2FreezeManifest(manifest).ok, true);
+  assert.equal(evaluateB2FreezeManifest(manifest).ok, true, evaluateB2FreezeManifest(manifest).reasons.join(','));
+  assert.ok(manifest.files.length > 11);
+  assert.ok(manifest.files.some((item) => item.path.endsWith('compose.lab182.yml')));
+  assert.ok(manifest.files.some((item) => item.path.endsWith('Caddyfile.lab182')));
+  assert.ok(manifest.files.some((item) => item.path === 'node-agent/node-agent.mjs'));
+  assert.equal(manifest.remoteFreeze.status, 'PENDING');
+  assert.equal(manifest.remoteFreeze.operatorWitness.signed, false);
   assert.equal(manifest.imageId, null);
   assert.equal(manifest.frozenHead, null);
+  assert.equal(manifest.dumpPresent, false);
   assert.equal(manifest.ownerAcceptedNotRun, false);
+  assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: '0'.repeat(40) }), /frozen-head/);
+  assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: B2_CANDIDATE_BASE }), /frozen-head/);
+  assert.throws(() => buildB2FreezeManifest(root, ['missing-controlled.txt']), /missing-controlled-file/);
+  const sealedHead = 'a'.repeat(40);
+  const sealed = buildB2FreezeManifest(root, null, { frozenHead: sealedHead });
+  assert.equal(evaluateB2FreezeManifest(sealed).ok, false);
+  assert.equal(evaluateB2SealedFreeze(sealed, sealedHead).ok, true);
+  assert.equal(evaluateB2SealedFreeze({ ...sealed, imageDigest: 'sha256:forged' }, sealedHead).ok, false);
+  const witness = {
+    ...manifest,
+    remoteFreeze: { ...manifest.remoteFreeze, operatorWitness: { status: 'SIGNED', signed: true } },
+  };
+  assert.equal(evaluateB2FreezeManifest(witness).ok, false);
   const sample = manifest.files.find((item) => item.path.endsWith('wave2-n9-timestamp.mjs'));
   const disk = lfBlob(readFileSync(join(root, sample.path), 'utf8'));
   assert.equal(sample.sha256, disk.sha256);
@@ -172,6 +192,8 @@ test('freeze manifest and host plan stay unfilled and offline', () => {
   const plan = buildB2HostPlan();
   assert.equal(evaluateB2HostPlan(plan).ok, true);
   assert.equal(plan.steps.every((step) => step.status === 'NOT_RUN'), true);
+  assert.equal(plan.hostPreflight.every((item) => item.status === 'NOT_CONFIRMED_OFFLINE'), true);
+  assert.equal(validateComposeSources(root).ok, true, validateComposeSources(root).reasons.join(','));
   const dir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
   const refused = spawnSync(process.execPath, [`${dir}wave2-b2-host-plan.mjs`, '--ssh'], { encoding: 'utf8' });
   assert.equal(refused.status, 2);
@@ -197,6 +219,86 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     const lab = readFileSync(join(runDir, 'lab.env'), 'utf8');
     assert.equal(createHash('sha256').update(lab.match(/LAB_PG_PASSWORD=(\S+)/)[1]).digest('hex'), createHash('sha256').update(password).digest('hex'));
     assert.equal(JSON.stringify(built).includes(password), false);
+    assert.ok(built.agent.files.length > 10);
+    assert.equal(built.agent.files.includes('node-agent/rit.mjs'), true);
+    assert.equal(built.agent.files.includes('node-agent/session-client.mjs'), true);
+    assert.equal(built.agent.packageInstall, 'not-required');
+    assert.equal(built.smoke.imported, true);
+    assert.equal(built.smoke.failClosed, true);
+    assert.equal(built.composeEnv.dumpPresent, false);
+    assert.equal(built.composeEnv.instantClientReady, false);
+    const envText = readFileSync(join(runDir, '.env.lab182'), 'utf8');
+    const envCheck = validateLab182EnvText(envText, runDir.replace(/\\/g, '/'));
+    assert.equal(envCheck.ok, true, envCheck.reasons.join(','));
+    assert.equal(envText.includes(password), true);
+    assert.equal(JSON.stringify(built).includes(password), false);
+    const modeOf = (relative) => statSync(join(runDir, relative)).mode & 0o777;
+    if (process.platform !== 'win32') {
+      assert.equal(modeOf('secrets/rit-private.pem'), 0o600);
+      assert.equal(modeOf('auth/rit.token'), 0o600);
+      assert.equal(modeOf('secrets/qms-mysql.json'), 0o600);
+      assert.equal(modeOf('secrets/erp-oracle.json'), 0o600);
+      assert.equal(modeOf('certs/server.key'), 0o600);
+      assert.equal(modeOf('certs/node.lab.182.key'), 0o600);
+    }
+    const serverCert = readCertFacts(join(runDir, 'certs', 'server.pem'), join(runDir, 'certs', 'ca.pem'));
+    assert.equal(serverCert.issuedByCa, true);
+    assert.equal(serverCert.opensslVerify, true);
+    assert.equal(serverCert.serverAuth, true);
+    assert.equal(serverCert.clientAuth, false);
+    assert.match(serverCert.subjectAltName, /DNS:localhost/);
+    assert.match(serverCert.subject, /localhost/);
+    const nodeCert = readCertFacts(join(runDir, 'certs', 'node.lab.182.pem'), join(runDir, 'certs', 'ca.pem'));
+    assert.equal(nodeCert.issuedByCa, true);
+    assert.equal(nodeCert.clientAuth, true);
+    assert.equal(nodeCert.serverAuth, false);
+    assert.match(nodeCert.subjectAltName, /DNS:node\.lab\.wave2/);
+    assert.match(nodeCert.subjectAltName, /DNS:node\.lab\.182/);
+    const validTo = Date.parse(nodeCert.validTo);
+    assert.ok(validTo > Date.now());
+    assert.ok(validTo < Date.now() + 40 * 24 * 60 * 60 * 1000);
+    const token = readFileSync(join(runDir, 'auth', 'rit.token'), 'utf8').trim();
+    const publicKey = readFileSync(join(runDir, 'keys', 'rit-public.pem'), 'utf8');
+    const verified = verifyLabRit(token, publicKey, {
+      kid: built.materials.publicKeyIds.rit,
+      nodeId: 'node.lab.wave2',
+      resourceId: 'dshres.lab',
+      tenantId: 'tenant-a',
+    });
+    assert.equal(verified.ok, true, verified.reasons.join(','));
+    const header = ritAuthorizationHeader(token);
+    assert.equal(header.startsWith('Bearer '), true);
+    assert.equal(header.slice('Bearer '.length) === token, true);
+    assert.equal(header.split('.').length, 3);
+    const qms = JSON.parse(readFileSync(join(runDir, 'secrets', 'qms-mysql.json'), 'utf8'));
+    assert.equal(qms.host, 'qms.lab.invalid');
+    assert.equal(qms.readOnly, true);
+    assert.equal(JSON.stringify(built).includes(qms.password), false);
+    const caddy = readFileSync(join(runDir, 'compose', 'Caddyfile.lab182'), 'utf8');
+    assert.match(caddy, /\/etc\/caddy\/certs\/server\.pem/);
+    const probed = probeDockerComposeConfig({
+      composeFile: join(runDir, 'compose', 'compose.lab182.yml'),
+      envFile: join(runDir, '.env.lab182'),
+    });
+    if (probed.status === 'NOT_RUN') assert.equal(probed.dockerInvoked, false);
+    else if (probed.exitCode !== 0 && /daemon|cannot connect|npipe|docker_engine/i.test(probed.stderr ?? '')) {
+      assert.equal(probed.dockerInvoked, true);
+      assert.notEqual(probed.status, 'CONFIG_OK');
+    } else {
+      assert.equal(probed.exitCode, 0);
+    }
+    const injected = probeDockerComposeConfig({
+      composeFile: join(runDir, 'compose', 'compose.lab182.yml'),
+      envFile: join(runDir, '.env.lab182'),
+      spawnImpl(bin, args) {
+        assert.equal(bin, 'docker');
+        assert.equal(args.includes('up'), false);
+        assert.equal(args.at(-1), 'config');
+        return { status: 0, stdout: '', stderr: '' };
+      },
+    });
+    assert.equal(injected.status, 'CONFIG_OK');
+    assert.equal(injected.stdoutOmitted, true);
     const sessionKeys = JSON.parse(readFileSync(join(runDir, 'keys', 'session-trusted-public-keys.json'), 'utf8'));
     createPublicKey(sessionKeys.items[0].publicKey);
     const copied = readFileSync(join(runDir, 'node-agent', 'node-agent.mjs'));
