@@ -57,7 +57,7 @@ export const B2_HOST_PREFLIGHT = Object.freeze([
   { id: 'postgres-client', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized a later read-only check of psql, pg_restore, and a local postgres:16 image. This script does not pull or restore.' },
   { id: 'dump-file', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: `Owner authorized a later read-only copy of current-20261225.dump to LAB_DUMP_PATH with sha256 ${EXPECTED_DUMP_SHA256}. The dump was not read and production databases are not written.` },
   { id: 'instantclient', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized placing Oracle Instant Client on the lab host later. This offline tree does not download it.' },
-  { id: 'qms-erp-readonly', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized a later read-only copy of qms-mysql.json and erp-oracle.json, mode 0600, shape check only, values not printed. erp-ssh.json and production private keys are forbidden. This script does not read production secrets or .env.prod.' },
+  { id: 'qms-erp-readonly', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'Owner authorized a later read-only copy of qms-mysql.json and erp-oracle.json, mode 0600, shape check only, values not printed, and the read-only copy is not rewritten. qms-mysql.json is {host,port,database,user,password}. erp-oracle.json is {user,password} with user LCCS and no connectString. The non-secret LAB_ERP_DB_CONNECT_STRING basis is 192.168.1.246:1521/topprod. erp-ssh.json, production private keys, .env.prod, and /opt/eaagp/.runtime/security are forbidden. This script does not read production secrets or .env.prod.' },
   { id: 'docker-compose-config', status: 'AUTHORIZED_NOT_RUN', executed: false, detail: 'After A/C PASS and merge, the host runs docker compose config with a clean env and records exit 0. It must not up, build, or pull. This offline plan does not invoke it as a host start.' },
 ]);
 
@@ -94,7 +94,7 @@ export function buildB2HostPlan() {
       { id: 'materials', status: 'NOT_RUN', action: 'generate CA, server.pem/server.key, node client cert, governance cert, trusted public keys, Ed25519 rit-private.pem, a signed RIT, and isolated qms/erp secret files under RUN_DIR with mode 0600' },
       { id: 'run-tree', status: 'NOT_RUN', action: 'copy the node-agent runtime except tests, install scripts, and examples; write config.env, lab.env, and .env.lab182 with no placeholders' },
       { id: 'compose-config', status: 'NOT_RUN', action: 'check compose variables and Caddy cert paths offline, then on the host run docker compose config with a clean env and record exit 0; do not up or build' },
-      { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.decidedAt, action: 'after PR 189 A/C PASS and merge, read-only copy qms-mysql.json and erp-oracle.json as root:root mode 0600, check shape, do not print values, and forbid erp-ssh.json and production private keys. Then replace those placeholder secrets and rewrite .env.lab182 LAB_ERP_DB_CONNECT_STRING and LAB_ERP_DB_USER so they match the read-only copy. The ERP read-only user is LCCS. Prewindow must reject any remaining .invalid placeholder. Also read-only copy current-20261225.dump and check Node, node-rt, tsx, pg, and Instant Client. Do not start that work from this offline script.' },
+      { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.decidedAt, action: 'after this PR A/C PASS and merge, read-only copy qms-mysql.json and erp-oracle.json over the lab placeholders as root:root mode 0600, check shape, do not print values, and do not rewrite the read-only copy. erp-oracle.json is JSON {user,password} with user LCCS and no connectString. Set LAB_ERP_DB_CONNECT_STRING to the non-secret readonly basis 192.168.1.246:1521/topprod and LAB_ERP_DB_USER to LCCS. Forbid erp-ssh.json, production private keys, .env.prod, and /opt/eaagp/.runtime/security. Prewindow must reject any remaining .invalid placeholder. Also read-only copy current-20261225.dump and check Node, node-rt, tsx, pg, and Instant Client. Do not start that work from this offline script. The frozen HEAD is the merge commit of this change, not 5b3f443.' },
       { id: 'rit-refresh', status: 'NOT_RUN', action: 'Before the B-3 prewindow, and again inside the window before Step5, before Step6, and before the TTL expires, refresh auth/rit.token with the existing secrets/rit-private.pem. Do not regenerate the CA, keys, or other secrets. Keep the same kid, aud, and scopes. TTL must be <= 3600. A/C preflight Go checks that the token is unexpired and covers that step. The token is not frozen, not printed, and not written into evidence. The prewindow governance auth smoke runs only on the isolated LAB and does not touch production.' },
       { id: 'window-auth', status: 'NOT_RUN', action: 'place the window authorization, lab marker, and isolated .env.lab182 on the host after a later written authorization' },
       { id: 'freeze-manifest', status: 'NOT_RUN', action: 'write the full LF controlled-file manifest, remote PREP/RUN closure, 04-prewindow, SHA256SUMS, FILELIST, redaction scan, and a PENDING operator witness; do not overwrite historical evidence' },
@@ -133,6 +133,7 @@ export function evaluateB2HostPlan(plan) {
   if (prep?.authorized !== true || prep?.status !== 'NOT_RUN') reasons.push('runtime-prep');
   const prepAction = String(prep?.action ?? '');
   if (!prepAction.includes('LAB_ERP_DB_CONNECT_STRING') || !prepAction.includes('LCCS') || !prepAction.includes('.invalid') || !prepAction.includes('0600')) reasons.push('runtime-prep-handoff');
+  if (!prepAction.includes('192.168.1.246:1521/topprod') || !prepAction.includes('no connectString') || !prepAction.includes('do not rewrite the read-only copy')) reasons.push('runtime-prep-readonly-basis');
   const ritStep = steps.find((step) => step.id === 'rit-refresh');
   if (!ritStep || ritStep.status !== 'NOT_RUN') reasons.push('rit-step');
   const rit = plan?.rit ?? {};
@@ -182,15 +183,34 @@ export function validateComposeSources(rootDir) {
   return { ok: reasons.length === 0, reasons, execution: 'NOT_RUN' };
 }
 
+const AUTHORIZED_READONLY_ERP_CONNECT = '192.168.1.246:1521/topprod';
+const OFFLINE_PLACEHOLDER_ERP_CONNECT = 'lab-oracle.invalid:1521/LAB';
+
+function maskEnvAssignmentOnce(text, key, value) {
+  const needle = `${key}=${value}`;
+  const source = String(text ?? '');
+  const index = source.indexOf(needle);
+  if (index < 0) return source;
+  return source.slice(0, index) + `${key}=` + source.slice(index + needle.length);
+}
+
 export function validateLab182EnvText(text, runDir) {
   const reasons = [];
   const root = String(runDir ?? '').replace(/\\/g, '/');
   const values = parseEnvAssignments(text);
   if (text.includes('__')) reasons.push('placeholder');
   if (/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(text) || text.includes('eyJ')) reasons.push('secret-material');
-  for (const host of ['10.0.6.179', '192.168.1.246']) {
-    if (text.includes(host)) reasons.push(`production-host:${host}`);
-  }
+  const connect = values.LAB_ERP_DB_CONNECT_STRING ?? '';
+  if (connect && !/^[^@\s]{1,256}$/.test(connect)) reasons.push('erp-connect-shape');
+  const hostScan = connect === AUTHORIZED_READONLY_ERP_CONNECT
+    ? maskEnvAssignmentOnce(text, 'LAB_ERP_DB_CONNECT_STRING', AUTHORIZED_READONLY_ERP_CONNECT)
+    : text;
+  if (hostScan.includes('10.0.6.179')) reasons.push('production-host:10.0.6.179');
+  if (hostScan.includes('192.168.1.246')) reasons.push('production-host:192.168.1.246');
+  const invalidScan = connect === OFFLINE_PLACEHOLDER_ERP_CONNECT
+    ? maskEnvAssignmentOnce(text, 'LAB_ERP_DB_CONNECT_STRING', OFFLINE_PLACEHOLDER_ERP_CONNECT)
+    : text;
+  if (/\.invalid\b/i.test(invalidScan)) reasons.push('invalid-placeholder');
   for (const key of REQUIRED_ENV) {
     if (!values[key]) reasons.push(`missing:${key}`);
   }

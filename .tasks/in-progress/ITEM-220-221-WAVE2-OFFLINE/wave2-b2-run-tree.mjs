@@ -139,7 +139,8 @@ export function smokeNodeAgent(runDir) {
 
 function composeEnvText(root, materials, password, jwt) {
   // LAB_ERP_DB_CONNECT_STRING stays on the non-routable placeholder until B-2
-  // copies the read-only secrets and applyReadonlySecretHandoff rewrites it.
+  // copies the read-only secrets without rewriting them. applyReadonlySecretHandoff
+  // then writes the non-secret connect basis into this env.
   return [
     'COMPOSE_PROJECT_NAME=eaagp-lab182',
     'LAB182_LABEL=LAB182',
