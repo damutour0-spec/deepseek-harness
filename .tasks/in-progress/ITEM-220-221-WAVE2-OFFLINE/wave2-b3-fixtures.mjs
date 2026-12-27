@@ -73,6 +73,7 @@ export const WRITE_GATE_FIXTURE = Object.freeze({
 });
 export const D1_N8_FIXTURE = spec('d1-n8', 'mkt.session.read');
 export const D1_N502_FIXTURE = spec('d1-n502', 'qms.tool.invoke');
+export const D1_N502_CONTROL_FIXTURE = spec('d1-n502c', 'qms.tool.invoke');
 export const D1_N6_FIXTURE = Object.freeze({
   ...spec('d1-n6', 'mkt.session.read'),
   oldPermitSource: 'real-governance-call',
@@ -87,6 +88,9 @@ export const D1_FIXTURE_IDS = Object.freeze([
   D1_N502_FIXTURE.sessionId,
   D1_N502_FIXTURE.taskId,
   D1_N502_FIXTURE.grantId,
+  D1_N502_CONTROL_FIXTURE.sessionId,
+  D1_N502_CONTROL_FIXTURE.taskId,
+  D1_N502_CONTROL_FIXTURE.grantId,
   D1_N6_FIXTURE.sessionId,
   D1_N6_FIXTURE.taskId,
   D1_N6_FIXTURE.grantId,
@@ -179,6 +183,8 @@ export function fixtureDeleteStatements(fixture) {
     `DELETE FROM market_session_manifest WHERE session_manifest_id = ${q(fixture.manifestId)} AND session_id = ${session} AND tenant_id = ${tenant}`,
     `DELETE FROM market_session WHERE session_id = ${session} AND tenant_id = ${tenant} AND grant_id = ${grant}`,
     `DELETE FROM runtime_assignments WHERE id = ${q(fixture.assignmentId)} AND grant_id = ${grant} AND tenant_id = ${tenant}`,
+    `DELETE FROM authz_log WHERE resource = ${q(`market_session:${fixture.sessionId}`)}`,
+    `DELETE FROM outbox_events WHERE aggregate_type = 'market_session' AND aggregate_id = ${session}`,
     `DELETE FROM market_grant WHERE grant_id = ${grant} AND tenant_id = ${tenant}`,
     `DELETE FROM policy WHERE subject = ${q(fixture.policySubject)} AND resource = ${q(fixture.policyResource)} AND data_scope = ${session}`,
   ];
@@ -190,18 +196,21 @@ export function fixtureCleanupStatements() {
     ...fixtureDeleteStatements(WRITE_GATE_FIXTURE),
     ...fixtureDeleteStatements(D1_N8_FIXTURE),
     ...fixtureDeleteStatements(D1_N502_FIXTURE),
+    ...fixtureDeleteStatements(D1_N502_CONTROL_FIXTURE),
     ...fixtureDeleteStatements(D1_N6_FIXTURE),
     ...fixtureDeleteStatements(D1_N9_FIXTURE),
   ];
 }
 
 export function residueStatements() {
-  return [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N8_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N9_FIXTURE].flatMap((fixture) => [
+  return [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N8_FIXTURE, D1_N502_FIXTURE, D1_N502_CONTROL_FIXTURE, D1_N6_FIXTURE, D1_N9_FIXTURE].flatMap((fixture) => [
     `SELECT count(*) FROM task_run WHERE id = ${q(fixture.taskId)} AND session_id = ${q(fixture.sessionId)}`,
     `SELECT count(*) FROM market_session WHERE session_id = ${q(fixture.sessionId)} AND tenant_id = ${q(fixture.tenantId)} AND grant_id = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM authorization_decisions WHERE tenant_id = ${q(fixture.tenantId)} AND environment->>'sessionId' = ${q(fixture.sessionId)} AND environment->>'taskRunId' = ${q(fixture.taskId)} AND environment->>'grantId' = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND resource_id = ${q(fixture.taskId)}`,
     `SELECT count(*) FROM erp_audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND session_id = ${q(fixture.sessionId)} AND task_id = ${q(fixture.taskId)} AND grant_id = ${q(fixture.grantId)}`,
+    `SELECT count(*) FROM authz_log WHERE resource = ${q(`market_session:${fixture.sessionId}`)}`,
+    `SELECT count(*) FROM outbox_events WHERE aggregate_type = 'market_session' AND aggregate_id = ${q(fixture.sessionId)}`,
   ]);
 }
 
@@ -222,6 +231,7 @@ export function seedStatements() {
     ...fixtureInsertStatements(WRITE_GATE_FIXTURE),
     ...fixtureInsertStatements(D1_N8_FIXTURE),
     ...fixtureInsertStatements(D1_N502_FIXTURE),
+    ...fixtureInsertStatements(D1_N502_CONTROL_FIXTURE),
     ...fixtureInsertStatements(D1_N6_FIXTURE),
     ...fixtureInsertStatements(D1_N9_FIXTURE),
   ];
@@ -254,6 +264,7 @@ export function redactedFixtureIds() {
     d1: {
       n8: D1_N8_FIXTURE.sessionId,
       n502: D1_N502_FIXTURE.sessionId,
+      n502Control: D1_N502_CONTROL_FIXTURE.sessionId,
       n6: D1_N6_FIXTURE.sessionId,
       n9: D1_N9_FIXTURE.sessionId,
       oldPermitSource: D1_N6_FIXTURE.oldPermitSource,
@@ -295,6 +306,11 @@ export function d1WindowFields() {
     d1N502GrantId: D1_N502_FIXTURE.grantId,
     d1N502CallId: D1_N502_FIXTURE.callId,
     d1N502DelegatedBy: D1_N502_FIXTURE.delegatedBy,
+    d1N502ControlSessionId: D1_N502_CONTROL_FIXTURE.sessionId,
+    d1N502ControlTaskId: D1_N502_CONTROL_FIXTURE.taskId,
+    d1N502ControlGrantId: D1_N502_CONTROL_FIXTURE.grantId,
+    d1N502ControlCallId: D1_N502_CONTROL_FIXTURE.callId,
+    d1N502ControlDelegatedBy: D1_N502_CONTROL_FIXTURE.delegatedBy,
     d1N6SessionId: D1_N6_FIXTURE.sessionId,
     d1N6TaskId: D1_N6_FIXTURE.taskId,
     d1N6GrantId: D1_N6_FIXTURE.grantId,
@@ -334,7 +350,7 @@ export function fixturePsqlCommand(target, sql) {
 }
 
 export function buildFixturePlan() {
-  const statements = [...fixtureDeleteStatements(QMS_FIXTURE), ...fixtureDeleteStatements(WRITE_GATE_FIXTURE), ...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N502_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE), ...seedStatements()];
+  const statements = [...fixtureDeleteStatements(QMS_FIXTURE), ...fixtureDeleteStatements(WRITE_GATE_FIXTURE), ...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N502_FIXTURE), ...fixtureDeleteStatements(D1_N502_CONTROL_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE), ...seedStatements()];
   const checked = assertFixtureSql(statements);
   return {
     schema: 'wave2-b3-fixture-plan-20261228',
@@ -419,7 +435,7 @@ async function main() {
   let statements = seedStatements();
   if (args.cleanup === 'write-gate') statements = fixtureDeleteStatements(WRITE_GATE_FIXTURE);
   if (args.cleanup === 'step6') {
-    statements = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N502_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
+    statements = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N502_FIXTURE), ...fixtureDeleteStatements(D1_N502_CONTROL_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
   }
   if (args.cleanup === 'all') statements = fixtureCleanupStatements();
   const evidence = args.evidence || (args.verify ? '09b-fixtures-residue.json' : args.cleanup ? '09a-fixtures-cleanup.json' : '07a-fixtures-seed.json');

@@ -507,9 +507,21 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       if (spec.name === 'n502-lease-snapshot-before' || spec.name === 'n502-lease-snapshot-after') {
         return { rows: [{ table_name: 'market_lease', owner: 'mfg', columns: '8', rowcount: '1' }] };
       }
-      if (spec.name === 'n502-session') return { rows: [{ status: 'TERMINATED' }] };
-      if (spec.name === 'n502-lease') return { rows: [{ status: 'REVOKED' }] };
-      if (spec.name === 'n502-audit') return { rows: [{ event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-catalog-fault') {
+        return { rows: [{ table_name: 'task_run', owner: 'mfg', columns: '20', constraints: 'task_run_pkey,wave2_n8502_block_termination', indexes: 'task_run_pkey', acl: 'SELECT:eaagp_app' }] };
+      }
+      if (spec.name === 'n502-catalog-before' || spec.name === 'n502-catalog-after') {
+        return { rows: [{ table_name: 'task_run', owner: 'mfg', columns: '20', constraints: 'task_run_pkey', indexes: 'task_run_pkey', acl: 'SELECT:eaagp_app' }] };
+      }
+      if (spec.name === 'n502-neighbors-before' || spec.name === 'n502-neighbors-after') return { rows: [{ rel: 'task_run', n: '6', digest: 'stable' }] };
+      if (spec.name === 'n502c-session' || spec.name === 'n502-session' || spec.name === 'n502-session-retry') return { rows: [{ status: 'TERMINATED' }] };
+      if (spec.name === 'n502c-lease' || spec.name === 'n502-lease' || spec.name === 'n502-lease-retry') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502c-task' || spec.name === 'n502-task-retry') return { rows: [{ status: 'TERMINATION_REQUESTED' }] };
+      if (spec.name === 'n502-audit-before' || spec.name === 'n502-outbox-before') return { rows: [{ n: '0', event: '', event_type: '' }] };
+      if (spec.name === 'n502-audit-after' || spec.name === 'n502-audit-retry') return { rows: [{ n: '1', event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-outbox-after' || spec.name === 'n502-outbox-retry') return { rows: [{ n: '1', event_type: 'market.session.terminated.v1' }] };
+      if (spec.name === 'n502-grant') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502-decision') return { rows: [{ id: 'deny.real' }] };
       if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: 'RUNNING' }] };
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
@@ -525,6 +537,9 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       if (request.body?.method === 'tools/call') {
         return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: url, responseSource: 'governance' };
       }
+      if (url.includes('d1-n502c')) {
+        return { status: 200, body: { ok: true, session: { afterStatus: 'TERMINATED', changed: true }, leases: [{ afterStatus: 'REVOKED', changed: true }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED' }], failed: [] } }, requestUrl: url, responseSource: 'governance' };
+      }
       if (url.includes('d1-n502')) {
         n502Posts += 1;
         if (n502Posts === 1) {
@@ -533,17 +548,19 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
             body: {
               code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
               details: {
+                decisionId: 'deny.real',
+                sessionId: 'wave2-b3-d1-n502-session',
                 retryable: true,
                 sessionTerminated: true,
                 leaseRevoked: true,
-                runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'wave2_n8502_block_termination' }] },
+                runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'new row violates check constraint "wave2_n8502_block_termination"' }] },
               },
             },
             requestUrl: url,
             responseSource: 'governance',
           };
         }
-        return { status: 200, body: { ok: true }, requestUrl: url, responseSource: 'governance' };
+        return { status: 200, body: { ok: true, session: { afterStatus: 'TERMINATED', changed: false }, leases: [{ afterStatus: 'REVOKED', changed: false }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] } }, requestUrl: url, responseSource: 'governance' };
       }
       if (url.includes('/complete')) {
         const code = Number.isInteger(request.body?.leaseGeneration) ? 'LEASE_GENERATION_STALE' : 'LEASE_EXPIRED';

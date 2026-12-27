@@ -231,6 +231,41 @@ test('an authorized window runs steps in order and a failed step still cleans up
   assert.ok(failed.results.some((item) => item.id === 'Step5-matrix' && item.execution === 'SKIPPED'));
 });
 
+function n502Catalog(armed) {
+  const taskConstraints = armed ? 'task_run_pkey,wave2_n8502_block_termination' : 'task_run_pkey';
+  return [
+    { table_name: 'authz_log', owner: 'mfg', columns: '5', constraints: 'authz_log_pkey', indexes: 'authz_log_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'authorization_decisions', owner: 'mfg', columns: '8', constraints: 'authorization_decisions_pkey', indexes: 'authorization_decisions_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'market_grant', owner: 'mfg', columns: '8', constraints: 'market_grant_pkey', indexes: 'market_grant_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'market_lease', owner: 'mfg', columns: '8', constraints: 'market_lease_pkey', indexes: 'market_lease_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'market_session', owner: 'mfg', columns: '8', constraints: 'market_session_pkey', indexes: 'market_session_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'outbox_events', owner: 'mfg', columns: '5', constraints: 'outbox_events_pkey', indexes: 'outbox_events_pkey', acl: 'SELECT:eaagp_app' },
+    { table_name: 'task_run', owner: 'mfg', columns: '20', constraints: taskConstraints, indexes: 'task_run_pkey', acl: 'SELECT:eaagp_app' },
+  ];
+}
+
+function n502Body(decisionId) {
+  return {
+    code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+    details: {
+      decisionId,
+      sessionId: 'wave2-b3-d1-n502-session',
+      retryable: true,
+      sessionTerminated: true,
+      leaseRevoked: true,
+      runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'new row violates check constraint "wave2_n8502_block_termination"' }] },
+    },
+  };
+}
+
+function n502ControlBody() {
+  return { ok: true, session: { afterStatus: 'TERMINATED', changed: true }, leases: [{ afterStatus: 'REVOKED', changed: true }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] } };
+}
+
+function n502RetryBody() {
+  return { ok: true, session: { afterStatus: 'TERMINATED', changed: false }, leases: [{ afterStatus: 'REVOKED', changed: false }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] } };
+}
+
 function queryByName(names) {
   const calls = [];
   return {
@@ -238,6 +273,24 @@ function queryByName(names) {
     async query(spec) {
       calls.push(spec.name);
       if (spec.name === 'n8-rename-back' && names.failCleanup) throw Object.assign(new Error('cleanup'), { code: 'cleanup' });
+      if (spec.name === 'n502-catalog-before') return { rows: n502Catalog(false) };
+      if (spec.name === 'n502-catalog-fault') return { rows: names.noConstraint ? n502Catalog(false) : n502Catalog(true) };
+      if (spec.name === 'n502-catalog-after') return { rows: names.badRestore ? n502Catalog(false).map((row) => ({ ...row, owner: 'postgres' })) : n502Catalog(false) };
+      if (spec.name === 'n502-neighbors-before' || spec.name === 'n502-neighbors-after') {
+        return { rows: [{ rel: 'task_run', n: '6', digest: names.damage && spec.name === 'n502-neighbors-after' ? 'changed' : 'stable' }] };
+      }
+      if (spec.name === 'n502c-session') return { rows: [{ status: 'TERMINATED' }] };
+      if (spec.name === 'n502c-lease') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502c-task') return { rows: [{ status: 'TERMINATION_REQUESTED' }] };
+      if (spec.name === 'n502-audit-before' || spec.name === 'n502-outbox-before') return { rows: [{ n: '0', event: '', event_type: '' }] };
+      if (spec.name === 'n502-audit-after') return { rows: [{ n: '1', event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-audit-retry') return { rows: [{ n: names.duplicateAudit ? '2' : '1', event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-outbox-after' || spec.name === 'n502-outbox-retry') return { rows: [{ n: '1', event_type: 'market.session.terminated.v1' }] };
+      if (spec.name === 'n502-grant') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502-decision') return { rows: [{ id: 'deny.real' }] };
+      if (spec.name === 'n502-session' || spec.name === 'n502-session-retry') return { rows: [{ status: names.sessionOpen ? 'READY' : 'TERMINATED' }] };
+      if (spec.name === 'n502-lease' || spec.name === 'n502-lease-retry') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502-task-retry') return { rows: [{ status: 'TERMINATION_REQUESTED' }] };
       if (spec.name === 'n6-before') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
       if (spec.name === 'n6-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
       if (spec.name === 'decision-before') return { rows: [] };
@@ -252,7 +305,7 @@ function queryByName(names) {
       if (spec.name === 'n502-session') return { rows: [{ status: 'TERMINATED' }] };
       if (spec.name === 'n502-lease') return { rows: [{ status: 'REVOKED' }] };
       if (spec.name === 'n502-audit') return { rows: [{ event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
-      if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: 'RUNNING' }] };
+      if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: names.taskCompleted ? 'COMPLETED' : 'RUNNING' }] };
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
         return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
@@ -316,34 +369,26 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
     query: queryByName({}).query,
     async http(request) {
       if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.url.includes('d1-n502c')) return { status: 200, body: n502ControlBody(), requestUrl: request.url, responseSource: 'governance' };
       n502Posts += 1;
-      if (n502Posts === 1) {
-        return {
-          status: 502,
-          body: {
-            code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
-            details: {
-              retryable: true,
-              sessionTerminated: true,
-              leaseRevoked: true,
-              runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'wave2_n8502_block_termination' }] },
-            },
-          },
-          requestUrl: request.url,
-          responseSource: 'governance',
-        };
-      }
-      return { status: 200, body: { ok: true }, requestUrl: request.url, responseSource: 'governance' };
+      if (n502Posts === 1) return { status: 502, body: n502Body('deny.real'), requestUrl: request.url, responseSource: 'governance' };
+      return { status: 200, body: n502RetryBody(), requestUrl: request.url, responseSource: 'governance' };
     },
   });
   assert.equal(n502.cases[0].ok, true, JSON.stringify(n502.cases[0]));
   assert.equal(n502.cases[0].responseSource, 'governance');
   assert.equal(n502.cases[0].ownerAccepted, undefined);
   assert.equal(n502.cases[0].retryStatus, 200);
+  assert.equal(n502.cases[0].retryTaskStatus, 'TERMINATION_REQUESTED');
+  assert.equal(n502.cases[0].auditCount, '1');
+  assert.equal(n502.cases[0].controlStatus, 200);
+  assert.equal(n502.cases[0].controlSessionId, 'wave2-b3-d1-n502c-session');
+  assert.match(n502.cases[0].leaseHideReason, /market_lease/);
   const proxyCase = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
     query: queryByName({}).query,
     async http(request) {
       if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.url.includes('d1-n502c')) return { status: 200, body: n502ControlBody(), requestUrl: request.url, responseSource: 'governance' };
       return { status: 502, body: { code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED' }, requestUrl: request.url, responseSource: 'fault-proxy' };
     },
   });
@@ -351,6 +396,43 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.ok(proxyCase.cases[0].reasons.includes('proxy-is-not-governance'));
   assert.equal(proxyCase.lifecycle.faultProxy.stopped, true);
   assert.equal(proxyCase.lifecycle.decisionReplay.stopped, true);
+  const negativeHttp = async (request, faultBody) => {
+    if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+    if (request.url.includes('d1-n502c')) return { status: 200, body: n502ControlBody(), requestUrl: request.url, responseSource: 'governance' };
+    if (request.url.includes('d1-n502-session') && faultBody) return { status: 502, body: faultBody, requestUrl: request.url, responseSource: 'governance' };
+    return { status: 200, body: n502RetryBody(), requestUrl: request.url, responseSource: 'governance' };
+  };
+  const canned = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
+    query: queryByName({}).query,
+    http: (request) => negativeHttp(request, { code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED', details: { decisionId: 'deny.real', sessionId: 'wave2-b3-d1-n502-session', retryable: true, sessionTerminated: true, leaseRevoked: true, runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ message: 'canned' }] } } }),
+  });
+  assert.ok(canned.cases[0].reasons.includes('fault-evidence'));
+  const unarmed = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ noConstraint: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(unarmed.cases[0].reasons.includes('fault-not-armed'));
+  const duplicate = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ duplicateAudit: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(duplicate.cases[0].reasons.includes('retry-audit'));
+  const unrestored = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ badRestore: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(unrestored.cases[0].reasons.includes('schema-not-restored'));
+  const damaged = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ damage: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(damaged.cases[0].reasons.includes('fixture-damaged'));
+  const wrongId = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({}).query, http: (request) => negativeHttp(request, n502Body('other-decision')) });
+  assert.ok(wrongId.cases[0].reasons.includes('decision-id'));
+  const openSession = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ sessionOpen: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(openSession.cases[0].reasons.includes('session-terminated'));
+  const completed = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), { query: queryByName({ taskCompleted: true }).query, http: (request) => negativeHttp(request, n502Body('deny.real')) });
+  assert.ok(completed.cases[0].reasons.includes('task-completed'));
+  let retryPosts = 0;
+  const stillFaulted = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
+    query: queryByName({}).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.url.includes('d1-n502c')) return { status: 200, body: n502ControlBody(), requestUrl: request.url, responseSource: 'governance' };
+      retryPosts += 1;
+      if (retryPosts === 1) return { status: 502, body: n502Body('deny.real'), requestUrl: request.url, responseSource: 'governance' };
+      return { status: 502, body: n502Body('deny.real'), requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.ok(stillFaulted.cases[0].reasons.includes('retry-still-faulted'));
   const n6db = queryByName({});
   const removed = [];
   const n6 = await runD1Cases(gateInput({ only: ['N6-node-cached-old-allow-replay'], tenantId: 'tenant.lab', oldPermitId: 'permit.old', cachePath: '/tmp/eaagp-wave2-cache.json' }), {
