@@ -47,6 +47,10 @@
 - 脚本/隔离库准备：基于 `P0-07-B-LAB/run-lab.mjs` 起草外部版（真实 QMS/ERP HTTP + RIT 节点/证书输入、fail-closed 环境预检）；**在环境到位前不执行、不称通过**——需 Owner 确认环境变量/端点形状后定稿
 - A/C 先审阅本计划与验收矩阵；Owner/环境 owner 提供环境后冻结脚本与窗口
 
+## 4.1 归档命名（2026-12-27，D1）
+
+历史 `evidence-20261226/` 的 04 §9.3、05 A4、05b 约 L46 对 `06-g1-baseline-pre-*` / `10-*` 的命名互相冲突。那些文件不改。后续窗口以 [`item182-05c-archive-naming-freeze-template-20261227.md`](item182-05c-archive-naming-freeze-template-20261227.md) 为准：每次窗口一个 `evidence-YYYYMMDD/`，永不覆盖旧失败原件，新 PASS 不用 `06-g1-baseline-pre-*`。
+
 ## 5. 验收/关闭条件（item 182）
 - 执行记录 + 脱敏证据 + A/C 独立复核 PASS（真实外部 QMS/ERP/RIT，非 mock/非夹具）
 - 关键负向（撤权/过期/主体不匹配/旧 ALLOW 重放/无成功调用）有可核对证据

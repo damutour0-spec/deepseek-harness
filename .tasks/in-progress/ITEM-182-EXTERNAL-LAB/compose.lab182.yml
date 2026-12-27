@@ -16,7 +16,7 @@
 #
 # Usage (future window only; see README.md):
 #   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-postgres
-#   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 run --rm lab-pg-restore
+#   docker compose -p eaagp-lab182 --profile restore -f compose.lab182.yml --env-file .env.lab182 run --rm lab-pg-restore
 #   docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-governance lab-caddy
 
 name: eaagp-lab182
@@ -56,14 +56,15 @@ services:
     environment:
       PGPASSWORD: ${LAB_PG_PASSWORD:?LAB_PG_PASSWORD is required}
       PGHOST: lab-postgres
+      PGPORT: "5432"
       PGUSER: ${LAB_PG_USER:-mfg}
       PGDATABASE: ${LAB_PG_DB_NAME:?LAB_PG_DB_NAME is required}
-    entrypoint: ["/usr/bin/pg_restore"]
+    # pg_restore requires -d or -f. The database name is taken from libpq PGDATABASE inside
+    # the container. $$ keeps the shell variable out of `docker compose config` interpolation.
+    # The password stays in PGPASSWORD and is not placed on the command line.
+    entrypoint: ["/bin/sh", "-eu", "-c"]
     command:
-      - "--no-owner"
-      - "--no-privileges"
-      - "--exit-on-error"
-      - "/backup/current-20261225.dump"
+      - 'exec /usr/bin/pg_restore --no-owner --no-privileges --exit-on-error -d "$$PGDATABASE" /backup/current-20261225.dump'
     volumes:
       - ${LAB_DUMP_PATH:?LAB_DUMP_PATH is required (LAB temp copy of current-20261225.dump)}:/backup/current-20261225.dump:ro
     networks:

@@ -15,7 +15,14 @@
 //   LAB182_CONFIRM=LAB-ONLY-182 node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs \
 //     --env-file .../.env.lab182 --evidence-dir "$LAB_EVIDENCE_DIR" --i-understand-lab-only
 //
-// NOT RUN: this file is a DRAFT for A/C review; only `node --check` was run.
+// Exit contract:
+//   - preflight-only/dry-run: runStatus NOT RUN (not a matrix PASS). Exit 0 when preflight passes, else 1.
+//   - missing confirm phrase: exit 2. Bad evidence dir / usage: exit 2. Contract refusal: exit 1.
+//   - completed matrix: exit 0 only when there is at least one PASS and every verdict is PASS or an
+//     explicit NOT RUN gap. Any FAIL, ABORTED, or other verdict exits 1 with runStatus
+//     EXECUTED_LAB_ONLY_FAIL. Explicit NOT RUN stays NOT RUN and is not rewritten to PASS.
+//   - thrown ABORT before the matrix finishes: exit 1, runStatus ABORTED.
+// NOT RUN: this file is a DRAFT for A/C review. Unit tests cover the exit helper; the LAB matrix is not executed here.
 
 import { createHmac, createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -1660,6 +1667,23 @@ async function runMatrix(ctx) {
   return resultsRef;
 }
 
+export function completedMatrixExitCode(results) {
+  if (!Array.isArray(results) || results.length === 0) return 1;
+  const passCount = results.filter((item) => item?.verdict === 'PASS').length;
+  if (passCount < 1) return 1;
+  for (const item of results) {
+    const verdict = item?.verdict;
+    if (verdict !== 'PASS' && verdict !== 'NOT RUN') return 1;
+  }
+  return 0;
+}
+
+export function dryRunExitCode(preflightOk) {
+  return preflightOk ? 0 : 1;
+}
+
+export const ABORTED_EXIT_CODE = 1;
+
 /* ==================== main ==================== */
 
 async function main() {
@@ -1738,7 +1762,7 @@ async function main() {
       envPresence: preflight.fingerprint?.envPresence ?? null,
       evidence: out.jsonPath ? 'lab-evidence-dir/results.json' : null,
     }));
-    process.exit(preflight.ok ? 0 : 1);
+    process.exit(dryRunExitCode(preflight.ok));
   }
 
   // Execute mode. Final guard: never run against production host or non-lab env.
@@ -1827,8 +1851,9 @@ async function main() {
       'Production/MARKET/external LAB/real QMS/ERP/RIT, teardown drill and A/C/Owner pre-window confirmations are NOT RUN by this runner',
       'A/C independent rerun/spot-check and post-window production baseline (baseline-prod-readonly.mjs) are NOT RUN by this runner',
     ];
+    const matrixExit = completedMatrixExitCode(recorder.results);
     const out = recorder.write({
-      runStatus: 'EXECUTED_LAB_ONLY',
+      runStatus: matrixExit === 0 ? 'EXECUTED_LAB_ONLY' : 'EXECUTED_LAB_ONLY_FAIL',
       mode: 'execute',
       preflightPassed: true,
       preflightFingerprint: 'preflight-fingerprint (see preflight evidence)',
@@ -1859,11 +1884,14 @@ async function main() {
     });
     console.log(JSON.stringify({
       label: LABEL,
-      runStatus: 'EXECUTED_LAB_ONLY',
+      runStatus: out.summary.runStatus,
+      exitCode: matrixExit,
       counts: out.summary.counts,
       failed: out.summary.results.filter((r) => r.verdict === 'FAIL').map((r) => r.id),
+      notRunCases: out.summary.results.filter((r) => r.verdict === 'NOT RUN').map((r) => r.id),
       notRunCount: notRun.length,
     }));
+    process.exitCode = matrixExit;
   } catch (error) {
     recorder.record('RUN-ABORTED', 'LAB runner aborted before completing matrix', 'FAIL', {
       error: redactString(error?.message ?? error),
@@ -1877,7 +1905,7 @@ async function main() {
       notRun: ['Matrix incomplete; all unexecuted cases remain NOT RUN', 'Teardown/rollback required'],
     });
     console.error(JSON.stringify({ label: LABEL, runStatus: 'ABORTED', error: redactString(error?.message ?? error) }));
-    process.exitCode = 1;
+    process.exitCode = ABORTED_EXIT_CODE;
   } finally {
     await client.end().catch(() => {});
   }

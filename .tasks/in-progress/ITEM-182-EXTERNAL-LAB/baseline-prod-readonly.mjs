@@ -4,7 +4,8 @@
 // Purpose (Owner 2026-12-25 + A/C review points msg_824924bff683 / msg_e160004ad9a5):
 //   - Capture a redacted READ-ONLY production baseline before the LAB window (--phase pre):
 //       image 830ec81c, migrations 88 / v82, policies 20/21/22, health 200, MARKET_* absent,
-//       AUTHZ_PEP_MODE unset, node.win.1 unchanged (epoch 2 / enrolled), node.lab.182 NOT registered.
+//       AUTHZ_PEP_MODE unset, node.win.1 unchanged (epoch 2 / enrolled), node.lab.182 NOT registered,
+//       and all four production containers including deploy-nats-1 (nats:2.10 anchor).
 //   - During the LAB window (--phase mid `--baseline <pre.json>`) prove that the LAB stack
 //       (containers/networks/ports/volumes/mounts) is completely separate from production.
 //   - After teardown (--phase post `--baseline <pre.json>`) prove production is unchanged and that
@@ -81,6 +82,16 @@ export const REQUIRED_PROD_POLICY_202122 = 3;
 export const PROD_GOVERNANCE_CONTAINER = 'deploy-governance-1';
 export const PROD_POSTGRES_CONTAINER = 'deploy-postgres-1';
 export const PROD_CADDY_CONTAINER = 'deploy-caddy-1';
+export const PROD_NATS_CONTAINER = 'deploy-nats-1';
+export const REQUIRED_PROD_NATS_IMAGE_ID = 'sha256:5498ba57b9471840be3d15b033a4eec554d1c02fa6c2cc0ca2d888637f6c6e2f';
+export const REQUIRED_PROD_NATS_IMAGE_TAG = 'nats:2.10';
+export const REQUIRED_PROD_NATS_STARTED_AT = '2026-11-24T07:55:08.264819863Z';
+export const PROD_CONTAINERS = Object.freeze([
+  PROD_GOVERNANCE_CONTAINER,
+  PROD_POSTGRES_CONTAINER,
+  PROD_CADDY_CONTAINER,
+  PROD_NATS_CONTAINER,
+]);
 export const PROD_DB_USER = 'mfg';
 export const PROD_DB_NAME = 'mfg_governance';
 export const PROD_NODE_ID = 'node.win.1';
@@ -170,6 +181,71 @@ function shortId(value) {
 
 function normalizePath(value) {
   return String(value ?? '').replace(/\\/g, '/');
+}
+
+export function normalizeMountList(mounts) {
+  const list = (Array.isArray(mounts) ? mounts : []).map((mount) => {
+    if (!mount || typeof mount !== 'object') return mount;
+    const copy = { ...mount };
+    if (Array.isArray(copy.sourceForbiddenTokenHits)) {
+      copy.sourceForbiddenTokenHits = [...copy.sourceForbiddenTokenHits].map(String).sort();
+    }
+    return copy;
+  });
+  const keyOf = (mount) => {
+    if (!mount || typeof mount !== 'object') return JSON.stringify(mount);
+    const keys = Object.keys(mount).sort();
+    return JSON.stringify(keys.map((name) => [name, mount[name]]));
+  };
+  return list.sort((left, right) => {
+    const a = keyOf(left);
+    const b = keyOf(right);
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+  });
+}
+
+export function normalizeContainerSummaryForCompare(summary) {
+  if (!summary || typeof summary !== 'object') return summary;
+  return {
+    ...summary,
+    ...(Array.isArray(summary.mounts) ? { mounts: normalizeMountList(summary.mounts) } : {}),
+    ...(Array.isArray(summary.ports) ? { ports: [...summary.ports].map(String).sort() } : {}),
+    ...(Array.isArray(summary.networks) ? { networks: [...summary.networks].map(String).sort() } : {}),
+  };
+}
+
+export function evaluateNatsAnchor(container) {
+  const present = Boolean(container);
+  const imageId = String(container?.Image ?? '');
+  const imageRef = String(container?.Config?.Image ?? '');
+  const state = String(container?.State?.Status ?? '');
+  const restartCount = Number(container?.RestartCount ?? NaN);
+  const startedAt = String(container?.State?.StartedAt ?? '');
+  return [
+    { id: 'prod-nats-present', ok: present, detail: { present } },
+    {
+      id: 'prod-nats-image-id',
+      ok: imageId === REQUIRED_PROD_NATS_IMAGE_ID,
+      detail: { matchesRequiredImage: imageId === REQUIRED_PROD_NATS_IMAGE_ID },
+    },
+    {
+      id: 'prod-nats-image-tag',
+      ok: imageRef === REQUIRED_PROD_NATS_IMAGE_TAG,
+      detail: { matchesRequiredTag: imageRef === REQUIRED_PROD_NATS_IMAGE_TAG },
+    },
+    {
+      id: 'prod-nats-running-restart0',
+      ok: state === 'running' && restartCount === 0,
+      detail: { state, restartCount: Number.isFinite(restartCount) ? restartCount : null },
+    },
+    {
+      id: 'prod-nats-started-at-anchor',
+      ok: startedAt === REQUIRED_PROD_NATS_STARTED_AT,
+      detail: { matchesAnchor: startedAt === REQUIRED_PROD_NATS_STARTED_AT },
+    },
+  ];
 }
 
 function forbiddenMountTokensIn(value) {
@@ -316,7 +392,7 @@ function containerNetworks(container) {
 }
 
 function containerMounts(container) {
-  return Array.isArray(container?.Mounts)
+  const mounts = Array.isArray(container?.Mounts)
     ? container.Mounts.map((mount) => ({
       type: String(mount?.Type ?? ''),
       name: mount?.Name ? String(mount.Name) : null,
@@ -325,6 +401,7 @@ function containerMounts(container) {
       rw: Boolean(mount?.RW),
     }))
     : [];
+  return normalizeMountList(mounts);
 }
 
 function summarizeContainer(container, { includeImage = false } = {}) {
@@ -395,8 +472,9 @@ async function collectProductionFacts(options) {
   const gov = inspectContainer(PROD_GOVERNANCE_CONTAINER);
   const pg = inspectContainer(PROD_POSTGRES_CONTAINER);
   const caddy = inspectContainer(PROD_CADDY_CONTAINER);
-  add('prod-containers-present', Boolean(gov && pg && caddy), {
-    governance: Boolean(gov), postgres: Boolean(pg), caddy: Boolean(caddy),
+  const nats = inspectContainer(PROD_NATS_CONTAINER);
+  add('prod-containers-present', Boolean(gov && pg && caddy && nats), {
+    governance: Boolean(gov), postgres: Boolean(pg), caddy: Boolean(caddy), nats: Boolean(nats),
   });
   if (!gov) throw new Error(`production container ${PROD_GOVERNANCE_CONTAINER} not found; fail-closed`);
 
@@ -416,6 +494,7 @@ async function collectProductionFacts(options) {
   });
   add('prod-postgres-running', Boolean(pg) && String(pg.State?.Status ?? '') === 'running');
   add('prod-caddy-running', Boolean(caddy) && String(caddy.State?.Status ?? '') === 'running');
+  for (const check of evaluateNatsAnchor(nats)) add(check.id, check.ok, check.detail ?? null);
 
   const marketPresent = envPresence['MARKET_*'].status !== 'absent(unset)';
   const sshPresent = envPresence['ERP_SSH_*'].status !== 'absent(unset)';
@@ -514,7 +593,7 @@ async function collectProductionFacts(options) {
   }
 
   // Production mounts/networks must not reference the LAB stack.
-  const prodContainers = [gov, pg, caddy].filter(Boolean);
+  const prodContainers = [gov, pg, caddy, nats].filter(Boolean);
   const prodMounts = prodContainers.flatMap((container) => containerMounts(container));
   const prodMountLabRef = prodMounts.filter((mount) => /eaagp-lab182/i.test(`${mount.source}|${mount.destination}|${mount.name ?? ''}`)).length;
   add('prod-no-lab-mount-reference', prodMountLabRef === 0, { labPathReferences: prodMountLabRef });
@@ -532,7 +611,8 @@ async function collectProductionFacts(options) {
         governance: sanitizeContainerSummary(summarizeContainer(gov, { includeImage: true })),
         postgres: sanitizeContainerSummary(summarizeContainer(pg, { includeImage: true })),
         caddy: sanitizeContainerSummary(summarizeContainer(caddy, { includeImage: true })),
-        containerNames: [gov, pg, caddy].filter(Boolean).map((c) => String(c.Name ?? '').replace(/^\//, '')).sort(),
+        nats: sanitizeContainerSummary(summarizeContainer(nats, { includeImage: true })),
+        containerNames: [gov, pg, caddy, nats].filter(Boolean).map((c) => String(c.Name ?? '').replace(/^\//, '')).sort(),
         networks: prodNetworkNames,
         mountSummary: {
           total: prodMounts.length,
@@ -577,7 +657,7 @@ function collectLabFacts(env, { includeContents = false } = {}) {
   });
   const prodPs = psContainers.filter((row) => {
     const names = String(row?.Names ?? '');
-    return names.split(',').some((name) => [PROD_GOVERNANCE_CONTAINER, PROD_POSTGRES_CONTAINER, PROD_CADDY_CONTAINER].includes(name.trim()));
+    return names.split(',').some((name) => PROD_CONTAINERS.includes(name.trim()));
   });
 
   const labContainers = labPs.map((row) => {
@@ -662,7 +742,7 @@ function collectLabFacts(env, { includeContents = false } = {}) {
     { expected: LAB_REQUIRED_VOLUMES, labVolumes: labVolNames });
 
   // Cross-attachment checks: no LAB container on a production network; no production container on a LAB network.
-  const prodFromInspect = [PROD_GOVERNANCE_CONTAINER, PROD_POSTGRES_CONTAINER, PROD_CADDY_CONTAINER]
+  const prodFromInspect = PROD_CONTAINERS
     .map((name) => inspectContainer(name))
     .filter(Boolean);
   const prodNetworksFromInspect = [...new Set(prodFromInspect.flatMap((container) => containerNetworks(container)))].sort();
@@ -848,7 +928,7 @@ function collectAbsenceFacts() {
   return { checks, facts: { labAbsentProof: { containers: staleContainers, networks, volumes } } };
 }
 
-function diffFacts(base, current) {
+export function diffFacts(base, current) {
   const checks = [];
   const add = (id, ok, detail = null) => {
     const entry = { id, ok: Boolean(ok), ...(detail === null || detail === undefined ? {} : { detail }) };
@@ -865,6 +945,7 @@ function diffFacts(base, current) {
     governance: prod.governance,
     postgres: prod.postgres,
     caddy: prod.caddy,
+    nats: prod.nats,
     containerNames: prod.containerNames,
     networks: prod.networks,
     envPresence: prod.envPresence,
@@ -894,9 +975,12 @@ function diffFacts(base, current) {
     'prod-node-win1-baseline-unchanged',
     'prod-node-lab182-not-registered',
   ];
+  const containerKeys = new Set(['governance', 'postgres', 'caddy', 'nats']);
   for (const key of Object.keys(baseSel)) {
-    const same = JSON.stringify(baseSel[key]) === JSON.stringify(curSel[key]);
-    const id = key === 'governance' || key === 'postgres' || key === 'caddy'
+    const left = containerKeys.has(key) ? normalizeContainerSummaryForCompare(baseSel[key]) : baseSel[key];
+    const right = containerKeys.has(key) ? normalizeContainerSummaryForCompare(curSel[key]) : curSel[key];
+    const same = JSON.stringify(left) === JSON.stringify(right);
+    const id = containerKeys.has(key)
       ? `prod-container-unchanged:${key}`
       : `prod-baseline-unchanged:${key}`;
     add(id, same, same ? null : { baseline: baseSel[key], current: curSel[key] });
@@ -975,6 +1059,7 @@ function renderBaselineText(payload) {
     `[production]`,
     `image=${prod?.governance?.imageId ?? 'unknown'}`,
     `governance_state=${prod?.governance?.state ?? 'unknown'} restart_count=${prod?.governance?.restartCount ?? 'unknown'}`,
+    `nats_image=${prod?.nats?.imageId ?? 'unknown'} tag=${prod?.nats?.imageRef ?? 'unknown'} state=${prod?.nats?.state ?? 'unknown'} restart_count=${prod?.nats?.restartCount ?? 'unknown'} started_at=${prod?.nats?.startedAt ?? 'unknown'}`,
     `migrations=${prod?.database?.migrationsCount ?? 'unknown'} last=${prod?.database?.lastMigration ?? 'unknown'}`,
     `policy_20_21_22=${prod?.database?.policy202122Count ?? 'unknown'}`,
     `health=${prod?.health?.httpStatus ?? 'unknown'}`,

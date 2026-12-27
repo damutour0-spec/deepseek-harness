@@ -1,0 +1,49 @@
+# item 182 05c 归档命名冻结模板（2026-12-27）
+
+- 状态：**TEMPLATE / DRAFT**。这是 PR #173 的受控取代规则，不是某一窗口的执行记录。
+- 不修改、不覆盖、不删除 `evidence-20261226/` 与 `evidence-20261227/`。那两个目录里的 04/05/05b 与失败原件保持原样。
+- 不称 item 182 已验证、不称 M4 PASS、不称准入。
+
+## 1. 本模板取代的冲突
+
+历史冻结文件互相冲突，且本模板**不回去改它们**：
+
+| 历史位置（只读，不编辑） | 冲突句 | 本模板的取代规则 |
+|---|---|---|
+| `evidence-20261226/05b-final-freeze-closure-20261226.md` 约 L46 | 后续新窗口 PASS 证据再使用 `06-g1-baseline-pre-*` | **作废。** 新窗口不得再使用 `06-g1-baseline-pre-*`。 |
+| `evidence-20261226/04-root-prep-repo-layout-window-paths-20261225.md` §9.3 | `06-baseline-pre-20261226` 与 `10-teardown-g3-baseline-post-20261226` | 那些名字只属于 2026-12-26 目录。新窗口用自己的日期目录。 |
+| `evidence-20261226/05-final-freeze-closure-20261225.md` A4 | `06-baseline-pre-20261226` 与 `10-baseline-post-20261226` | 同上。G3 归档名用 `10-baseline-post-YYYYMMDD`，不要再写进旧日期。 |
+
+`evidence-20261227/` 已按当日 SOP 落在独立目录。该目录同样冻结，不把其中的 `10-teardown-g3-baseline-post-20261227.*` 改名。
+
+## 2. 每次窗口一个日期目录，且永不覆盖
+
+1. 每个窗口只写入新的 `evidence-YYYYMMDD/`（YYYYMMDD 是该窗口的日期）。禁止把新证据写入已有日期目录。
+2. 禁止覆盖、改名或删除已保留的失败原件与副本，至少包括：
+   - `evidence-20261226/06-g1-baseline-pre-20261226.md`
+   - `evidence-20261226/06-g1-baseline-pre.json`
+   - `evidence-20261226/06-g1-baseline-pre.txt`
+   - `evidence-20261226/06-g1-baseline-pre-FAIL-20261226.md`
+   - `evidence-20261226/06-g1-baseline-pre-FAIL-20261226.json`
+   - `evidence-20261226/06-g1-baseline-pre-FAIL-20261226.txt`
+   - `evidence-20261226/` 内 04/05/05b 与其余原件
+   - `evidence-20261227/` 内全部原件（含 D4 `pg_restore` 失败与 D5 mounts 误报）
+3. 远端脚本在当次 `$LAB182_RUN_DIR/evidence/` 里仍写 `baseline-pre.json`、`baseline-mid.json`、`baseline-post.json`、`results.json`、`report.md`。这些是窗口临时文件。归档时**复制**到本节的日期文件名，不覆盖临时目录以外的旧文件。
+4. 清理不得使用 `rm -rf /tmp/eaagp-lab182*`。该通配会删掉仍需保留的 `/tmp/eaagp-lab182-20261225-fail-g1/`。只在 `realpath` 确认等于当次 `$LAB182_RUN_DIR` 之后删除该精确路径。
+
+## 3. 新窗口文件名
+
+把 `YYYYMMDD` 换成当次窗口日期。不要复用 `06-g1-baseline-pre-*`，也不要把新的 post 证据写成 `10-teardown-g3-baseline-post-20261226` 或 `10-baseline-post-20261226`。
+
+| 步骤 | 临时名（仅当次 RUN_DIR） | 归档名 |
+|---|---|---|
+| G1 baseline-pre | `baseline-pre.json` / `.txt` | `06-baseline-pre-YYYYMMDD.json` / `.txt` / `.md` |
+| 阶段记录 | 窗口 SOP 自定 | `07-` 至 `09-` 前缀加 `-YYYYMMDD`，且只写在当次目录 |
+| G3 baseline-post | `baseline-post.json` / `.txt` | `10-baseline-post-YYYYMMDD.json` / `.txt` / `.md` |
+| teardown 核对 | 可选 `teardown-checks.txt` | `11-teardown-checks-YYYYMMDD.txt` |
+
+同一窗口内若某步失败，失败原件保留在该日期目录，文件名追加 `-FAIL-` 与时间或序号（例如 `06-baseline-pre-FAIL-YYYYMMDD.*`）。下一次窗口换新的 `evidence-YYYYMMDD/`，不回头覆盖这次的 FAIL 原件。
+
+## 4. 仍待 Owner / A/C
+
+本模板不是窗口 05c 冻结记录。下一窗口的 05c 由 Owner 定日期（意向与 item 117 2B 错开）后再把当次文件名抄进窗口 SOP。在那之前，item 182 保持 NOT RUN。

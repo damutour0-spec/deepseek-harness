@@ -6,6 +6,13 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-27
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-27 | [item182-05c-archive-naming-freeze-template-20261227.md](item182-05c-archive-naming-freeze-template-20261227.md) | **item 182 05c 归档命名模板（DRAFT；不改历史 evidence）**：每个窗口单独 `evidence-YYYYMMDD/`；永不覆盖 `06-g1-baseline-pre-*` 原件与 FAIL 副本；取代 04/05/05b 里互相冲突的归档名。不是窗口执行记录，不称 item 182 已验证 |
+| 2026-12-27 | [item182-d4-isolated-pg-restore-probe-plan-20261227.md](item182-d4-isolated-pg-restore-probe-plan-20261227.md) | **D4 隔离 pg_restore 方案（NOT RUN）**：compose 用 libpq `PGDATABASE` 传 `-d`，口令不进 command。本机 Docker 引擎未运行，真实恢复未测。探针只允许隔离 `postgres:16`，不连接 `10.0.6.185` |
+
 ## Post-P1：2026-12-25
 
 | 日期 | 文档 | 内容 |
