@@ -65,7 +65,9 @@ function gateInput(extra = {}) {
     sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
     releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
     caddyPort: '14433',
+    // Compatibility fixture. The window default is node.lab.182; these actor names stay explicit.
     nodeId: 'node.lab.wave2',
+    instanceId: 'dsh.lab.wave2.node',
     n7TenantId: 'tenant-n7',
     writeGateTenantId: 'tenant-write',
     qmsTenantId: 'tenant-n7',

@@ -740,8 +740,9 @@ export function describeCertificate(pemText, caText = null) {
 export function generateLabMaterials(runDir, options = {}) {
   const checked = assertCleanupPath(runDir);
   if (!checked.ok) return { ok: false, reasons: checked.reasons, tls: 'NOT_GENERATED' };
-  const nodeId = options.nodeId ?? 'node.lab.wave2';
-  const resourceId = options.resourceId ?? 'dshres.lab';
+  // node.lab.wave2 stays only as an extra certificate SAN, or when a caller passes it explicitly.
+  const nodeId = options.nodeId ?? 'node.lab.182';
+  const resourceId = options.resourceId ?? 'dshres.lab182.node.lab.182';
   const tenantId = options.tenantId ?? 'tenant-a';
   const root = String(runDir).replace(/\\/g, '/');
   mkdirSync(join(root, 'keys'), { recursive: true });
