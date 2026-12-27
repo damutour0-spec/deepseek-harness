@@ -19,8 +19,8 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 // Offline gate order. A later authorized window runs these in this order and
 // writes only a new evidence-YYYYMMDD-wave2-item220-d1-window directory.
 // G1-baseline-pre, Step1-run-base, Step2-pg16-restore, Step3a-d6-localhost,
-// G2-preflight, Step4a-preregister, Step4b-node-agent, Step5-matrix, Step6-dsh,
-// teardown, G3-baseline-post.
+// G2-baseline-mid, Step4a-preregister, Step4b-node-agent, G2-preflight,
+// Step5-matrix, Step6-dsh, teardown, G3-baseline-post.
 // Bound source commit b96c18b36b073eb22d7cdac7721e7cb776e0384b.
 // E-00 stays PENDING_OWNER_AUTHORIZATION. Image build is NOT RUN and must not
 // replace sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917.

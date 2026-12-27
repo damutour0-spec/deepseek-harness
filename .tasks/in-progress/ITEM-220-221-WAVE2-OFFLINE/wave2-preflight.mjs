@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { validateRepositoryPlans } from './wave2-offline-contracts.mjs';
 import { validateE00Document } from './wave2-e00-draft.mjs';
 import { validateWave2ScriptSurface } from './wave2-lab-contracts.mjs';
+import { validateExecutableSurface } from './wave2-executable-gate.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const REFUSED = new Set(['--build', '--push', '--up', '--ssh', '--docker']);
@@ -14,10 +15,12 @@ export function runWave2Preflight(rootDir = root, argv = []) {
   const historical = validateRepositoryPlans(rootDir);
   const e00 = validateE00Document(rootDir);
   const surface = validateWave2ScriptSurface(rootDir);
+  const executable = validateExecutableSurface(rootDir);
   const reasons = [
     ...historical.reasons.map((item) => `historical:${item}`),
     ...e00.reasons.map((item) => `e00:${item}`),
     ...surface.reasons.map((item) => `surface:${item}`),
+    ...executable.reasons.map((item) => `executable:${item}`),
   ];
   return {
     ok: reasons.length === 0,
