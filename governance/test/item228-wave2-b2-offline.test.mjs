@@ -497,14 +497,15 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
     taskRunId: 'task.lab',
     tenantId: 'tenant.lab',
     sessionId: 'session.lab',
+    grantId: 'grant.lab',
+    permitCallId: 'call.lab',
     decisionId: 'decision.lab',
-    oldPermitId: 'permit.old',
-    oldDecisionId: 'decision.old',
     currentEpoch: 3,
     template: 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\nRIT_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n',
     values: { LAB_SESSION_RESOURCE_ID: 'dshres.lab' },
   }), {
     async query(spec) {
+      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: 'call.lab' }] };
       if (spec.name === 'n9-auth' || spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-save' && spec.columns?.includes('generation')) return { rows: [{ generation: 4 }] };
       if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T13:48:55Z' }] };
@@ -512,6 +513,9 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
     },
     async http(request) {
       const url = request.url;
+      if (request.body?.callId) {
+        return { status: 200, body: { decision: 'PERMIT' }, requestUrl: url, responseSource: 'governance' };
+      }
       if (url.includes('/complete')) {
         const code = Number.isInteger(request.body?.generation) ? 'LEASE_GENERATION_STALE' : 'LEASE_EXPIRED';
         return { status: 409, body: { code }, requestUrl: url, responseSource: 'governance' };

@@ -39,10 +39,9 @@ export function assertLabDbTarget(target) {
   if (target?.database === 'mfg_governance') reasons.push('production-db');
   const role = String(target?.role ?? '');
   if (!/^[a-z_][a-z0-9_]{0,30}$/.test(role)) reasons.push('db-role');
-  if (role === 'postgres' || role === 'root') reasons.push('db-role');
-  if (role === 'mfg' && target?.ownerInjection !== true) reasons.push('db-role');
+  if (role === 'postgres' || role === 'root' || role === WAVE2_LAB_APP_ROLE) reasons.push('db-role');
+  if (role !== 'mfg') reasons.push('db-role');
   if (role === 'mfg' && (target?.host !== WAVE2_LAB_DB.host || target?.database !== WAVE2_LAB_DB.database)) reasons.push('db-role');
-  if (role !== 'mfg' && role !== WAVE2_LAB_APP_ROLE) reasons.push('db-role');
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -59,6 +58,9 @@ export function labOwnerTarget(db) {
 export function psqlCommand(target, sql) {
   const checked = assertLabDbTarget(target);
   if (!checked.ok) throw Object.assign(new Error(checked.reasons[0]), { code: checked.reasons[0] });
+  if (/^(REVOKE|GRANT)\b/i.test(sql) && target?.ownerInjection !== true) {
+    throw Object.assign(new Error('db-role'), { code: 'db-role' });
+  }
   const allowedRelation = /(market_grant|authorization_decisions|policy|market_session|task_run_lease_binding|task_run|audit_event|erp_audit_event|information_schema)/;
   if (!/^(SELECT|DELETE|UPDATE|REVOKE|GRANT)\b/i.test(sql) || !allowedRelation.test(sql)) {
     throw Object.assign(new Error('sql'), { code: 'sql' });
@@ -172,13 +174,12 @@ export function buildD1Plan(ctx = {}) {
     tenantId: ctx.tenantId ?? 'tenant.lab',
   };
   const db = ctx.db ?? WAVE2_LAB_DB;
-  const role = db.role ?? WAVE2_LAB_DB.role;
   const n8 = N8_SPECS.map((spec) => ({
     caseId: spec.caseId,
     injected: false,
     execution: 'NOT_RUN',
     fault: spec.relation
-      ? { kind: 'sql', apply: `REVOKE SELECT ON TABLE ${spec.relation} FROM ${role}`, clear: `GRANT SELECT ON TABLE ${spec.relation} TO ${role}` }
+      ? { kind: 'sql', apply: `REVOKE SELECT ON TABLE ${spec.relation} FROM ${WAVE2_LAB_APP_ROLE}`, clear: `GRANT SELECT ON TABLE ${spec.relation} TO ${WAVE2_LAB_APP_ROLE}` }
       : { kind: 'proxy', name: spec.proxyFault, component: 'wave2-fault-proxy.mjs', url: faultProxyUrl(), forwardsToGovernance: false, measurement: 'NOT_RUN' },
     request: httpRequest(spec.path(safe), { decisionId: safe.decisionId }),
     probe: taskRunSql(safe.taskRunId, safe.sessionId),
@@ -188,7 +189,7 @@ export function buildD1Plan(ctx = {}) {
     runStatus: 'NOT RUN',
     executionAuthorized: false,
     origin: WAVE2_LAB_ORIGIN,
-    db: { host: db.host, port: db.port, database: db.database, role },
+    db: { host: db.host, port: db.port, database: db.database, role: 'mfg' },
     cases: [
       ...n8,
       {
@@ -413,9 +414,40 @@ async function runN6Cache() {
   });
 }
 
+async function captureRealPermit(ctx, adapters) {
+  const sessionId = labId(ctx.sessionId, 'session');
+  const taskRunId = labId(ctx.taskRunId, 'task-run');
+  const grantId = labId(ctx.grantId, 'grant');
+  const tenantId = labId(ctx.tenantId, 'tenant');
+  const callId = labId(ctx.permitCallId ?? ctx.callId, 'call');
+  const request = httpRequest(`/api/v1/market/sessions/${sessionId}/authorization-decision`, {
+    tenantId,
+    sessionId,
+    taskId: taskRunId,
+    grantId,
+    delegatedBy: ctx.delegatedBy ?? 'wave2-b3-principal',
+    callId,
+  }, ctx);
+  const response = await adapters.http(request);
+  if (response?.responseSource === 'fault-proxy' || Number(response?.status) !== 200) {
+    throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
+  }
+  const found = await queryChecked(adapters, ctx.db, {
+    name: 'permit-capture',
+    sql: `SELECT id, decision, request_id FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}' AND (request_id = '${callId}' OR environment->>'requestId' = '${callId}')`,
+    columns: ['id', 'decision', 'request_id'],
+  });
+  const rows = (found.rows ?? []).filter((row) => row?.source !== 'sql-insert' && row?.forged !== true && row?.realCall !== false);
+  if (rows.length !== 1 || rows[0].decision !== 'PERMIT' || String(rows[0].request_id) !== callId || !rows[0].id) {
+    throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
+  }
+  return { id: labId(rows[0].id, 'permit'), callId };
+}
+
 async function runN6Epoch(ctx, adapters) {
   const taskRunId = labId(ctx.taskRunId, 'task-run');
   const tenantId = labId(ctx.tenantId, 'tenant');
+  const captured = await captureRealPermit(ctx, adapters);
   const before = await queryChecked(adapters, ctx.db, {
     name: 'epoch-before',
     sql: taskRunSql(taskRunId, ctx.sessionId),
@@ -423,12 +455,12 @@ async function runN6Epoch(ctx, adapters) {
   });
   const permit = await queryChecked(adapters, ctx.db, {
     name: 'permit-before',
-    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${labId(ctx.oldPermitId, 'permit')}' AND tenant_id = '${tenantId}'`,
+    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${captured.id}' AND tenant_id = '${tenantId}'`,
     columns: ['id', 'decision'],
   });
   const response = await adapters.http(httpRequest(
     `/api/v1/task-runs/${taskRunId}/authorization-decision`,
-    { decisionId: labId(ctx.oldDecisionId, 'decision'), revocationEpoch: Number(ctx.currentEpoch) - 1 },
+    { decisionId: captured.id, revocationEpoch: Number(ctx.currentEpoch) - 1 },
     ctx,
   ));
   const after = await queryChecked(adapters, ctx.db, {
@@ -438,10 +470,10 @@ async function runN6Epoch(ctx, adapters) {
   });
   const permitAfter = await queryChecked(adapters, ctx.db, {
     name: 'permit-after',
-    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${labId(ctx.oldPermitId, 'permit')}' AND tenant_id = '${tenantId}'`,
+    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${captured.id}' AND tenant_id = '${tenantId}'`,
     columns: ['id', 'decision'],
   });
-  return evaluateN6OldEpoch409({
+  const judged = evaluateN6OldEpoch409({
     injected: true,
     status: response.status,
     code: response.body?.code ?? null,
@@ -449,6 +481,7 @@ async function runN6Epoch(ctx, adapters) {
     oldPermitPreserved: (permit.rows ?? []).some((row) => row.decision === 'PERMIT')
       && (permitAfter.rows ?? []).some((row) => row.decision === 'PERMIT'),
   });
+  return { ...judged, oldPermitId: captured.id, oldPermitSource: 'real-governance-call', permitCallId: captured.callId };
 }
 
 async function runN9(mode, ctx, adapters) {

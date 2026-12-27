@@ -10,11 +10,13 @@ export const WAVE2_LAB_DB = Object.freeze({
   host: '127.0.0.1',
   port: 15432,
   database: 'mfg_governance_lab',
-  role: 'eaagp_app',
+  role: 'mfg',
 });
-// mfg is the isolated LAB owner used only for a guarded ACL injection.
-// eaagp_app is the grantee. mfg is refused on every non-LAB target.
+// mfg is the isolated LAB owner and the runtime login from LAB_PG_USER.
+// eaagp_app is a NOLOGIN grantee and is not a LAB connection role.
+// mfg is refused on every non-LAB target. REVOKE and GRANT still require ownerInjection.
 export const WAVE2_LAB_OWNER_ROLE = 'mfg';
+export const WAVE2_LAB_RUNTIME_ROLE = 'mfg';
 export const WAVE2_LAB_APP_ROLE = 'eaagp_app';
 export const WAVE2_COMPOSE_PROJECT = 'eaagp-lab182';
 export const LAB182_DIR = '.tasks/in-progress/ITEM-182-EXTERNAL-LAB';
@@ -56,6 +58,7 @@ export const SPAWNABLE_SCRIPTS = Object.freeze([
   `${LAB182_DIR}/run-item182-external-lab.mjs`,
   `${WAVE2_DIR}/d1-injection.mjs`,
   `${WAVE2_DIR}/item220-matrix-hook.mjs`,
+  `${WAVE2_DIR}/wave2-b3-fixtures.mjs`,
   'node-agent/node-agent.mjs',
 ]);
 

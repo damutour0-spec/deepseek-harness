@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   D1_FIXTURE_IDS,
   D1_N6_FIXTURE,
@@ -12,12 +13,15 @@ import {
   QMS_FIXTURE,
   WRITE_GATE_FIXTURE,
   assertFixtureSql,
+  assertResidueClear,
   buildFixturePlan,
+  fixtureCleanupStatements,
   fixtureDeleteStatements,
   fixturePsqlCommand,
+  residueStatements,
   seedStatements,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
-import { boundE00Record, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
+import { HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import { evaluateQmsRuntimeActorCase, evaluateErpWriteGateRuntimeActorCase } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
@@ -28,6 +32,7 @@ test('fixture seed is idempotent, scoped, and does not forge decisions', () => {
   assert.equal(plan.runStatus, 'NOT RUN');
   assert.equal(plan.db.host, '127.0.0.1');
   assert.equal(plan.db.database, 'mfg_governance_lab');
+  assert.equal(plan.db.role, 'mfg');
   assert.equal(plan.ok, true, plan.reasons.join(','));
   const seed = seedStatements();
   assert.equal(assertFixtureSql(seed).ok, true);
@@ -39,7 +44,21 @@ test('fixture seed is idempotent, scoped, and does not forge decisions', () => {
   assert.equal(writeDeletes.some((sql) => /^DELETE\s+FROM\s+[a-z_]+\s+WHERE\s+tenant_id\s*=\s*'tenant-a'\s*$/i.test(sql.trim())), false);
   assert.throws(() => fixturePsqlCommand({ ...WAVE2_LAB_DB, host: '10.0.6.185' }, 'SELECT 1'), /db-host/);
   assert.throws(() => fixturePsqlCommand({ ...WAVE2_LAB_DB, role: 'postgres' }, 'SELECT 1'), /db-role/);
+  assert.throws(() => fixturePsqlCommand({ ...WAVE2_LAB_DB, role: 'eaagp_app' }, 'SELECT 1'), /db-role/);
+  const command = fixturePsqlCommand(WAVE2_LAB_DB, 'SELECT count(*) FROM task_run WHERE id = \'wave2-b3-qms-task\' AND session_id = \'wave2-b3-qms-session\'');
+  assert.equal(command.args[command.args.indexOf('-U') + 1], 'mfg');
+  assert.equal(command.args.includes('eaagp_app'), false);
+  const cleanup = fixtureCleanupStatements();
+  assert.equal(assertFixtureSql(cleanup).ok, true);
+  assert.equal(cleanup.some((sql) => /DELETE\s+FROM\s+audit_event/i.test(sql)), true);
+  assert.equal(cleanup.some((sql) => /^DELETE\s+FROM\s+[a-z_]+\s+WHERE\s+tenant_id\s*=\s*'tenant-a'\s*$/i.test(sql.trim())), false);
+  assert.equal(assertResidueClear('0\n0\n').ok, true);
+  assert.equal(assertResidueClear('0\n1\n').ok, false);
+  const residue = residueStatements().join('\n');
+  assert.equal(residue.includes(QMS_FIXTURE.sessionId), true);
+  assert.equal(/^DELETE/m.test(residue), false);
   assert.ok(D1_UNRESOLVED.length >= 3);
+  assert.equal(D1_UNRESOLVED.some((line) => /not seeded|INSERT\/SELECT/i.test(line)), false);
 });
 
 test('QMS six fields select the deterministic permit and reject the runner row', () => {
@@ -121,6 +140,7 @@ function queryByName() {
       return { rows: [{ status: 'RUNNING' }] };
     }
     if (spec.name === 'acl-before' || spec.name === 'acl-after') return { rows: [{ grantee: 'eaagp_app', privilege_type: 'SELECT' }] };
+    if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: D1_N6_FIXTURE.callId }] };
     if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.real', decision: 'PERMIT' }] };
     if (spec.name === 'n9-auth') return { rows: [{ decision: 'PERMIT' }] };
     if (spec.name === 'n9-save') return { rows: [{ generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
@@ -162,22 +182,48 @@ test('connected D1 cases fail closed without a real captured permit or when clea
     },
   });
   assert.equal(n8.cases[0].ok, true, JSON.stringify(n8.cases[0]));
+  let epochHttp = 0;
   const epoch = await runD1Cases({
     ...base,
     only: ['N6-old-epoch-decision-409'],
     taskRunId: D1_N6_FIXTURE.taskId,
     sessionId: D1_N6_FIXTURE.sessionId,
+    grantId: D1_N6_FIXTURE.grantId,
     tenantId: D1_N6_FIXTURE.tenantId,
-    oldPermitId: 'permit.real',
-    oldDecisionId: 'decision.real',
+    permitCallId: D1_N6_FIXTURE.callId,
+    delegatedBy: D1_N6_FIXTURE.delegatedBy,
     currentEpoch: 3,
   }, {
     query: queryByName(),
-    async http() { return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, requestUrl: 'https://localhost:14433/api/v1/task-runs/x/authorization-decision', responseSource: 'governance' }; },
+    async http(request) {
+      epochHttp += 1;
+      assert.equal(String(request.url).startsWith('https://localhost:14433/'), true);
+      if (epochHttp === 1) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, requestUrl: request.url, responseSource: 'governance' };
+    },
   });
   assert.equal(epoch.cases[0].ok, true, JSON.stringify(epoch.cases[0]));
-  assert.equal(D1_N6_FIXTURE.oldPermitSource, 'real-governance-call');
+  assert.equal(epoch.cases[0].oldPermitId, 'permit.real');
+  assert.equal(epoch.cases[0].oldPermitSource, 'real-governance-call');
   assert.equal(seedStatements().some((sql) => /INSERT\s+INTO\s+authorization_decisions/i.test(sql)), false);
+  const forged = await runD1Cases({
+    ...base,
+    only: ['N6-old-epoch-decision-409'],
+    taskRunId: D1_N6_FIXTURE.taskId,
+    sessionId: D1_N6_FIXTURE.sessionId,
+    grantId: D1_N6_FIXTURE.grantId,
+    tenantId: D1_N6_FIXTURE.tenantId,
+    permitCallId: D1_N6_FIXTURE.callId,
+    currentEpoch: 3,
+  }, {
+    async query(spec) {
+      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.fake', decision: 'PERMIT', request_id: D1_N6_FIXTURE.callId, source: 'sql-insert' }] };
+      return queryByName()(spec);
+    },
+    async http() { return { status: 200, body: { decision: 'PERMIT' }, responseSource: 'governance' }; },
+  });
+  assert.equal(forged.cases[0].ok, false);
+  assert.ok(forged.cases[0].reasons.includes('permit-capture'));
   const n9 = await runD1Cases({
     ...base,
     only: ['N9-lease-expiry-while-authorized'],
@@ -191,4 +237,99 @@ test('connected D1 cases fail closed without a real captured permit or when clea
   assert.equal(n9.cases[0].ok, true, JSON.stringify(n9.cases[0]));
   const step6 = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
   assert.equal(step6.some((sql) => sql.includes(`'${WRITE_GATE_FIXTURE.sessionId}'`) || sql.includes(`'${QMS_FIXTURE.sessionId}'`)), false);
+  const owner = psqlCommand({ ...WAVE2_LAB_DB, role: 'mfg', ownerInjection: true }, 'REVOKE SELECT ON TABLE market_grant FROM eaagp_app');
+  assert.equal(owner.args[owner.args.indexOf('-U') + 1], 'mfg');
+});
+
+test('the window seeds fixtures before Step5 and refuses an unbound frozen head', async () => {
+  const plan = buildWindowPlan();
+  const ids = plan.steps.map((step) => step.id);
+  const at = (id) => ids.indexOf(id);
+  assert.ok(at('G2-preflight') < at('fixtures-seed'));
+  assert.ok(at('fixtures-seed') < at('Step5-matrix'));
+  assert.ok(at('Step5-matrix') < at('Step6-dsh'));
+  assert.ok(at('Step6-dsh') < at('fixtures-cleanup'));
+  assert.ok(at('fixtures-cleanup') < at('fixtures-residue'));
+  assert.ok(at('fixtures-residue') < at('teardown'));
+  assert.ok(at('teardown') < at('G3-baseline-post'));
+  const seed = plan.steps.find((step) => step.id === 'fixtures-seed');
+  assert.ok(seed.command.args.includes('--apply'));
+  assert.ok(seed.command.args.includes('--i-understand-lab-only'));
+  assert.equal(JSON.stringify(seed.command).includes('PGPASSWORD'), false);
+  assert.equal(JSON.stringify(plan.steps).includes('10.0.6.185'), false);
+  const unbound = evaluateBoundWindowE00(boundE00Record());
+  assert.equal(unbound.ok, false);
+  assert.ok(unbound.reasons.includes('frozen-head'));
+  const stale = evaluateBoundWindowE00(resolveBoundE00({ boundE00: { sourceCommit: HISTORICAL_B1_SOURCE_COMMIT, imageId: null, imageBuild: 'NOT_RUN' } }));
+  assert.equal(stale.ok, false);
+  assert.ok(stale.reasons.includes('stale-frozen-head'));
+  assert.ok(stale.reasons.includes('image-id'));
+  const imageId = 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5';
+  const bound = resolveBoundE00({
+    boundE00: {
+      sourceCommit: 'c'.repeat(40),
+      sourceTree: 'd'.repeat(40),
+      imageRef: `deploy-governance:wave2-lab@${imageId}`,
+      imageId,
+      imageBuild: 'BOUND',
+      contextArchiveSha256: `sha256:${'e'.repeat(64)}`,
+      configDigest: `sha256:${'f'.repeat(64)}`,
+    },
+  });
+  assert.equal(evaluateBoundWindowE00(bound).ok, true, evaluateBoundWindowE00(bound).reasons.join(','));
+  assert.equal(bound.e00Id, 'E-00-WAVE2-ITEM220-D1');
+  assert.equal(bound.replacesProductionImage830ec81c, false);
+  assert.equal(bound.status, 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO');
+  const refused = await runWave2Window({
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization: {
+      schema: 'wave2-window-authorization-20261227',
+      e00Id: 'E-00-WAVE2-ITEM220-D1',
+      status: 'AUTHORIZED_WINDOW',
+      labHost: '10.0.6.185',
+      zeroProductionWrite: true,
+      executionAuthorized: true,
+      replacesProductionImage830ec81c: false,
+    },
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    sessionResourceId: 'dshres.lab',
+    runDir: '/tmp/eaagp-wave2-20261228-run',
+    authorizationPath: 'window-authorization.json',
+    markerPath: 'lab-marker.txt',
+    caFile: '/tmp/eaagp-wave2-20261228-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261228-run/certs/node.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261228-run/certs/node.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261228-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261228-run/certs/release.pub',
+    caddyPort: '14433',
+    nodeId: 'node.lab.182',
+    instanceId: 'dsh.lab182.node.lab.182',
+    n7TenantId: 'tenant-a',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    n7PolicySubject: 'runtime:node:node.lab.182',
+    qmsTenantId: 'tenant-a',
+    qmsSessionId: QMS_FIXTURE.sessionId,
+    qmsTaskId: QMS_FIXTURE.taskId,
+    qmsGrantId: QMS_FIXTURE.grantId,
+    qmsDelegatedBy: QMS_FIXTURE.delegatedBy,
+    qmsCallId: QMS_FIXTURE.callId,
+    writeGateTenantId: 'tenant-a',
+    writeGateSessionId: WRITE_GATE_FIXTURE.sessionId,
+    writeGateTaskId: WRITE_GATE_FIXTURE.taskId,
+    writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
+    writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
+    writeGateCallId: WRITE_GATE_FIXTURE.callId,
+    writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    expectedQmsActor: QMS_FIXTURE.expectedActor,
+    writeGate: { expectedActor: WRITE_GATE_FIXTURE.expectedActor, evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true } },
+  }, { async execute() { throw new Error('ran'); } });
+  assert.equal(refused.exitCode, 2);
+  assert.ok(refused.reasons.includes('frozen-head'));
+  assert.equal(refused.results.every((item) => item.execution === 'NOT_RUN'), true);
 });

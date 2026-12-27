@@ -8,7 +8,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
-import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT, boundE00Record } from './wave2-e00-draft.mjs';
+import { E00_ID, E00_STATUS, evaluateBoundWindowE00, resolveBoundE00 } from './wave2-e00-draft.mjs';
 import { assessDshTemplate, judgeOwnerNotRunCase } from './wave2-offline-contracts.mjs';
 import {
   LAB182_DIR,
@@ -708,8 +708,11 @@ export function buildWindowPlan(input = {}) {
       ],
     },
     nodeStep('G2-preflight', `${LAB182_DIR}/preflight-item182.mjs`, ['--env-file', envFile, '--evidence-dir', evidenceDir], {}, '05-g2-preflight.json'),
+    nodeStep('fixtures-seed', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--apply', '--i-understand-lab-only', '--evidence', '07a-fixtures-seed.json'], childEnv, '07a-fixtures-seed.json'),
     nodeStep('Step5-matrix', `${WAVE2_DIR}/item220-matrix-hook.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '08-step5-matrix.json'),
     nodeStep('Step6-dsh', `${WAVE2_DIR}/d1-injection.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '09-step6-dsh.json'),
+    nodeStep('fixtures-cleanup', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--cleanup-all', '--i-understand-lab-only', '--evidence', '09a-fixtures-cleanup.json'], childEnv, '09a-fixtures-cleanup.json', { cleanup: true }),
+    nodeStep('fixtures-residue', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--verify-residue', '--i-understand-lab-only', '--evidence', '09b-fixtures-residue.json'], childEnv, '09b-fixtures-residue.json', { cleanup: true }),
     {
       id: 'teardown',
       kind: 'checks',
@@ -726,13 +729,14 @@ export function buildWindowPlan(input = {}) {
     },
     nodeStep('G3-baseline-post', `${LAB182_DIR}/baseline-prod-readonly.mjs`, ['--capture', '--phase', 'post', '--baseline', `${evidenceDir}/01-g1-baseline-pre.json`, '--env-file', envFile, '--evidence-dir', evidenceDir], baselineEnv, '11-g3-baseline-post.json', { cleanup: true }),
   ];
+  const bound = resolveBoundE00(input);
   return {
-    ...boundE00Record(),
+    ...bound,
     schema: 'wave2-window-plan-20261227',
-    sourceCommit: FROZEN_SOURCE_COMMIT,
+    sourceCommit: bound.sourceCommit,
     e00: E00_STATUS,
-    imageBuild: 'BOUND',
-    imageId: boundE00Record().imageId,
+    imageBuild: bound.imageBuild,
+    imageId: bound.imageId,
     productionImageId: PRODUCTION_IMAGE_ID,
     replacesProductionImage830ec81c: false,
     evidenceDir,
@@ -962,13 +966,28 @@ export async function runWave2Window(input = {}, deps = {}) {
       results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
     };
   }
+  const bound = resolveBoundE00(input);
+  const boundGate = evaluateBoundWindowE00(bound);
+  if (!boundGate.ok) {
+    return {
+      ok: false,
+      exitCode: 2,
+      code: 'WAVE2_WINDOW_REFUSED',
+      runStatus: 'NOT RUN',
+      execution: 'NOT_RUN',
+      executionAuthorized: false,
+      reasons: boundGate.reasons,
+      plan: redactEvidence(plan),
+      results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
+    };
+  }
   let archive = null;
   if (input.persistEvidence === true) archive = openEvidenceArchive(input.evidenceDir);
   const runtime = { ...deps, input, store: createEvidenceStore(archive), background: [] };
   const results = [];
   let failed = false;
   await rememberEvidence(runtime, '00-e00.json', canonicalJson({
-    ...boundE00Record(),
+    ...bound,
     evidence: '00-e00.json',
   }));
   for (const step of plan.steps) {

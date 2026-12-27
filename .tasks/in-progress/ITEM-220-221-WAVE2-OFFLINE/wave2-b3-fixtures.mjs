@@ -4,7 +4,8 @@
 // Default mode prints the plan and does not connect. PGPASSWORD stays in the process env.
 import { fileURLToPath } from 'node:url';
 import { assertLabDbTarget } from './d1-injection.mjs';
-import { WAVE2_LAB_DB } from './wave2-reuse-manifest.mjs';
+import { buildExecutedProof } from './wave2-executable-gate.mjs';
+import { WAVE2_LAB_DB, WAVE2_LAB_RUNTIME_ROLE } from './wave2-reuse-manifest.mjs';
 
 export const ACTOR_TENANT = 'tenant-a';
 export const LAB_NODE_ID = 'node.lab.182';
@@ -91,10 +92,9 @@ export const D1_FIXTURE_IDS = Object.freeze([
 ]);
 
 export const D1_UNRESOLVED = Object.freeze([
-  'N6 old PERMIT is not seeded. The window must capture authorization_decisions.id from a real governance call before the old-epoch request.',
-  'audit_event and erp_audit_event grants are INSERT/SELECT. Scoped DELETE is still emitted and fails closed if the role refuses it. There is no tenant-wide fallback.',
   'N6 cached old-ALLOW, N8-502, and DSH stay Owner-accepted NOT RUN.',
   'flt_dsh_resource stays the existing lab resource dshres.lab182.node.lab.182. Cleanup does not delete that shared row.',
+  'Shared world rows wave2-b3-role, wave2-b3-role-package, wave2-b3-artifact, and wave2-b3-release stay in place. Fixture cleanup does not delete them.',
 ]);
 
 const WORLD = Object.freeze({
@@ -180,6 +180,33 @@ export function fixtureDeleteStatements(fixture) {
   ];
 }
 
+export function fixtureCleanupStatements() {
+  return [
+    ...fixtureDeleteStatements(QMS_FIXTURE),
+    ...fixtureDeleteStatements(WRITE_GATE_FIXTURE),
+    ...fixtureDeleteStatements(D1_N8_FIXTURE),
+    ...fixtureDeleteStatements(D1_N6_FIXTURE),
+    ...fixtureDeleteStatements(D1_N9_FIXTURE),
+  ];
+}
+
+export function residueStatements() {
+  return [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N8_FIXTURE, D1_N6_FIXTURE, D1_N9_FIXTURE].flatMap((fixture) => [
+    `SELECT count(*) FROM task_run WHERE id = ${q(fixture.taskId)} AND session_id = ${q(fixture.sessionId)}`,
+    `SELECT count(*) FROM market_session WHERE session_id = ${q(fixture.sessionId)} AND tenant_id = ${q(fixture.tenantId)} AND grant_id = ${q(fixture.grantId)}`,
+    `SELECT count(*) FROM authorization_decisions WHERE tenant_id = ${q(fixture.tenantId)} AND environment->>'sessionId' = ${q(fixture.sessionId)} AND environment->>'taskRunId' = ${q(fixture.taskId)} AND environment->>'grantId' = ${q(fixture.grantId)}`,
+    `SELECT count(*) FROM audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND resource_id = ${q(fixture.taskId)}`,
+    `SELECT count(*) FROM erp_audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND session_id = ${q(fixture.sessionId)} AND task_id = ${q(fixture.taskId)} AND grant_id = ${q(fixture.grantId)}`,
+  ]);
+}
+
+export function assertResidueClear(stdout) {
+  const lines = String(stdout ?? '').replace(/\r\n/g, '\n').trim().split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return { ok: false, reasons: ['residue-empty'] };
+  if (lines.some((line) => line !== '0')) return { ok: false, reasons: ['residue'] };
+  return { ok: true, reasons: [], rows: lines.length };
+}
+
 export function seedStatements() {
   return [
     ...sharedWorldStatements(),
@@ -252,9 +279,10 @@ export function windowFixtureConfig() {
 }
 
 export function fixturePsqlCommand(target, sql) {
-  const checked = assertLabDbTarget({ ...WAVE2_LAB_DB, ...target, role: target?.role ?? WAVE2_LAB_DB.role });
+  const role = target?.role ?? WAVE2_LAB_RUNTIME_ROLE;
+  const checked = assertLabDbTarget({ ...WAVE2_LAB_DB, ...target, role });
   if (!checked.ok) throw Object.assign(new Error(checked.reasons[0]), { code: checked.reasons[0] });
-  if ((target?.role ?? WAVE2_LAB_DB.role) !== 'eaagp_app') throw Object.assign(new Error('db-role'), { code: 'db-role' });
+  if (role !== WAVE2_LAB_RUNTIME_ROLE) throw Object.assign(new Error('db-role'), { code: 'db-role' });
   if (!/^(SELECT|INSERT|DELETE)\b/i.test(sql)) throw Object.assign(new Error('sql'), { code: 'sql' });
   if (/INSERT\s+INTO\s+authorization_decisions/i.test(sql)) throw Object.assign(new Error('forged-decision'), { code: 'forged-decision' });
   if (/^DELETE\s+FROM\s+[a-z_]+\s+WHERE\s+tenant_id\s*=\s*'[^']+'\s*;?\s*$/i.test(String(sql).trim())) {
@@ -262,7 +290,7 @@ export function fixturePsqlCommand(target, sql) {
   }
   return {
     file: 'psql',
-    args: ['-h', WAVE2_LAB_DB.host, '-p', String(WAVE2_LAB_DB.port), '-d', WAVE2_LAB_DB.database, '-U', 'eaagp_app', '--no-password', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', sql],
+    args: ['-h', WAVE2_LAB_DB.host, '-p', String(WAVE2_LAB_DB.port), '-d', WAVE2_LAB_DB.database, '-U', WAVE2_LAB_RUNTIME_ROLE, '--no-password', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', sql],
   };
 }
 
@@ -273,7 +301,7 @@ export function buildFixturePlan() {
     schema: 'wave2-b3-fixture-plan-20261228',
     runStatus: 'NOT RUN',
     executionAuthorized: false,
-    db: { host: WAVE2_LAB_DB.host, port: WAVE2_LAB_DB.port, database: WAVE2_LAB_DB.database, role: 'eaagp_app' },
+    db: { host: WAVE2_LAB_DB.host, port: WAVE2_LAB_DB.port, database: WAVE2_LAB_DB.database, role: WAVE2_LAB_RUNTIME_ROLE },
     ids: redactedFixtureIds(),
     statementCount: statements.length,
     forgedDecision: false,
@@ -283,13 +311,19 @@ export function buildFixturePlan() {
 }
 
 function parseArgs(argv) {
-  const args = { apply: false, cleanup: null, understand: false };
-  for (const token of argv) {
+  const args = { apply: false, cleanup: null, understand: false, verify: false, evidence: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
     if (token === '--apply') args.apply = true;
     else if (token === '--cleanup-write-gate') args.cleanup = 'write-gate';
     else if (token === '--cleanup-step6') args.cleanup = 'step6';
+    else if (token === '--cleanup-all') args.cleanup = 'all';
+    else if (token === '--verify-residue') args.verify = true;
     else if (token === '--i-understand-lab-only') args.understand = true;
-    else if (token.startsWith('--')) throw new Error(`unknown option ${token}`);
+    else if (token === '--evidence') {
+      args.evidence = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token.startsWith('--')) throw new Error(`unknown option ${token}`);
   }
   return args;
 }
@@ -307,8 +341,30 @@ export async function applyFixtureStatements(statements, { execute, dbPassword }
     }
     const ran = await execute({ ...command, env: { PGPASSWORD: dbPassword } });
     if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+    if (String(ran.stdout ?? '').includes(dbPassword) || String(ran.stderr ?? '').includes(dbPassword)) {
+      throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+    }
   }
-  return { ok: true, statementCount: statements.length, ids: redactedFixtureIds() };
+  return { ok: true, statementCount: statements.length, ids: redactedFixtureIds(), role: WAVE2_LAB_RUNTIME_ROLE };
+}
+
+export async function verifyFixtureResidue({ execute, dbPassword } = {}) {
+  if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+    throw Object.assign(new Error('db-password'), { code: 'db-password' });
+  }
+  const statements = residueStatements();
+  const checked = assertFixtureSql(statements);
+  if (!checked.ok) throw Object.assign(new Error(checked.reasons[0]), { code: checked.reasons[0] });
+  const chunks = [];
+  for (const sql of statements) {
+    const command = fixturePsqlCommand(WAVE2_LAB_DB, sql);
+    const ran = await execute({ ...command, env: { PGPASSWORD: dbPassword } });
+    if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+    chunks.push(String(ran.stdout ?? '').trim());
+  }
+  const residue = assertResidueClear(chunks.filter(Boolean).join('\n'));
+  if (!residue.ok) throw Object.assign(new Error(residue.reasons[0]), { code: residue.reasons[0] });
+  return { ok: true, residue, ids: redactedFixtureIds(), role: WAVE2_LAB_RUNTIME_ROLE };
 }
 
 async function main() {
@@ -326,15 +382,24 @@ async function main() {
   if (args.cleanup === 'step6') {
     statements = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
   }
+  if (args.cleanup === 'all') statements = fixtureCleanupStatements();
+  const evidence = args.evidence || (args.verify ? '09b-fixtures-residue.json' : args.cleanup ? '09a-fixtures-cleanup.json' : '07a-fixtures-seed.json');
   const { spawnSync } = await import('node:child_process');
-  await applyFixtureStatements(statements, {
-    dbPassword: password,
-    execute(command) {
-      const ran = spawnSync(command.file, command.args, { env: { ...process.env, ...command.env }, encoding: 'utf8' });
-      return { status: ran.status ?? 1, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' };
-    },
-  });
-  console.log(JSON.stringify({ ok: true, ids: redactedFixtureIds(), unresolved: D1_UNRESOLVED }));
+  const execute = (command) => {
+    const ran = spawnSync(command.file, command.args, { env: { ...process.env, ...command.env }, encoding: 'utf8' });
+    return { status: ran.status ?? 1, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' };
+  };
+  const applied = args.verify
+    ? await verifyFixtureResidue({ dbPassword: password, execute })
+    : await applyFixtureStatements(statements, { dbPassword: password, execute });
+  console.log(buildExecutedProof(evidence, {
+    id: args.verify ? 'fixtures-residue' : args.cleanup ? 'fixtures-cleanup' : 'fixtures-seed',
+    ok: applied.ok === true,
+    role: WAVE2_LAB_RUNTIME_ROLE,
+    ids: applied.ids,
+    residue: applied.residue ?? null,
+    unresolved: D1_UNRESOLVED,
+  }));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

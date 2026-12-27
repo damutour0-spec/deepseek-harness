@@ -83,6 +83,15 @@ function gateInput(extra = {}) {
     writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    boundE00: {
+      sourceCommit: 'c'.repeat(40),
+      sourceTree: 'd'.repeat(40),
+      imageRef: 'deploy-governance:wave2-lab@sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5',
+      imageId: 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5',
+      imageBuild: 'BOUND',
+      contextArchiveSha256: `sha256:${'e'.repeat(64)}`,
+      configDigest: `sha256:${'f'.repeat(64)}`,
+    },
     expectedQmsActor: actor,
     writeGate: {
       expectedActor: writeActor,
@@ -105,6 +114,7 @@ function evidenceName(command) {
   if (script.endsWith('preflight-item182.mjs')) return '05-g2-preflight.json';
   if (script.endsWith('item220-matrix-hook.mjs')) return '08-step5-matrix.json';
   if (script.endsWith('d1-injection.mjs')) return '09-step6-dsh.json';
+  if (script.endsWith('wave2-b3-fixtures.mjs')) return args[args.indexOf('--evidence') + 1];
   if (script.endsWith('node-agent.mjs')) return '07-step4b-node-agent.json';
   return 'evidence.json';
 }
@@ -296,11 +306,21 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(n6.cases[0].nodeAgentCache, false);
   assert.equal(n6db.calls.includes('n6-before'), false);
   assert.deepEqual(removed, []);
-  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], taskRunId: 'task.lab', tenantId: 'tenant.lab', oldPermitId: 'permit.old', oldDecisionId: 'decision.old', currentEpoch: 3 }), {
-    query: queryByName({}).query,
-    async http() { return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' } }; },
+  let epochHttp = 0;
+  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], taskRunId: 'task.lab', sessionId: 'session.lab', grantId: 'grant.lab', tenantId: 'tenant.lab', permitCallId: 'call.lab', currentEpoch: 3 }), {
+    async query(spec) {
+      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: 'call.lab' }] };
+      return queryByName({}).query(spec);
+    },
+    async http() {
+      epochHttp += 1;
+      if (epochHttp === 1) return { status: 200, body: { decision: 'PERMIT' }, responseSource: 'governance' };
+      return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, responseSource: 'governance' };
+    },
   });
   assert.equal(epoch.cases[0].ok, true, JSON.stringify(epoch.cases));
+  assert.equal(epoch.cases[0].oldPermitSource, 'real-governance-call');
+  assert.equal(epoch.cases[0].oldPermitId, 'permit.old');
   const denied = queryByName({ denyAuth: true });
   const n9deny = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'], taskRunId: 'task.lab', tenantId: 'tenant.lab' }), {
     query: denied.query,

@@ -87,6 +87,15 @@ function gateInput(extra = {}) {
     writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    boundE00: {
+      sourceCommit: 'c'.repeat(40),
+      sourceTree: 'd'.repeat(40),
+      imageRef: 'deploy-governance:wave2-lab@sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5',
+      imageId: 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5',
+      imageBuild: 'BOUND',
+      contextArchiveSha256: `sha256:${'e'.repeat(64)}`,
+      configDigest: `sha256:${'f'.repeat(64)}`,
+    },
     expectedQmsActor: { runtimeIdentity: 'runtime:node:node.lab.wave2', tenantId: 'tenant-n7', sessionId: 'sess-n7', taskId: 'task-n7', grantId: 'grant-n7', delegatedBy: 'wave2-b3-principal' },
     writeGate: {
       expectedActor: { runtimeIdentity: 'runtime:node:node.lab.wave2.write-gate', tenantId: 'tenant-write', sessionId: 'sess-write', taskId: 'task-write', grantId: 'grant-write', delegatedBy: 'wave2-b3-principal' },
@@ -109,6 +118,7 @@ function proofFor(command, body = { ok: true }) {
   else if (script.endsWith('preflight-item182.mjs')) evidence = '05-g2-preflight.json';
   else if (script.endsWith('item220-matrix-hook.mjs')) evidence = '08-step5-matrix.json';
   else if (script.endsWith('d1-injection.mjs')) evidence = '09-step6-dsh.json';
+  else if (script.endsWith('wave2-b3-fixtures.mjs')) evidence = args[args.indexOf('--evidence') + 1];
   else if (script.endsWith('node-agent.mjs')) evidence = '07-step4b-node-agent.json';
   const agent = script.endsWith('node-agent.mjs')
     ? { pid: 42, ritReady: true, mtlsEnrolled: true, heartbeat: true, degraded: false, status421: false, status401: false }
@@ -226,7 +236,10 @@ test('D1 parses tuples, agrees with a pg result, and refuses a non-lab owner', (
   const revoke = psqlCommand(labOwnerTarget(WAVE2_LAB_DB), 'REVOKE SELECT ON TABLE market_grant FROM eaagp_app');
   assert.equal(revoke.args[revoke.args.indexOf('-U') + 1], 'mfg');
   assert.equal(revoke.args.includes('-t'), true);
-  assert.throws(() => psqlCommand({ ...WAVE2_LAB_DB, role: 'mfg' }, 'SELECT status FROM task_run'), /db-role/);
+  const runtime = psqlCommand(WAVE2_LAB_DB, "SELECT status FROM task_run WHERE id = 'task.lab'");
+  assert.equal(runtime.args[runtime.args.indexOf('-U') + 1], 'mfg');
+  assert.throws(() => psqlCommand({ ...WAVE2_LAB_DB, role: 'eaagp_app' }, 'SELECT status FROM task_run'), /db-role/);
+  assert.throws(() => psqlCommand(WAVE2_LAB_DB, 'REVOKE SELECT ON TABLE market_grant FROM eaagp_app'), /db-role/);
   assert.throws(() => psqlCommand({ ...WAVE2_LAB_DB, host: '10.0.6.185', role: 'mfg', ownerInjection: true }, 'SELECT status FROM task_run'), /db-host/);
   const applied = applyFault('RUN_SUBMIT_FAIL', true);
   assert.equal(applied.status, 502);

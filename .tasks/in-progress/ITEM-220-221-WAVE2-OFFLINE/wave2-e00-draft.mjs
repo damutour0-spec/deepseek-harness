@@ -78,6 +78,10 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
 ]);
 
 export function boundE00Record() {
+  return unboundE00Record();
+}
+
+function unboundE00Record() {
   return {
     schema: E00_SCHEMA,
     e00Id: E00_ID,
@@ -115,6 +119,50 @@ export function boundE00Record() {
       context: 'governance/',
     },
   };
+}
+
+export function resolveBoundE00(input = {}) {
+  const base = unboundE00Record();
+  const supplied = input?.boundE00 && typeof input.boundE00 === 'object' ? input.boundE00 : null;
+  if (!supplied) return base;
+  return {
+    ...base,
+    sourceCommit: Object.hasOwn(supplied, 'sourceCommit') ? supplied.sourceCommit : base.sourceCommit,
+    sourceTree: Object.hasOwn(supplied, 'sourceTree') ? supplied.sourceTree : base.sourceTree,
+    imageRef: Object.hasOwn(supplied, 'imageRef') ? supplied.imageRef : base.imageRef,
+    imageId: Object.hasOwn(supplied, 'imageId') ? supplied.imageId : base.imageId,
+    contextArchiveSha256: Object.hasOwn(supplied, 'contextArchiveSha256') ? supplied.contextArchiveSha256 : base.contextArchiveSha256,
+    configDigest: Object.hasOwn(supplied, 'configDigest') ? supplied.configDigest : base.configDigest,
+    imageBuild: Object.hasOwn(supplied, 'imageBuild') ? supplied.imageBuild : base.imageBuild,
+    status: E00_STATUS,
+    e00Id: E00_ID,
+    windowStarted: false,
+    executionAuthorized: false,
+    replacesProductionImage830ec81c: false,
+    productionImageId: PRODUCTION_IMAGE_ID,
+    historicalB1SourceCommit: HISTORICAL_B1_SOURCE_COMMIT,
+    historicalB1SourceTree: HISTORICAL_B1_SOURCE_TREE,
+  };
+}
+
+export function evaluateBoundWindowE00(record) {
+  const reasons = [];
+  const commit = String(record?.sourceCommit ?? '');
+  if (!/^[0-9a-f]{40}$/.test(commit)) reasons.push('frozen-head');
+  if (commit === HISTORICAL_B1_SOURCE_COMMIT || commit === HISTORICAL_OFFLINE_BASE || commit === PR_BASE_COMMIT) reasons.push('stale-frozen-head');
+  if (record?.e00Id !== E00_ID) reasons.push('e00-id');
+  if (record?.status !== E00_STATUS) reasons.push('status');
+  if (record?.windowStarted !== false) reasons.push('window-started');
+  if (record?.imageBuild !== 'BOUND' || record?.imageBuild === 'NOT_RUN') reasons.push('image-build');
+  if (record?.imageId == null || record?.imageId !== BOUND_IMAGE_ID) reasons.push('image-id');
+  const digest = BOUND_IMAGE_ID.slice('sha256:'.length);
+  if (!String(record?.imageRef ?? '').includes(digest) || /PENDING|NOT_RUN|NOTRUN|null/.test(String(record?.imageRef ?? ''))) reasons.push('image-ref');
+  if (!/^sha256:[0-9a-f]{64}$/.test(String(record?.contextArchiveSha256 ?? ''))) reasons.push('archive');
+  if (!/^sha256:[0-9a-f]{64}$/.test(String(record?.configDigest ?? ''))) reasons.push('config');
+  if (record?.productionImageId !== PRODUCTION_IMAGE_ID) reasons.push('production-image');
+  if (record?.replacesProductionImage830ec81c !== false) reasons.push('replaces-production');
+  if (record?.executionAuthorized !== false) reasons.push('execution-authorized');
+  return { ok: reasons.length === 0, reasons };
 }
 
 export function evaluateE00DraftRecord(record) {
