@@ -7,6 +7,10 @@
 > 本文编写环境**没有节点机、生产 DB、生产 Caddy 的访问权限**；节点路径/文件的描述来自 E2E 现场证据，
 > 未在本机复核。执行任何一步前需 Human 授权并留窗口与回滚。
 
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变历史暴露事实与授权边界）**：① 唯一规范任务为 **`MfgDshNodeAgentSystem`**（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由 Owner 2A-2 独立节点维护窗口备份 XML 后禁用（不删除），**不新增 Logon 触发**；启停用规范任务并显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）；PR #183 `deploy/node/install-resident-task.cmd` 为 tombstone（拒绝注册/运行），`install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均未执行。② S0-4 方案 1：受限 `resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE` 绝对路径（`_FILE` 优先）；生成受限 `session-trusted-public-keys.json`（JSON 合法、严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read 或 ReadAndExecute（白名单位掩码：允许 Read/ReadAndExecute + Get-Acl/icacls 可能附带的 Synchronize；任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；需与维护窗口实际 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体、Deny、继承未关/继承 ACE 即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）、key 名非空；非打印 keyId/指纹核验）；同批卫生：移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移与 `task_run_lease_binding` ACTIVE=23 另案。③ 配置收敛与任务修改在**Owner 2A-2 独立节点维护窗口**，**升级窗口维持零配置变更**；④ S0-3 C1 LF1 新包身份见 PR #177 §2.3（旧 p1-25-b1 superseded）；⑤ 阶段 1 零节点/零生产写入、全部 NOT RUN。
+>
+> **2026-12-26 最终值补充（WO 关闭修复；B 同步）**：PR #183 最终 head（WO 关闭修复；A/C 2A-1(b) 最终复核 PASS；WO 全部关闭） `f86fd002e70bfe5744c3bdce28a36a5b35d6875e`（CI 全绿；A/C Track1 Stage1 R2 最终复评 @4e3b1402（4 个线性普通提交） PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；A/C 2A-1(b) 初评 PASS WO @cd5a2491；@1bb8baea WO 收口复评需补/修复中；@f86fd002 最终复核 PASS（WO 全部关闭；A/C 报告 item117-phase2a-1b-r2-final-dsh-ac-review.md；A/C 只读见证记录于 item 202/报告；operator-witness.json PENDING 原封存不改）；13 文件/9 线性提交；Stage1 最终 PASS（2026-12-26；Track1 PR #183 @4e3b1402（4 个线性普通提交）= PASS WO；Track2 PR #177 @fb94ac6 = PASS；A/C 报告 AC-STAGE1-MERGE-REVIEW-20261226-R2.md 12,518 B/ba07f354…7aaf，item 202）；本 2A-1 文档观察修订 commit 待 A/C 复核；A/C 2A-1(a) Grok QA 2 项（Stage1 R2 归属恢复 @4e3b1402（4 提交）/@fb94ac6；单测 46/46 区分证据 SHA256SUMS 51 行，历史 48 行→当前 51 行演进已标注）与观察项（Owner 15:16 CST item 210 e2850 2A-2/2A-3 顺延 2026-12-27 13:30–18:00 CST，范围 e2789 不变，2A-1 最终 PASS 前不启动）已在本 PR #177 commit 修复；PR #177 新 head 待 A/C Grok QA + A/C 门控；A/C 两轨均 PASS 后才给 2A-1 整体最终 PASS（整体最终 PASS/准入/已验证/合并仍不得声称）；A/C 2A-1(b) DSH 复核历史：@cd5a2491 初评 PASS WO、@1bb8baea WO 收口复评需补/修复中；PR #183 WO 关闭修复最终 head f86fd002（B 同步；9 提交/13 文件；CI 6 checks 全绿/CLEAN；r2 31/31、51 行封存；Windows fail-closed 23 pass/0 fail/0 skipped）；@f86fd002 最终复核 PASS（WO 全部关闭；A/C 报告 item117-phase2a-1b-r2-final-dsh-ac-review.md；A/C 只读见证记录于 item 202/报告；operator-witness.json PENDING 原封存不改）；2A-1 整体最终 PASS/准入/已验证/合并仍不得声称（2A-1(a) PR #177 新 head 待 A/C Grok QA + A/C 门控；A/C 两轨均 PASS 后才给 2A-1 整体最终 PASS）；witness PENDING/受控脚本历史 PENDING A/C REVIEW 事实保留；Owner 2026-12-26 14:28 CST item 208 event e2789 仅授权 2A-1/2A-2 独立节点维护（2A-2/2A-3 顺延窗口由 Owner 2026-12-26 15:16 CST item 210 event e2850 确认为 2026-12-27 13:30–18:00 CST；范围仍 e2789；2A-1 最终 PASS 前不启动）（2A-2 含 S0-4 方案1/两键/信任库/卫生项、S0-1/2 备份 XML 后禁用不删 Resident/保留 System 唯一 Enabled、S0-3 仅装 LF1 基线包/启动 System 恢复心跳与 RIT ready+稳定只读验证）/2A-3（2A-2 A/C 见证 PASS 且稳定后重跑完整 P0 只读基线/新判据）；未授权目标升级包 1.0.0-p1-26-item117-lf1（782963ab…）部署/W-0..W-5 升级窗口；新 E-00 未签；2A-1/2A-2/2A-3 另行执行/待 A/C 见证；受控脚本未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1；**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**。
+
 ---
 
 ## 1. 结论摘要
@@ -96,32 +100,32 @@ C:\eaagp\node-agent\
 （若暂时仍用当前登录用户，见 3.1 末尾的限制说明）。
 
 ```powershell
-# 以管理员 PowerShell 执行；<NODE_ACCOUNT> 替换为节点代理实际运行账号
-# 若节点用 SYSTEM 计划任务运行，写 "NT AUTHORITY\SYSTEM"；若用专用账号，写 "EAAGP\node-runner"
+# 以管理员 PowerShell 执行；$opsAccount 填明确指定的节点本机 ops/交互账户（DOMAIN\user；P0/W-2 记录并强制实际值；禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user/不可解析；该账户仅允许 Read/ReadAndExecute 只读白名单位掩码（Synchronize 允许），其它权限位 FAIL；额外/未知主体 FAIL）
+$opsAccount = 'DOMAIN\user'   # 实际值由 P0 记录；示例占位
 $secrets = 'C:\eaagp\secrets'
 New-Item -ItemType Directory -Force $secrets | Out-Null
 
-# 1) 断开继承 → 只保留 SYSTEM/Administrators，再加节点账号只读
+# 1) 断开继承 → 只保留 SYSTEM/Administrators Full，再加明确指定的节点本机 ops/交互账户只读
 icacls $secrets /inheritance:r
 icacls $secrets /grant:r "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"
-icacls $secrets /grant:r "<NODE_ACCOUNT>:(OI)(CI)RX"
+icacls $secrets /grant:r "${opsAccount}:(OI)(CI)R"
 
 # 2) 显式移除宽泛主体（存在则移除；不存在会提示失败，可忽略）
 icacls $secrets /remove:g "BUILTIN\Users" "NT AUTHORITY\Authenticated Users" "Everyone"
 
 # 3) 逐文件收紧（示例：两个 token 文件）
 icacls "$secrets\erp-mcp.jwt" /inheritance:r
-icacls "$secrets\erp-mcp.jwt" /grant:r "NT AUTHORITY\SYSTEM:F" "BUILTIN\Administrators:F" "<NODE_ACCOUNT>:R"
+icacls "$secrets\erp-mcp.jwt" /grant:r "NT AUTHORITY\SYSTEM:F" "BUILTIN\Administrators:F" "${opsAccount}:R"
 icacls "$secrets\dsh-mcp-gateway.jwt" /inheritance:r
-icacls "$secrets\dsh-mcp-gateway.jwt" /grant:r "NT AUTHORITY\SYSTEM:F" "BUILTIN\Administrators:F" "<NODE_ACCOUNT>:R"
+icacls "$secrets\dsh-mcp-gateway.jwt" /grant:r "NT AUTHORITY\SYSTEM:F" "BUILTIN\Administrators:F" "${opsAccount}:R"
 
 # 4) 复核（记录输出作为证据；不要打印文件内容）
 icacls $secrets
 Get-ChildItem $secrets | Select-Object Name,Length,LastWriteTime
 ```
 
-> **重要限制**：如果 node-agent 与 DSH 仍以同一账号运行（当前 `MfgDshNodeAgentResident` 是当前用户
-> ONLOGON 任务），ACL 不能阻止该账号下的 Agent 读取；它只阻止其他账号。真正的隔离需要
+> **重要限制**：如果 node-agent 与 DSH 仍以同一账号运行（历史为当前用户 ONLOGON `MfgDshNodeAgentResident`；
+> 2026-12-26 定案唯一规范任务为 `MfgDshNodeAgentSystem`，SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许；遗留 Resident 由 Owner 2A-2 独立节点维护窗口备份 XML 后禁用、不删除；不新增 Logon 触发），ACL 不能阻止该账号下的 Agent 读取；它只阻止其他账号。真正的隔离需要
 > "节点代理账号 ≠ 可执行任务的 Agent 账号"或 §7 的本地凭据代理。
 
 ### 3.2 配置文件布局
@@ -131,13 +135,16 @@ Get-ChildItem $secrets | Select-Object Name,Length,LastWriteTime
 ```text
 C:\eaagp\secrets\
   resident.env          # NODE_ID/INSTANCE_ID/TENANT_ID + secret env（含 *_FILE 指针）  ACL 受限
+  session-trusted-public-keys.json  # S0-4 方案 1 会话信任库（JSON 合法；严格 ACL：仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read 或 ReadAndExecute（白名单位掩码：允许 Read/ReadAndExecute + Get-Acl/icacls 可能附带的 Synchronize；任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；需与维护窗口实际 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体、Deny、继承未关/继承 ACE 即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL）；key 名非空）
   erp-mcp.jwt           # ERP MCP Bearer
   dsh-mcp-gateway.jwt   # permission-pep /gateway/mcp/check Bearer（建议与 erp-mcp 分开）
 
 C:\eaagp\node-agent\
-  config.env            # 仅非密：CONTROL_PLANE/NODE_ID/INSTANCE_ID/DSH_*/ERP_MCP_ENABLED 等
-  resident.env          # 可保留非密部分；推荐整体迁到 secrets 并用 RESIDENT_CONFIG 指向
+  config.env            # 仅非密：CONTROL_PLANE/NODE_ID/INSTANCE_ID/DSH_*/ERP_MCP_ENABLED 等；S0-4 卫生后无 inline SESSION_TRUSTED_PUBLIC_KEYS、UTF-8 无 BOM、ACL 收紧
+  resident.env          # 历史副本；推荐整体迁到 secrets 并用 RESIDENT_CONFIG 指向；S0-4 要求归档/移除陈旧 node-agent\resident.env
 ```
+
+> **S0-4 方案 1 配置口径（2026-12-26；NOT RUN，Owner 2A-2 独立节点维护窗口）**：`C:\eaagp\secrets\resident.env` 必须含 `SESSION_PROTOCOL_ENABLED=true` 与 `SESSION_TRUSTED_PUBLIC_KEYS_FILE`（绝对路径，`_FILE` 优先）；信任库 `session-trusted-public-keys.json` 须存在/可读/JSON 合法/严格 ACL（仅 NT AUTHORITY\SYSTEM（FullControl）+ BUILTIN\Administrators（FullControl）+ 明确指定的节点本机 ops/交互账户（仅 Read 或 ReadAndExecute（白名单位掩码：允许 Read/ReadAndExecute + Get-Acl/icacls 可能附带的 Synchronize；任何其它权限位如 Write/Modify/Delete/DeleteSubdirectoriesAndFiles/ChangePermissions/TakeOwnership/FullControl 等均 FAIL；需与维护窗口实际 ACL 一致并记录）；P0/W-2 记录并强制实际 DOMAIN\user（禁止空/Users/Authenticated Users/Everyone/SYSTEM/Administrators/通配符/非 DOMAIN\user 形式；不可解析即 FAIL）；额外/未知主体、Deny、继承未关/继承 ACE 即 FAIL；P0 现场未记录/无法解析该账户亦 FAIL））/key 名非空；验证后移除 `config.env` inline `SESSION_TRUSTED_PUBLIC_KEYS` 残留、收紧 `config.env` ACL、UTF-8 无 BOM、归档/移除陈旧 `node-agent\resident.env`；只记录键名/存在性/sha/ACL，不打印内容；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案；`task_run_lease_binding` ACTIVE=23 另案。
 
 节点计划任务/启动脚本设置（机器级或任务级，二者择一）：
 
@@ -251,9 +258,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-config-env-edi
 npm run resident:stop
 # 确认无残留：Get-Process node | Where-Object { $_.Path -like '*node-agent*' }
 npm run resident
-# 或在 SYSTEM/ONLOGON 计划任务下：
-# schtasks /End /TN "MfgDshNodeAgentResident"; schtasks /Run /TN "MfgDshNodeAgentResident"
-# （若主任务为 MfgDshNodeAgentSystem，按现场实际任务名替换；两个入口共享锁，不得同时启动）
+# 或在规范任务下（2026-12-26 同步：唯一规范任务 MfgDshNodeAgentSystem/SYSTEM；遗留 ONLOGON Resident 已禁用、不得启动）：
+# schtasks /End /TN "MfgDshNodeAgentSystem"; schtasks /Run /TN "MfgDshNodeAgentSystem"
+# （启停前显式过滤 Disabled 遗留任务并记录；两个入口共享锁，不得同时启动）
 
 # ---- 5) 验证（不打印 token）----
 Get-Content C:\eaagp\node-agent\.runtime\node-agent-resident.out.log -Tail 50 |
@@ -384,8 +391,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-config-env-edi
 # 3) 重启节点代理（让 env/配置重新解析）
 npm run resident:stop
 npm run resident
-#   计划任务：schtasks /End /TN "MfgDshNodeAgentResident"; schtasks /Run /TN "MfgDshNodeAgentResident"
-#   （任务名以现场为准；与 SYSTEM 主任务共享锁，不得同时启动）
+#   计划任务（2026-12-26 同步）：schtasks /End /TN "MfgDshNodeAgentSystem"; schtasks /Run /TN "MfgDshNodeAgentSystem"
+#   （遗留 MfgDshNodeAgentResident 已按Owner 2A-2 独立节点维护窗口禁用、不得启动；启停前显式过滤 Disabled 遗留任务；共享锁，不得同时启动）
 
 # 4) 验证（期望：没有 erp MCP registration / probe 行；有 gateway token not-injected 一次性告警或完全无该行）
 Get-Content C:\eaagp\node-agent\.runtime\node-agent-resident.out.log -Tail 80 |
@@ -421,6 +428,7 @@ Remove-Item -LiteralPath 'C:\eaagp\secrets\erp-mcp.jwt' -Force   # 仅在确认�
 | R5 | 历史事件明文 | Human 决定不修改 | 依赖过期 + 最小化；若合规要求，按 §5 授权模板处理 |
 | R6 | `ENROLLMENT_TOKEN` 写入持久化 config | 当前有 | 迁移后删除；resident 按需签发（README 已说明） |
 | R7 | 中文路径编码陷阱导致改配置后 DSH 起不来 | 已发生过（`docs/节点维护窗口-记录-2026-11-24.md` §5.1） | 必须用 UTF-8 无 BOM 编辑（`deploy/node-config-env-edit.txt`）；改后 `-Action verify` |
+| R8 | 配置分源 + `config.env` 宽 ACL/inline 信任库/BOM + 陈旧 `node-agent\resident.env` | S0-4 只读调查确认（2026-12-26） | Owner 2A-2 独立节点维护窗口按 S0-4 方案 1 收敛（`_FILE` 优先 + 受限 `session-trusted-public-keys.json` + 卫生项）；**升级窗口零配置变更，当前 NOT RUN**；`RELEASE_TRUSTED_PUBLIC_KEYS` 迁移另案 |
 
 ---
 
