@@ -9,6 +9,93 @@ permissions:
   contents: read
 
 jobs:
+  node-pkg-lf-refreeze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run node package builder and deployment script tests
+        run: node --test deploy/test/node-pkg-builder.test.mjs deploy/test/node-scripts.test.mjs
+
+      - name: Rebuild frozen target package from ed05033 on Linux
+        run: |
+          set -euo pipefail
+          work="/tmp/item117-freeze-target"
+          rm -rf "$work"
+          mkdir -p "$work"
+          git worktree add --detach "$work/src-ed05033" ed05033a66843f471a412734c3a085280289a6af
+          node deploy/pkg/build-node-pkg.mjs --source-dir "$work/src-ed05033" --version 1.0.0-p1-26-item117-lf1 --out-dir "$work/dist" --json | tee "$work/build.json"
+          node deploy/pkg/verify-node-pkg.mjs "$work/dist/eaagp-node-pkg-1.0.0-p1-26-item117-lf1.zip" --json | tee "$work/verify.json"
+          node -e "
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const build = JSON.parse(fs.readFileSync('$work/build.json', 'utf8'));
+          const manifest = fs.readFileSync('$work/dist/eaagp-node-pkg-1.0.0-p1-26-item117-lf1.manifest.json');
+          const manifestSha = crypto.createHash('sha256').update(manifest).digest('hex');
+          const expected = {
+            zipSha256: '782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0',
+            zipSize: 211043,
+            totalBytes: 515237,
+            payloadDigest: 'sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8',
+            manifestSha256: '3f896aa357893349b7f8f1ca354fa0d06e3a9c3032e1ca9fdb19d69890b18c10',
+          };
+          for (const [key, value] of Object.entries(expected)) {
+            const actual = key === 'manifestSha256' ? manifestSha : build[key];
+            if (actual !== value) {
+              console.error('TARGET_LF1_MISMATCH', key, 'expected', value, 'actual', actual);
+              process.exit(1);
+            }
+          }
+          console.log('TARGET_LF1_LINUX_MATCH', build.zipSha256, manifestSha);
+          "
+
+      - name: Rebuild frozen baseline package from 00dc624 on Linux
+        run: |
+          set -euo pipefail
+          work="/tmp/item117-freeze-baseline"
+          rm -rf "$work"
+          mkdir -p "$work"
+          git worktree add --detach "$work/src-00dc624" 00dc6248a4fbf95118be20725e2688b982a9b3e0
+          node deploy/pkg/build-node-pkg.mjs --source-dir "$work/src-00dc624" --version 1.0.0-p1-25-b1-lf1 --out-dir "$work/dist" --json | tee "$work/build.json"
+          node deploy/pkg/verify-node-pkg.mjs "$work/dist/eaagp-node-pkg-1.0.0-p1-25-b1-lf1.zip" --json | tee "$work/verify.json"
+          node -e "
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const build = JSON.parse(fs.readFileSync('$work/build.json', 'utf8'));
+          const manifest = fs.readFileSync('$work/dist/eaagp-node-pkg-1.0.0-p1-25-b1-lf1.manifest.json');
+          const manifestSha = crypto.createHash('sha256').update(manifest).digest('hex');
+          const expected = {
+            zipSha256: 'c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630',
+            zipSize: 206373,
+            totalBytes: 499505,
+            payloadDigest: 'sha256:8c2844f7d494978bd8542b929a5f1d7e62e123bfbd15adec67fcc38c2c63443d',
+            manifestSha256: 'b97fffeb4f6ee1c2ed21871cb36d3f0aba1382b5f5b261aa0c5f36d664073e3b',
+          };
+          for (const [key, value] of Object.entries(expected)) {
+            const actual = key === 'manifestSha256' ? manifestSha : build[key];
+            if (actual !== value) {
+              console.error('BASELINE_LF1_MISMATCH', key, 'expected', value, 'actual', actual);
+              process.exit(1);
+            }
+          }
+          console.log('BASELINE_LF1_LINUX_MATCH', build.zipSha256, manifestSha);
+          "
+
+      - name: Run controlled script fail-closed preflight tests
+        env:
+          ITEM117_APPROVED_TARGET_ZIP: /tmp/item117-freeze-target/dist/eaagp-node-pkg-1.0.0-p1-26-item117-lf1.zip
+          ITEM117_APPROVED_BASELINE_ZIP: /tmp/item117-freeze-baseline/dist/eaagp-node-pkg-1.0.0-p1-25-b1-lf1.zip
+        run: node --test deploy/test/b1-upgrade-failclosed.test.mjs
+
   governance-node24:
     runs-on: ubuntu-latest
     timeout-minutes: 15
