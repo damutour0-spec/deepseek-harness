@@ -15,6 +15,14 @@ const RIT_SCOPES = Object.freeze(['erp.tool.invoke', 'qms.tool.invoke', 'mkt.ses
 const FORBIDDEN_RIT_CLAIMS = Object.freeze(['sessionId', 'session_id', 'taskId', 'task_id', 'delegatedBy']);
 const PRODUCTION_SECRET_HOSTS = Object.freeze(['10.0.6.179', '192.168.1.246']);
 const AUTHORIZED_READONLY_ERP_CONNECT = '192.168.1.246:1521/topprod';
+const QMS_READONLY_HOST = '10.0.6.179';
+const QMS_READONLY_PORT = 3306;
+const QMS_READONLY_DATABASE = 'lcmysql';
+const QMS_READONLY_USER = 'eaagp_ro';
+const AUTHORIZED_READONLY_COPY_SOURCES = new Set([
+  '/opt/eaagp/.runtime/security/qms-mysql.json',
+  '/opt/eaagp/.runtime/security/erp-oracle.json',
+]);
 const ERP_CONNECT_SHAPE = /^[^@\s]{1,256}$/;
 const RIT_VOLATILE_CLAIMS = new Set(['iat', 'nbf', 'exp', 'jti']);
 export const RIT_MAX_TTL_SECONDS = 3600;
@@ -84,14 +92,71 @@ function replaceEnvAssignment(text, key, value) {
   return String(text).replace(pattern, () => `${key}=${value}`);
 }
 
+function uniqueReasons(reasons) {
+  return [...new Set(reasons)];
+}
+
+function qmsExactReadonly(parsed) {
+  return Boolean(parsed)
+    && typeof parsed === 'object'
+    && !Array.isArray(parsed)
+    && parsed.host === QMS_READONLY_HOST
+    && parsed.port === QMS_READONLY_PORT
+    && parsed.database === QMS_READONLY_DATABASE
+    && parsed.user === QMS_READONLY_USER
+    && typeof parsed.password === 'string'
+    && parsed.password.length > 0;
+}
+
+function blankedJson(parsed, keys) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return JSON.stringify(parsed ?? null);
+  const clone = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    clone[key] = keys.includes(key) ? '' : value;
+  }
+  return JSON.stringify(clone);
+}
+
+function textHas(value, token) {
+  if (typeof value === 'string') return value.includes(token);
+  if (value == null || typeof value !== 'object') return false;
+  return JSON.stringify(value).includes(token);
+}
+
+function tokenOutsideField(parsed, token, field) {
+  return blankedJson(parsed, [field]).includes(token);
+}
+
+function qmsTokenReasons(parsed) {
+  const reasons = [];
+  const exact = qmsExactReadonly(parsed);
+  const scan = exact ? blankedJson(parsed, ['host', 'database', 'user']) : JSON.stringify(parsed ?? {});
+  reasons.push(...productionHostHits(scan, false));
+  if (tokenOutsideField(parsed, QMS_READONLY_DATABASE, 'database')) reasons.push('qms-database-position');
+  if (tokenOutsideField(parsed, QMS_READONLY_USER, 'user')) reasons.push('qms-user-position');
+  const marked = textHas(parsed, QMS_READONLY_HOST) || textHas(parsed, QMS_READONLY_DATABASE) || textHas(parsed, QMS_READONLY_USER);
+  const hostText = typeof parsed?.host === 'string' ? parsed.host : '';
+  if (!exact && (marked || hostText.includes('10.0.6.'))) {
+    if (parsed?.host !== QMS_READONLY_HOST) reasons.push('qms-host');
+    if (parsed?.port !== QMS_READONLY_PORT) reasons.push('qms-port');
+    if (parsed?.database !== QMS_READONLY_DATABASE) reasons.push('qms-database');
+    if (parsed?.user !== QMS_READONLY_USER) reasons.push('qms-user');
+    if (/\.invalid\b/i.test(hostText)) reasons.push('invalid-placeholder');
+  }
+  return reasons;
+}
+
 export function assertReadonlyCopySource(sourcePath) {
   const text = String(sourcePath ?? '').replace(/\\/g, '/');
   const reasons = [];
+  const base = text.split('/').pop() ?? '';
+  const authorized = AUTHORIZED_READONLY_COPY_SOURCES.has(text);
   if (!text) reasons.push('source');
-  if (text.includes('.env.prod') || text.includes('/opt/eaagp/.runtime/security') || text.includes('node.win.1')) reasons.push('production-source');
+  if (!authorized && (text.includes('.env.prod') || text.includes('/opt/eaagp') || text.includes('node.win.1'))) reasons.push('production-source');
   if (text.endsWith('erp-ssh.json') || text.includes('/erp-ssh.json')) reasons.push('erp-ssh');
+  if (!authorized && (base === 'ragflow.json' || base === 'rit-private.pem' || base.startsWith('release-signing-'))) reasons.push('production-source');
   reasons.push(...productionHostHits(text, false));
-  return { ok: reasons.length === 0, reasons, copied: false };
+  return { ok: reasons.length === 0, reasons: uniqueReasons(reasons), copied: false };
 }
 
 export function assessReadonlySecretFile(name, text) {
@@ -100,19 +165,21 @@ export function assessReadonlySecretFile(name, text) {
   if (base === 'erp-ssh.json') return { ok: false, reasons: ['erp-ssh'], copied: false };
   const reasons = [];
   if (/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(raw)) reasons.push('private-key');
-  reasons.push(...productionHostHits(raw, false));
+  if (raw.includes('__')) reasons.push('placeholder');
   let parsed;
   try {
     parsed = JSON.parse(raw);
   } catch {
+    reasons.push(...productionHostHits(raw, false));
     reasons.push('json');
-    return { ok: false, reasons, copied: false };
+    return { ok: false, reasons: uniqueReasons(reasons), copied: false };
   }
   let shape = {};
   if (base === 'qms-mysql.json') {
     for (const key of ['host', 'port', 'database', 'user', 'password']) {
       if (parsed?.[key] == null || parsed[key] === '') reasons.push(`missing:${key}`);
     }
+    reasons.push(...qmsTokenReasons(parsed));
     shape = {
       file: base,
       hostPresent: typeof parsed.host === 'string' && parsed.host.length > 0,
@@ -123,13 +190,17 @@ export function assessReadonlySecretFile(name, text) {
       readOnly: parsed.readOnly === true,
     };
   } else if (base === 'erp-oracle.json') {
+    reasons.push(...productionHostHits(raw, false));
     if (parsed?.user !== READONLY_LAB_SAMPLES.erpReadOnlyUser) reasons.push('user');
     if (typeof parsed?.password !== 'string' || parsed.password.length === 0) reasons.push('missing:password');
     shape = { file: base, user: parsed?.user === READONLY_LAB_SAMPLES.erpReadOnlyUser ? READONLY_LAB_SAMPLES.erpReadOnlyUser : null, passwordPresent: typeof parsed?.password === 'string' && parsed.password.length > 0, readOnly: parsed.readOnly === true };
-  } else reasons.push('name');
+  } else {
+    reasons.push(...productionHostHits(raw, false));
+    reasons.push('name');
+  }
   const packed = JSON.stringify(shape);
-  if (packed.includes(String(parsed?.password ?? '___none___'))) reasons.push('printed-secret');
-  return { ok: reasons.length === 0, reasons, shape, copied: false };
+  if (typeof parsed?.password === 'string' && parsed.password.length > 0 && packed.includes(parsed.password)) reasons.push('printed-secret');
+  return { ok: reasons.length === 0, reasons: uniqueReasons(reasons), shape, copied: false };
 }
 
 function readEnvValues(text) {

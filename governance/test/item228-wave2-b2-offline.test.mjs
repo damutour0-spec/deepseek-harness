@@ -324,7 +324,9 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     assert.equal(erpShape.ok, true, erpShape.reasons.join(','));
     assert.equal(JSON.stringify(erpShape).includes(erp.password), false);
     assert.equal(assessReadonlySecretFile('erp-ssh.json', erpText).reasons.includes('erp-ssh'), true);
-    assert.equal(assertReadonlyCopySource('/opt/eaagp/.runtime/security/qms-mysql.json').ok, false);
+    assert.equal(assertReadonlyCopySource('/opt/eaagp/.runtime/security/qms-mysql.json').ok, true);
+    assert.equal(assertReadonlyCopySource('/opt/eaagp/.runtime/security/erp-oracle.json').ok, true);
+    assert.equal(assertReadonlyCopySource('/opt/eaagp/.runtime/security/erp-ssh.json').ok, false);
     assert.match(envText, /LAB_QMS_SAMPLE_PRODUCT_NO=3000042352/);
     assert.match(envText, /LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001/);
     assert.match(envText, /LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001/);
@@ -597,7 +599,11 @@ test('readonly secret handoff rewrites the lab env without printing secrets', ()
     erpText: JSON.stringify(erp),
   });
   assert.equal(stillInvalid.ok, false);
-  assert.equal(applyReadonlySecretHandoff(placeholder, { qmsText: JSON.stringify(qms), erpText: JSON.stringify(erp), sourcePath: '/opt/eaagp/.runtime/security/erp-oracle.json' }).ok, false);
+  const authorizedSource = applyReadonlySecretHandoff(placeholder, { qmsText: JSON.stringify(qms), erpText: JSON.stringify(erp), sourcePath: '/opt/eaagp/.runtime/security/erp-oracle.json' });
+  assert.equal(authorizedSource.ok, true, (authorizedSource.reasons || []).join(','));
+  assert.equal(authorizedSource.envText.includes(qms.password), false);
+  assert.equal(authorizedSource.envText.includes(erp.password), false);
+  assert.equal(applyReadonlySecretHandoff(placeholder, { qmsText: JSON.stringify(qms), erpText: JSON.stringify(erp), sourcePath: '/opt/eaagp/.runtime/security/erp-ssh.json' }).ok, false);
   assert.equal(applyReadonlySecretHandoff(placeholder, { qmsText: JSON.stringify(qms), erpText: JSON.stringify({ ...erp, user: 'root' }) }).ok, false);
 });
 
@@ -645,7 +651,10 @@ test('actual 05e readonly secret shape accepts the authorized connect string', (
   assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, erpConnectString: '__CONNECT__' }).ok, false);
   assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, erpConnectString: 'LCCS/fixture-secret@192.168.1.246:1521/topprod' }).ok, false);
   assert.equal(applyReadonlySecretHandoff(placeholder, { qmsText: files.qmsText, erpText: JSON.stringify({ user: 'ROOT', password: 'fixture-secret' }), erpConnectString: '192.168.1.246:1521/topprod' }).ok, false);
-  assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, sourcePath: '/opt/eaagp/.runtime/security/erp-oracle.json' }).ok, false);
+  const authorizedErpSource = applyReadonlySecretHandoff(placeholder, { ...files, sourcePath: '/opt/eaagp/.runtime/security/erp-oracle.json' });
+  assert.equal(authorizedErpSource.ok, true, (authorizedErpSource.reasons || []).join(','));
+  assert.equal(JSON.stringify(authorizedErpSource).includes('fixture-secret'), false);
+  assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, sourcePath: '/opt/eaagp/.runtime/security/ragflow.json' }).ok, false);
   assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, sourcePath: '/tmp/lab/.env.prod' }).ok, false);
   assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, sourcePath: '/var/lab/readonly/erp-ssh.json' }).ok, false);
   const privateKey = applyReadonlySecretHandoff(placeholder, { qmsText: files.qmsText, erpText: '-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n', erpConnectString: '192.168.1.246:1521/topprod' });
@@ -704,6 +713,110 @@ function hostPlanEnv(root, connect, extra = '') {
     extra,
   ].filter(Boolean).join('\n');
 }
+
+test('actual QMS readonly endpoint accepts only the exact secret shape and two copy sources', () => {
+  const qmsPassword = 'fixture-qms-secret';
+  const erpPassword = 'fixture-erp-secret';
+  const qms = { host: '10.0.6.179', port: 3306, database: 'lcmysql', user: 'eaagp_ro', password: qmsPassword };
+  const erp = { user: 'LCCS', password: erpPassword };
+  const qmsText = JSON.stringify(qms);
+  const erpText = JSON.stringify(erp);
+  const shape = assessReadonlySecretFile('qms-mysql.json', qmsText);
+  assert.equal(shape.ok, true, shape.reasons.join(','));
+  assert.equal(shape.shape.passwordPresent, true);
+  assert.equal(shape.shape.hostPresent, true);
+  assert.equal(shape.shape.port, 3306);
+  assert.equal(shape.shape.databasePresent, true);
+  assert.equal(shape.shape.userPresent, true);
+  assert.equal(JSON.stringify(shape).includes(qmsPassword), false);
+  assert.equal(Object.hasOwn(shape.shape, 'password'), false);
+  const placeholder = 'LAB_ERP_DB_CONNECT_STRING=lab-oracle.invalid:1521/LAB\nLAB_ERP_DB_USER=LCCS\n';
+  const files = {
+    qmsText,
+    erpText,
+    sourcePath: '/opt/eaagp/.runtime/security/erp-oracle.json',
+    erpConnectString: '192.168.1.246:1521/topprod',
+  };
+  const handed = applyReadonlySecretHandoff(placeholder, files);
+  assert.equal(handed.ok, true, (handed.reasons || []).join(','));
+  assert.match(handed.envText, /^LAB_ERP_DB_CONNECT_STRING=192\.168\.1\.246:1521\/topprod$/m);
+  assert.match(handed.envText, /^LAB_ERP_DB_USER=LCCS$/m);
+  assert.equal(handed.envText.includes('.invalid'), false);
+  assert.equal(handed.envText.includes('10.0.6.179'), false);
+  assert.equal(handed.envText.includes('erp-ssh.json'), false);
+  assert.equal(handed.passwordPrinted, false);
+  assert.equal(JSON.stringify(handed).includes(qmsPassword), false);
+  assert.equal(JSON.stringify(handed).includes(erpPassword), false);
+  const checked = validatePrewindowReadonlyEnv(handed.envText, {
+    qmsText,
+    erpText,
+    sourcePath: '/opt/eaagp/.runtime/security/qms-mysql.json',
+  });
+  assert.equal(checked.ok, true, checked.reasons.join(','));
+  assert.equal(checked.passwordPrinted, false);
+  assert.equal(JSON.stringify(checked).includes(qmsPassword), false);
+  assert.equal(JSON.stringify(checked).includes(erpPassword), false);
+  const wrongUser = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, user: 'qms_ro' }));
+  assert.equal(wrongUser.ok, false);
+  assert.equal(wrongUser.reasons.includes('qms-user'), true);
+  assert.equal(wrongUser.reasons.includes('production-host:10.0.6.179'), true);
+  assert.equal(JSON.stringify(wrongUser).includes(qmsPassword), false);
+  const invalidHost = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, host: 'qms.lab.invalid' }));
+  assert.equal(invalidHost.ok, false);
+  assert.equal(invalidHost.reasons.includes('qms-host'), true);
+  assert.equal(invalidHost.reasons.includes('invalid-placeholder'), true);
+  const wrongPort = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, port: 3307 }));
+  assert.equal(wrongPort.ok, false);
+  assert.equal(wrongPort.reasons.includes('qms-port'), true);
+  const wrongDb = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, database: 'otherdb' }));
+  assert.equal(wrongDb.ok, false);
+  assert.equal(wrongDb.reasons.includes('qms-database'), true);
+  const otherHost = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, host: '10.0.6.180' }));
+  assert.equal(otherHost.ok, false);
+  assert.equal(otherHost.reasons.includes('qms-host'), true);
+  const noted = assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, note: '10.0.6.179' }));
+  assert.equal(noted.ok, false);
+  assert.equal(noted.reasons.includes('production-host:10.0.6.179'), true);
+  const inErp = assessReadonlySecretFile('erp-oracle.json', JSON.stringify({ ...erp, note: '10.0.6.179' }));
+  assert.equal(inErp.ok, false);
+  assert.equal(inErp.reasons.includes('production-host:10.0.6.179'), true);
+  assert.equal(JSON.stringify(inErp).includes(erpPassword), false);
+  const envNote = applyReadonlySecretHandoff('LAB_ERP_DB_CONNECT_STRING=lab-oracle.invalid:1521/LAB\nLAB_ERP_DB_USER=LCCS\nNOTE=10.0.6.179\n', files);
+  assert.equal(envNote.ok, false);
+  assert.equal(envNote.reasons.includes('production-host:10.0.6.179'), true);
+  assert.equal(JSON.stringify(envNote).includes(qmsPassword), false);
+  const misplacedErpHost = applyReadonlySecretHandoff(placeholder, { ...files, erpConnectString: '192.168.1.246:1521/other' });
+  assert.equal(misplacedErpHost.ok, false);
+  assert.equal(misplacedErpHost.reasons.includes('production-host:192.168.1.246'), true);
+  assert.equal(assessReadonlySecretFile('erp-ssh.json', qmsText).reasons.includes('erp-ssh'), true);
+  assert.equal(assessReadonlySecretFile('qms-mysql.json', '{').reasons.includes('json'), true);
+  assert.equal(assessReadonlySecretFile('qms-mysql.json', JSON.stringify({ ...qms, password: '' })).reasons.includes('missing:password'), true);
+  assert.equal(assessReadonlySecretFile('qms-mysql.json', '{"host":"10.0.6.179","port":3306,"database":"lcmysql","user":"eaagp_ro","password":"__SECRET__"}').reasons.includes('placeholder'), true);
+  for (const sourcePath of [
+    '/opt/eaagp/.runtime/security/qms-mysql.json',
+    '/opt/eaagp/.runtime/security/erp-oracle.json',
+  ]) {
+    assert.equal(assertReadonlyCopySource(sourcePath).ok, true, sourcePath);
+  }
+  assert.equal(assertReadonlyCopySource('/var/lab/readonly/erp-oracle.json').ok, true);
+  for (const sourcePath of [
+    '/opt/eaagp/.runtime/security/erp-ssh.json',
+    '/opt/eaagp/.runtime/security/ragflow.json',
+    '/opt/eaagp/.runtime/security/rit-private.pem',
+    '/opt/eaagp/.runtime/security/release-signing-private.pem',
+    '/opt/eaagp/.runtime/security/other.json',
+    '/opt/eaagp/qms-mysql.json',
+    '/tmp/lab/.env.prod',
+    '/var/lab/node.win.1/qms-mysql.json',
+  ]) {
+    const refused = assertReadonlyCopySource(sourcePath);
+    assert.equal(refused.ok, false, sourcePath);
+    assert.equal(applyReadonlySecretHandoff(placeholder, { ...files, sourcePath }).ok, false, sourcePath);
+  }
+  const privateKey = assessReadonlySecretFile('qms-mysql.json', '-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n');
+  assert.equal(privateKey.ok, false);
+  assert.equal(privateKey.reasons.includes('private-key'), true);
+});
 
 test('host plan env accepts only the exact readonly ERP connect string', () => {
   const root = '/tmp/eaagp-wave2-hostplan-offline';
