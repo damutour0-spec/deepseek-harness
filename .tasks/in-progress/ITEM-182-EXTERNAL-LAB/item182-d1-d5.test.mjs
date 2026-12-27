@@ -202,6 +202,25 @@ test('D4 probe dry-run does not claim a measured restore', () => {
   assert.match(payload.plan.restoreShell, /-d "\$PGDATABASE"/);
 });
 
+test('D4 remote probe uses the fixed compose service and the A/C temporary project', () => {
+  const script = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/isolated-pg-restore-remote-probe.sh');
+  const plan = readRepo('docs/ops/item182-d4-isolated-pg-restore-probe-plan-20261227.md');
+  for (const text of [script, plan]) {
+    assert.match(text, /\/tmp\/eaagp-pgrestore-test-20261227/);
+    assert.match(text, /eaagp-pgrestore-test-20261227/);
+    assert.match(text, /docker compose/);
+    assert.match(text, /--profile restore/);
+    assert.match(text, /lab-pg-restore/);
+    assert.match(text, /--no-owner --no-privileges --exit-on-error -d "\$\$PGDATABASE" \/backup\/current-20261225\.dump/);
+    assert.equal(text.includes('eaagp-lab182-d4probe'), false);
+    assert.equal(text.includes('/opt/eaagp'), true);
+  }
+  assert.match(script, /pull_policy: never/);
+  assert.match(script, /down -v --remove-orphans/);
+  assert.match(script, /sudo -k/);
+  assert.equal(script.includes('ports:'), false);
+});
+
 test('D1 controlled docs supersede archive-name clashes and do not rewrite historical evidence', () => {
   const template = readRepo('docs/ops/item182-05c-archive-naming-freeze-template-20261227.md');
   const readme = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md');

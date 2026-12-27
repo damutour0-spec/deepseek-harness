@@ -23,7 +23,7 @@
 | `preflight-item182.mjs` | fail-closed 预检；只读校验配置/证书/密钥/隔离；写脱敏环境指纹到 evidence 目录；默认只做预检 |
 | `run-item182-external-lab.mjs` | 验收矩阵 runner（DRAFT）；默认 preflight-only/NOT RUN；需 `--i-understand-lab-only` **且** `LAB182_CONFIRM=LAB-ONLY-182` 且 preflight 通过才执行；永不调用 ERP 写工具 |
 | `baseline-prod-readonly.mjs` | DRAFT/NOT RUN 只读生产基线 + LAB 隔离证明；默认 dry-run（不执行任何 docker/http/DB 命令）；`--capture --phase pre|mid|post` 需 `LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE`；检查生产 4 容器（含 `deploy-nats-1`）；mounts 按归一化集合比较；仅允许 docker ps/inspect/network ls|inspect/volume ls|inspect、固定 SELECT-only psql、loopback HTTP GET |
-| `isolated-pg-restore-probe.mjs` | D4 隔离探针。默认 dry-run/NOT RUN。`--execute` 需要 `LAB182_D4_PROBE_CONFIRM=ISOLATED-PG-RESTORE-PROBE` 与本地 Docker；不连接生产 |
+| `isolated-pg-restore-probe.mjs` | D4 本地 dry-run。不启动容器。远端实测脚本是 `isolated-pg-restore-remote-probe.sh`，A/C Go 之前保持 NOT RUN |
 | `item182-d1-d5.test.mjs` | D1–D5 单测（退出码、nats、mounts 顺序、compose `-d`、归档文档）。不启动 LAB 栈 |
 
 ## 2. Owner 2026-12-25 最终契约（已体现在草案中）
