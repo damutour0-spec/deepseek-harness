@@ -151,6 +151,7 @@ function composeEnvText(root, materials, password, jwt, identity) {
     'LAB_DEPLOYMENT_ENV=lab',
     'LAB_GOVERNANCE_IMAGE_TAG=deploy-governance:window1-407bc56-20261225',
     'LAB_GOVERNANCE_IMAGE_ID=sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917',
+    '# WAVE2_EXPECTED_IMAGE_TAG and WAVE2_EXPECTED_IMAGE_ID are backfilled together after the isolated image build. Do not invent a digest here.',
     'LAB_CADDY_PORT=14433',
     'LAB_PG_PORT=15432',
     'LAB_NETWORK=eaagp-lab182-net',
