@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-27
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-27 | [item117-e00-stage2b-owner-authorization-20261227.md](item117-e00-stage2b-owner-authorization-20261227.md) | **item 117 新 E-00 书面授权与阶段 2B（已记录 / 未执行 / OPEN/DRAFT / 不合并）**：Owner 2026-12-27 11:20 CST、决策助理 item 213 event `e2979` 正式批准新 E-00。旧 E-00（event `e2500`，旧目标 `3eea21b2…` 与旧基线）superseded。新 E-00 绑定目标包 `1.0.0-p1-26-item117-lf1`（源 `ed05033a66843f471a412734c3a085280289a6af`，zip sha256 `782963abe88a4e6a71b6574eb7b1284a8f4ea0c059f41ea83bfbe140c03bd2a0`，211,043 B，72 文件，payloadDigest `sha256:d5c6dc4b9f92e69e92530feba3f1e2530407b50c3ff8fa946474bf73c26bb4a8`）与现网 LF1 基线 `1.0.0-p1-25-b1-lf1`（zip sha256 `c1db68ad37a233cc4ae560d346c76ea8f178df4cca9824440dab7ed2ffd91630`，206,373 B）。依据为 2A-2/2A-3 封存 `phase2a-20261227/`（A/C 最终见证 PASS WO，窗口 10:28:39–10:47:19 CST，只读）及申请材料 6,910 B / sha256 `a7e34cc975d52d16e32b64a472fe658acccb25b3862ba5ce404b3f5e70ee8900`。阶段 2B 事件驱动：A/C 明确 Go 后即刻启动 W-0..W-5，自实际启动起最长 4 小时，FAIL/异常/超时 fail-closed 并回滚 LF1 基线。**当前：2A PASS WO；新 E-00 已记录；2B 待 A/C Go；W-0..W-5 NOT RUN until Go；E-05..E-09 NOT RUN；单窗排他锁（2B 封存前严禁在 `10.0.6.185` 执行 item 182 05c 远端构建/重冻结/G1/LAB）；PR #177/#183/#173 OPEN/DRAFT 不合并；不称 item 117 已验证/M4 PASS/准入。** 计划索引同步见 [item117-prod-node-upgrade-window-plan-20261225.md](item117-prod-node-upgrade-window-plan-20261225.md) §8.3。 |
+
 ## Post-P1：2026-12-26
 
 | 日期 | 文档 | 内容 |
