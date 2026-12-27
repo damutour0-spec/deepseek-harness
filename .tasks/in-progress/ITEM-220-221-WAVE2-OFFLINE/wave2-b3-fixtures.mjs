@@ -207,8 +207,11 @@ export function assertResidueClear(stdout) {
   return { ok: true, reasons: [], rows: lines.length };
 }
 
+export const QMS_TOOL_ALLOW_SQL = `INSERT INTO policy (subject, resource, action, data_scope, effect) SELECT 'runtime:node:node.lab.182', 'qms-tool:qms.search_quality_records', 'qms.tool.invoke', 'tenant-a', 'allow' WHERE NOT EXISTS (SELECT 1 FROM policy WHERE subject = 'runtime:node:node.lab.182' AND resource = 'qms-tool:qms.search_quality_records' AND action = 'qms.tool.invoke' AND effect = 'allow')`;
+
 export function seedStatements() {
   return [
+    QMS_TOOL_ALLOW_SQL,
     ...sharedWorldStatements(),
     ...fixtureInsertStatements(QMS_FIXTURE),
     ...fixtureInsertStatements(WRITE_GATE_FIXTURE),

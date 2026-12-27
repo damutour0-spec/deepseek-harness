@@ -61,10 +61,8 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
   const n9 = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
     async query(spec) {
       restored.push(spec.sql);
-      if (spec.name === 'permit-capture') {
-        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
-        return { rows: [{ id: 'permit.n9', decision: 'PERMIT', request_id: call }] };
-      }
+      if (spec.name === 'decision-before') return { rows: [] };
+      if (spec.name === 'decision-after') return { rows: [{ id: 'permit.n9', action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'server-uuid', environment: {} }] };
       if (spec.name === 'n9-auth') return { rows: [{ id: 'permit.n9', decision: 'PERMIT' }] };
       if (spec.name === 'n9-save') return { stdout: '2026-12-27 13:48:55.123456+00\n' };
       if (spec.name === 'n9-status') return { rows: [{ status: 'RUNNING' }] };
@@ -77,7 +75,7 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
       assert.equal(request.headers['x-dsh-resource-id'], 'dshres.lab');
       assert.equal(request.headers['x-eaagp-session-id'], 'wave2-b3-d1-n9-session');
       assert.equal(request.headers.authorization, undefined);
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
@@ -504,30 +502,28 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
     values: { LAB_SESSION_RESOURCE_ID: 'dshres.lab' },
   }), {
     async query(spec) {
-      if (spec.name === 'permit-capture') {
-        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
-        return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: call }] };
+      if (spec.name === 'decision-before') return { rows: [] };
+      if (spec.name === 'decision-after') {
+        const deny = spec.sql.includes("decision = 'DENY'");
+        return { rows: [{ id: deny ? 'deny.real' : 'permit.old', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
       }
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
         return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
       }
       if (spec.name === 'n9-auth' || spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
-      if (spec.name === 'n9-save' && spec.columns?.includes('generation')) return { rows: [{ generation: 4 }] };
+      if (spec.name === 'n9-save' && spec.columns?.includes('lease_generation')) return { rows: [{ lease_generation: 4 }] };
       if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T13:48:55Z' }] };
       return { rows: [{ status: 'RUNNING', grantee: 'eaagp_app', privilege_type: 'SELECT' }] };
     },
     async http(request) {
       const url = request.url;
-      if (request.body?.callId) {
-        return { status: 200, body: { decision: 'PERMIT' }, requestUrl: url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') {
+        return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: url, responseSource: 'governance' };
       }
       if (url.includes('/complete')) {
-        const code = Number.isInteger(request.body?.generation) ? 'LEASE_GENERATION_STALE' : 'LEASE_EXPIRED';
+        const code = Number.isInteger(request.body?.leaseGeneration) ? 'LEASE_GENERATION_STALE' : 'LEASE_EXPIRED';
         return { status: 409, body: { code }, requestUrl: url, responseSource: 'governance' };
-      }
-      if (url.includes('/task-runs/') && request.body?.revocationEpoch != null) {
-        return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, requestUrl: url, responseSource: 'governance' };
       }
       if (url.includes('/task-runs/')) {
         return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: url, responseSource: 'governance' };
@@ -537,10 +533,12 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       return { status: 503, body: { code }, requestUrl: url, responseSource: 'governance' };
     },
   });
-  assert.equal(full.ok, true, JSON.stringify(full.cases.map((item) => ({ id: item.caseId, ok: item.ok, verdict: item.verdict, reasons: item.reasons }))));
-  assert.equal(full.exitCode, 0);
-  assert.equal(full.runStatus, 'EXECUTED_LAB_ONLY');
-  assert.equal(full.code, 'WAVE2_D1_EXECUTED');
+  assert.equal(full.ok, false, JSON.stringify(full.cases.map((item) => ({ id: item.caseId, ok: item.ok, verdict: item.verdict, reasons: item.reasons }))));
+  assert.equal(full.exitCode, 1);
+  const epochCase = full.cases.find((row) => row.caseId === 'N6-old-epoch-decision-409');
+  assert.equal(epochCase.verdict, 'NOT RUN');
+  assert.equal(epochCase.passForbidden, true);
+  assert.ok(epochCase.reasons.includes('epoch-stale-not-legally-reproducible'));
   const acceptedIds = ['N6-node-cached-old-allow-replay', 'N8-502-b-run-helper', 'DSH-full-task'];
   for (const id of acceptedIds) {
     const item = full.cases.find((row) => row.caseId === id);
@@ -555,7 +553,12 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
   assert.equal(full.cases.find((row) => row.caseId === 'N8-502-b-run-helper').governanceCalled, false);
   assert.notEqual(full.cases.find((row) => row.caseId === 'N8-502-b-run-helper').responseSource, 'fault-proxy');
   assert.equal(full.cases.find((row) => row.caseId === 'DSH-full-task').taskCompleted, false);
-  const proof = buildExecutedProof('09-step6-dsh.json', { ok: full.ok, cases: full.cases });
+  for (const id of ['N8-503-run-grant-store', 'N8-503-b-grant-store', 'N8-503-b-decision-store', 'N9-lease-expiry-while-authorized', 'N9-lease-stale-generation-while-authorized']) {
+    const item = full.cases.find((row) => row.caseId === id);
+    assert.equal(item.ok, true, JSON.stringify(item));
+  }
+  const withoutEpoch = full.cases.filter((item) => item.caseId !== 'N6-old-epoch-decision-409');
+  const proof = buildExecutedProof('09-step6-dsh.json', { ok: summarizeD1Cases(withoutEpoch).ok, cases: withoutEpoch });
   assert.equal(acceptChildResult({ stdout: proof, status: 0, expectedEvidence: '09-step6-dsh.json' }).ok, true);
   const flipped = full.cases.map((item) => (item.caseId === 'N6-node-cached-old-allow-replay' ? { ...item, ok: true, verdict: 'PASS' } : item));
   assert.equal(summarizeD1Cases(flipped).ok, false);

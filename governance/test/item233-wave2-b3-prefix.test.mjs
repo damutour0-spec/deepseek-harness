@@ -39,6 +39,8 @@ test('fixture seed is idempotent, scoped, and does not forge decisions', () => {
   const seed = seedStatements();
   assert.equal(assertFixtureSql(seed).ok, true);
   assert.equal(seed.some((sql) => /INSERT\s+INTO\s+authorization_decisions/i.test(sql)), false);
+  assert.equal(seed.some((sql) => sql.includes('qms-tool:qms.search_quality_records')), true);
+  assert.equal(fixtureCleanupStatements().some((sql) => sql.includes('qms-tool:qms.search_quality_records')), false);
   const writeDeletes = fixtureDeleteStatements(WRITE_GATE_FIXTURE);
   for (const id of [...D1_FIXTURE_IDS, QMS_FIXTURE.sessionId, QMS_FIXTURE.taskId, QMS_FIXTURE.grantId]) {
     assert.equal(writeDeletes.some((sql) => sql.includes(`'${id}'`)), false, id);
@@ -236,9 +238,10 @@ function queryByName() {
       return { rows: [{ status: 'RUNNING' }] };
     }
     if (spec.name === 'acl-before' || spec.name === 'acl-after') return { rows: [{ grantee: 'eaagp_app', privilege_type: 'SELECT' }] };
-    if (spec.name === 'permit-capture') {
-      const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
-      return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: call }] };
+    if (spec.name === 'decision-before') return { rows: [] };
+    if (spec.name === 'decision-after') {
+      const deny = spec.sql.includes("decision = 'DENY'");
+      return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
     }
     if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
       const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
@@ -246,7 +249,7 @@ function queryByName() {
     }
     if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.real', decision: 'PERMIT' }] };
     if (spec.name === 'n9-auth') return { rows: [{ decision: 'PERMIT' }] };
-    if (spec.name === 'n9-save') return { rows: [{ generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
+    if (spec.name === 'n9-save') return { rows: [{ generation: 4, lease_generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
     return { rows: [] };
   };
 }
@@ -280,7 +283,11 @@ test('connected D1 cases fail closed without a real captured permit or when clea
   }, {
     query: queryByName(),
     async http(request) {
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') {
+        assert.equal(request.body.params.arguments.grantId, D1_N8_FIXTURE.grantId);
+        return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      }
+      assert.deepEqual(request.body, { decisionId: 'deny.real' });
       assert.equal(request.url.includes(D1_N8_FIXTURE.taskId), true);
       return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
     },
@@ -306,22 +313,24 @@ test('connected D1 cases fail closed without a real captured permit or when clea
       return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
-  assert.equal(epoch.cases[0].ok, true, JSON.stringify(epoch.cases[0]));
-  assert.equal(epoch.cases[0].oldPermitId, 'permit.real');
-  assert.equal(epoch.cases[0].oldPermitSource, 'real-governance-call');
+  assert.equal(epoch.cases[0].ok, false, JSON.stringify(epoch.cases[0]));
+  assert.equal(epoch.cases[0].verdict, 'NOT RUN');
+  assert.ok(epoch.cases[0].reasons.includes('epoch-stale-not-legally-reproducible'));
+  assert.equal(epochHttp, 0);
   assert.equal(seedStatements().some((sql) => /INSERT\s+INTO\s+authorization_decisions/i.test(sql)), false);
   const forged = await runD1Cases({
     ...base,
-    only: ['N6-old-epoch-decision-409'],
-    taskRunId: D1_N6_FIXTURE.taskId,
-    sessionId: D1_N6_FIXTURE.sessionId,
-    grantId: D1_N6_FIXTURE.grantId,
-    tenantId: D1_N6_FIXTURE.tenantId,
-    permitCallId: D1_N6_FIXTURE.callId,
+    only: ['N9-lease-expiry-while-authorized'],
+    taskRunId: D1_N9_FIXTURE.taskId,
+    sessionId: D1_N9_FIXTURE.sessionId,
+    grantId: D1_N9_FIXTURE.grantId,
+    tenantId: D1_N9_FIXTURE.tenantId,
+    permitCallId: D1_N9_FIXTURE.callId,
     currentEpoch: 3,
   }, {
     async query(spec) {
-      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.fake', decision: 'PERMIT', request_id: D1_N6_FIXTURE.callId, source: 'sql-insert' }] };
+      if (spec.name === 'decision-before') return { rows: [] };
+      if (spec.name === 'decision-after') return { rows: [{ id: 'permit.fake', action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'server-uuid', source: 'sql-insert', environment: {} }] };
       return queryByName()(spec);
     },
     async http() { return { status: 200, body: { decision: 'PERMIT' }, responseSource: 'governance' }; },
@@ -337,7 +346,7 @@ test('connected D1 cases fail closed without a real captured permit or when clea
   }, {
     query: queryByName(),
     async http(request) {
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });

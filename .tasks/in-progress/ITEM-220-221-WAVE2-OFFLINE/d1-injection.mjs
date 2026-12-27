@@ -141,6 +141,8 @@ function httpRequest(path, body, ctx = null) {
       'x-dsh-resource-id': resource,
       'x-eaagp-session-id': session,
       'x-eaagp-task-id': task,
+      'x-eaagp-grant-id': ctx?.grantId ?? '',
+      'x-eaagp-delegated-by': ctx?.delegatedBy ?? '',
       'x-eaagp-resource-id': resource,
       ...(ctx?.principal ? { 'x-eaagp-principal': String(ctx.principal) } : {}),
     },
@@ -420,7 +422,11 @@ async function runN8(spec, ctx, adapters) {
   const bound = bindFixture(ctx, D1_N8_FIXTURE);
   const target = bound.db;
   const owner = labOwnerTarget(target);
-  const captured = await captureRealPermit(bound, adapters);
+  await queryChecked(adapters, target, {
+    name: 'n8-grant-prepare',
+    sql: `UPDATE market_grant SET status = 'REVOKED', revoked_at = now(), revoked_by = 'wave2-b3', revoke_reason = 'wave2-b3 n8 grant stop' WHERE grant_id = '${labId(bound.grantId, 'grant')}' AND tenant_id = '${labId(bound.tenantId, 'tenant')}' AND status = 'ACTIVE'`,
+  });
+  const captured = await captureToolDecision(bound, adapters, { effect: 'DENY', policyId: 'pol.grant.revoked.stop' });
   const beforeSql = taskRunSql(bound.taskRunId, bound.sessionId);
   const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql, columns: ['status'] });
   const relation = RELATIONS[spec.relation];
@@ -434,6 +440,9 @@ async function runN8(spec, ctx, adapters) {
     await queryChecked(adapters, owner, { name: 'n8-rename-away', sql: n8RenameAway(relation) });
     renamed = true;
     const request = httpRequest(spec.path(bound), { decisionId: captured.id }, bound);
+    if (request.body.callId || request.body.revocationEpoch != null) {
+      throw Object.assign(new Error('decision-body'), { code: 'decision-body' });
+    }
     const response = await adapters.http(request);
     const source = judgeFaultResponseSource({ requestUrl: response.requestUrl ?? request.url, responseSource: response.responseSource });
     if (!source.ok) {
@@ -495,75 +504,91 @@ async function runN6Cache() {
   });
 }
 
-async function captureRealPermit(ctx, adapters) {
+function decisionSelectorSql(ctx, action, decision) {
+  const tenantId = labId(ctx.tenantId, 'tenant');
   const sessionId = labId(ctx.sessionId, 'session');
   const taskRunId = labId(ctx.taskRunId, 'task-run');
   const grantId = labId(ctx.grantId, 'grant');
-  const tenantId = labId(ctx.tenantId, 'tenant');
+  return `SELECT id, action, decision, request_id, environment FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}'`;
+}
+
+function realDecisionRows(rows) {
+  return (rows ?? []).filter((row) => row && row.source !== 'sql-insert' && row.forged !== true && row.realCall !== false);
+}
+
+export async function captureToolDecision(ctx, adapters, expected) {
   const callId = labId(ctx.permitCallId ?? ctx.callId, 'call');
-  const request = httpRequest(`/api/v1/market/sessions/${sessionId}/authorization-decision`, {
-    tenantId,
-    sessionId,
-    taskId: taskRunId,
-    grantId,
-    delegatedBy: ctx.delegatedBy ?? 'wave2-b3-principal',
-    callId,
+  const action = 'qms.tool.invoke';
+  const decision = expected.effect;
+  const sql = decisionSelectorSql(ctx, action, decision);
+  const columns = ['id', 'action', 'decision', 'request_id', 'environment'];
+  const before = await queryChecked(adapters, ctx.db, { name: 'decision-before', sql, columns });
+  if (realDecisionRows(before.rows).length !== 0) {
+    throw Object.assign(new Error('old-decision'), { code: 'old-decision' });
+  }
+  const request = httpRequest('/api/v1/integrations/qms/mcp', {
+    jsonrpc: '2.0',
+    id: callId,
+    method: 'tools/call',
+    params: {
+      name: 'qms.search_quality_records',
+      arguments: {
+        tenantId: ctx.tenantId,
+        sessionId: ctx.sessionId,
+        taskId: ctx.taskRunId,
+        grantId: ctx.grantId,
+        delegatedBy: ctx.delegatedBy,
+        callId,
+      },
+    },
   }, ctx);
   const response = await adapters.http(request);
   if (response?.responseSource === 'fault-proxy' || Number(response?.status) !== 200) {
     throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
   }
-  const found = await queryChecked(adapters, ctx.db, {
-    name: 'permit-capture',
-    sql: `SELECT id, decision, request_id FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}' AND (request_id = '${callId}' OR environment->>'requestId' = '${callId}')`,
-    columns: ['id', 'decision', 'request_id'],
-  });
-  const rows = (found.rows ?? []).filter((row) => row?.source !== 'sql-insert' && row?.forged !== true && row?.realCall !== false);
-  if (rows.length !== 1 || rows[0].decision !== 'PERMIT' || String(rows[0].request_id) !== callId || !rows[0].id) {
+  const after = await queryChecked(adapters, ctx.db, { name: 'decision-after', sql, columns });
+  const rows = realDecisionRows(after.rows);
+  const row = rows.length === 1 ? rows[0] : null;
+  const environment = row?.environment && typeof row.environment === 'object' ? row.environment : {};
+  const serverRequestId = row?.request_id ? String(row.request_id) : '';
+  if (!row?.id || row.decision !== decision || row.action !== action || !serverRequestId || serverRequestId === callId) {
     throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
   }
-  return { id: labId(rows[0].id, 'permit'), callId };
+  if (expected.policyId && environment.policyId !== expected.policyId) {
+    throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
+  }
+  return {
+    id: labId(row.id, 'permit'),
+    callId,
+    requestId: serverRequestId,
+    before: 0,
+    after: 1,
+    policyId: environment.policyId ?? null,
+    requestIdCorrelation: 'server-generated; selector not callId',
+  };
 }
 
-async function runN6Epoch(ctx, adapters) {
-  const bound = bindFixture(ctx, D1_N6_FIXTURE);
-  const taskRunId = labId(bound.taskRunId, 'task-run');
-  const tenantId = labId(bound.tenantId, 'tenant');
-  const captured = await captureRealPermit(bound, adapters);
-  const before = await queryChecked(adapters, bound.db, {
-    name: 'epoch-before',
-    sql: taskRunSql(taskRunId, bound.sessionId),
-    columns: ['status'],
-  });
-  const permit = await queryChecked(adapters, bound.db, {
-    name: 'permit-before',
-    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${captured.id}' AND tenant_id = '${tenantId}'`,
-    columns: ['id', 'decision'],
-  });
-  const response = await adapters.http(httpRequest(
-    `/api/v1/task-runs/${taskRunId}/authorization-decision`,
-    { decisionId: captured.id, revocationEpoch: Number(bound.currentEpoch) - 1 },
-    bound,
-  ));
-  const after = await queryChecked(adapters, bound.db, {
-    name: 'epoch-after',
-    sql: taskRunSql(taskRunId, bound.sessionId),
-    columns: ['status'],
-  });
-  const permitAfter = await queryChecked(adapters, bound.db, {
-    name: 'permit-after',
-    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${captured.id}' AND tenant_id = '${tenantId}'`,
-    columns: ['id', 'decision'],
-  });
-  const judged = evaluateN6OldEpoch409({
-    injected: true,
-    status: response.status,
-    code: response.body?.code ?? null,
-    taskRunUnchanged: JSON.stringify(before.rows ?? []) === JSON.stringify(after.rows ?? []),
-    oldPermitPreserved: (permit.rows ?? []).some((row) => row.decision === 'PERMIT')
-      && (permitAfter.rows ?? []).some((row) => row.decision === 'PERMIT'),
-  });
-  return { ...judged, ...fixtureStamp(D1_N6_FIXTURE, captured), oldPermitId: captured.id, oldPermitSource: 'real-governance-call', permitCallId: captured.callId };
+async function captureRealPermit(ctx, adapters) {
+  return captureToolDecision(ctx, adapters, { effect: 'PERMIT' });
+}
+
+async function runN6Epoch() {
+  return {
+    ok: false,
+    verdict: 'NOT RUN',
+    caseId: 'N6-old-epoch-decision-409',
+    injected: false,
+    execution: 'NOT_RUN',
+    passForbidden: true,
+    legallyReproducible: false,
+    reasons: ['epoch-stale-not-legally-reproducible'],
+    evidence: {
+      routePostsDecisionIdOnly: 'governance/src/fleet-v1.ts:1419-1440',
+      epochCheckOnlyForInFlightTargets: 'governance/src/task-run-revocation.ts:360-395',
+      qmsStopHookConsumesMatchingEpoch: 'governance/src/integrations/qms-mcp-server.ts:479-492',
+      secondRevokeDoesNotBumpEpoch: 'governance/src/market/grant.ts:1329-1331',
+    },
+  };
 }
 
 async function runN9(mode, ctx, adapters) {
@@ -587,19 +612,22 @@ async function runN9(mode, ctx, adapters) {
       finalStatus: 'RUNNING',
     }), ...fixtureStamp(D1_N9_FIXTURE, captured) };
   }
-  const column = mode === 'expiry' ? 'expires_at' : 'generation';
-  const scope = `task_run_id = '${taskRunId}' AND session_id = '${bound.sessionId}' AND status = 'ACTIVE'`;
+  const column = mode === 'expiry' ? 'expires_at' : 'lease_generation';
+  const leaseScope = `lease_id IN (SELECT lease_id FROM task_run_lease_binding WHERE task_run_id = '${taskRunId}' AND session_id = '${bound.sessionId}' AND status = 'ACTIVE')`;
   const saved = await queryChecked(adapters, bound.db, {
     name: 'n9-save',
-    sql: n9SelectSql(mode, taskRunId),
+    sql: n9SelectSql(mode, taskRunId, bound.sessionId),
     columns: [column],
   });
   const injectSql = mode === 'expiry'
-    ? `UPDATE task_run_lease_binding SET expires_at = now() - interval '1 second' WHERE ${scope}`
-    : `UPDATE task_run_lease_binding SET generation = generation + 1 WHERE ${scope}`;
+    ? `UPDATE market_lease SET expires_at = now() - interval '1 second' WHERE ${leaseScope} AND status = 'ACTIVE'`
+    : `UPDATE market_lease SET lease_generation = lease_generation + 1 WHERE ${leaseScope} AND status = 'ACTIVE'`;
   await queryChecked(adapters, bound.db, { name: 'n9-inject', sql: injectSql });
   try {
-    const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, { generation: saved.rows?.[0]?.generation ?? null }, bound));
+    const presentedGeneration = mode === 'stale-generation' ? Number(saved.rows?.[0]?.lease_generation ?? saved.rows?.[0]?.generation) : null;
+    const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, {
+      ...(Number.isInteger(presentedGeneration) ? { leaseGeneration: presentedGeneration } : {}),
+    }, bound));
     const after = await queryChecked(adapters, bound.db, {
       name: 'n9-status',
       sql: taskRunSql(taskRunId, bound.sessionId),
@@ -619,7 +647,7 @@ async function runN9(mode, ctx, adapters) {
     const literal = mode === 'expiry' ? quoteTimestamp(previous) : quoteGeneration(previous);
     await queryChecked(adapters, bound.db, {
       name: 'n9-restore',
-      sql: `UPDATE task_run_lease_binding SET ${column} = ${literal} WHERE ${scope}`,
+      sql: `UPDATE market_lease SET ${column} = ${literal} WHERE ${leaseScope} AND status = 'ACTIVE'`,
     });
   }
 }

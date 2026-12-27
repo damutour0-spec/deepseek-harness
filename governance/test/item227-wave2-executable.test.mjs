@@ -240,10 +240,11 @@ function queryByName(names) {
       if (spec.name === 'n8-rename-back' && names.failCleanup) throw Object.assign(new Error('cleanup'), { code: 'cleanup' });
       if (spec.name === 'n6-before') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
       if (spec.name === 'n6-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
-      if (spec.name === 'permit-capture') {
-        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+      if (spec.name === 'decision-before') return { rows: [] };
+      if (spec.name === 'decision-after') {
         if (names.denyAuth) return { rows: [] };
-        return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: call }] };
+        const deny = spec.sql.includes("decision = 'DENY'");
+        return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
       }
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
@@ -251,7 +252,7 @@ function queryByName(names) {
       }
       if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-auth') return { rows: names.denyAuth ? [] : [{ decision: 'PERMIT' }] };
-      if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T00:00:00Z', generation: 4 }] };
+      if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T00:00:00Z', generation: 4, lease_generation: 4 }] };
       if (spec.name === 'n9-status') return { rows: [{ status: names.completed ? 'COMPLETED' : 'RUNNING' }] };
       return { rows: [{ status: 'RUNNING' }] };
     },
@@ -273,7 +274,7 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
     query: quiet.query,
     async http(request) {
       httpCalls += 1;
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
@@ -287,7 +288,7 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   const n8Fail = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
     query: wrong.query,
     async http(request) {
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 500, body: { code: 'NO' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
@@ -297,7 +298,7 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   const cleaned = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'] }), {
     query: cleanup.query,
     async http(request) {
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
@@ -340,9 +341,11 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
       return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, responseSource: 'governance' };
     },
   });
-  assert.equal(epoch.cases[0].ok, true, JSON.stringify(epoch.cases));
-  assert.equal(epoch.cases[0].oldPermitSource, 'real-governance-call');
-  assert.equal(epoch.cases[0].oldPermitId, 'permit.old');
+  assert.equal(epoch.cases[0].ok, false, JSON.stringify(epoch.cases));
+  assert.equal(epoch.cases[0].verdict, 'NOT RUN');
+  assert.equal(epoch.cases[0].passForbidden, true);
+  assert.ok(epoch.cases[0].reasons.includes('epoch-stale-not-legally-reproducible'));
+  assert.equal(epochHttp, 0);
   const denied = queryByName({ denyAuth: true });
   const n9deny = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
     query: denied.query,
@@ -357,7 +360,7 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
       return queryByName({}).query(spec);
     },
     async http(request) {
-      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 409, body: { code: 'LEASE_GENERATION_STALE' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
