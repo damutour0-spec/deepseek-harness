@@ -59,3 +59,14 @@ curl --cacert "$LAB182_RUN_DIR/certs/ca.pem" "https://localhost:${LAB_CADDY_PORT
 期望 HTTP 200。不要对 lab-caddy 使用 IP 字面 URL：那种请求没有 SNI，Caddy 返回 HTTP 421。宿主发布绑定仍是 `127.0.0.1`（caddy 与 postgres），隔离库连接 host 仍是 `127.0.0.1`。不要设置 `strict_sni_host off`，不要跳过证书校验，不要去掉 `client_auth`。
 
 D2 条件 b、D3 `deploy-nats-1`、D5 mounts 集合比较口径不变。若 A/C PASS 之后 Owner 授权新的冻结，使用新的 `evidence-YYYYMMDD/`（05d 或 Owner 指定的日期）。不要改 `evidence-20261226/`、`evidence-20261227/`、`evidence-20261228/`，也不要改其中的封存哈希或 FAIL 原件。本次修订不执行 05d 重冻结，也不开新窗口。
+
+## 6. D9 Step 4 顺序（06 归档名不变）
+
+`06-baseline-pre-YYYYMMDD` 仍是 G1 归档名。窗口执行顺序在 node-agent 之前增加受控预登记。失败则不启动 node-agent，证据不写成 PASS。
+
+```bash
+LAB182_PREREG_CONFIRM=LAB182-ISOLATED-PREREG node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/preregister-lab182-node.mjs --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 --evidence-dir "$LAB182_RUN_DIR/evidence"
+cd "$LAB182_RUN_DIR/node-agent" && node node-agent.mjs
+```
+
+预登记只写隔离库三表，预期证据是 `$LAB182_RUN_DIR/evidence/node-prereg.json`。runner Step 6 继续幂等 upsert。完整说明见 [`item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md`](item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md)。

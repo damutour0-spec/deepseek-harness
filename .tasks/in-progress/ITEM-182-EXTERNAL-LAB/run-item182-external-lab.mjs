@@ -45,6 +45,22 @@ import {
   isForbiddenProductionPath,
   isInside,
 } from './preflight-item182.mjs';
+import { DISCOVER_QMS_TOOL_SQL, preregStatements } from './lab182-node-prereg.mjs';
+import {
+  evaluateN1,
+  evaluateN2,
+  evaluateN3,
+  evaluateN4,
+  evaluateN5,
+  evaluateN6,
+  evaluateN7,
+  evaluateN9,
+  evaluateP0,
+  evaluateP1,
+  evaluateP2,
+  evaluateP3,
+  evaluateP4,
+} from './item182-matrix-assertions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LABEL = Object.freeze({
@@ -131,23 +147,36 @@ function redactString(input) {
   return text;
 }
 
+function isCredentialKey(key) {
+  const name = String(key ?? '');
+  if (!name) return false;
+  // Decision rows and ids are evidence structure. Do not wipe them because the name contains "authorization".
+  if (/^authorizationDecisions?$/i.test(name)) return false;
+  if (/authorizationDecisionId$/i.test(name)) return false;
+  if (/^(?:authorization|proxy-authorization|www-authenticate)$/i.test(name)) return 'header';
+  if (/cookie|set-cookie/i.test(name)) return 'secret';
+  if (/private[_-]?key|^private$/i.test(name)) return 'secret';
+  if (/token|secret|password|passwd|nonce/i.test(name)) return 'secret';
+  return false;
+}
+
 export function redact(value, key = '') {
+  const credential = isCredentialKey(key);
+  if (credential === 'secret') {
+    if (value === null || value === undefined || value === '') return value;
+    return '[REDACTED]';
+  }
+  if (credential === 'header') {
+    if (typeof value === 'string') return value ? '[REDACTED]' : value;
+    if (Array.isArray(value)) return value.map((item) => redact(item));
+  }
   if (Array.isArray(value)) return value.map((item) => redact(item));
   if (value && typeof value === 'object') {
     const out = {};
-    for (const [childKey, child] of Object.entries(value)) {
-      if (/token|secret|password|passwd|private|authorization|cookie|nonce/i.test(childKey)) {
-        out[childKey] = '[REDACTED]';
-        continue;
-      }
-      out[childKey] = redact(child, childKey);
-    }
+    for (const [childKey, child] of Object.entries(value)) out[childKey] = redact(child, childKey);
     return out;
   }
-  if (typeof value === 'string') {
-    if (/token|secret|password|passwd|private|authorization|cookie|nonce/i.test(key) && value) return '[REDACTED]';
-    return redactString(value);
-  }
+  if (typeof value === 'string') return redactString(value);
   return value;
 }
 
@@ -177,13 +206,6 @@ function summarizeJsonRpc(response, { maxDepth = 4 } = {}) {
 }
 
 const RUNTIME_ACTOR_SIX_FIELDS = Object.freeze(['runtimeIdentity', 'tenantId', 'sessionId', 'taskId', 'grantId', 'delegatedBy']);
-
-function hasCompleteRuntimeActor(decisionRow) {
-  const actor = decisionRow?.environment?.runtimeActor;
-  return Boolean(actor)
-    && typeof actor === 'object'
-    && RUNTIME_ACTOR_SIX_FIELDS.every((field) => Object.prototype.hasOwnProperty.call(actor, field));
-}
 
 function issueHumanToken(userId, jwtSecret, ttlSeconds = 1800) {
   const now = Math.floor(Date.now() / 1000);
@@ -299,8 +321,9 @@ function createRecorder(evidenceDir) {
       results,
       notRun: meta.notRun ?? [],
       evidenceRedaction: {
-        policy: 'no token/cookie/private key/real nonce/password/secret value; cert fingerprints truncated; no business rows retained',
+        policy: 'no token/cookie/private key/real nonce/password/secret value and no Authorization header value; authorizationDecisions stay structured; cert fingerprints truncated; no business rows retained',
         redactedFields: ['authorization', 'cookie', 'token', 'secret', 'password', 'privateKey', 'nonce'],
+        preservedStructures: ['authorizationDecisions'],
       },
       claims: {
         notProductionAcceptance: true,
@@ -381,13 +404,7 @@ function makeSql(ctx) {
 /* ==================== LAB fixtures ==================== */
 
 async function discoverQmsTool(q) {
-  const { rows } = await q(
-    `SELECT av.id, av.asset_id, av.version, av.content_digest, av.lifecycle_state, ad.tenant_id, ad.canonical_kind
-       FROM asset_version av JOIN asset_definition ad ON ad.id = av.asset_id
-      WHERE av.asset_id = $1 AND av.lifecycle_state = ANY($2::text[])
-      ORDER BY av.created_at DESC, av.version DESC LIMIT 1`,
-    [QMS_TOOL_ID, QMS_LIFECYCLE],
-  );
+  const { rows } = await q(DISCOVER_QMS_TOOL_SQL, [QMS_TOOL_ID, QMS_LIFECYCLE]);
   const row = rows[0];
   if (!row) throw new Error('LAB182_QMS_TOOL_ASSET_MISSING (no consumable QMS tool asset in restored DB)');
   return {
@@ -415,34 +432,21 @@ async function ensureLabWorld(q, env, { runId, toolAsset, nodeFingerprint }) {
   await q(`INSERT INTO user_tenants (user_id, tenant_id, is_default) VALUES ($1,$2,true) ON CONFLICT DO NOTHING`, [adminUser, tenantId]);
   await q(`INSERT INTO role_assignment (user_id, role, tenant_id) VALUES ($1,'admin',$2) ON CONFLICT DO NOTHING`, [adminUser, tenantId]);
 
-  // Pre-enroll node.lab.182 in the isolated DB with the LAB client cert fingerprint. No enrollment token.
-  const nodeRes = await q(
-    `INSERT INTO node (id, name, tenant_id, status, certificate_fingerprint, enrollment_status, revocation_epoch, last_seen)
-     VALUES ($1,$2,$3,'active',$4,'enrolled',1,now())
-     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, tenant_id=EXCLUDED.tenant_id, status='active',
-       certificate_fingerprint=EXCLUDED.certificate_fingerprint, enrollment_status='enrolled',
-       revocation_epoch=1, last_seen=now()
-     RETURNING id, tenant_id, revocation_epoch, certificate_fingerprint`,
-    [nodeId, nodeId, tenantId, nodeFingerprint],
-  );
-
-  await q(
-    `INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks, last_heartbeat)
-     VALUES ($1,$2,'ready',true,now())
-     ON CONFLICT (id) DO UPDATE SET node_id=EXCLUDED.node_id, status='ready', accept_new_tasks=true, last_heartbeat=now()`,
-    [instanceId, nodeId],
-  );
-  await q(
-    `INSERT INTO flt_dsh_resource
-       (resource_id, tenant_id, node_id, runtime_instance_id, display_name, registration_status, tenant_binding,
-        node_public_key, attestation_digest, attested_at, attestation_expires_at, attestation_version, attestation_state,
-        certificate_fingerprint, last_seen, last_heartbeat_at)
-     VALUES ($1,$2,$3,$4,'LAB182 isolated resource','REGISTERED',$2,'lab182-node-key',$5,now(),now() + interval '1 day',1,'VALID',$6,now(),now())
-     ON CONFLICT (resource_id) DO UPDATE SET tenant_id=EXCLUDED.tenant_id, node_id=EXCLUDED.node_id,
-       runtime_instance_id=EXCLUDED.runtime_instance_id, registration_status='REGISTERED', tenant_binding=EXCLUDED.tenant_binding,
-       attestation_state='VALID', certificate_fingerprint=EXCLUDED.certificate_fingerprint, last_seen=now(), last_heartbeat_at=now()`,
-    [resourceId, tenantId, nodeId, instanceId, `sha256:${'c'.repeat(64)}`, nodeFingerprint],
-  );
+  // Same three-table upsert as Step 4 preregister-lab182-node.mjs. Idempotent. No enrollment token.
+  const prereg = preregStatements({
+    nodeId,
+    tenantId,
+    nodeFingerprint,
+    instanceId,
+    resourceId,
+    host: '127.0.0.1',
+    port: 15432,
+    database: 'mfg_governance_lab',
+    env,
+  });
+  const nodeRes = await q(prereg[0].sql, prereg[0].params);
+  await q(prereg[1].sql, prereg[1].params);
+  await q(prereg[2].sql, prereg[2].params);
 
   const roleId = `${prefix}.role`;
   const rolePackageId = `${prefix}.rp`;
@@ -916,17 +920,14 @@ async function runMatrix(ctx) {
     const qmsStatus = await callAdmin(env, caOnlyMtls, jwtSecret, world.adminUser, 'GET', '/api/v1/integrations/qms/adapter-status');
     const erpBody = erpStatus.json ?? {};
     const qmsBody = qmsStatus.json ?? {};
-    const ok = health.status === 200
-      && erpStatus.status === 200
-      && erpBody.adapterMode === 'real'
-      && erpBody.backend === 'oracle-db'
-      && erpBody.writeBackend === 'ssh-program'
-      && erpBody.sshHostKeyPinned === false
-      && erpBody.production === false
-      && erpBody.deploymentEnv === 'lab'
-      && qmsStatus.status === 200
-      && qmsBody.adapterMode === 'mysql'
-      && qmsBody.fixture === null;
+    const judged = evaluateP0({
+      healthStatus: health.status,
+      erpHttpStatus: erpStatus.status,
+      erpBody,
+      qmsHttpStatus: qmsStatus.status,
+      qmsBody,
+    });
+    const ok = judged.ok;
     recorder.record('P0-lab-stack-isolation', 'LAB182 isolated stack health + real/mysql adapter status', ok ? 'PASS' : 'FAIL', {
       health: { httpStatus: health.status },
       erpAdapterStatus: {
@@ -938,6 +939,8 @@ async function runMatrix(ctx) {
         mockAllowed: erpBody.mockAllowed ?? null,
         production: erpBody.production ?? null,
         deploymentEnv: erpBody.deploymentEnv ?? null,
+        runtime: erpBody.runtime ?? null,
+        statusShape: judged.erp.shape,
       },
       qmsAdapterStatus: {
         httpStatus: qmsStatus.status,
@@ -947,10 +950,17 @@ async function runMatrix(ctx) {
       },
       expected: {
         healthStatus: 200,
-        erp: { adapterMode: 'real', backend: 'oracle-db', writeBackend: 'ssh-program', sshHostKeyPinned: false, production: false, deploymentEnv: 'lab' },
+        erp: {
+          adapterMode: 'real',
+          production: false,
+          deploymentEnv: 'lab',
+          mockAllowed: true,
+          notInitialized: { backend: null, writeBackend: null, sshHostKeyPinned: null, runtime: 'not_initialized' },
+          initialized: { runtime: 'initialized', backend: 'oracle-db', writeBackend: 'ssh-program', sshHostKeyPinned: false },
+        },
         qms: { adapterMode: 'mysql', fixture: null },
       },
-      note: 'LAB only; adapter status confirms real read paths and fail-closed write path',
+      note: 'Image 830ec81c leaves backend/writeBackend/sshHostKeyPinned null until the ERP runtime is lazily initialized. P0 accepts that cold shape or the initialized oracle-db/ssh-program/unpinned shape. It rejects mock, production, non-lab, and mixed fields.',
     });
   } catch (error) {
     recorder.record('P0-lab-stack-isolation', 'LAB182 isolated stack health + real/mysql adapter status', 'FAIL', {
@@ -980,16 +990,15 @@ async function runMatrix(ctx) {
     )).rows;
     const ritIssueAudit = ritAuditRows.find((row) => row.action === 'runtime.identity.issue') ?? null;
     const ritHeartbeatAudit = ritAuditRows.find((row) => row.action === 'runtime.node.heartbeat') ?? null;
-    const ok = ritState.ok === true
-      && Array.isArray(claims?.scope)
-      && claims.scope.includes('qms.tool.invoke')
-      && claims.scope.includes('erp.tool.invoke')
-      && claims.scope.includes('mkt.session.read')
-      && claims.tenantId === world.tenantId
-      && claims.nodeId === REQUIRED_NODE_ID
-      && Boolean(ritIssueAudit)
-      && Boolean(ritHeartbeatAudit)
-      && heartbeat.status === 200;
+    const ok = evaluateP1({
+      ritOk: ritState.ok,
+      claims,
+      tenantId: world.tenantId,
+      nodeId: REQUIRED_NODE_ID,
+      ritIssueAudit,
+      ritHeartbeatAudit,
+      heartbeatStatus: heartbeat.status,
+    }).ok;
     recorder.record('P1-rit-mtls-node', 'Real LAB RIT over mTLS through lab-caddy for node.lab.182', ok ? 'PASS' : 'FAIL', {
       cert: {
         nodeSubject: ctx.certInfo.node.subject,
@@ -1042,18 +1051,14 @@ async function runMatrix(ctx) {
     const listJson = listResp.json ?? null;
     const listContainsQmsTool = JSON.stringify(listJson ?? {}).includes(QMS_TOOL_NAME);
     const evidence = await snapshotCase(q, qmsIds, { runStart });
-    const latest = evidence.authorizationDecisions.at(-1) ?? null;
-    const ok = listResp.status === 200
-      && listContainsQmsTool
-      && summary.httpStatus === 200
-      && summary.isError === false
-      && summary.adapterMode === 'mysql'
-      && summary.fixture === null
-      && (summary.itemCount ?? 0) >= 1
-      && latest?.decision === 'PERMIT'
-      && evidence.session?.status === 'READY'
-      && evidence.lease?.status === 'ACTIVE'
-      && evidence.counts.succeededToolInvocations >= 1;
+    const judged = evaluateP2({
+      listStatus: listResp.status,
+      listContainsQmsTool,
+      summary,
+      evidence,
+    });
+    const ok = judged.ok;
+    const latest = judged.latest;
     recorder.record('P2-qms-real-read', 'Real QMS read-only MySQL via QMS tool gate PERMIT + session/lease/task_run', ok ? 'PASS' : 'FAIL', {
       toolList: { ...summarizeJsonRpc(listResp), listContainsQmsTool },
       toolCall: summary,
@@ -1121,19 +1126,7 @@ async function runMatrix(ctx) {
       checkKitting: summarizeJsonRpc(kittingResp),
     };
     const evidence = await snapshotCase(q, erpIds, { runStart });
-    const ok = summaries.queryWorkOrder.httpStatus === 200
-      && summaries.queryWorkOrder.isError === false
-      && summaries.queryWorkOrder.adapterMode === 'real'
-      && summaries.queryWorkOrder.fixture === null
-      && summaries.queryWorkOrderMaterials.isError === false
-      && summaries.queryInventoryAvailability.isError === false
-      && summaries.checkKitting.isError === false
-      && summaries.checkKitting.adapterMode === 'real'
-      && evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT')
-      && evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT'
-        && row.action === ERP_TOOL_ACTION
-        && hasCompleteRuntimeActor(row))
-      && evidence.erpAuditEvents.some((row) => row.event_type === 'erp.query_work_order' && row.outcome === 'SUCCEEDED' && row.adapter_mode === 'real');
+    const ok = evaluateP3({ summaries, evidence }).ok;
     recorder.record('P3-erp-real-read', 'Real ERP read-only Oracle via ERP tool gate (query/materials/inventory/kitting)', ok ? 'PASS' : 'FAIL', {
       sample: { workOrderNoProvided: Boolean(wo), materialCodeProvided: Boolean(matCode) },
       responses: summaries,
@@ -1165,12 +1158,7 @@ async function runMatrix(ctx) {
     });
     const summary = summarizeJsonRpc(resp);
     const evidence = await snapshotCase(q, erpNotFoundIds, { runStart });
-    const ok = summary.httpStatus === 200
-      && summary.isError === true
-      && summary.errorCode === 'ERP_NOT_FOUND'
-      && summary.adapterMode === 'real'
-      && evidence.erpAuditEvents.some((row) => row.event_type === 'erp.query_work_order' && row.outcome === 'FAILED' && row.reason_code === 'ERP_NOT_FOUND')
-      && evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT');
+    const ok = evaluateP4({ summary, evidence }).ok;
     recorder.record('P4-erp-not-found', 'Real ERP oracle read: ERP_NOT_FOUND on nonexistent work order (adapterMode=real)', ok ? 'PASS' : 'FAIL', {
       response: summary,
       expected: { errorCode: 'ERP_NOT_FOUND', adapterMode: 'real', fixture: null },
@@ -1202,12 +1190,13 @@ async function runMatrix(ctx) {
     const qmsSummary = summarizeJsonRpc(qmsResp);
     const erpSummary = summarizeJsonRpc(erpResp);
     const evidence = await snapshotCase(q, crossIds, { runStart });
-    const ok = (qmsResp.status === 401 || qmsResp.status === 403 || qmsSummary.isError === true)
-      && (erpResp.status === 401 || erpResp.status === 403 || erpSummary.isError === true)
-      && evidence.counts.succeededToolInvocations === 0
-      && evidence.session?.status === 'READY'
-      && evidence.lease?.status === 'ACTIVE'
-      && evidence.runs[0]?.status === 'RUNNING';
+    const ok = evaluateN1({
+      qmsStatus: qmsResp.status,
+      qmsSummary,
+      erpStatus: erpResp.status,
+      erpSummary,
+      evidence,
+    }).ok;
     recorder.record('N1-cross-tenant', 'Cross-tenant denied (no tool invocation, session/lease/task_run unchanged)', ok ? 'PASS' : 'FAIL', {
       note: 'LAB node RIT tenant cannot bind another tenant/session; governance rejects on tenant check/cross-tenant session load',
       otherTenantLabel: 'tenant-lab182-b',
@@ -1253,21 +1242,13 @@ async function runMatrix(ctx) {
       await restoreLabNodeReadPolicies(q, noPolicySubject);
     }
     const evidence = noPolicyEvidence;
-    const qmsDecisionDenied = evidence.authorizationDecisions.some((row) => row.decision === 'DENY'
-      && row.reason === 'NO_MATCHING_POLICY' && row.action === QMS_PERMISSION_REF);
-    const erpDecisionDenied = evidence.authorizationDecisions.some((row) => row.decision === 'DENY'
-      && row.reason === 'NO_MATCHING_POLICY' && (row.action === ERP_TOOL_ACTION || /^erp\.tool\.invoke/.test(String(row.action ?? ''))));
-    const ok = noPolicyRemovedCount >= 5
-      && noPolicyQmsSummary?.isError === true
-      && noPolicyQmsSummary?.reasonCode === 'NO_MATCHING_POLICY'
-      && noPolicyErpSummary?.isError === true
-      && noPolicyErpSummary?.reasonCode === 'NO_MATCHING_POLICY'
-      && qmsDecisionDenied
-      && erpDecisionDenied
-      && evidence.counts.succeededToolInvocations === 0
-      && evidence.session?.status === 'READY'
-      && evidence.lease?.status === 'ACTIVE'
-      && evidence.runs[0]?.status === 'RUNNING';
+    const judged = evaluateN2({
+      removedCount: noPolicyRemovedCount,
+      qmsSummary: noPolicyQmsSummary,
+      erpSummary: noPolicyErpSummary,
+      evidence,
+    });
+    const ok = judged.ok;
     recorder.record('N2-no-policy', 'No matching policy: tool gate denies, tool not executed, session not terminated', ok ? 'PASS' : 'FAIL', {
       removedPolicies: noPolicyRemovedCount,
       policiesRestoredInFinally: true,
@@ -1304,15 +1285,9 @@ async function runMatrix(ctx) {
     });
     const summary = summarizeJsonRpc(resp);
     const evidence = await snapshotCase(q, nonGrantIds, { runStart });
-    const mismatchDecision = evidence.authorizationDecisions.find((row) => row.reason === 'GRANT_SUBJECT_MISMATCH')
-      ?? evidence.authorizationDecisions.find((row) => row.reason === 'DENY_ONLY')
-      ?? evidence.authorizationDecisions.at(-1);
-    const ok = summary.isError === true
-      && mismatchDecision?.decision === 'DENY'
-      && ['GRANT_SUBJECT_MISMATCH', 'DENY_ONLY'].includes(mismatchDecision?.reason)
-      && evidence.counts.succeededToolInvocations === 0
-      && evidence.session?.status === 'READY'
-      && evidence.runs[0]?.status === 'RUNNING';
+    const judged = evaluateN3({ summary, evidence });
+    const ok = judged.ok;
+    const mismatchDecision = judged.mismatchDecision;
     recorder.record('N3-non-grant-position', 'Non-Grant position denied: GRANT_SUBJECT_MISMATCH / DENY_ONLY (no termination)', ok ? 'PASS' : 'FAIL', {
       response: summary,
       decision: mismatchDecision ?? null,
@@ -1338,19 +1313,9 @@ async function runMatrix(ctx) {
     });
     const summary = summarizeJsonRpc(resp);
     const after = await snapshotCase(q, revokeIds, { runStart });
-    const denyDecision = after.authorizationDecisions.find((row) => row.decision === 'DENY' && ['GRANT_REVOKED', 'GRANT_EXPIRED'].includes(row.reason))
-      ?? after.authorizationDecisions.at(-1);
-    const ok = revoked !== null
-      && summary.isError === true
-      && denyDecision?.decision === 'DENY'
-      && denyDecision?.reason === 'GRANT_REVOKED'
-      && String(denyDecision?.policy_id ?? '').startsWith('pol.grant.')
-      && after.session?.status === 'TERMINATED'
-      && after.lease?.status === 'REVOKED'
-      && after.runs[0]?.status === 'TERMINATION_REQUESTED'
-      && after.counts.succeededToolInvocations === 0
-      && after.authzLog.some((row) => JSON.stringify(row).includes('SESSION_GRANT_DECISION_TERMINATED'))
-      && after.outboxEvents.some((row) => row.event_type === 'market.session.terminated.v1');
+    const judged = evaluateN4({ revoked, summary, after });
+    const ok = judged.ok;
+    const denyDecision = judged.denyDecision;
     recorder.record('N4-grant-revoked-stop', 'Revoke -> new DENY GRANT_REVOKED STOP -> Session TERMINATED/Lease REVOKED/TaskRun TERMINATION_REQUESTED', ok ? 'PASS' : 'FAIL', {
       revoked,
       response: summary,
@@ -1380,15 +1345,9 @@ async function runMatrix(ctx) {
     });
     const summary = summarizeJsonRpc(resp);
     const after = await snapshotCase(q, expiryIds, { runStart });
-    const denyDecision = after.authorizationDecisions.find((row) => row.decision === 'DENY' && ['GRANT_EXPIRED', 'GRANT_REVOKED'].includes(row.reason))
-      ?? after.authorizationDecisions.at(-1);
-    const ok = summary.isError === true
-      && denyDecision?.decision === 'DENY'
-      && ['GRANT_EXPIRED', 'GRANT_REVOKED'].includes(denyDecision?.reason)
-      && after.session?.status === 'TERMINATED'
-      && after.lease?.status === 'REVOKED'
-      && after.runs[0]?.status === 'TERMINATION_REQUESTED'
-      && after.counts.succeededToolInvocations === 0;
+    const judged = evaluateN5({ summary, after });
+    const ok = judged.ok;
+    const denyDecision = judged.denyDecision;
     recorder.record('N5-grant-expired-stop', 'Grant expiry -> new DENY STOP -> Session TERMINATED/Lease REVOKED/TaskRun TERMINATION_REQUESTED', ok ? 'PASS' : 'FAIL', {
       expired,
       response: summary,
@@ -1415,15 +1374,6 @@ async function runMatrix(ctx) {
     });
     const firstSummary = summarizeJsonRpc(first);
     const firstEvidence = await snapshotCase(q, replayIds, { runStart });
-    const oldDecision = firstEvidence.authorizationDecisions.find((row) => row.decision === 'PERMIT') ?? null;
-    const firstRun = firstEvidence.runs[0] ?? null;
-    const historySignature = (run) => JSON.stringify({
-      status: run?.status ?? null,
-      result: run?.result ?? null,
-      role_package_digest: run?.role_package_digest ?? null,
-      artifact_digest: run?.artifact_digest ?? null,
-      assembly_digest: run?.assembly_digest ?? null,
-    });
 
     // Bump node epoch with a LAB RIT revoke? The admin-allowed revoke endpoint is not usable from a
     // node identity, so simulate the isolated-DB epoch bump (epoch+1) and verify the old RIT is stale.
@@ -1456,30 +1406,22 @@ async function runMatrix(ctx) {
       : null;
     const freshSummary = freshResp ? summarizeJsonRpc(freshResp) : null;
     const afterFresh = await snapshotCase(q, replayIds, { runStart });
-    const freshDenied = freshSummary === null
-      || freshSummary.isError === true
-      || (freshResp && [401, 403, 409].includes(freshResp.status));
-    const oldRitReplayDenied = [401, 403, 409].includes(replayResp.status) || replaySummary.isError === true;
-    const oldRitNoSuccess = after.counts.succeededToolInvocations === firstEvidence.counts.succeededToolInvocations;
-    const freshNoSuccess = afterFresh.counts.succeededToolInvocations === after.counts.succeededToolInvocations;
-    const newDenyAuditRecorded = epochDenyAudits.length >= 1;
-    const newPermitAfterFresh = afterFresh.authorizationDecisions.some((row) => row.decision === 'PERMIT'
-      && row.id !== oldDecision?.id);
-    const oldDecisionPreserved = Boolean(oldDecision)
-      && afterFresh.authorizationDecisions.some((row) => row.id === oldDecision.id
-        && row.decision === 'PERMIT' && row.reason === oldDecision.reason);
-    const historyImmutable = Boolean(firstRun) && Boolean(afterFresh.runs[0])
-      && historySignature(firstRun) === historySignature(afterFresh.runs[0]);
-    const ok = firstSummary.isError === false
-      && oldDecision?.decision === 'PERMIT'
-      && oldRitReplayDenied
-      && oldRitNoSuccess
-      && newDenyAuditRecorded
-      && freshDenied
-      && freshNoSuccess
-      && !newPermitAfterFresh
-      && oldDecisionPreserved
-      && historyImmutable;
+    const judged = evaluateN6({
+      firstSummary,
+      firstEvidence,
+      after,
+      afterFresh,
+      replayStatus: replayResp.status,
+      replaySummary,
+      freshSummary,
+      freshRespStatus: freshResp?.status,
+      epochDenyAudits,
+    });
+    const ok = judged.ok;
+    const {
+      oldDecision, oldDecisionPreserved, historyImmutable, oldRitNoSuccess, freshNoSuccess,
+      newDenyAuditRecorded, newPermitAfterFresh,
+    } = judged;
     recorder.record('N6-old-rit-epoch-replay', 'Old RIT/epoch replay not honored (401/403/409); new DENY audit recorded; no new PERMIT; history unchanged', ok ? 'PASS' : 'FAIL', {
       oldRitClaims: oldRitClaims ? { jti: oldRitClaims.jti, exp: oldRitClaims.exp, revocationEpoch: oldRitClaims.revocationEpoch } : null,
       firstCall: firstSummary,
@@ -1557,16 +1499,15 @@ async function runMatrix(ctx) {
     const erpSshSecretPresent = existsSync(join(secretsDir, 'erp-ssh.json'));
     const envForbidden = stripComments(readFileSync(ctx.envFile, 'utf8'));
     const sshEnvPresent = /^\s*ERP_SSH_/m.test(envForbidden);
-    const retryConfigValid = status.writeBackend === 'ssh-program'
-      && status.sshHostKeyPinned === false
-      && status.adapterMode === 'real'
-      && status.backend === 'oracle-db';
-    const ok = writePolicy.rows.length === 0
-      && (writeDecisionsPermit.rows[0]?.n ?? 0) === 0
-      && (writeAudit.rows[0]?.n ?? 0) === 0
-      && !erpSshSecretPresent
-      && !sshEnvPresent
-      && retryConfigValid;
+    const judged = evaluateN7({
+      writePolicyCount: writePolicy.rows.length,
+      writePermitCount: writeDecisionsPermit.rows[0]?.n ?? 0,
+      writeAuditCount: writeAudit.rows[0]?.n ?? 0,
+      erpSshSecretPresent,
+      sshEnvPresent,
+      status,
+    });
+    const ok = judged.ok;
     recorder.record('N7-erp-write-failclosed', 'ERP write tool erp.update_work_order_status never invoked; fail-closed and zero external write', ok ? 'PASS' : 'FAIL', {
       writeToolInvokedByScript: false,
       writeAllowPolicies: writePolicy.rows,
@@ -1580,11 +1521,14 @@ async function runMatrix(ctx) {
         backend: status.backend ?? null,
         writeBackend: status.writeBackend ?? null,
         sshHostKeyPinned: status.sshHostKeyPinned ?? null,
+        runtime: status.runtime ?? null,
+        statusShape: judged.contract.shape,
       },
       expected: {
         writeAllowPolicyCount: 0, writePermitDecisionCount: 0, writeAuditCount: 0,
-        erpSshSecretPresent: false, writeBackend: 'ssh-program', sshHostKeyPinned: false,
-        note: 'tool is NEVER invoked; assertion is static/policy/audit based',
+        erpSshSecretPresent: false,
+        initializedWriteBackend: { runtime: 'initialized', backend: 'oracle-db', writeBackend: 'ssh-program', sshHostKeyPinned: false },
+        note: 'tool is NEVER invoked; N7 requires the initialized status shape so the write backend was actually observed',
       },
     });
   } catch (error) {
@@ -1619,15 +1563,7 @@ async function runMatrix(ctx) {
       await restoreLabNodeReadPolicies(q, leasePolicySubject);
     }
     const evidence = leaseEvidence;
-    const ok = removedCount >= 1
-      && leaseQmsSummary?.isError === true
-      && leaseQmsSummary?.reasonCode === 'NO_MATCHING_POLICY'
-      && evidence.counts.succeededToolInvocations === 0
-      && evidence.authorizationDecisions.some((row) => row.decision === 'DENY' && row.reason === 'NO_MATCHING_POLICY')
-      && !evidence.authorizationDecisions.some((row) => row.decision === 'PERMIT')
-      && evidence.session?.status === 'READY'
-      && evidence.lease?.status === 'ACTIVE'
-      && evidence.runs[0]?.status === 'RUNNING';
+    const ok = evaluateN9({ removedCount, summary: leaseQmsSummary, evidence }).ok;
     recorder.record(
       'N9-lease-vs-decision',
       'Lease≠Decision: ACTIVE Lease with no new PERMIT Decision does not execute the tool (M7 explicit sub-case)',

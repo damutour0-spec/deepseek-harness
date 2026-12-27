@@ -35,7 +35,7 @@
 ## 3. 建议执行步骤（环境就绪后）
 1. **环境预检**：确认独立 DB/URL/证书/节点/外部端点与窗口；核验 QMS/ERP endpoint 非 mock；记录环境指纹（不打印 secret）；A/C 复核。
 2. **隔离库**：从 `R4-CURRENT` 或生产最新备份恢复到独立 PG16；迁移/计数/策略核对；不连生产。
-3. **节点/证书**：在隔离库/受控环境注册外部 RIT 节点；mTLS 握手、RIT 签发/校验、节点身份与 epoch；记录证书链（脱敏指纹）。
+3. **节点/证书**：在 node-agent 之前，对隔离库运行 `preregister-lab182-node.mjs`（仅 `127.0.0.1:15432` / `mfg_governance_lab` 的 `node`、`runtime_instance`、`flt_dsh_resource`；`LAB182_PREREG_CONFIRM=LAB182-ISOLATED-PREREG`；无 `ENROLLMENT_TOKEN`）。退出码 0 之后才 `cd "$LAB182_RUN_DIR/node-agent" && node node-agent.mjs`。失败 fail-closed，不启动 node-agent。mTLS 握手、RIT 签发/校验、节点身份与 epoch；记录证书链（脱敏指纹）。
 4. **真实外部 QMS/ERP**：
    - 正向：有效 Grant + 岗位匹配 → 真实 QMS/ERP 工具调用 PERMIT（外部响应仅 LAB）；
    - 负向：跨租户/无 policy/非 Grant 岗位 `GRANT_SUBJECT_MISMATCH`；撤权/过期 → 新 DENY → Session/Lease/TaskRun 终止；工具 0 次执行（外部 side-effect 计数/日志可证）；

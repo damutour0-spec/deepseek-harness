@@ -11,6 +11,7 @@
   - 计划基线：[`docs/ops/item182-external-lab-plan-20261225.md`](../../../docs/ops/item182-external-lab-plan-20261225.md)
   - 归档命名 05c 模板：[`docs/ops/item182-05c-archive-naming-freeze-template-20261227.md`](../../../docs/ops/item182-05c-archive-naming-freeze-template-20261227.md)
   - D4 隔离探针（2026-12-27 隔离合成实测 PASS；不是生产 dump、不是 item 182 验证）：[`docs/ops/item182-d4-isolated-pg-restore-probe-plan-20261227.md`](../../../docs/ops/item182-d4-isolated-pg-restore-probe-plan-20261227.md)
+  - D7–D9 离线修复与 node-agent drift 评估：[`docs/ops/item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md`](../../../docs/ops/item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md)
   - M4 启动计划：[`docs/ops/m4-kickoff-plan-20261225.md`](../../../docs/ops/m4-kickoff-plan-20261225.md)
 
 ## 1. 文件清单
@@ -25,7 +26,10 @@
 | `run-item182-external-lab.mjs` | 验收矩阵 runner（DRAFT）；默认 preflight-only/NOT RUN；需 `--i-understand-lab-only` **且** `LAB182_CONFIRM=LAB-ONLY-182` 且 preflight 通过才执行；永不调用 ERP 写工具 |
 | `baseline-prod-readonly.mjs` | DRAFT/NOT RUN 只读生产基线 + LAB 隔离证明；默认 dry-run（不执行任何 docker/http/DB 命令）；`--capture --phase pre|mid|post` 需 `LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE`；检查生产 4 容器（含 `deploy-nats-1`）；mounts 按归一化集合比较；仅允许 docker ps/inspect/network ls|inspect/volume ls|inspect、固定 SELECT-only psql、loopback HTTP GET |
 | `isolated-pg-restore-probe.mjs` | D4 本地 dry-run。不启动容器，默认 `NOT RUN` / `measured=false`。远端脚本 `isolated-pg-restore-remote-probe.sh` 在未设 `LAB182_D4_AC_GO` 时退出 2。2026-12-27 10:07 CST 在 A/C Go 之后对隔离合成 fixture 实测 PASS 一次；不是生产 dump 恢复 |
-| `item182-d1-d5.test.mjs` | D1–D6 单测（退出码、nats、mounts 顺序、compose `-d`、归档文档、localhost 控制面与 strict SNI-Host）。不启动 LAB 栈、不连生产 |
+| `preregister-lab182-node.mjs` | Step 4 受控前置：只在隔离库 `127.0.0.1:15432` / `mfg_governance_lab` upsert `node`、`runtime_instance`、`flt_dsh_resource`。需 `LAB182_PREREG_CONFIRM=LAB182-ISOLATED-PREREG`。不使用 `ENROLLMENT_TOKEN`。node-agent 仅在该命令退出 0 后启动。runner Step 6 再做同一组幂等 upsert |
+| `lab182-node-prereg.mjs` | 上述三表 SQL 与门禁的单一实现，runner 与预登记脚本共用 |
+| `item182-matrix-assertions.mjs` | 13 项可执行矩阵的离线裁决函数。runner 与单测共用。不连网络、不启动容器 |
+| `item182-d1-d5.test.mjs` | D1–D9 单测（退出码、nats、mounts 顺序、compose `-d`、归档文档、localhost 控制面与 strict SNI-Host、redact、P0 契约、13 项裁决、预登记三表）。不启动 LAB 栈、不连生产 |
 
 ## 2. Owner 2026-12-25 最终契约（已体现在草案中）
 
@@ -206,7 +210,7 @@ chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
 ```
 
 - `node-agent.mjs` 会自动加载自身目录的 `config.env`；`CONTROL_PLANE=https://localhost:<LAB_CADDY_PORT>`。
-- `node.lab.182` 由 runner 在隔离 DB 以 LAB 客户端证书指纹预登记为 `enrolled`（指纹统一为冒号分隔大写 `XX:XX:…`，与 `governance/src/tls.ts` 的 `X-Client-Cert-Fingerprint` 归一化及 `node WHERE certificate_fingerprint=$1` 匹配逻辑一致；不消费生产 enrollment token、不改生产 `node.win.1`）；`ENROLLMENT_TOKEN` 故意不配置。
+- `node.lab.182` 必须在 node-agent 启动前，由 Step 4 受控脚本写入隔离库（见 §5）。指纹统一为冒号分隔大写 `XX:XX:…`，与 `governance/src/tls.ts` 的 `X-Client-Cert-Fingerprint` 归一化及 `node WHERE certificate_fingerprint=$1` 匹配逻辑一致。不消费生产 enrollment token、不改生产 `node.win.1`。`ENROLLMENT_TOKEN` 故意不配置。runner 在 Step 6 对同一三行做幂等 upsert，不再作为第一次预登记。
 - 该进程只从 LAB 目录运行；**不得**修改/重启生产节点或复制生产节点密钥/配置。
 
 ### 4.5 窗口前生产只读基线（B/ops 在宿主执行；DRAFT 未运行）
@@ -246,7 +250,14 @@ LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE \
    ```
    - 核对运行镜像 ID 为 `sha256:830ec81c...`；`DEPLOYMENT_ENV=lab`；`AUTH_DISABLED=false`；`LEASE_ENFORCEMENT=enforce`；`RUNTIME_IDENTITY_MODE=enforce`；`AUTHZ_PEP_MODE` 未设置；无 `ERP_SSH_*`/明文凭据 env。
    - 运行 `baseline-prod-readonly.mjs --capture --phase mid --baseline "$LAB182_RUN_DIR/evidence/baseline-pre.json" --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 --evidence-dir "$LAB182_RUN_DIR/evidence"`，证明 LAB 容器/网络/端口/卷/挂载与生产完全分离、secrets 仅 3 文件只读、`erp-ssh.json` absent、LAB 证书目录只读且 node 证书指纹为冒号大写格式；失败 → 停止/No-Go。
-4. 启动独立 node-agent（单独终端/目录）：
+4. 受控预登记，然后才启动独立 node-agent。预登记失败则停，不启动 node-agent，也不再依赖一次性手工 SQL。
+   ```bash
+   LAB182_PREREG_CONFIRM=LAB182-ISOLATED-PREREG \
+     node .tasks/in-progress/ITEM-182-EXTERNAL-LAB/preregister-lab182-node.mjs \
+     --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 \
+     --evidence-dir "$LAB182_RUN_DIR/evidence"
+   ```
+   期望退出码 0，并在 `$LAB182_RUN_DIR/evidence/node-prereg.json` 看到 `node` / `runtime_instance` / `flt_dsh_resource`、`baselineCountsUnchanged: true`、`enrollmentTokenUsed: false`。只连 `127.0.0.1:15432` 的 `mfg_governance_lab`。不打印数据库口令。policy 与 listing/grant/session/lease/manifest/task_run 计数不变。失败即 fail-closed。
    ```bash
    cd "$LAB182_RUN_DIR/node-agent" && node node-agent.mjs
    ```
@@ -311,7 +322,7 @@ rm -rf -- "$LAB182_RUN_DIR"
 1. **`client_auth mode request`**：沿用生产 `Caddyfile.4433`（`request` + `trust_pool`），以便人类 admin JWT 走 HTTPS 时不携带客户端证书；节点 mTLS 路径仍由全局身份门强制校验节点证书。该配置会启用 strict SNI-Host，所以 healthz、`CONTROL_PLANE` 与 runner 必须使用 `https://localhost:<LAB_CADDY_PORT>`（SAN `DNS:localhost`；容器内名字 `lab-caddy` 仅当该名字可解析且证书 SAN 含它）。不要改成 IP 字面 URL，不要加 `strict_sni_host off`，不要跳过证书校验。若 A/C 要求 `require`，需为人类调用单独监听/路径方案（保留为窗口前确认项）。
 2. **端口边界（governance 不发布宿主端口；caddy + pg loopback）**：当前设计 lab-caddy `127.0.0.1:14433` 与 lab-postgres `127.0.0.1:15432` 均仅 loopback 发布，governance 不发布宿主端口，runner 的 admin/node/MCP 调用都经 lab-caddy HTTPS（CA 校验；节点调用带客户端证书 + RIT）。任务措辞「仅 lab-caddy 127.0.0.1:14433」与当前 caddy+pg loopback 设计存在边界差异 → **Owner/A-C 窗口前确认**是否接受 lab-postgres loopback 发布（如不接受须改 compose/preflight/矩阵后重审）。
 3. **Oracle Instant Client / 10.0.6.185 资源**：按「无生产卷」约束复制到 `$LAB182_RUN_DIR/instantclient` 再只读挂载到容器 `/opt/oracle/instantclient_19_28`；非直接挂载 `/opt/oracle`。**Owner 窗口前核对 10.0.6.185 磁盘/内存/Instant Client 架构（x86_64 与 `libclntsh.so`）/`openssl`/Docker/Compose/只读 Docker 权限**，并确认 `erp-oracle.json` 只读账号边界（Oracle 只读账号/权限、不可写）。
-4. **node 预登记**：`node.lab.182` 由 runner 在隔离 DB 用 LAB 证书指纹（冒号分隔大写 `XX:XX:…`，与 governance TLS 归一化一致）预登记 `enrolled`（无 enrollment token、无生产节点）；生产 `node.win.1` 行仅作为隔离 dump 历史数据存在于只读副本中，不被 LAB 使用或修改。runner/preflight/baseline 均校验指纹格式。
+4. **node 预登记**：Step 4 在 node-agent 之前运行 `preregister-lab182-node.mjs`（`LAB182_PREREG_CONFIRM=LAB182-ISOLATED-PREREG`），只 upsert 隔离库三表。指纹为冒号分隔大写 `XX:XX:…`。无 enrollment token、无生产节点。runner Step 6 重复同一 upsert，幂等。生产 `node.win.1` 行仅作为隔离 dump 历史数据存在于只读副本中，不被 LAB 使用或修改。runner/preflight/baseline 均校验指纹格式。
 5. **QMS 工具资产**：runner 从隔离恢复库发现 `tool.qms.search_quality_records` 可消费版本（FROZEN/EVALUATED/APPROVED/PUBLISHED）并以其 digest 构造 LAB SessionManifest TOOL Entry；若恢复库无可用版本则 fail-closed 中止（不伪造工具）。若 A/C 要求仓库固定 pin，可在 `.env.lab182` 设 `QMS_TOOL_VERSION_ID`。
 6. **样本**：`LAB_QMS_SAMPLE_PRODUCT_NO`（要求真实只读 MySQL 返回 ≥1 行才 PASS）与 `LAB_ERP_SAMPLE_WORK_ORDER`、`LAB_ERP_SAMPLE_MATERIAL_CODE` 均为 preflight 必填非占位符（runner 无 `LAB182-MAT-01` 缺省回落），由 ops 在窗口提供无害只读样本；P4 另用不存在工单验证 `ERP_NOT_FOUND`。
 7. **`MARKET_*`**：compose 将已知 `MARKET_*` 透传且默认关闭（`false`/空）；若 LAB 窗口确需最小开关，须在 Owner/A-C 同意后写入 `.env.lab182` 并在 `LAB_ALLOWED_MARKET_FLAGS` 登记；preflight 校验 allowlist 且要求出现的 flag 确实接线到 compose、记录名称；生产保持关闭。
@@ -334,7 +345,12 @@ node --test .tasks/in-progress/ITEM-182-EXTERNAL-LAB/item182-d1-d5.test.mjs
 node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs
 node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs
 node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/isolated-pg-restore-probe.mjs
+node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/preregister-lab182-node.mjs
+node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/lab182-node-prereg.mjs
+node --check .tasks/in-progress/ITEM-182-EXTERNAL-LAB/item182-matrix-assertions.mjs
 ```
+
+D7–D9 是离线修复：`redact()` 保留 `authorizationDecisions` 结构；P0 按镜像 `830ec81c` 的懒初始化状态契约断言；Step 4 预登记提前到 node-agent 之前。不是窗口执行，不换镜像，不把 NOT RUN 项改成 PASS。说明见 [`docs/ops/item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md`](../../../docs/ops/item182-d7-d9-fix-and-node-agent-drift-assessment-20261227.md)。
 
 governance CI 通过 `governance/test/item182-d1-d5.test.mjs` 引入同一套单测。单测不连接 Docker、不读生产。
 

@@ -13,7 +13,37 @@ import {
   completedMatrixExitCode,
   dryRunExitCode,
   labCaddyOrigin,
+  redact,
 } from './run-item182-external-lab.mjs';
+import {
+  evaluateN1,
+  evaluateN2,
+  evaluateN3,
+  evaluateN4,
+  evaluateN5,
+  evaluateN6,
+  evaluateN7,
+  evaluateN9,
+  evaluateP0,
+  evaluateP1,
+  evaluateP2,
+  evaluateP3,
+  evaluateP4,
+} from './item182-matrix-assertions.mjs';
+import {
+  ATTESTATION_DIGEST,
+  BASELINE_COUNT_TABLES,
+  FLT_DSH_RESOURCE_UPSERT_SQL,
+  LAB_PG_DB_NAME,
+  NODE_UPSERT_SQL,
+  PREREG_CONFIRM,
+  PREREG_TABLES,
+  RUNTIME_INSTANCE_UPSERT_SQL,
+  applyLabNodePrereg,
+  classifyPreregSql,
+  guardPreregInvocation,
+  preregStatements,
+} from './lab182-node-prereg.mjs';
 import {
   PROD_CONTAINERS,
   PROD_NATS_CONTAINER,
@@ -404,5 +434,390 @@ test('D6 simulated strict SNI-Host returns 421 for an IP literal and 200 for loc
   } finally {
     if (server) await new Promise((resolveClose) => server.close(resolveClose));
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const LAB_FINGERPRINT = Array.from({ length: 32 }, (_, index) => (index + 1).toString(16).padStart(2, '0')).join(':').toUpperCase();
+
+function actor() {
+  return {
+    runtimeIdentity: 'runtime:node:node.lab.182',
+    tenantId: 'tenant-a',
+    sessionId: 'ses-1',
+    taskId: 'task-1',
+    grantId: 'grant-1',
+    delegatedBy: null,
+  };
+}
+
+function caseEvidence(decisions, extra = {}) {
+  return {
+    authorizationDecisions: decisions,
+    session: { status: extra.sessionStatus ?? 'READY' },
+    lease: { status: extra.leaseStatus ?? 'ACTIVE' },
+    runs: [{
+      status: extra.runStatus ?? 'RUNNING',
+      result: extra.result ?? null,
+      role_package_digest: 'digest-role',
+      artifact_digest: 'digest-artifact',
+      assembly_digest: 'digest-assembly',
+    }],
+    counts: { succeededToolInvocations: extra.succeeded ?? 1 },
+    erpAuditEvents: extra.erpAuditEvents ?? [],
+    authzLog: extra.authzLog ?? [],
+    outboxEvents: extra.outboxEvents ?? [],
+  };
+}
+
+function coldErpStatus(overrides = {}) {
+  return {
+    adapterMode: 'real',
+    backend: null,
+    writeBackend: null,
+    sshHostKeyPinned: null,
+    mockAllowed: true,
+    production: false,
+    deploymentEnv: 'lab',
+    runtime: 'not_initialized',
+    ...overrides,
+  };
+}
+
+function warmErpStatus(overrides = {}) {
+  return {
+    adapterMode: 'real',
+    backend: 'oracle-db',
+    writeBackend: 'ssh-program',
+    sshHostKeyPinned: false,
+    mockAllowed: true,
+    production: false,
+    deploymentEnv: 'lab',
+    runtime: 'initialized',
+    ...overrides,
+  };
+}
+
+test('D7 redact keeps authorizationDecisions usable and removes credential values', () => {
+  const original = {
+    authorization: 'Bearer fixture-token',
+    authorizationDecisions: [
+      { id: 'd1', decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'qms.tool.invoke' },
+      {
+        id: 'd2',
+        decision: 'PERMIT',
+        reason: 'ALLOW',
+        action: 'erp.tool.invoke',
+        token: 'fixture-token-value',
+        environment: { runtimeActor: actor(), nonce: 'fixture-nonce' },
+      },
+    ],
+    nested: { password: 'fixture-password', note: 'visible-note', cookie: 'fixture-cookie' },
+    privateKey: 'fixture-private-key-material',
+    authorizationDecisionId: 'dec-keep',
+    authorizationObject: { grantId: 'grant-1', secret: 'fixture-secret' },
+  };
+  const withHeaderObject = {
+    ...original,
+    authorization: { grantId: 'grant-1', token: 'fixture-token-value' },
+  };
+  const redacted = redact(original);
+  const headerObject = redact(withHeaderObject);
+  assert.equal(original.authorizationDecisions[1].token, 'fixture-token-value');
+  assert.equal(original.nested.password, 'fixture-password');
+  assert.equal(typeof redacted.authorizationDecisions.some, 'function');
+  assert.equal(redacted.authorizationDecisions.find((row) => row.decision === 'PERMIT').id, 'd2');
+  assert.equal(redacted.authorizationDecisions.at(-1).decision, 'PERMIT');
+  assert.equal(redacted.authorizationDecisions[1].token, '[REDACTED]');
+  assert.equal(redacted.authorizationDecisions[1].environment.nonce, '[REDACTED]');
+  assert.deepEqual(redacted.authorizationDecisions[1].environment.runtimeActor, actor());
+  assert.equal(redacted.authorization, '[REDACTED]');
+  assert.equal(redacted.nested.password, '[REDACTED]');
+  assert.equal(redacted.nested.cookie, '[REDACTED]');
+  assert.equal(redacted.nested.note, 'visible-note');
+  assert.equal(redacted.privateKey, '[REDACTED]');
+  assert.equal(redacted.authorizationDecisionId, 'dec-keep');
+  assert.equal(redacted.authorizationObject.grantId, 'grant-1');
+  assert.equal(redacted.authorizationObject.secret, '[REDACTED]');
+  assert.equal(headerObject.authorization.grantId, 'grant-1');
+  assert.equal(headerObject.authorization.token, '[REDACTED]');
+  const serialized = JSON.stringify(redacted);
+  for (const leaked of ['fixture-token', 'fixture-token-value', 'fixture-password', 'fixture-cookie', 'fixture-private-key-material', 'fixture-nonce', 'fixture-secret']) {
+    assert.equal(serialized.includes(leaked), false, leaked);
+  }
+  const judged = evaluateP2({
+    listStatus: 200,
+    listContainsQmsTool: true,
+    summary: { httpStatus: 200, isError: false, adapterMode: 'mysql', fixture: null, itemCount: 2 },
+    evidence: redact({
+      ...caseEvidence(original.authorizationDecisions, { runStatus: 'RUNNING', succeeded: 1 }),
+      authorization: 'Bearer fixture-token',
+    }),
+  });
+  assert.equal(judged.ok, true);
+  assert.throws(() => evaluateN2({
+    removedCount: 5,
+    qmsSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    erpSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    evidence: { authorizationDecisions: '[REDACTED]' },
+  }), /authorizationDecisions/);
+});
+
+test('D8 and matrix assertions cover the 13 executable cases, pass and fail', () => {
+  const cold = evaluateP0({
+    healthStatus: 200,
+    erpHttpStatus: 200,
+    erpBody: coldErpStatus(),
+    qmsHttpStatus: 200,
+    qmsBody: { adapterMode: 'mysql', fixture: null, readOnly: null },
+  });
+  assert.equal(cold.ok, true);
+  assert.equal(cold.erp.shape, 'not_initialized');
+  const warm = evaluateP0({
+    healthStatus: 200,
+    erpHttpStatus: 200,
+    erpBody: warmErpStatus(),
+    qmsHttpStatus: 200,
+    qmsBody: { adapterMode: 'mysql', fixture: null },
+  });
+  assert.equal(warm.ok, true);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: coldErpStatus({ adapterMode: 'mock' }), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: coldErpStatus({ production: true }), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: coldErpStatus({ deploymentEnv: 'production' }), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: coldErpStatus({ backend: 'oracle-db' }), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: warmErpStatus({ writeBackend: 'db-update' }), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 500, erpHttpStatus: 200, erpBody: coldErpStatus(), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mysql', fixture: null },
+  }).ok, false);
+  assert.equal(evaluateP0({
+    healthStatus: 200, erpHttpStatus: 200, erpBody: coldErpStatus(), qmsHttpStatus: 200, qmsBody: { adapterMode: 'mock', fixture: 'qms-quality-records' },
+  }).ok, false);
+
+  const claims = { scope: ['qms.tool.invoke', 'erp.tool.invoke', 'mkt.session.read'], tenantId: 'tenant-a', nodeId: 'node.lab.182' };
+  assert.equal(evaluateP1({
+    ritOk: true, claims, tenantId: 'tenant-a', nodeId: 'node.lab.182', ritIssueAudit: { action: 'runtime.identity.issue' }, ritHeartbeatAudit: { action: 'runtime.node.heartbeat' }, heartbeatStatus: 200,
+  }).ok, true);
+  assert.equal(evaluateP1({
+    ritOk: true, claims: { ...claims, scope: ['qms.tool.invoke'] }, tenantId: 'tenant-a', nodeId: 'node.lab.182', ritIssueAudit: {}, ritHeartbeatAudit: {}, heartbeatStatus: 200,
+  }).ok, false);
+
+  const qmsSummary = { httpStatus: 200, isError: false, adapterMode: 'mysql', fixture: null, itemCount: 1 };
+  assert.equal(evaluateP2({
+    listStatus: 200, listContainsQmsTool: true, summary: qmsSummary,
+    evidence: caseEvidence([{ decision: 'PERMIT' }]),
+  }).ok, true);
+  assert.equal(evaluateP2({
+    listStatus: 200, listContainsQmsTool: true, summary: { ...qmsSummary, adapterMode: 'mock' },
+    evidence: caseEvidence([{ decision: 'PERMIT' }]),
+  }).ok, false);
+
+  const summaries = {
+    queryWorkOrder: { httpStatus: 200, isError: false, adapterMode: 'real', fixture: null },
+    queryWorkOrderMaterials: { isError: false },
+    queryInventoryAvailability: { isError: false },
+    checkKitting: { isError: false, adapterMode: 'real' },
+  };
+  const p3 = caseEvidence([
+    { decision: 'PERMIT', action: 'erp.tool.invoke', environment: { runtimeActor: actor() } },
+  ], { erpAuditEvents: [{ event_type: 'erp.query_work_order', outcome: 'SUCCEEDED', adapter_mode: 'real' }] });
+  assert.equal(evaluateP3({ summaries, evidence: p3 }).ok, true);
+  assert.equal(evaluateP3({
+    summaries, evidence: caseEvidence([{ decision: 'PERMIT', action: 'erp.tool.invoke', environment: {} }], { erpAuditEvents: p3.erpAuditEvents }),
+  }).ok, false);
+
+  const p4 = caseEvidence([{ decision: 'PERMIT' }], {
+    erpAuditEvents: [{ event_type: 'erp.query_work_order', outcome: 'FAILED', reason_code: 'ERP_NOT_FOUND' }],
+  });
+  assert.equal(evaluateP4({
+    summary: { httpStatus: 200, isError: true, errorCode: 'ERP_NOT_FOUND', adapterMode: 'real' }, evidence: p4,
+  }).ok, true);
+  assert.equal(evaluateP4({
+    summary: { httpStatus: 200, isError: true, errorCode: 'ERP_TIMEOUT', adapterMode: 'real' }, evidence: p4,
+  }).ok, false);
+
+  const held = caseEvidence([], { succeeded: 0 });
+  assert.equal(evaluateN1({
+    qmsStatus: 403, qmsSummary: { isError: true }, erpStatus: 200, erpSummary: { isError: true }, evidence: held,
+  }).ok, true);
+  assert.equal(evaluateN1({
+    qmsStatus: 200, qmsSummary: { isError: false }, erpStatus: 200, erpSummary: { isError: false }, evidence: caseEvidence([], { succeeded: 1 }),
+  }).ok, false);
+
+  const deniedBoth = caseEvidence([
+    { decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'qms.tool.invoke' },
+    { decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'erp.tool.invoke' },
+  ], { succeeded: 0 });
+  assert.equal(evaluateN2({
+    removedCount: 5,
+    qmsSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    erpSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    evidence: deniedBoth,
+  }).ok, true);
+  assert.equal(evaluateN2({
+    removedCount: 1,
+    qmsSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    erpSummary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    evidence: deniedBoth,
+  }).ok, false);
+
+  assert.equal(evaluateN3({
+    summary: { isError: true },
+    evidence: caseEvidence([{ decision: 'DENY', reason: 'GRANT_SUBJECT_MISMATCH' }], { succeeded: 0 }),
+  }).ok, true);
+  assert.equal(evaluateN3({
+    summary: { isError: false },
+    evidence: caseEvidence([{ decision: 'PERMIT', reason: 'ALLOW' }], { succeeded: 1 }),
+  }).ok, false);
+
+  const stopped = caseEvidence([
+    { decision: 'DENY', reason: 'GRANT_REVOKED', policy_id: 'pol.grant.stop' },
+  ], {
+    succeeded: 0,
+    sessionStatus: 'TERMINATED',
+    leaseStatus: 'REVOKED',
+    runStatus: 'TERMINATION_REQUESTED',
+    authzLog: [{ data_scope: 'SESSION_GRANT_DECISION_TERMINATED' }],
+    outboxEvents: [{ event_type: 'market.session.terminated.v1' }],
+  });
+  assert.equal(evaluateN4({ revoked: { id: 'grant' }, summary: { isError: true }, after: stopped }).ok, true);
+  assert.equal(evaluateN4({ revoked: null, summary: { isError: true }, after: stopped }).ok, false);
+  assert.equal(evaluateN5({ summary: { isError: true }, after: caseEvidence([{ decision: 'DENY', reason: 'GRANT_EXPIRED' }], stopped) }).ok, false);
+  const expired = caseEvidence([{ decision: 'DENY', reason: 'GRANT_EXPIRED' }], {
+    succeeded: 0, sessionStatus: 'TERMINATED', leaseStatus: 'REVOKED', runStatus: 'TERMINATION_REQUESTED',
+  });
+  assert.equal(evaluateN5({ summary: { isError: true }, after: expired }).ok, true);
+
+  const firstRun = caseEvidence([{ id: 'old', decision: 'PERMIT', reason: 'ALLOW' }], { succeeded: 1 });
+  const afterEpoch = caseEvidence([{ id: 'old', decision: 'PERMIT', reason: 'ALLOW' }], { succeeded: 1 });
+  const afterFresh = caseEvidence([{ id: 'old', decision: 'PERMIT', reason: 'ALLOW' }], { succeeded: 1 });
+  assert.equal(evaluateN6({
+    firstSummary: { isError: false },
+    firstEvidence: firstRun,
+    after: afterEpoch,
+    afterFresh,
+    replayStatus: 401,
+    replaySummary: { isError: true },
+    freshSummary: { isError: true },
+    freshRespStatus: 409,
+    epochDenyAudits: [{ reason_code: 'RUNTIME_IDENTITY_EPOCH_STALE' }],
+  }).ok, true);
+  const replayed = caseEvidence([
+    { id: 'old', decision: 'PERMIT', reason: 'ALLOW' },
+    { id: 'new', decision: 'PERMIT', reason: 'ALLOW' },
+  ], { succeeded: 2 });
+  assert.equal(evaluateN6({
+    firstSummary: { isError: false },
+    firstEvidence: firstRun,
+    after: afterEpoch,
+    afterFresh: replayed,
+    replayStatus: 200,
+    replaySummary: { isError: false },
+    freshSummary: { isError: false },
+    freshRespStatus: 200,
+    epochDenyAudits: [],
+  }).ok, false);
+
+  assert.equal(evaluateN7({
+    writePolicyCount: 0, writePermitCount: 0, writeAuditCount: 0, erpSshSecretPresent: false, sshEnvPresent: false, status: warmErpStatus(),
+  }).ok, true);
+  assert.equal(evaluateN7({
+    writePolicyCount: 0, writePermitCount: 0, writeAuditCount: 0, erpSshSecretPresent: false, sshEnvPresent: false, status: coldErpStatus(),
+  }).ok, false);
+  assert.equal(evaluateN7({
+    writePolicyCount: 1, writePermitCount: 0, writeAuditCount: 0, erpSshSecretPresent: false, sshEnvPresent: false, status: warmErpStatus(),
+  }).ok, false);
+
+  assert.equal(evaluateN9({
+    removedCount: 1,
+    summary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    evidence: caseEvidence([{ decision: 'DENY', reason: 'NO_MATCHING_POLICY' }], { succeeded: 0 }),
+  }).ok, true);
+  assert.equal(evaluateN9({
+    removedCount: 1,
+    summary: { isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+    evidence: caseEvidence([
+      { decision: 'DENY', reason: 'NO_MATCHING_POLICY' },
+      { decision: 'PERMIT', reason: 'ALLOW' },
+    ], { succeeded: 0 }),
+  }).ok, false);
+});
+
+test('D9 prereg writes only the three isolated rows and runbook order puts it before node-agent', async () => {
+  const input = {
+    nodeId: 'node.lab.182',
+    tenantId: 'tenant-a',
+    nodeFingerprint: LAB_FINGERPRINT,
+    instanceId: 'dsh.lab182.node.lab.182',
+    resourceId: 'dshres.lab182.node.lab.182',
+    host: '127.0.0.1',
+    port: 15432,
+    database: LAB_PG_DB_NAME,
+    env: {},
+  };
+  const statements = preregStatements(input);
+  assert.deepEqual(statements.map((item) => item.table), [...PREREG_TABLES]);
+  assert.equal(statements[0].sql, NODE_UPSERT_SQL);
+  assert.equal(statements[1].sql, RUNTIME_INSTANCE_UPSERT_SQL);
+  assert.equal(statements[2].sql, FLT_DSH_RESOURCE_UPSERT_SQL);
+  assert.match(statements[0].sql, /ON CONFLICT \(id\) DO UPDATE SET/);
+  assert.match(statements[1].sql, /ON CONFLICT \(id\) DO UPDATE SET/);
+  assert.match(statements[2].sql, /ON CONFLICT \(resource_id\) DO UPDATE SET/);
+  assert.deepEqual(statements[0].params, ['node.lab.182', 'node.lab.182', 'tenant-a', LAB_FINGERPRINT]);
+  assert.deepEqual(statements[1].params, ['dsh.lab182.node.lab.182', 'node.lab.182']);
+  assert.equal(statements[2].params[4], ATTESTATION_DIGEST);
+  assert.equal(statements[2].params[5], LAB_FINGERPRINT);
+  assert.equal(JSON.stringify(statements).includes('ENROLLMENT_TOKEN'), false);
+  for (const statement of statements) assert.equal(classifyPreregSql(statement.sql).kind, 'prereg-write');
+  assert.throws(() => preregStatements({ ...input, host: '10.0.6.185' }), /127\.0\.0\.1/);
+  assert.throws(() => preregStatements({ ...input, database: 'mfg' }), /mfg_governance_lab/);
+  assert.throws(() => preregStatements({ ...input, enrollmentToken: 'present' }), /ENROLLMENT_TOKEN/);
+  assert.deepEqual(guardPreregInvocation({ confirm: 'nope', env: {} }), ['LAB182_PREREG_CONFIRM is required']);
+  assert.equal(guardPreregInvocation({
+    confirm: PREREG_CONFIRM,
+    envText: 'ENROLLMENT_TOKEN=present\n',
+    env: {},
+  }).some((item) => item.includes('ENROLLMENT_TOKEN')), true);
+
+  const calls = [];
+  const counts = Object.fromEntries(BASELINE_COUNT_TABLES.map((table) => [table, table === 'policy' ? 5 : 80]));
+  const query = async (sql, params) => {
+    calls.push({ sql, params });
+    const classified = classifyPreregSql(sql);
+    if (classified.kind === 'forbidden') throw new Error(`forbidden sql ${sql}`);
+    if (classified.kind === 'read') {
+      const table = /FROM ([a-z_]+)/i.exec(sql)[1];
+      return { rows: [{ n: counts[table] }] };
+    }
+    return { rows: [{ id: params[0] }] };
+  };
+  const first = await applyLabNodePrereg(query, input);
+  const second = await applyLabNodePrereg(query, input);
+  assert.deepEqual(first.writes, [...PREREG_TABLES]);
+  assert.deepEqual(first.before, first.after);
+  assert.deepEqual(second.before, second.after);
+  const writes = calls.filter((call) => classifyPreregSql(call.sql).kind === 'prereg-write');
+  assert.equal(writes.length, 6);
+  assert.equal(calls.some((call) => classifyPreregSql(call.sql).kind === 'forbidden'), false);
+
+  const runner = readFileSync(join(HERE, 'run-item182-external-lab.mjs'), 'utf8');
+  assert.match(runner, /preregStatements\(/);
+  assert.equal(runner.includes('INSERT INTO node'), false);
+  const readme = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md');
+  const matrix = readRepo('docs/ops/item182-external-lab-acceptance-matrix-20261225.md');
+  const plan = readRepo('docs/ops/item182-external-lab-plan-20261225.md');
+  const template = readRepo('docs/ops/item182-05c-archive-naming-freeze-template-20261227.md');
+  for (const text of [readme, matrix, plan, template]) {
+    const preregAt = text.indexOf('preregister-lab182-node.mjs');
+    const agentAt = text.indexOf('node node-agent.mjs');
+    assert.equal(preregAt >= 0 && agentAt > preregAt, true);
   }
 });
