@@ -1,7 +1,7 @@
 # item 182 — LAB182-20261228-05e 窗口最终收口记录（PASS WO 仅限 13 项可执行矩阵；NOT RUN 另案；2026-12-27）
 
 - 状态：**窗口 `LAB182-20261228-05e` 13 项可执行矩阵 LAB/集成范围 PASS WITH OBSERVATIONS（PASS WO），FAIL 0，NOT RUN 5（表格）/9（数组）**；**item 182 仍未端到端全量验证、非 M4 PASS、非准入；真实引擎 E-05..E-09/E-01 NOT RUN**；本记录为 Owner 授权离线补记（Owner 2026-12-27 16:51 CST 决策助理 item **218** event **e3204**，经 handoff `msg_ae9290528c54`；已同步 A/C）；**不改任何已封存归档文件**。
-- A/C 见证：内容裁决 **msg_29497a1c5e1f**（强制直读 results.json/report.md；exit0 仅运行事实，不作 PASS 依据）；最终见证 **msg_5070b1596127**（PASS WITH OBSERVATIONS / PASS WO，仅限 Owner item217 选项 A 范围：生产同款镜像 **830ec81c**、既有 **13 项可执行矩阵**、LAB/集成范围）；A/C 清理闭环 msg_c7f148b3a77b。PR #173 head 在窗口/见证时为 **`a8f9faf240e088fb1d35ae521c295a6f39a11d2e`**（OPEN/DRAFT/CLEAN/MERGEABLE；CI 6/6 绿；未合并/未 ready/未 force）；本收口记录经 A/C 复核 PASS 后按 Owner 授权转正合并（merge commit/mergedAt 见合并回报）。
+- A/C 见证：内容裁决 **msg_29497a1c5e1f**（强制直读 results.json/report.md；exit0 仅运行事实，不作 PASS 依据）；最终见证 **msg_5070b1596127**（PASS WITH OBSERVATIONS / PASS WO，仅限 Owner item217 选项 A 范围：生产同款镜像 **830ec81c**、既有 **13 项可执行矩阵**、LAB/集成范围）；A/C 清理闭环 msg_c7f148b3a77b。PR #173 head 在窗口/见证时为 **`a8f9faf240e088fb1d35ae521c295a6f39a11d2e`**（CI 6/6 绿）。PR #173 已由 Owner 于 **2026-12-27T08:57:13Z（16:57:13 CST）** 合并入 `feat/eaagp001-ontology-skill`，mergeCommit `a8f9faf240e088fb1d35ae521c295a6f39a11d2e`、mergedAt 08:57:13Z；本收口记录 commit **`4d38142000ac954a6ece9e80f34874ba07321f3c`**（parent a8f9faf；docs-only 2 文件 +33 行）于 08:57:14Z 经 fast-forward 直接落到 base（未经 A/C 事前复核；透明偏差记录，未 force/未改写历史），随后经 A/C 事后只读复核追认（CI push run 52084616935 全绿；Owner item219 e3216 方案 A1）；不称事前复核通过。
 
 ## 1. 窗口与门禁事实
 
@@ -28,5 +28,5 @@
 
 ## 4. 收口状态
 
-- **Owner 2026-12-27 16:51 CST item218 e3204** 三项决定：① PR #173 补本终局记录→CI 全绿/CLEAN→A/C 复核 PASS→`gh pr ready 173` 并合并入主干（默认/基线分支 `feat/eaagp001-ontology-skill`），回报 merge commit/mergedAt；② 远端 PREP 精确清理并交 A/C 核对闭环；③ 本轮 13 项可执行 LAB 收口归档（关闭 item 191）+ 剩余 NOT RUN 拆分后续跟踪项；不降级风险口径、不称全量验证/M4 PASS/准入。
-- **边界**：本记录为 docs-only 普通 commit（不改任何已封存归档/代码/Caddyfile/.env/config/受控脚本）；PR #173 在合并前保持 OPEN/DRAFT；PR #183/#177 已合并保持；item 117/182 未全量端到端验证、非 M4 PASS、非准入；真实引擎 E-05..E-09/E-01 NOT RUN；无 secret；不启动任何新窗口；旧封存证据只读；node.win.1 72h 保留对象严禁清理。
+- **Owner 2026-12-27 16:51 CST item218 e3204** 三项决定与终态：① PR #173 已由 Owner 于 **2026-12-27T08:57:13Z（16:57:13 CST）** 合并入 `feat/eaagp001-ontology-skill`，mergeCommit `a8f9faf240e088fb1d35ae521c295a6f39a11d2e`、mergedAt 08:57:13Z；本收口记录 commit `4d38142000ac954a6ece9e80f34874ba07321f3c`（parent a8f9faf；docs-only 2 文件 +33 行）于 08:57:14Z 经 fast-forward 直接落到 base（未经 A/C 事前复核；透明偏差记录，未 force/未改写历史），随后经 A/C 事后只读复核追认（CI push run 52084616935 全绿；Owner item219 e3216 方案 A1；不称事前复核通过）；② 远端 PREP 精确清理已于 16:53:14 CST 完成并经 A/C 核对闭环；③ 本轮 13 项可执行 LAB 收口归档（关闭 item 191）+ 剩余 NOT RUN 拆分后续跟踪项；不降级风险口径、不称全量验证/M4 PASS/准入。
+- **边界**：本记录为 docs-only 普通 commit（不改任何已封存归档/代码/Caddyfile/.env/config/受控脚本）；PR #173 已合并 a8f9faf（16:57:13 CST）；本修正 PR 仅修正终态措辞；4d38142 追认与透明偏差如实记录；PR #183/#177 已合并保持；item 117/182 未全量端到端验证、非 M4 PASS、非准入；真实引擎 E-05..E-09/E-01 NOT RUN；无 secret；不启动任何新窗口；旧封存证据只读；node.win.1 72h 保留对象严禁清理。
