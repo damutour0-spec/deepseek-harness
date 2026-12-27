@@ -80,8 +80,9 @@ export function judgeOwnerNotRunCase(item) {
   else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
   else if (whitelisted && !accepted) reasons.push('whitelist-unaccepted');
   else if (whitelisted && accepted && notRun) {
+    if (item?.ownerAccepted !== true || item?.ownerAcceptedNotRun !== true || item?.passForbidden !== true) reasons.push('owner-flags');
     if (id === 'N6-node-cached-old-allow-replay' && item.nodeAgentCache !== false) reasons.push('n6-disclosure');
-    if (id === 'N8-502-b-run-helper' && item.governanceCalled !== false) reasons.push('n8-disclosure');
+    if (id === 'N8-502-b-run-helper' && (item.governanceCalled !== false || item.responseSource === 'fault-proxy' || item.faultProxy?.forwardsToGovernance === true)) reasons.push('n8-disclosure');
     if (id === 'DSH-full-task' && item.taskCompleted !== false) reasons.push('dsh-disclosure');
   } else if (notRun && !exclusion) reasons.push('unexpected-not-run');
   return { ok: reasons.length === 0, reasons, whitelisted, exclusion };

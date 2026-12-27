@@ -18,18 +18,18 @@
 
 Owner item 229 选项 1 书面接受恰好下列三项保持 verdict `NOT RUN`。接受时间是 `2026-12-27T22:22:00+08:00`。它们带 `ownerAcceptedNotRun`，父层可以记录，但不得改成 PASS。`nodeAgentCache` 保持 false，N8-502 的记录来源不是 fault proxy，DSH 的 `taskCompleted` 保持 false。其余 NOT RUN 以及 D3/D2 仍 fail-closed。这不表示 D1 已经全部完成。
 
-| Case | 为什么现在不能判 PASS | B-2 若要接通还缺什么 |
+| Case | 为什么现在不能判 PASS | item 221 后续，不再作为 B-2 冻结前置 |
 |---|---|---|
-| `N6-node-cached-old-allow-replay` | node-agent 没有本地 Decision 缓存。`wave2-decision-replay.mjs` 不是治理消费方。进程内重放不能当拒绝旧 ALLOW 的证据。`nodeAgentCache` 保持 false | 真实消费方持有旧 PERMIT 并经治理或工具门拒绝；成功计数不增；旧 PERMIT 仍在；没有新 Decision |
-| `N8-502-b-run-helper` | 治理 502 来自 `session-api` 的同进程 `runSubmitter` 失败，transport 是 `in_process_helper`。fault proxy 不转发，治理也不会调用它。代理自己的 502 不能当治理 502 | 隔离 LAB 里让治理进程自己返回 502 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，库里出现 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED`，并且 task_run 未变 |
-| `DSH-full-task` | 模板里的 DSH CLI 仍是 `unused`。没有真实任务运行时、release 签名和完成证据。禁止请求 `/api/v1/task-runs/dsh.lab` | 真实 DSH CLI、trusted session/release keys、开启中的 audience、`REQUIRE_RELEASE_SIGNATURE` 和 epoch，以及 `09-step6-dsh.json` 里的真实完成记录 |
+| `N6-node-cached-old-allow-replay` | node-agent 没有本地 Decision 缓存。`wave2-decision-replay.mjs` 不是治理消费方。进程内重放不能当拒绝旧 ALLOW 的证据。`nodeAgentCache` 保持 false | 真实消费方持有旧 PERMIT 并经治理或工具门拒绝；成功计数不增；旧 PERMIT 仍在；没有新 Decision。这不是本轮 B-2 冻结前置 |
+| `N8-502-b-run-helper` | 治理 502 来自 `session-api` 的同进程 `runSubmitter` 失败，transport 是 `in_process_helper`。fault proxy 不转发，治理也不会调用它。代理自己的 502 不能当治理 502。`governanceCalled` 保持 false | 隔离 LAB 里让治理进程自己返回 502 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，库里出现 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED`，并且 task_run 未变。这不是本轮 B-2 冻结前置 |
+| `DSH-full-task` | 模板里的 DSH CLI 仍是 `unused`。没有真实任务运行时、release 签名和完成证据。禁止请求 `/api/v1/task-runs/dsh.lab`。`taskCompleted` 保持 false | 真实 DSH CLI、trusted session/release keys、开启中的 audience、`REQUIRE_RELEASE_SIGNATURE` 和 epoch，以及 `09-step6-dsh.json` 里的真实完成记录。这不是本轮 B-2 冻结前置 |
 
 ## 宿主机构建时才做的步骤
 
 这些命令不由本 PR 执行。
 
 1. 在隔离主机的 RUN_DIR 生成材料并装配完整 node-agent 运行时、`.env.lab182` 和 compose 文件副本。窗口授权与 lab marker 只在另行书面授权后放入。
-2. A/C PASS 并且本 PR 合并之后，宿主才做 Owner 22:22 授权的只读准备：复制 `qms-mysql.json` 与 `erp-oracle.json`（0600，只查形状，不打印值，禁止 `erp-ssh.json` 和生产私钥）、只读复制 `current-20261225.dump` 并核对 sha256 `ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10`（不写生产库）、检查 Node、node-rt、tsx、pg 与 Instant Client，并生成新的隔离 LAB CA、Ed25519 RIT 和 `.env.lab182`（随机 `LAB_PG`/`JWT`，样例 `3000042352`、`AEMF-21120001`、`01-3-001-1157001`，只读用户 `LCCS`，`MARKET_*` 关闭）。隔离治理镜像只供 LAB，不 push 生产，不替换 `830ec81c`。这些步骤现在都是 `NOT_RUN`。
+2. A/C PASS 并且本 PR 合并之后，宿主才做 Owner 22:22 授权的只读准备：复制 `qms-mysql.json` 与 `erp-oracle.json`（root:root，0600，只查形状，不打印值，禁止 `erp-ssh.json` 和生产私钥），并同步改写 `.env.lab182` 的 `LAB_ERP_DB_CONNECT_STRING` 与 `LAB_ERP_DB_USER`。ERP 只读用户是 `LCCS`。生成树里的 `lab-oracle.invalid:1521/LAB` 和 `qms.lab.invalid` 只是占位，prewindow 必须确认 `.env.lab182` 与 secrets 都不再含 `.invalid`。同时只读复制 `current-20261225.dump` 并核对 sha256 `ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10`（不写生产库）、检查 Node、node-rt、tsx、pg 与 Instant Client，并生成新的隔离 LAB CA、Ed25519 RIT 和 `.env.lab182`（随机 `LAB_PG`/`JWT`，样例 `3000042352`、`AEMF-21120001`、`01-3-001-1157001`，`MARKET_*` 关闭）。第一次签发的 `auth/rit.token` TTL 是 300 秒。B-3 prewindow 前、窗口内 Step5 前、Step6 前、以及超过 TTL 前，用既有 `secrets/rit-private.pem` 刷新 token。TTL 不超过 3600 秒，kid、aud、scope 不变。A/C 预检 Go 核对 token 未过期且覆盖该步骤。冻结只记录 RIT kid、公钥和元数据，token 不入证、不打印。prewindow 的治理鉴权 smoke 只在隔离 LAB，不触生产。隔离治理镜像只供 LAB，不 push 生产，不替换 `830ec81c`。这些步骤现在都是 `NOT_RUN`。B-3 仍要等 A/C 完整冻结 PASS 和开窗预检 Go。波次3生产未授权。
 3. 在干净环境执行 `docker compose -f compose.lab182.yml --env-file .env.lab182 config`，记录 exit 0。不执行 up、build 或 pull。
 4. 生成完整 LF 冻结清单。PR 合并之后才能把真实 HEAD 写入 `frozenHead`。然后归档新证据目录，回填 archive sha256、config digest 和 image id。这些值现在都是空的。
 5. 远端冻结要带上 PREP/RUN 树、closure、`04-prewindow`、`SHA256SUMS`、`FILELIST`、redaction scan 和 PENDING 的 operator witness。禁止覆盖 `evidence-20261226`、`evidence-20261227`、`evidence-20261228`。清理只删除当次 RUN_DIR 的 realpath。不接触 `node.win.1`，不替换 `830ec81c`。

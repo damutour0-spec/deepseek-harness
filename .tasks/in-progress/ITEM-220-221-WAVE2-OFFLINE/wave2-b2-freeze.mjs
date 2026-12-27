@@ -153,6 +153,13 @@ export function buildB2FreezeManifest(rootDir, files = null, options = {}) {
     remoteLab: false,
     touchesNodeWin1: false,
     ownerAcceptedNotRun: false,
+    rit: {
+      tokenIncluded: false,
+      records: ['kid', 'publicKey', 'metadata'],
+      initialTtlSeconds: 300,
+      maxTtlSeconds: 3600,
+      refreshBeforeWindow: true,
+    },
     ownerDecisionCases: [...OWNER_DECISION_CASES],
     ownerDecision: {
       ...OWNER_NOT_RUN_DECISION,
@@ -162,6 +169,7 @@ export function buildB2FreezeManifest(rootDir, files = null, options = {}) {
         ownerAccepted: true,
         ownerAcceptedNotRun: true,
         passForbidden: true,
+        b2FreezePrerequisite: false,
       })),
     },
     expectedDumpSha256: EXPECTED_DUMP_SHA256,
@@ -220,6 +228,9 @@ export function evaluateB2FreezeManifest(record) {
   if (record?.pushed !== false || record?.deployed !== false || record?.productionWrite !== false) reasons.push('production-action');
   if (record?.remoteLab !== false || record?.touchesNodeWin1 !== false) reasons.push('remote');
   if (record?.ownerAcceptedNotRun !== false) reasons.push('owner-accepted-claimed');
+  if (record?.rit?.tokenIncluded !== false || record?.rit?.maxTtlSeconds !== 3600 || record?.rit?.refreshBeforeWindow !== true) reasons.push('rit-freeze');
+  const ritRecords = record?.rit?.records ?? [];
+  if (!ritRecords.includes('kid') || !ritRecords.includes('publicKey') || !ritRecords.includes('metadata')) reasons.push('rit-records');
   reasons.push(...ownerDecisionProblems(record));
   if (record?.dumpPresent !== false) reasons.push('dump-claimed');
   const cases = record?.ownerDecisionCases ?? [];

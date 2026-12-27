@@ -14,6 +14,9 @@ const RIT_AUD = 'eaagp-gateway';
 const RIT_SCOPES = Object.freeze(['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read']);
 const FORBIDDEN_RIT_CLAIMS = Object.freeze(['sessionId', 'session_id', 'taskId', 'task_id', 'delegatedBy']);
 const PRODUCTION_SECRET_HOSTS = Object.freeze(['10.0.6.179', '192.168.1.246']);
+const RIT_VOLATILE_CLAIMS = new Set(['iat', 'nbf', 'exp', 'jti']);
+export const RIT_MAX_TTL_SECONDS = 3600;
+export const RIT_REFRESH_DEFAULT_TTL_SECONDS = 3600;
 
 export const READONLY_LAB_SAMPLES = Object.freeze({
   qmsProductNo: '3000042352',
@@ -64,6 +67,105 @@ export function assessReadonlySecretFile(name, text) {
   const packed = JSON.stringify(shape);
   if (packed.includes(String(parsed?.password ?? '___none___'))) reasons.push('printed-secret');
   return { ok: reasons.length === 0, reasons, shape, copied: false };
+}
+
+function readEnvValues(text) {
+  const values = {};
+  for (const line of String(text ?? '').split(/\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 1) continue;
+    values[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+  }
+  return values;
+}
+
+function secretJson(name, text) {
+  const judged = assessReadonlySecretFile(name, text);
+  if (!judged.ok) return { ok: false, reasons: judged.reasons, parsed: null, shape: judged.shape ?? null };
+  try {
+    return { ok: true, reasons: [], parsed: JSON.parse(String(text ?? '')), shape: judged.shape };
+  } catch {
+    return { ok: false, reasons: ['json'], parsed: null, shape: null };
+  }
+}
+
+export function validatePrewindowReadonlyEnv(envText, files = null) {
+  const reasons = [];
+  const text = String(envText ?? '');
+  const values = readEnvValues(text);
+  if (/\.invalid\b/i.test(text)) reasons.push('invalid-placeholder');
+  if (text.includes('erp-ssh.json')) reasons.push('erp-ssh');
+  if (/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(text)) reasons.push('private-key');
+  if (values.LAB_ERP_DB_USER !== READONLY_LAB_SAMPLES.erpReadOnlyUser) reasons.push('erp-user');
+  if (!values.LAB_ERP_DB_CONNECT_STRING || /\.invalid\b/i.test(values.LAB_ERP_DB_CONNECT_STRING)) reasons.push('erp-connect');
+  for (const host of PRODUCTION_SECRET_HOSTS) {
+    if (text.includes(host)) reasons.push(`production-host:${host}`);
+  }
+  if (files?.qmsText != null) {
+    const qms = secretJson('qms-mysql.json', files.qmsText);
+    if (!qms.ok) reasons.push(...qms.reasons.map((item) => `qms:${item}`));
+    else if (/\.invalid\b/i.test(String(qms.parsed?.host ?? ''))) reasons.push('qms-placeholder');
+  }
+  if (files?.erpText != null) {
+    const erp = secretJson('erp-oracle.json', files.erpText);
+    if (!erp.ok) reasons.push(...erp.reasons.map((item) => `erp:${item}`));
+    else if (typeof erp.parsed?.connectString !== 'string' || erp.parsed.connectString.length === 0 || /\.invalid\b/i.test(erp.parsed.connectString)) reasons.push('erp-placeholder');
+    else if (values.LAB_ERP_DB_CONNECT_STRING !== erp.parsed.connectString) reasons.push('erp-connect-mismatch');
+    else if (values.LAB_ERP_DB_USER !== erp.parsed.user) reasons.push('erp-user-mismatch');
+  }
+  return {
+    ok: reasons.length === 0,
+    reasons,
+    owner: 'root:root',
+    mode: '0600',
+    passwordPrinted: false,
+    forbids: ['erp-ssh.json', 'production-private-key', '.env.prod'],
+  };
+}
+
+export function applyReadonlySecretHandoff(envText, files = {}) {
+  const source = files.sourcePath == null ? { ok: true, reasons: [] } : assertReadonlyCopySource(files.sourcePath);
+  const qms = secretJson('qms-mysql.json', files.qmsText);
+  const erp = secretJson('erp-oracle.json', files.erpText);
+  const reasons = [];
+  if (!source.ok) reasons.push(...source.reasons.map((item) => `source:${item}`));
+  if (!qms.ok) reasons.push(...qms.reasons.map((item) => `qms:${item}`));
+  if (!erp.ok) reasons.push(...erp.reasons.map((item) => `erp:${item}`));
+  const connect = erp.parsed?.connectString;
+  if (typeof connect !== 'string' || connect.length === 0) reasons.push('erp:connect');
+  if (typeof connect === 'string' && (/\.invalid\b/i.test(connect) || PRODUCTION_SECRET_HOSTS.some((host) => connect.includes(host)))) reasons.push('erp:placeholder');
+  if (typeof qms.parsed?.host === 'string' && /\.invalid\b/i.test(qms.parsed.host)) reasons.push('qms:placeholder');
+  const current = readEnvValues(envText);
+  if (!Object.prototype.hasOwnProperty.call(current, 'LAB_ERP_DB_CONNECT_STRING')) reasons.push('env:LAB_ERP_DB_CONNECT_STRING');
+  if (!Object.prototype.hasOwnProperty.call(current, 'LAB_ERP_DB_USER')) reasons.push('env:LAB_ERP_DB_USER');
+  if (reasons.length > 0) return { ok: false, reasons, envText: null, printedSecret: false };
+  const next = String(envText).replace(/^LAB_ERP_DB_CONNECT_STRING=.*$/m, `LAB_ERP_DB_CONNECT_STRING=${connect}`).replace(/^LAB_ERP_DB_USER=.*$/m, `LAB_ERP_DB_USER=${erp.parsed.user}`);
+  if (next.includes(String(qms.parsed.password)) || next.includes(String(erp.parsed.password))) {
+    return { ok: false, reasons: ['printed-secret'], envText: null, printedSecret: true };
+  }
+  const acceptance = validatePrewindowReadonlyEnv(next, files);
+  const summary = {
+    ok: acceptance.ok,
+    reasons: acceptance.reasons,
+    envText: acceptance.ok ? next : null,
+    printedSecret: false,
+    acceptance: {
+      erpUser: acceptance.ok ? READONLY_LAB_SAMPLES.erpReadOnlyUser : null,
+      connectStringPresent: acceptance.ok,
+      qmsHostPresent: acceptance.ok,
+      placeholderInvalid: false,
+      passwordPrinted: false,
+      owner: 'root:root',
+      mode: '0600',
+      forbids: acceptance.forbids,
+    },
+  };
+  if (JSON.stringify(summary.acceptance).includes(String(qms.parsed.password)) || JSON.stringify(summary.acceptance).includes(String(erp.parsed.password))) {
+    return { ok: false, reasons: ['printed-secret'], envText: null, printedSecret: true };
+  }
+  return summary;
 }
 
 function writeRestricted(path, text) {
@@ -206,6 +308,44 @@ export function verifyLabRit(token, publicKeyPem, expected = {}) {
   };
 }
 
+function readRitParts(token) {
+  const parts = String(token ?? '').trim().split('.');
+  if (parts.length !== 3) return null;
+  try {
+    return {
+      header: JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')),
+      payload: JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function assessLabRitForUse(token, publicKeyPem, expected = {}, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (typeof token !== 'string' || token.trim() === '') return { ok: false, reasons: ['missing'], expired: false, kid: null };
+  const verified = verifyLabRit(token, publicKeyPem, expected);
+  const decoded = readRitParts(token);
+  const reasons = verified.ok ? [] : [...verified.reasons];
+  const exp = decoded?.payload?.exp;
+  const iat = decoded?.payload?.iat;
+  const now = Number(nowSeconds);
+  if (!Number.isInteger(now)) reasons.push('now');
+  if (!Number.isInteger(exp) || !Number.isInteger(iat) || exp <= now) reasons.push('expired');
+  if (Number.isInteger(exp) && Number.isInteger(iat) && (exp - iat <= 0 || exp - iat > RIT_MAX_TTL_SECONDS)) reasons.push('ttl');
+  if (expected.jti && decoded?.payload?.jti !== expected.jti) reasons.push('stale');
+  const unique = [...new Set(reasons)];
+  return {
+    ok: unique.length === 0,
+    reasons: unique,
+    expired: unique.includes('expired'),
+    kid: verified.kid ?? decoded?.header?.kid ?? null,
+    aud: verified.aud ?? null,
+    scope: verified.scope ?? [],
+    ttlSeconds: Number.isInteger(exp) && Number.isInteger(iat) ? exp - iat : null,
+    exp: Number.isInteger(exp) ? exp : null,
+  };
+}
+
 function issueRitMaterial(root, { nodeId, resourceId, tenantId }) {
   const pair = generateKeyPairSync('ed25519');
   const privatePem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -253,6 +393,83 @@ function issueRitMaterial(root, { nodeId, resourceId, tenantId }) {
     tokenPath: tokenPath.replace(/\\/g, '/'),
     token,
   };
+}
+
+function stableRitClaims(payload) {
+  const stable = {};
+  for (const [key, value] of Object.entries(payload ?? {})) {
+    if (!RIT_VOLATILE_CLAIMS.has(key)) stable[key] = value;
+  }
+  return stable;
+}
+
+export function refreshLabRitToken(runDir, options = {}) {
+  const checked = assertCleanupPath(runDir);
+  if (!checked.ok) return { ok: false, reasons: checked.reasons, written: false };
+  const root = String(runDir).replace(/\\/g, '/');
+  const privatePath = join(root, 'secrets', 'rit-private.pem');
+  const publicPath = join(root, 'keys', 'rit-public.pem');
+  const trustPath = join(root, 'keys', 'rit-verification-keys.json');
+  const tokenPath = join(root, 'auth', 'rit.token');
+  let privatePem = '';
+  let publicPem = '';
+  let previous = '';
+  let kid = '';
+  try {
+    privatePem = readFileSync(privatePath, 'utf8');
+    publicPem = readFileSync(publicPath, 'utf8').trim();
+    const trust = JSON.parse(readFileSync(trustPath, 'utf8'));
+    kid = trust?.items?.[0]?.kid ?? '';
+  } catch {
+    return { ok: false, reasons: ['material'], written: false };
+  }
+  if (!existsSync(tokenPath)) return { ok: false, reasons: ['missing'], written: false };
+  try {
+    previous = readFileSync(tokenPath, 'utf8').trim();
+  } catch {
+    return { ok: false, reasons: ['missing'], written: false };
+  }
+  if (!previous) return { ok: false, reasons: ['missing'], written: false };
+  if (!kid || kid !== runtimeIdentityKid(publicPem)) return { ok: false, reasons: ['kid'], written: false };
+  const verified = verifyLabRit(previous, publicPem, { kid });
+  if (!verified.ok) return { ok: false, reasons: verified.reasons, written: false };
+  const decoded = readRitParts(previous);
+  const ttl = options.ttlSeconds ?? RIT_REFRESH_DEFAULT_TTL_SECONDS;
+  if (!Number.isInteger(ttl) || ttl <= 0 || ttl > RIT_MAX_TTL_SECONDS) return { ok: false, reasons: ['ttl'], written: false };
+  const now = Number.isInteger(options.nowSeconds) ? options.nowSeconds : Math.floor(Date.now() / 1000);
+  const payload = { ...decoded.payload, iat: now, nbf: now, exp: now + ttl, jti: randomBytes(18).toString('base64url') };
+  if (JSON.stringify(stableRitClaims(payload)) !== JSON.stringify(stableRitClaims(decoded.payload))) {
+    return { ok: false, reasons: ['claims'], written: false };
+  }
+  const token = signLabRit(privatePem, kid, payload);
+  const checkedToken = verifyLabRit(token, publicPem, {
+    kid,
+    nodeId: payload.nodeId,
+    resourceId: payload.resourceId,
+    tenantId: payload.tenantId,
+    aud: payload.aud,
+  });
+  if (!checkedToken.ok) return { ok: false, reasons: checkedToken.reasons, written: false };
+  writeRestricted(tokenPath, `${token}\n`);
+  const summary = {
+    ok: true,
+    written: true,
+    kid,
+    ttlSeconds: ttl,
+    aud: payload.aud,
+    scope: [...payload.scope],
+    claimsUnchanged: true,
+    regeneratedKey: false,
+    regeneratedCa: false,
+    tokenPrinted: false,
+    path: tokenPath.replace(/\\/g, '/'),
+    requestedMode: 0o600,
+  };
+  const packed = JSON.stringify(summary);
+  if (packed.includes(token) || packed.includes(privatePem) || packed.includes(PRIVATE_MARK)) {
+    return { ok: false, reasons: ['printed'], written: true };
+  }
+  return summary;
 }
 
 function writeIsolationSecrets(root) {
@@ -413,7 +630,7 @@ export function generateLabMaterials(runDir, options = {}) {
       ...certs,
     },
     publicKeyIds: { session: session.keyId, release: release.keyId, rit: rit.kid },
-    rit: { kid: rit.kid, fingerprint: rit.fingerprint, aud: RIT_AUD, scope: [...RIT_SCOPES], ttlSeconds: 300 },
+    rit: { kid: rit.kid, fingerprint: rit.fingerprint, aud: RIT_AUD, scope: [...RIT_SCOPES], ttlSeconds: 300, refreshMaxTtlSeconds: RIT_MAX_TTL_SECONDS, tokenFrozen: false },
     isolation: {
       qmsHost: secrets.qmsHost,
       qmsUser: secrets.qmsUser,

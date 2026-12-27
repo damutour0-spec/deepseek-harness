@@ -138,6 +138,8 @@ export function smokeNodeAgent(runDir) {
 }
 
 function composeEnvText(root, materials, password, jwt) {
+  // LAB_ERP_DB_CONNECT_STRING stays on the non-routable placeholder until B-2
+  // copies the read-only secrets and applyReadonlySecretHandoff rewrites it.
   return [
     'COMPOSE_PROJECT_NAME=eaagp-lab182',
     'LAB182_LABEL=LAB182',
@@ -308,6 +310,17 @@ export function provisionRunTree({ runDir, repoRoot, resourceId = 'dshres.lab', 
     },
     logPath,
     materials: { tls: materials.tls, paths: materials.paths, publicKeyIds: materials.publicKeyIds, rit: materials.rit, isolation: materials.isolation },
+    readonlyHandoff: {
+      status: 'PLACEHOLDER',
+      executed: false,
+      envKeys: ['LAB_ERP_DB_CONNECT_STRING', 'LAB_ERP_DB_USER'],
+      erpUser: 'LCCS',
+      placeholderConnect: materials.isolation.erpConnect,
+      mode: '0600',
+      owner: 'root:root',
+      forbids: ['erp-ssh.json', 'production-private-key', '.env.prod'],
+      prewindowRejectsInvalid: true,
+    },
     smoke: { ok: smoke.ok, checked: smoke.checked, imported: smoke.imported, failClosed: smoke.failClosed },
     scan,
   };

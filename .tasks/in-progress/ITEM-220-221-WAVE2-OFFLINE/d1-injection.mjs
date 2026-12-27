@@ -14,6 +14,8 @@ import {
   evaluateN6OldEpoch409,
   evaluateN8Case,
   evaluateN9LeaseFault,
+  judgeOwnerNotRunCase,
+  OWNER_ACCEPTED_NOT_RUN_CASES,
   ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
@@ -255,6 +257,43 @@ export function notConnectedCase(caseId, reason, extra = {}) {
     execution: 'NOT_RUN',
     reasons: [reason],
     ...extra,
+  };
+}
+
+const D1_EXCLUSIONS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
+
+export function isOwnerAcceptedNotRunCase(item) {
+  const judged = judgeOwnerNotRunCase(item);
+  return judged.whitelisted === true
+    && judged.ok === true
+    && item?.verdict === 'NOT RUN'
+    && item?.ok !== true
+    && item?.ownerAccepted === true
+    && item?.ownerAcceptedNotRun === true
+    && item?.passForbidden === true;
+}
+
+export function d1CaseBlocksRun(item) {
+  if (isOwnerAcceptedNotRunCase(item)) return false;
+  const id = String(item?.caseId ?? item?.id ?? '');
+  if (OWNER_ACCEPTED_NOT_RUN_CASES.includes(id)) return true;
+  if (item?.exclusion === true || D1_EXCLUSIONS.has(id)) return item?.verdict === 'PASS' || item?.ok === true;
+  if (item?.verdict === 'NOT RUN' || item?.verdict === 'NOT_RUN') return true;
+  if (item?.ok !== true) return true;
+  if (item?.verdict && item.verdict !== 'PASS') return true;
+  return false;
+}
+
+export function summarizeD1Cases(cases) {
+  const list = Array.isArray(cases) ? cases : [];
+  const blocking = list.filter((item) => d1CaseBlocksRun(item)).map((item) => String(item?.caseId ?? item?.id ?? 'unknown'));
+  const failed = blocking.length > 0;
+  return {
+    ok: !failed,
+    exitCode: failed ? 1 : 0,
+    code: failed ? 'WAVE2_D1_FAIL' : 'WAVE2_D1_EXECUTED',
+    runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
+    reasons: failed ? blocking.map((id) => `case:${id}`) : [],
   };
 }
 
@@ -575,14 +614,14 @@ export async function runD1Cases(input = {}, adapters = {}) {
       cases.push({ ok: false, verdict: 'FAIL', caseId, reasons: [error.code || 'error'] });
     }
   }
-  const failed = cases.some((item) => item.ok !== true);
+  const summary = summarizeD1Cases(cases);
   return {
-    ok: !failed,
-    exitCode: failed ? 1 : 0,
-    code: failed ? 'WAVE2_D1_FAIL' : 'WAVE2_D1_EXECUTED',
-    runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
+    ok: summary.ok,
+    exitCode: summary.exitCode,
+    code: summary.code,
+    runStatus: summary.runStatus,
     executionAuthorized: true,
-    reasons: [],
+    reasons: summary.reasons,
     cases: redactEvidence(cases),
     lifecycle,
   };

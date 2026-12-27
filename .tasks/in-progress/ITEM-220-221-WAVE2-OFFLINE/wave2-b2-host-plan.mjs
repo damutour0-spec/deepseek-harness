@@ -79,13 +79,23 @@ export function buildB2HostPlan() {
       ownerAccepted: true,
       ownerAcceptedNotRun: true,
       passForbidden: true,
+      b2FreezePrerequisite: false,
     })),
+    rit: {
+      initialTtlSeconds: 300,
+      maxTtlSeconds: 3600,
+      tokenFrozen: false,
+      freezeRecords: ['kid', 'publicKey', 'metadata'],
+      refreshBefore: ['prewindow', 'Step5-matrix', 'Step6-dsh', 'ttl-expiry'],
+      prewindowSmoke: 'isolated-lab-governance-auth',
+    },
     hostPreflight: B2_HOST_PREFLIGHT.map((item) => ({ ...item })),
     steps: [
       { id: 'materials', status: 'NOT_RUN', action: 'generate CA, server.pem/server.key, node client cert, governance cert, trusted public keys, Ed25519 rit-private.pem, a signed RIT, and isolated qms/erp secret files under RUN_DIR with mode 0600' },
       { id: 'run-tree', status: 'NOT_RUN', action: 'copy the node-agent runtime except tests, install scripts, and examples; write config.env, lab.env, and .env.lab182 with no placeholders' },
       { id: 'compose-config', status: 'NOT_RUN', action: 'check compose variables and Caddy cert paths offline, then on the host run docker compose config with a clean env and record exit 0; do not up or build' },
-      { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.decidedAt, action: 'after PR 189 A/C PASS and merge, read-only copy qms-mysql.json and erp-oracle.json (0600, shape only, no erp-ssh.json), read-only copy current-20261225.dump, and check Node, node-rt, tsx, pg, and Instant Client; do not start that work from this offline script' },
+      { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.decidedAt, action: 'after PR 189 A/C PASS and merge, read-only copy qms-mysql.json and erp-oracle.json as root:root mode 0600, check shape, do not print values, and forbid erp-ssh.json and production private keys. Then replace those placeholder secrets and rewrite .env.lab182 LAB_ERP_DB_CONNECT_STRING and LAB_ERP_DB_USER so they match the read-only copy. The ERP read-only user is LCCS. Prewindow must reject any remaining .invalid placeholder. Also read-only copy current-20261225.dump and check Node, node-rt, tsx, pg, and Instant Client. Do not start that work from this offline script.' },
+      { id: 'rit-refresh', status: 'NOT_RUN', action: 'Before the B-3 prewindow, and again inside the window before Step5, before Step6, and before the TTL expires, refresh auth/rit.token with the existing secrets/rit-private.pem. Do not regenerate the CA, keys, or other secrets. Keep the same kid, aud, and scopes. TTL must be <= 3600. A/C preflight Go checks that the token is unexpired and covers that step. The token is not frozen, not printed, and not written into evidence. The prewindow governance auth smoke runs only on the isolated LAB and does not touch production.' },
       { id: 'window-auth', status: 'NOT_RUN', action: 'place the window authorization, lab marker, and isolated .env.lab182 on the host after a later written authorization' },
       { id: 'freeze-manifest', status: 'NOT_RUN', action: 'write the full LF controlled-file manifest, remote PREP/RUN closure, 04-prewindow, SHA256SUMS, FILELIST, redaction scan, and a PENDING operator witness; do not overwrite historical evidence' },
       { id: 'archive', status: 'NOT_RUN', action: 'archive only the new evidence directory for this window' },
@@ -93,7 +103,7 @@ export function buildB2HostPlan() {
       { id: 'npm-registry', status: 'NOT_RUN', action: 'governance image build runs npm ci; if the registry is unavailable, stop' },
       { id: 'image-build', status: 'NOT_RUN', action: 'build from the frozen governance context with pull disabled; image id stays null until that build' },
       { id: 'e00-bind', status: 'NOT_RUN', action: 'after merge, fill the real frozen HEAD and only then archive sha256, config digest, and image id; do not copy the candidate base into frozenHead' },
-      { id: 'remote-freeze', status: 'NOT_RUN', action: 'full remote freeze of the isolated lab only, after A/C PASS of this offline PR and a separate host authorization' },
+      { id: 'remote-freeze', status: 'NOT_RUN', action: 'after PR 189 A/C PASS and merge, full remote freeze of the isolated lab only. Record the RIT kid, public key, and metadata. Do not freeze or print the volatile auth/rit.token. Still one window, no production push, and do not replace 830ec81c' },
       { id: 'cleanup', status: 'NOT_RUN', action: 'archive the new evidence directory and delete only that RUN_DIR realpath; do not touch node.win.1 or production image 830ec81c' },
     ],
   };
@@ -121,6 +131,17 @@ export function evaluateB2HostPlan(plan) {
   if (decisions.length !== OWNER_DECISION_CASES.length) reasons.push('owner-count');
   const prep = steps.find((step) => step.id === 'runtime-prep');
   if (prep?.authorized !== true || prep?.status !== 'NOT_RUN') reasons.push('runtime-prep');
+  const prepAction = String(prep?.action ?? '');
+  if (!prepAction.includes('LAB_ERP_DB_CONNECT_STRING') || !prepAction.includes('LCCS') || !prepAction.includes('.invalid') || !prepAction.includes('0600')) reasons.push('runtime-prep-handoff');
+  const ritStep = steps.find((step) => step.id === 'rit-refresh');
+  if (!ritStep || ritStep.status !== 'NOT_RUN') reasons.push('rit-step');
+  const rit = plan?.rit ?? {};
+  if (rit.initialTtlSeconds !== 300 || rit.maxTtlSeconds !== 3600 || rit.tokenFrozen !== false) reasons.push('rit-ttl');
+  for (const id of ['prewindow', 'Step5-matrix', 'Step6-dsh', 'ttl-expiry']) {
+    if (!Array.isArray(rit.refreshBefore) || !rit.refreshBefore.includes(id)) reasons.push(`rit-refresh:${id}`);
+  }
+  if (rit.prewindowSmoke !== 'isolated-lab-governance-auth') reasons.push('rit-smoke');
+  if (!Array.isArray(rit.freezeRecords) || !rit.freezeRecords.includes('kid') || !rit.freezeRecords.includes('publicKey')) reasons.push('rit-freeze-records');
   const preflight = Array.isArray(plan?.hostPreflight) ? plan.hostPreflight : [];
   for (const item of B2_HOST_PREFLIGHT) {
     const row = preflight.find((entry) => entry.id === item.id);
