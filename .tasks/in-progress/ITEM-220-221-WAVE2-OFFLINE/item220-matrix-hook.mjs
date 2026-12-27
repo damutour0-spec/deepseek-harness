@@ -1,6 +1,8 @@
 // Item 220 measurement hook. Reuses the 13-case LAB runner, then collects the
 // two new runtimeActor cases with HTTP and SQL. Default mode is NOT RUN.
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   evaluateN1,
@@ -17,7 +19,7 @@ import {
   evaluateP3,
   evaluateP4,
 } from '../ITEM-182-EXTERNAL-LAB/item182-matrix-assertions.mjs';
-import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, redactEvidence } from './wave2-executable-gate.mjs';
+import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
 import { completedWave2ExitCode, evaluateWriteGateIsolation } from './wave2-lab-contracts.mjs';
 import {
   RETAINED_EXECUTABLE_CASES,
@@ -47,6 +49,40 @@ function labId(value, code) {
   const text = String(value ?? '');
   if (!/^[A-Za-z0-9._:-]{1,80}$/.test(text)) throw Object.assign(new Error(code), { code });
   return text;
+}
+
+const META_KEYS = new Set(['id', 'title', 'verdict', 'label', 'recordedAt']);
+
+function observationFromEntry(entry) {
+  if (Object.prototype.hasOwnProperty.call(entry, 'observation')) return entry.observation ?? null;
+  const keys = Object.keys(entry).filter((key) => !META_KEYS.has(key));
+  if (keys.length === 0) return null;
+  const observation = {};
+  for (const key of keys) observation[key] = entry[key];
+  return observation;
+}
+
+export function parseRetainedLabEvidence(resultsText, reportText) {
+  let summary;
+  try {
+    summary = JSON.parse(String(resultsText ?? ''));
+  } catch {
+    throw Object.assign(new Error('results-json'), { code: 'results-json' });
+  }
+  if (!summary || summary.schema !== 'eaagp.item182.lab-run/v1' || !Array.isArray(summary.results)) {
+    throw Object.assign(new Error('results-schema'), { code: 'results-schema' });
+  }
+  const report = String(reportText ?? '');
+  if (!report.includes('results.json')) throw Object.assign(new Error('report-md'), { code: 'report-md' });
+  const observations = {};
+  const verdicts = {};
+  for (const entry of summary.results) {
+    if (!entry || typeof entry.id !== 'string') throw Object.assign(new Error('results-json'), { code: 'results-json' });
+    verdicts[entry.id] = entry.verdict ?? null;
+    observations[entry.id] = observationFromEntry(entry);
+  }
+  const missing = RETAINED_EXECUTABLE_CASES.filter((id) => !Object.prototype.hasOwnProperty.call(observations, id) || !report.includes(id));
+  return { observations, verdicts, missing };
 }
 
 export function judgeRetainedObservation(caseId, observation) {
@@ -137,16 +173,31 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     env: { LAB182_CONFIRM: 'LAB-ONLY-182' },
   };
   assertCommandAllowed(command);
-  const retained = (await adapters.execute(command)) ?? {};
+  await adapters.execute(command);
+  if (!adapters.readText) return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['missing-retained-evidence'], results: [] };
+  let parsed;
+  try {
+    parsed = parseRetainedLabEvidence(
+      await adapters.readText(`${input.evidenceDir}/results.json`),
+      await adapters.readText(`${input.evidenceDir}/report.md`),
+    );
+  } catch (error) {
+    return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: [error.code || 'results-json'], results: [] };
+  }
+  const sealedN7 = JSON.stringify(parsed.observations['N7-erp-write-failclosed'] ?? null);
   const results = [];
   let n7Pass = false;
   for (const caseId of RETAINED_EXECUTABLE_CASES) {
-    const observation = retained.observations?.[caseId] ?? null;
-    const judged = judgeRetainedObservation(caseId, observation);
-    if (retained.verdicts?.[caseId] === 'PASS' && !observation) {
+    const observation = parsed.observations[caseId] ?? null;
+    if (parsed.missing.includes(caseId)) {
+      results.push({ id: caseId, verdict: 'FAIL', reasons: ['missing-evidence'] });
+      continue;
+    }
+    if (parsed.verdicts[caseId] === 'PASS' && !observation) {
       results.push({ id: caseId, verdict: 'FAIL', reasons: ['bare-pass'] });
       continue;
     }
+    const judged = judgeRetainedObservation(caseId, observation);
     results.push({ id: caseId, verdict: judged.ok ? 'PASS' : 'FAIL', reasons: judged.reasons });
     if (caseId === 'N7-erp-write-failclosed') n7Pass = judged.ok;
   }
@@ -183,7 +234,7 @@ export async function runItem220Hook(input = {}, adapters = {}) {
           policySubject: input.n7PolicySubject,
           sealedBeforeWriteGate: true,
           evidenceRewritten: false,
-          measurement: retained.observations['N7-erp-write-failclosed'],
+          measurement: parsed.observations['N7-erp-write-failclosed'],
         },
         writeGate: {
           ...(input.writeGate ?? {}),
@@ -204,14 +255,27 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       });
     }
   }
+  const cleanupTables = ['authorization_decisions', 'policy', 'market_session', 'task_run_lease_binding', 'task_run', 'audit_event', 'erp_audit_event'];
+  const cleanupSql = cleanupTables.map((table) => `DELETE FROM ${table} WHERE tenant_id = '${writeTenant}'`).join('; ');
   const cleanup = await adapters.cleanup({
-    sql: `DELETE FROM authorization_decisions WHERE tenant_id = '${writeTenant}'`,
+    sql: cleanupSql,
     tenantId: writeTenant,
     n7TenantId: n7Tenant,
+    tables: cleanupTables,
   });
-  if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true) {
-    results.push({ id: 'cleanup', verdict: 'FAIL', reasons: ['cleanup-scope'] });
-  }
+  const cleanupReasons = [];
+  if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true) cleanupReasons.push('cleanup-scope');
+  if (String(cleanupSql).includes(n7Tenant)) cleanupReasons.push('cleanup-scope');
+  const again = await adapters.readText(`${input.evidenceDir}/results.json`);
+  const againHash = createHash('sha256').update(JSON.stringify(parseRetainedLabEvidence(again, await adapters.readText(`${input.evidenceDir}/report.md`)).observations['N7-erp-write-failclosed'] ?? null)).digest('hex');
+  const sealedHash = createHash('sha256').update(sealedN7).digest('hex');
+  if (againHash !== sealedHash) cleanupReasons.push('n7-evidence-changed');
+  const recounted = await adapters.query({
+    name: 'n7-counts',
+    sql: countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"),
+  });
+  if (Number(recounted.rows?.[0]?.n ?? 1) !== 0) cleanupReasons.push('n7-measurement');
+  if (cleanupReasons.length > 0) results.push({ id: 'cleanup', verdict: 'FAIL', reasons: cleanupReasons });
   for (const kind of ['D3_TOOL_GRANT', 'D2_REAL_ENGINES']) {
     const claimed = input.exclusionClaims?.[kind] ?? 'NOT_RUN';
     const judged = evaluateExclusion(kind, claimed);
@@ -230,14 +294,95 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   };
 }
 
-function main() {
-  const refused = process.argv.find((token) => ['--build', '--push', '--ssh', '--docker'].includes(token));
-  if (refused) {
-    console.error(`ITEM220_REFUSED ${refused}`);
-    process.exit(2);
+function parseArgs(argv) {
+  const args = { understand: false, dryRun: false, evidenceDir: null, envFile: null, authorizationPath: '', markerPath: '', refused: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (['--build', '--push', '--ssh', '--docker'].includes(token)) args.refused = token;
+    else if (token === '--i-understand-lab-only') args.understand = true;
+    else if (token === '--dry-run') args.dryRun = true;
+    else if (['--env-file', '--evidence-dir', '--window-authorization', '--lab-marker'].includes(token)) {
+      const key = token === '--env-file' ? 'envFile' : token === '--evidence-dir' ? 'evidenceDir' : token === '--window-authorization' ? 'authorizationPath' : 'markerPath';
+      args[key] = argv[i + 1] ?? '';
+      i += 1;
+    } else if (token.startsWith('--')) throw new Error(`unknown option ${token}`);
   }
-  console.log(JSON.stringify(buildItem220Plan()));
-  console.log('ITEM220_NOT_RUN');
+  return args;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+async function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`ITEM220_REFUSED ${error.message}`);
+    process.exit(2);
+  }
+  if (args.refused) {
+    console.error(`ITEM220_REFUSED ${args.refused}`);
+    process.exit(2);
+  }
+  const wants = args.understand && !args.dryRun && process.env.WAVE2_WINDOW_CONFIRM === 'WAVE2-ISOLATED-LAB-WINDOW';
+  let authorization = null;
+  let labMarker = '';
+  if (wants) {
+    try {
+      authorization = JSON.parse(readFileSync(args.authorizationPath, 'utf8'));
+      labMarker = readFileSync(args.markerPath, 'utf8').trim();
+    } catch {
+      console.error('ITEM220_REFUSED window-authorization');
+      process.exit(2);
+    }
+  }
+  const result = await runItem220Hook({
+    understand: args.understand && !args.dryRun,
+    confirm: process.env.WAVE2_WINDOW_CONFIRM,
+    authorization,
+    labMarker,
+    onIsolatedLab: wants ? localInterfacesIncludeLab() : false,
+    evidenceDir: args.evidenceDir,
+    envFile: args.envFile,
+    argv: [],
+  }, {
+    async execute(command) { return defaultExecute(command); },
+    async readText(file) { return readFileSync(file, 'utf8'); },
+    async http(request) {
+      assertLabHttpUrl(request.url);
+      const response = await fetch(request.url, {
+        method: request.method,
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: request.body ? JSON.stringify(request.body) : undefined,
+      });
+      const text = await response.text();
+      return { status: response.status, body: text };
+    },
+    async query(spec) {
+      const ran = defaultExecute(spec.command ?? spec);
+      if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+      return { rows: [], stdout: ran.stdout };
+    },
+    async cleanup() { return { tenantId: null, touchedN7: false }; },
+    async writeEvidence(name, value) {
+      if (!args.evidenceDir) return null;
+      const target = resolve(args.evidenceDir, name);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `${JSON.stringify(value)}\n`, 'utf8');
+      return target;
+    },
+  });
+  const body = { id: 'Step5-matrix', ok: result.ok === true, results: result.results };
+  if (result.executionAuthorized && result.runStatus?.startsWith('EXECUTED')) {
+    console.log(buildExecutedProof('08-step5-matrix.json', body));
+  } else {
+    console.log(JSON.stringify(redactEvidence(result)));
+  }
+  console.log(result.executionAuthorized ? result.code : (result.exitCode === 0 ? 'ITEM220_NOT_RUN' : result.code));
+  process.exit(result.exitCode);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`ITEM220_REFUSED ${error.code || error.message}`);
+    process.exit(2);
+  });
+}

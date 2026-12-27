@@ -12,6 +12,10 @@ export const WAVE2_LAB_DB = Object.freeze({
   database: 'mfg_governance_lab',
   role: 'eaagp_app',
 });
+// mfg is the isolated LAB owner used only for a guarded ACL injection.
+// eaagp_app is the grantee. mfg is refused on every non-LAB target.
+export const WAVE2_LAB_OWNER_ROLE = 'mfg';
+export const WAVE2_LAB_APP_ROLE = 'eaagp_app';
 export const WAVE2_COMPOSE_PROJECT = 'eaagp-lab182';
 export const LAB182_DIR = '.tasks/in-progress/ITEM-182-EXTERNAL-LAB';
 export const WAVE2_DIR = '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE';
@@ -32,6 +36,8 @@ export const NEW_WAVE2_SCRIPTS = Object.freeze([
   `${WAVE2_DIR}/d1-injection.mjs`,
   `${WAVE2_DIR}/item220-matrix-hook.mjs`,
   `${WAVE2_DIR}/wave2-reuse-manifest.mjs`,
+  `${WAVE2_DIR}/wave2-fault-proxy.mjs`,
+  `${WAVE2_DIR}/wave2-decision-replay.mjs`,
 ]);
 
 // Scripts invoked by the driver. The assertion module and the prereg SQL module
@@ -72,11 +78,11 @@ export const REUSE_DIFFERENCES = Object.freeze([
   {
     id: 'matrix',
     reused: `${LAB182_DIR}/run-item182-external-lab.mjs`,
-    change: 'the 13-case runner stays intact. item220-matrix-hook.mjs invokes it and then collects the two new runtimeActor cases',
+    change: 'the 13-case runner stays intact. item220-matrix-hook.mjs invokes it, reads its results.json and report.md, then collects the two new runtimeActor cases',
   },
   {
     id: 'd1',
     reused: `${WAVE2_DIR}/wave2-offline-contracts.mjs`,
-    change: 'evaluators stay the source of PASS/FAIL. d1-injection.mjs adds the fault, HTTP, SQL, and cleanup actions those evaluators describe',
+    change: 'evaluators stay the source of PASS/FAIL. d1-injection.mjs adds SQL, the loopback fault proxy, the decision-replay component, and cleanup',
   },
 ]);

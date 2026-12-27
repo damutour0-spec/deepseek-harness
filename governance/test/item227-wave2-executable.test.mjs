@@ -7,6 +7,7 @@ import { runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/
 import {
   assertCleanupPath,
   assertCommandAllowed,
+  buildExecutedProof,
   buildWindowPlan,
   runWave2Window,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
@@ -54,10 +55,42 @@ function gateInput(extra = {}) {
   };
 }
 
+function evidenceName(command) {
+  const args = command.args.map(String);
+  const script = args[0] ?? '';
+  if (script.endsWith('baseline-prod-readonly.mjs')) {
+    const phase = args[args.indexOf('--phase') + 1];
+    if (phase === 'pre') return '01-g1-baseline-pre.json';
+    if (phase === 'mid') return '05-g2-baseline-mid.json';
+    if (phase === 'post') return '11-g3-baseline-post.json';
+  }
+  if (script.endsWith('preregister-lab182-node.mjs')) return '06-step4a-preregister.json';
+  if (script.endsWith('preflight-item182.mjs')) return '05-g2-preflight.json';
+  if (script.endsWith('item220-matrix-hook.mjs')) return '08-step5-matrix.json';
+  if (script.endsWith('d1-injection.mjs')) return '09-step6-dsh.json';
+  if (script.endsWith('node-agent.mjs')) return '07-step4b-node-agent.json';
+  return 'evidence.json';
+}
+
+function executedChild(command) {
+  const args = command.args.map(String);
+  if (args[0] === 'image' || args[1] === 'inspect') return null;
+  if (args[0] === 'compose') return { status: 0, stdout: 'ok\n' };
+  const evidence = evidenceName(command);
+  const agent = args[0].endsWith('node-agent.mjs')
+    ? { pid: 42, ritReady: true, mtlsEnrolled: true, heartbeat: true, degraded: false, status421: false, status401: false }
+    : undefined;
+  return { status: 0, stdout: buildExecutedProof(evidence, { evidence, ok: true }, agent ? { agent } : {}) };
+}
+
 function windowDeps(execute) {
   return {
     async execute(command) { return execute(command); },
-    async http(request) { return { status: 200, body: '' , request }; },
+    async probeTcp(spec) {
+      if (spec.expect === 'closed') return { ok: true, open: false };
+      return { ok: true, open: true };
+    },
+    async http(request) { return { status: 200, body: '', request }; },
     async readText() { return 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n'; },
     async readTextFiles(files) { return files.map((file) => ({ path: file, text: 'ok\n' })); },
     async writeEvidence() { return null; },
@@ -86,6 +119,11 @@ test('dry-run prints the real command plan and does not execute it', async () =>
   assert.equal(/\bssh\b/.test(blob), false);
   assert.equal(result.plan.imageBuild, 'NOT_RUN');
   assert.equal(result.plan.imageId, null);
+  assert.equal(result.results.some((item) => item.verdict === 'PASS'), false);
+  assert.match(blob, /lab-postgres/);
+  assert.match(blob, /lab-governance/);
+  assert.match(blob, /--i-understand-lab-only/);
+  assert.match(blob, /--window-authorization/);
 });
 
 test('confirm without the lab host or a bad command is refused before execution', async () => {
@@ -111,10 +149,11 @@ test('confirm without the lab host or a bad command is refused before execution'
 
 test('an authorized window runs steps in order and a failed step still cleans up', async () => {
   const seen = [];
-  const ok = await runWave2Window(gateInput(), windowDeps((command) => {
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const ok = await runWave2Window(gateInput({ imageRef: 'deploy-governance:wave2-lab', expectedImageDigest: digest }), windowDeps((command) => {
     seen.push(command.args[0]);
-    const image = command.args[1] === 'inspect';
-    return { status: 0, stdout: image ? `sha256:${'a'.repeat(64)}\n` : '' };
+    if (command.args[0] === 'image' || command.args[1] === 'inspect') return { status: 0, stdout: `${digest}\n` };
+    return executedChild(command);
   }));
   assert.equal(ok.exitCode, 0, JSON.stringify(ok.results));
   assert.equal(ok.executionAuthorized, true);
@@ -123,7 +162,8 @@ test('an authorized window runs steps in order and a failed step still cleans up
   const calls = [];
   const failed = await runWave2Window(gateInput(), windowDeps((command) => {
     calls.push(command.args.at(-1));
-    return { status: calls.length === 1 ? 1 : 0, stdout: '' };
+    if (calls.length === 1) return { status: 1, stdout: '' };
+    return executedChild(command) ?? { status: 0, stdout: 'ok\n' };
   }));
   assert.equal(failed.exitCode, 1);
   assert.equal(failed.results[0].verdict, 'FAIL');
@@ -257,11 +297,25 @@ function retainedObservations() {
   };
 }
 
+function retainedFiles(observations, entries = null) {
+  const results = entries ?? RETAINED_EXECUTABLE_CASES.map((id) => ({
+    id,
+    title: id,
+    verdict: 'PASS',
+    observation: observations[id],
+  }));
+  const summary = { schema: 'eaagp.item182.lab-run/v1', results };
+  const report = ['# report', '', 'Redacted results: see `results.json`.', ...results.map((item) => `| ${item.id} | ${item.verdict} | ${item.title} |`)].join('\n');
+  return { resultsText: JSON.stringify(summary), reportText: report };
+}
+
 function hookAdapters(observations, extras = {}) {
   const calls = [];
+  const files = retainedFiles(observations, extras.entries);
   return {
     calls,
-    async execute() { calls.push('runner'); return { observations }; },
+    async execute() { calls.push('runner'); return { status: 0 }; },
+    async readText(file) { return String(file).endsWith('report.md') ? files.reportText : files.resultsText; },
     async http(request) { calls.push(request.body.params.name); return { status: 200 }; },
     async query(spec) {
       calls.push(spec.name);
@@ -335,7 +389,8 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
   assert.equal(sealed.calls.includes('erp.update_work_order_status'), false);
   const claimed = await runItem220Hook(hookInput({ claimedN7PassFromWriteGateDeny: true }), hookAdapters(retainedObservations()));
   assert.equal(claimed.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').verdict, 'FAIL');
-  const bare = await runItem220Hook(hookInput(), { ...hookAdapters({}), async execute() { return { observations: {}, verdicts: { 'P0-lab-stack-isolation': 'PASS' } }; } });
+  const bareEntries = RETAINED_EXECUTABLE_CASES.map((id) => ({ id, title: id, verdict: 'PASS' }));
+  const bare = await runItem220Hook(hookInput(), { ...hookAdapters({}, { entries: bareEntries }), async execute() { return { status: 0 }; } });
   assert.equal(bare.results.find((item) => item.id === 'P0-lab-stack-isolation').reasons.includes('bare-pass'), true);
   const excluded = await runItem220Hook(hookInput({ exclusionClaims: { D3_TOOL_GRANT: 'PASS', D2_REAL_ENGINES: 'PASS' } }), hookAdapters(retainedObservations()));
   assert.equal(excluded.results.find((item) => item.id === 'D3_TOOL_GRANT').verdict, 'FAIL');
@@ -349,7 +404,7 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
 
 test('entrypoint syntax check and CLI dry-run stay offline', () => {
   const dir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
-  const scripts = ['run-wave2-window.mjs', 'd1-injection.mjs', 'item220-matrix-hook.mjs', 'wave2-executable-gate.mjs', 'wave2-reuse-manifest.mjs'];
+  const scripts = ['run-wave2-window.mjs', 'd1-injection.mjs', 'item220-matrix-hook.mjs', 'wave2-executable-gate.mjs', 'wave2-reuse-manifest.mjs', 'wave2-fault-proxy.mjs', 'wave2-decision-replay.mjs'];
   for (const name of scripts) {
     const checked = spawnSync(process.execPath, ['--check', `${dir}${name}`], { encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr);

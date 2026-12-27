@@ -1,9 +1,12 @@
 // D1 fault injection and evidence collection for an authorized isolated LAB.
 // Default mode lists the SQL, HTTP calls, and cleanup and does not perform them.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, defaultExecute, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
+import { clearHeldAllow, holdOldAllow, replayHeldAllow } from './wave2-decision-replay.mjs';
+import { applyFault, assertFaultProxyUrl, faultProxyUrl } from './wave2-fault-proxy.mjs';
+import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
 import {
   evaluateFullDshTask,
   evaluateN6CachedOldAllow,
@@ -11,7 +14,7 @@ import {
   evaluateN8Case,
   evaluateN9LeaseFault,
 } from './wave2-offline-contracts.mjs';
-import { WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
+import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const RELATIONS = Object.freeze({
   market_grant: 'market_grant',
@@ -30,9 +33,23 @@ export function assertLabDbTarget(target) {
   if (Number(target?.port) !== WAVE2_LAB_DB.port) reasons.push('db-port');
   if (target?.database !== WAVE2_LAB_DB.database) reasons.push('db-name');
   if (target?.database === 'mfg_governance') reasons.push('production-db');
-  if (!/^[a-z_][a-z0-9_]{0,30}$/.test(String(target?.role ?? ''))) reasons.push('db-role');
-  if (['mfg', 'postgres', 'root'].includes(target?.role)) reasons.push('db-role');
+  const role = String(target?.role ?? '');
+  if (!/^[a-z_][a-z0-9_]{0,30}$/.test(role)) reasons.push('db-role');
+  if (role === 'postgres' || role === 'root') reasons.push('db-role');
+  if (role === 'mfg' && target?.ownerInjection !== true) reasons.push('db-role');
+  if (role === 'mfg' && (target?.host !== WAVE2_LAB_DB.host || target?.database !== WAVE2_LAB_DB.database)) reasons.push('db-role');
+  if (role !== 'mfg' && role !== WAVE2_LAB_APP_ROLE) reasons.push('db-role');
   return { ok: reasons.length === 0, reasons };
+}
+
+export function labOwnerTarget(db) {
+  return {
+    host: db.host,
+    port: db.port,
+    database: db.database,
+    role: 'mfg',
+    ownerInjection: true,
+  };
 }
 
 export function psqlCommand(target, sql) {
@@ -41,10 +58,41 @@ export function psqlCommand(target, sql) {
   if (!Object.values(RELATIONS).some((name) => sql.includes(name)) && !sql.includes('task_run') && !sql.includes('market_session') && !sql.includes('task_run_lease_binding')) {
     throw Object.assign(new Error('sql'), { code: 'sql' });
   }
-  return {
+  const command = {
     file: 'psql',
-    args: ['-h', target.host, '-p', String(target.port), '-d', target.database, '-v', 'ON_ERROR_STOP=1', '-c', sql],
+    args: ['-h', target.host, '-p', String(target.port), '-d', target.database, '-U', target.role, '--no-password', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-F', '|', '-c', sql],
   };
+  if (typeof target.password === 'string' && target.password) command.env = { PGPASSWORD: target.password };
+  return command;
+}
+
+export function parsePsqlTuples(stdout, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  const text = String(stdout ?? '').replace(/\r\n/g, '\n').trim();
+  if (!text) throw Object.assign(new Error('psql-empty'), { code: 'psql-empty' });
+  const rows = [];
+  for (const line of text.split('\n')) {
+    if (/^\(\d+ rows?\)$/.test(line)) continue;
+    const cells = line.split('|');
+    if (cells.length !== columns.length) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+    const row = {};
+    columns.forEach((column, index) => { row[column] = cells[index]; });
+    rows.push(row);
+  }
+  if (rows.length === 0) throw Object.assign(new Error('psql-empty'), { code: 'psql-empty' });
+  return { rows };
+}
+
+export function rowsFromPgResult(result) {
+  if (!result || !Array.isArray(result.rows)) throw Object.assign(new Error('pg-rows'), { code: 'pg-rows' });
+  return { rows: result.rows };
+}
+
+export function assertAdapterRowAgreement(left, right) {
+  if (JSON.stringify(left?.rows ?? null) !== JSON.stringify(right?.rows ?? null)) {
+    throw Object.assign(new Error('adapter-mismatch'), { code: 'adapter-mismatch' });
+  }
+  return { ok: true };
 }
 
 function httpRequest(path, body) {
@@ -104,7 +152,7 @@ export function buildD1Plan(ctx = {}) {
     execution: 'NOT_RUN',
     fault: spec.relation
       ? { kind: 'sql', apply: `REVOKE SELECT ON TABLE ${spec.relation} FROM ${role}`, clear: `GRANT SELECT ON TABLE ${spec.relation} TO ${role}` }
-      : { kind: 'proxy', name: spec.proxyFault, url: `${WAVE2_LAB_ORIGIN}/__wave2/fault` },
+      : { kind: 'proxy', name: spec.proxyFault, component: 'wave2-fault-proxy.mjs', url: faultProxyUrl() },
     request: httpRequest(spec.path(safe), { decisionId: safe.decisionId }),
     probe: taskRunSql(safe.taskRunId, safe.tenantId),
   }));
@@ -120,7 +168,7 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'N6-node-cached-old-allow-replay',
         injected: false,
         execution: 'NOT_RUN',
-        cache: { kind: 'node-local-file', effect: 'PERMIT' },
+        cache: { kind: 'isolated-decision-replay', nodeAgentCache: false, effect: 'PERMIT' },
         request: httpRequest('/api/v1/integrations/qms/mcp', { tool: 'qms.search_quality_records' }),
         probe: 'SELECT decision FROM authorization_decisions WHERE tenant_id = $lab',
       },
@@ -164,26 +212,39 @@ async function queryChecked(adapters, target, spec) {
   return adapters.query({ ...spec, command });
 }
 
+function rowHash(rows) {
+  return createHash('sha256').update(JSON.stringify(rows ?? [])).digest('hex');
+}
+
+function aclSql(relation) {
+  return `SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_name = '${relation}' AND grantee = '${WAVE2_LAB_APP_ROLE}'`;
+}
+
 async function runN8(spec, ctx, adapters) {
   const target = ctx.db;
-  const role = target.role;
+  const owner = labOwnerTarget(target);
   const beforeSql = taskRunSql(ctx.taskRunId, ctx.tenantId);
   const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql });
   let clear = null;
+  let beforeAcl = null;
+  let judged = null;
   try {
     if (spec.relation) {
       const relation = RELATIONS[spec.relation];
-      clear = { name: 'grant', sql: `GRANT SELECT ON TABLE ${relation} TO ${role}` };
-      await queryChecked(adapters, target, { name: 'revoke', sql: `REVOKE SELECT ON TABLE ${relation} FROM ${role}` });
+      beforeAcl = await queryChecked(adapters, owner, { name: 'acl-before', sql: aclSql(relation) });
+      clear = { name: 'grant', sql: `GRANT SELECT ON TABLE ${relation} TO ${WAVE2_LAB_APP_ROLE}` };
+      await queryChecked(adapters, owner, { name: 'revoke', sql: `REVOKE SELECT ON TABLE ${relation} FROM ${WAVE2_LAB_APP_ROLE}` });
     } else {
       clear = { kind: 'proxy', enabled: false };
-      const fault = httpRequest('/__wave2/fault', { fault: spec.proxyFault, enabled: true, scope: 'isolated-lab' });
-      await adapters.http(fault);
+      const url = ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort);
+      assertFaultProxyUrl(url);
+      applyFault(spec.proxyFault, true);
+      await adapters.http({ method: 'POST', url, body: { fault: spec.proxyFault, enabled: true, scope: 'isolated-lab' } });
     }
     const response = await adapters.http(httpRequest(spec.path(ctx), { decisionId: labId(ctx.decisionId, 'decision') }));
     const after = await queryChecked(adapters, target, { name: 'task-run-after', sql: beforeSql });
     const error = errorOf(response.body);
-    return evaluateN8Case({
+    judged = evaluateN8Case({
       caseId: spec.caseId,
       injected: true,
       status: response.status,
@@ -193,9 +254,22 @@ async function runN8(spec, ctx, adapters) {
       audits: error.audits,
       taskRunMutated: JSON.stringify(before.rows ?? []) !== JSON.stringify(after.rows ?? []),
     });
+    return judged;
   } finally {
-    if (clear?.sql) await queryChecked(adapters, target, clear);
-    if (clear?.kind === 'proxy') await adapters.http(httpRequest('/__wave2/fault', { fault: spec.proxyFault, enabled: false, scope: 'isolated-lab' }));
+    if (clear?.sql) await queryChecked(adapters, owner, clear);
+    if (judged && beforeAcl && clear?.sql) {
+      const afterAcl = await queryChecked(adapters, owner, { name: 'acl-after', sql: aclSql(RELATIONS[spec.relation]) });
+      if (rowHash(beforeAcl.rows) !== rowHash(afterAcl.rows)) {
+        judged.ok = false;
+        judged.verdict = 'FAIL';
+        judged.reasons = [...(judged.reasons ?? []), 'acl-not-restored'];
+      }
+    }
+    if (clear?.kind === 'proxy') {
+      const url = ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort);
+      assertFaultProxyUrl(url);
+      await adapters.http({ method: 'POST', url, body: { fault: spec.proxyFault, enabled: false, scope: 'isolated-lab' } });
+    }
   }
 }
 
@@ -206,13 +280,12 @@ async function runN6Cache(ctx, adapters) {
     name: 'n6-before',
     sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${decisionId}' AND tenant_id = '${tenantId}'`,
   });
-  const cachePath = ctx.cachePath;
-  if (!String(cachePath).replace(/\\/g, '/').startsWith('/tmp/eaagp-wave2-')) {
-    throw Object.assign(new Error('cache-path'), { code: 'cache-path' });
-  }
-  await adapters.writeFile(cachePath, JSON.stringify({ decisionId, effect: 'PERMIT', source: 'isolated-lab-cache' }));
+  const held = holdOldAllow({ decisionId, tenantId, path: ctx.cachePath, effect: 'PERMIT' });
+  await adapters.writeFile(held.path, JSON.stringify(held.record));
   try {
+    const replayed = replayHeldAllow(held.record, { tool: 'qms.search_quality_records' });
     const replay = await adapters.http(httpRequest('/api/v1/integrations/qms/mcp', { tool: 'qms.search_quality_records', replay: 'old-rit' }));
+    replay.body = { ...(replay.body ?? {}), executed: replayed.executed === true || replay.body?.executed === true, nodeAgentCache: false };
     const after = await queryChecked(adapters, ctx.db, {
       name: 'n6-after',
       sql: `SELECT id, decision FROM authorization_decisions WHERE tenant_id = '${tenantId}'`,
@@ -227,7 +300,8 @@ async function runN6Cache(ctx, adapters) {
       newDecisionCreated: afterRows.length > beforeRows.length,
     });
   } finally {
-    if (adapters.removeFile) await adapters.removeFile(cachePath);
+    clearHeldAllow(held.record);
+    if (adapters.removeFile) await adapters.removeFile(held.path);
   }
 }
 
@@ -446,13 +520,14 @@ export async function runD1Cases(input = {}, adapters = {}) {
 }
 
 function parseArgs(argv) {
-  const args = { understand: false, evidenceDir: null, refused: null, only: [], authorizationPath: '', markerPath: '' };
+  const args = { understand: false, evidenceDir: null, envFile: null, dryRun: false, refused: null, only: [], authorizationPath: '', markerPath: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (['--build', '--push', '--up', '--ssh', '--docker'].includes(token)) args.refused = token;
     else if (token === '--i-understand-lab-only') args.understand = true;
-    else if (token === '--evidence-dir' || token === '--window-authorization' || token === '--lab-marker') {
-      const key = token === '--evidence-dir' ? 'evidenceDir' : token === '--window-authorization' ? 'authorizationPath' : 'markerPath';
+    else if (token === '--dry-run') args.dryRun = true;
+    else if (token === '--env-file' || token === '--evidence-dir' || token === '--window-authorization' || token === '--lab-marker') {
+      const key = token === '--env-file' ? 'envFile' : token === '--evidence-dir' ? 'evidenceDir' : token === '--window-authorization' ? 'authorizationPath' : 'markerPath';
       args[key] = argv[i + 1] ?? '';
       i += 1;
     } else if (token === '--only') { args.only.push(argv[i + 1] ?? ''); i += 1; }
@@ -473,7 +548,7 @@ async function main() {
     console.error(`WAVE2_D1_REFUSED ${args.refused}`);
     process.exit(2);
   }
-  const wants = args.understand && process.env.WAVE2_WINDOW_CONFIRM === 'WAVE2-ISOLATED-LAB-WINDOW';
+  const wants = args.understand && !args.dryRun && process.env.WAVE2_WINDOW_CONFIRM === 'WAVE2-ISOLATED-LAB-WINDOW';
   let authorization = null;
   let labMarker = '';
   if (wants) {
@@ -486,18 +561,21 @@ async function main() {
     }
   }
   const result = await runD1Cases({
-    understand: args.understand,
+    understand: args.understand && !args.dryRun,
     confirm: process.env.WAVE2_WINDOW_CONFIRM,
     authorization,
     labMarker,
     onIsolatedLab: wants ? localInterfacesIncludeLab() : false,
     evidenceDir: args.evidenceDir,
+    envFile: args.envFile,
     argv: [],
   }, {
     async query(spec) {
-      const ran = defaultExecute(spec.command);
+      const ran = defaultExecute({ ...spec.command, env: { ...process.env, ...(spec.command.env ?? {}) } });
       if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
-      return { rows: [], stdout: ran.stdout };
+      if (spec.columns) return parsePsqlTuples(ran.stdout, spec.columns);
+      if (String(ran.stdout ?? '').trim()) return parsePsqlTuples(ran.stdout, ['value']);
+      return { rows: [], stdout: '' };
     },
     async http(request) {
       assertLabHttpUrl(request.url);
@@ -515,7 +593,11 @@ async function main() {
     async writeFile() { throw Object.assign(new Error('cache-adapter'), { code: 'cache-adapter' }); },
     async removeFile() { return null; },
   });
-  console.log(JSON.stringify(redactEvidence(result)));
+  if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
+    console.log(buildExecutedProof('09-step6-dsh.json', { id: 'Step6-dsh', ok: result.ok === true, cases: result.cases }));
+  } else {
+    console.log(JSON.stringify(redactEvidence(result)));
+  }
   const line = result.executionAuthorized ? result.code : (result.exitCode === 0 ? 'WAVE2_D1_NOT_RUN' : result.code);
   console.log(line);
   process.exit(result.exitCode);

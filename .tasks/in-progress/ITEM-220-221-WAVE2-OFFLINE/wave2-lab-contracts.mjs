@@ -68,7 +68,9 @@ export const EVIDENCE_MANIFEST = Object.freeze([
   '10-teardown.json',
   '11-g3-baseline-post.json',
   'SHA256SUMS.txt',
+  'FILELIST.txt',
   'redaction-scan.txt',
+  'operator-witness.json',
 ]);
 
 export const D1_EVIDENCE_FIELDS = Object.freeze({
