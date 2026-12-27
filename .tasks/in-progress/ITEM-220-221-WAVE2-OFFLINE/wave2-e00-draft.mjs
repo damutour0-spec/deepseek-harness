@@ -1,0 +1,115 @@
+// Offline record for the wave-2 E-00 draft. It checks a document. It does not build an image.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { extractJsonBySchema, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
+
+export const FROZEN_SOURCE_COMMIT = 'b96c18b36b073eb22d7cdac7721e7cb776e0384b';
+export const FROZEN_SOURCE_TREE = '713dab8afba86ae12e962b113471d6e2ef3a2588';
+export const HISTORICAL_OFFLINE_BASE = '4c46b0ff410e92254201a975cd42f9afff9176ca';
+export const E00_ID = 'E-00-WAVE2-ITEM220-D1';
+export const E00_STATUS = 'PENDING_OWNER_AUTHORIZATION';
+export const E00_SCHEMA = 'wave2-e00-draft-20261227';
+export const E00_DOC = 'docs/ops/item227-wave2-e00-draft-20261227.md';
+
+export const INCLUDED_MERGES = Object.freeze([
+  { pr: 170, merge: '14c1f79ad994a59a1a4d39d83b58e52e1a7bf8e4' },
+  { pr: 172, merge: 'bbc2ba68b8e9fd212c5c89da069f130fbc01778e' },
+  { pr: 174, merge: '25375c6d5d345d696af9c78729819bcbf8476ea8' },
+  { pr: 180, merge: 'f7587116dda29ced70f62ddf4bc078a1bc8bfcee' },
+  { pr: 185, merge: '6d6382b1d3ad15c9ebf293c61d48372d4385633c' },
+  { pr: 186, merge: '1aff758564a9f97e6ca53b291181d87ed3c3b85e' },
+  { pr: 187, merge: 'b96c18b36b073eb22d7cdac7721e7cb776e0384b' },
+]);
+
+export const E00_REQUIRED_PHRASES = Object.freeze([
+  'item 225',
+  'e3293',
+  '19:34',
+  '方案 1',
+  'item 227',
+  FROZEN_SOURCE_COMMIT,
+  FROZEN_SOURCE_TREE,
+  HISTORICAL_OFFLINE_BASE,
+  E00_ID,
+  E00_STATUS,
+  'NOT RUN',
+  PRODUCTION_IMAGE_ID,
+  '不替换',
+  '不伪造',
+  'B-2',
+  'B-3',
+  '10.0.6.185',
+  'node.win.1',
+  'RBK-ITEM117-NODE-20261227-121738',
+  '72h',
+  'N7',
+  'NO_MATCHING_POLICY',
+  'GRANT_NOT_FOUND',
+  'erp-ssh.json',
+  'ERP_SSH_',
+  'SESSION_RESOURCE_ID',
+  'REQUIRE_RELEASE_SIGNATURE',
+  'audience',
+  'ToolGrant',
+  'RAGFlow',
+  'ContextForge',
+  'evidence-',
+  '不弱化',
+  '零生产写入',
+]);
+
+export function evaluateE00DraftRecord(record) {
+  const reasons = [];
+  if (!record || record.schema !== E00_SCHEMA) reasons.push('schema');
+  if (record?.e00Id !== E00_ID) reasons.push('e00-id');
+  if (record?.status !== E00_STATUS) reasons.push('status');
+  if (record?.windowStarted !== false) reasons.push('window-started');
+  if (record?.sourceCommit !== FROZEN_SOURCE_COMMIT) reasons.push('source-commit');
+  if (record?.sourceTree !== FROZEN_SOURCE_TREE) reasons.push('source-tree');
+  if (record?.sourceCommit === HISTORICAL_OFFLINE_BASE) reasons.push('bound-to-historical-base');
+  if (record?.historicalOfflineBase !== HISTORICAL_OFFLINE_BASE) reasons.push('historical-base-note');
+  if (record?.imageBuild !== 'NOT_RUN') reasons.push('image-build');
+  if (record?.imageId != null) reasons.push('image-id-forged');
+  if (record?.configDigest != null) reasons.push('config-digest-forged');
+  if (record?.archiveSha256 != null) reasons.push('archive-sha-forged');
+  if (record?.replacesProductionImage830ec81c !== false) reasons.push('replaces-production');
+  if (record?.productionImageId !== PRODUCTION_IMAGE_ID) reasons.push('production-image');
+  if (record?.pushed !== false) reasons.push('pushed');
+  if (record?.deployed !== false) reasons.push('deployed');
+  if (record?.productionWrite !== false) reasons.push('production-write');
+  if (record?.remoteLab !== false) reasons.push('remote-lab');
+  if (record?.remoteBuild !== false) reasons.push('remote-build');
+  if (record?.dockerInvoked !== false) reasons.push('docker');
+  if (record?.touchesNodeWin1 !== false) reasons.push('node-win-1');
+  if (record?.executionAuthorized !== false) reasons.push('execution-authorized');
+  const merges = Array.isArray(record?.includedMerges) ? record.includedMerges : [];
+  for (const expected of INCLUDED_MERGES) {
+    const found = merges.some((row) => row?.pr === expected.pr && row?.merge === expected.merge);
+    if (!found) reasons.push(`merge:${expected.pr}`);
+  }
+  const build = record?.buildInputCheck ?? {};
+  if (build.sourceCommitMatchesFrozenHead !== true) reasons.push('build-input-commit');
+  if (build.treeRecorded !== true) reasons.push('build-input-tree');
+  if (build.imageDigestForged !== false) reasons.push('build-input-digest');
+  if (build.context !== 'governance/') reasons.push('build-input-context');
+  const ok = reasons.length === 0;
+  return { ok, verdict: ok ? 'NOT_RUN' : 'FAIL', reasons };
+}
+
+export function validateE00Document(rootDir) {
+  const text = readFileSync(resolve(rootDir, E00_DOC), 'utf8');
+  const record = extractJsonBySchema(text, E00_SCHEMA);
+  const result = evaluateE00DraftRecord(record);
+  const reasons = [...result.reasons];
+  for (const phrase of E00_REQUIRED_PHRASES) {
+    if (!text.includes(phrase)) reasons.push(`phrase:${phrase}`);
+  }
+  if (/imageBuild"\s*:\s*"PASS"/.test(text)) reasons.push('forged-image-pass');
+  if (/已替换\s*`?830ec81c/.test(text)) reasons.push('claims-image-replaced');
+  return {
+    ok: reasons.length === 0,
+    reasons,
+    record: result,
+    execution: 'NOT_RUN',
+  };
+}
