@@ -12,7 +12,6 @@ export const EXPECTED_DUMP_SHA256 = 'ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f48
 
 export const OWNER_DECISION_CASES = Object.freeze([
   'N6-node-cached-old-allow-replay',
-  'N8-502-b-run-helper',
   'DSH-full-task',
 ]);
 

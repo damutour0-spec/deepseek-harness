@@ -18,7 +18,7 @@ import {
   OWNER_ACCEPTED_NOT_RUN_CASES,
   ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
-import { D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
+import { D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const RELATIONS = Object.freeze({
@@ -73,8 +73,33 @@ export function n8SnapshotSql(table) {
   return `SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts AS columns, (SELECT count(*) FROM ${table}) AS rowcount FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = '${table}' AND r.rolname = 'mfg'`;
 }
 
+export function n502LeaseAway() {
+  return 'ALTER TABLE market_lease RENAME TO market_lease__wave2_n502_fault';
+}
+
+export function n502LeaseBack() {
+  return 'ALTER TABLE market_lease__wave2_n502_fault RENAME TO market_lease';
+}
+
+export function n502LeaseSnapshotSql() {
+  return `SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts AS columns, (SELECT count(*) FROM market_lease) AS rowcount FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = 'market_lease' AND r.rolname = 'mfg'`;
+}
+
+export function n502ConstraintAdd() {
+  return `ALTER TABLE task_run ADD CONSTRAINT wave2_n8502_block_termination CHECK (status <> 'TERMINATION_REQUESTED')`;
+}
+
+export function n502ConstraintDrop() {
+  return 'ALTER TABLE task_run DROP CONSTRAINT wave2_n8502_block_termination';
+}
+
 function isN8OwnerSql(sql) {
-  return N8_FAULT_TABLES.some((table) => sql === n8RenameAway(table) || sql === n8RenameBack(table) || sql === n8SnapshotSql(table));
+  return N8_FAULT_TABLES.some((table) => sql === n8RenameAway(table) || sql === n8RenameBack(table) || sql === n8SnapshotSql(table))
+    || sql === n502LeaseAway()
+    || sql === n502LeaseBack()
+    || sql === n502LeaseSnapshotSql()
+    || sql === n502ConstraintAdd()
+    || sql === n502ConstraintDrop();
 }
 
 export function psqlCommand(target, sql) {
@@ -84,7 +109,7 @@ export function psqlCommand(target, sql) {
   if ((/^(REVOKE|GRANT)\b/i.test(sql) || ownerSql) && target?.ownerInjection !== true) {
     throw Object.assign(new Error('db-role'), { code: 'db-role' });
   }
-  const allowedRelation = /(market_grant|authorization_decisions|policy|market_session|task_run_lease_binding|task_run|audit_event|erp_audit_event|runtime_audit_event|information_schema)/;
+  const allowedRelation = /(market_grant|authorization_decisions|policy|market_session|market_lease|task_run_lease_binding|task_run|audit_event|erp_audit_event|runtime_audit_event|authz_log|information_schema|pg_constraint)/;
   if (!ownerSql && (!/^(SELECT|DELETE|UPDATE|REVOKE|GRANT)\b/i.test(sql) || !allowedRelation.test(sql))) {
     throw Object.assign(new Error('sql'), { code: 'sql' });
   }
@@ -184,11 +209,6 @@ const N8_SPECS = Object.freeze([
     relation: 'authorization_decisions',
     path: (ctx) => `/api/v1/market/sessions/${labId(ctx.sessionId, 'session')}/authorization-decision`,
   },
-  {
-    caseId: 'N8-502-b-run-helper',
-    proxyFault: 'RUN_SUBMIT_FAIL',
-    path: (ctx) => `/api/v1/market/sessions/${labId(ctx.sessionId, 'session')}/authorization-decision`,
-  },
 ]);
 
 function bindFixture(input, fixture) {
@@ -232,6 +252,7 @@ function fixtureStamp(fixture, captured) {
 
 export function buildD1Plan(ctx = {}) {
   const n8ctx = bindFixture({ db: ctx.db }, D1_N8_FIXTURE);
+  const n502ctx = bindFixture({ db: ctx.db }, D1_N502_FIXTURE);
   const n6ctx = bindFixture({ db: ctx.db }, D1_N6_FIXTURE);
   const n9ctx = bindFixture({ db: ctx.db }, D1_N9_FIXTURE);
   const db = ctx.db ?? WAVE2_LAB_DB;
@@ -254,6 +275,15 @@ export function buildD1Plan(ctx = {}) {
     db: { host: db.host, port: db.port, database: db.database, role: 'mfg' },
     cases: [
       ...n8,
+      {
+        caseId: 'N8-502-b-run-helper',
+        injected: false,
+        execution: 'NOT_RUN',
+        fixture: fixtureStamp(D1_N502_FIXTURE, null),
+        fault: { kind: 'task-run-check', apply: n502ConstraintAdd(), clear: n502ConstraintDrop(), leaseHide: n502LeaseAway(), leaseRestore: n502LeaseBack() },
+        request: httpRequest(`/api/v1/market/sessions/${n502ctx.sessionId}/authorization-decision`, { decisionId: 'captured-decision', taskRunId: n502ctx.taskRunId }),
+        probe: taskRunSql(n502ctx.taskRunId, n502ctx.sessionId),
+      },
       {
         caseId: 'N6-node-cached-old-allow-replay',
         injected: false,
@@ -408,16 +438,7 @@ function aclSql(relation) {
 
 async function runN8(spec, ctx, adapters) {
   if (spec.proxyFault) {
-    const source = judgeFaultResponseSource({ requestUrl: ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort), responseSource: 'fault-proxy' });
-    return notConnectedCase(spec.caseId, 'governance-fault-not-connected', {
-      faultProxy: { component: 'wave2-fault-proxy.mjs', forwardsToGovernance: false, responseSource: 'fault-proxy' },
-      transport: 'in_process_helper',
-      governanceCalled: false,
-      ownerWrittenDecisionRequired: true,
-      ...ownerNotRunStamp(spec.caseId),
-      b2: B2_DELIVERY[spec.caseId],
-      source,
-    });
+    throw Object.assign(new Error('proxy-is-not-governance'), { code: 'proxy-is-not-governance' });
   }
   const bound = bindFixture(ctx, D1_N8_FIXTURE);
   const target = bound.db;
@@ -491,6 +512,85 @@ async function runN8(spec, ctx, adapters) {
       }
     }
   }
+}
+
+async function runN8502(ctx, adapters) {
+  const bound = bindFixture(ctx, D1_N502_FIXTURE);
+  const target = bound.db;
+  const owner = labOwnerTarget(target);
+  await queryChecked(adapters, target, {
+    name: 'n502-grant-prepare',
+    sql: `UPDATE market_grant SET status = 'REVOKED', revoked_at = now(), revoked_by = 'wave2-b3', revoke_reason = 'wave2-b3 n502 grant stop' WHERE grant_id = '${labId(bound.grantId, 'grant')}' AND tenant_id = '${labId(bound.tenantId, 'tenant')}' AND status = 'ACTIVE'`,
+  });
+  const beforeSnap = await queryChecked(adapters, owner, { name: 'n502-lease-snapshot-before', sql: n502LeaseSnapshotSql(), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
+  if (beforeSnap.rows?.[0]?.table_name !== 'market_lease' || beforeSnap.rows?.[0]?.owner !== 'mfg') {
+    throw Object.assign(new Error('schema-snapshot'), { code: 'schema-snapshot' });
+  }
+  await queryChecked(adapters, owner, { name: 'n502-lease-away', sql: n502LeaseAway() });
+  let captured;
+  try {
+    captured = await captureToolDecision(bound, adapters, { effect: 'DENY', policyId: 'pol.grant.revoked.stop' });
+  } finally {
+    await queryChecked(adapters, owner, { name: 'n502-lease-back', sql: n502LeaseBack() });
+    const afterSnap = await queryChecked(adapters, owner, { name: 'n502-lease-snapshot-after', sql: n502LeaseSnapshotSql(), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
+    if (rowHash(beforeSnap.rows) !== rowHash(afterSnap.rows)) {
+      throw Object.assign(new Error('schema-not-restored'), { code: 'schema-not-restored' });
+    }
+  }
+  await queryChecked(adapters, owner, { name: 'n502-constraint-add', sql: n502ConstraintAdd() });
+  let judged = null;
+  try {
+    const before = await queryChecked(adapters, target, { name: 'n502-task-before', sql: taskRunSql(bound.taskRunId, bound.sessionId), columns: ['status'] });
+    const request = httpRequest(`/api/v1/market/sessions/${bound.sessionId}/authorization-decision`, { decisionId: captured.id, taskRunId: bound.taskRunId }, bound);
+    const response = await adapters.http(request);
+    const source = judgeFaultResponseSource({ requestUrl: response.requestUrl ?? request.url, responseSource: response.responseSource });
+    if (!source.ok) {
+      return { ok: false, verdict: 'FAIL', caseId: 'N8-502-b-run-helper', injected: true, reasons: source.reasons, responseSource: response.responseSource ?? null, ...fixtureStamp(D1_N502_FIXTURE, captured) };
+    }
+    const after = await queryChecked(adapters, target, { name: 'n502-task-after', sql: taskRunSql(bound.taskRunId, bound.sessionId), columns: ['status'] });
+    const session = await queryChecked(adapters, target, { name: 'n502-session', sql: `SELECT status FROM market_session WHERE session_id = '${bound.sessionId}' AND tenant_id = '${bound.tenantId}'`, columns: ['status'] });
+    const lease = await queryChecked(adapters, target, { name: 'n502-lease', sql: `SELECT status FROM market_lease WHERE session_id = '${bound.sessionId}' AND tenant_id = '${bound.tenantId}'`, columns: ['status'] });
+    const audit = await queryChecked(adapters, target, {
+      name: 'n502-audit',
+      sql: `SELECT data_scope->>'event' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}'`,
+      columns: ['event'],
+    });
+    const error = errorOf(response.body);
+    const details = response.body?.details ?? {};
+    const submission = details.runSubmission ?? {};
+    const reasons = [];
+    judged = evaluateN8Case({
+      caseId: 'N8-502-b-run-helper',
+      injected: true,
+      status: response.status,
+      code: error.code,
+      retryable: details.retryable === true,
+      audits: (audit.rows ?? []).map((row) => row.event),
+      taskRunMutated: JSON.stringify(before.rows ?? []) !== JSON.stringify(after.rows ?? []),
+    });
+    if (session.rows?.[0]?.status !== 'TERMINATED' || details.sessionTerminated !== true) reasons.push('session-terminated');
+    if (lease.rows?.[0]?.status !== 'REVOKED' || details.leaseRevoked !== true) reasons.push('lease-revoked');
+    if (submission.transport !== 'in_process_helper' || (submission.submitted ?? []).length !== 0 || !(submission.failed ?? []).length) reasons.push('run-submission');
+    if ((after.rows?.[0]?.status ?? '') === 'COMPLETED') reasons.push('task-completed');
+    if (response.responseSource !== 'governance') reasons.push('response-source');
+    judged.reasons = [...(judged.reasons ?? []), ...reasons];
+    judged.ok = judged.ok && reasons.length === 0;
+    judged.verdict = judged.ok ? 'PASS' : 'FAIL';
+    judged.requestUrl = response.requestUrl ?? request.url;
+    judged.responseSource = response.responseSource ?? null;
+    judged.governanceCalled = true;
+    Object.assign(judged, fixtureStamp(D1_N502_FIXTURE, captured));
+  } finally {
+    await queryChecked(adapters, owner, { name: 'n502-constraint-drop', sql: n502ConstraintDrop() });
+  }
+  const retry = await adapters.http(httpRequest(`/api/v1/market/sessions/${bound.sessionId}/authorization-decision`, { decisionId: captured.id, taskRunId: bound.taskRunId }, bound));
+  if (Number(retry?.status) === 502) {
+    judged.ok = false;
+    judged.verdict = 'FAIL';
+    judged.reasons = [...(judged?.reasons ?? []), 'retry-still-faulted'];
+  }
+  judged.retryStatus = retry?.status ?? null;
+  return judged;
 }
 
 async function runN6Cache() {
@@ -748,6 +848,7 @@ export async function runD1Cases(input = {}, adapters = {}) {
     if (cleanupError) cases[cases.length - 1] = finish(cases[cases.length - 1], cleanupError);
   }
   const runners = [
+    ['N8-502-b-run-helper', () => runN8502(ctx, adapters)],
     ['N6-node-cached-old-allow-replay', () => runN6Cache(ctx, adapters)],
     ['N6-old-epoch-decision-409', () => runN6Epoch(ctx, adapters)],
     ['N9-lease-expiry-while-authorized', () => runN9('expiry', ctx, adapters)],

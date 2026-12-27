@@ -91,12 +91,9 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
       return { status: 502, body: { code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED', details: { retryable: true }, audits: ['SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED'] }, responseSource: 'governance' };
     },
   });
-  assert.equal(proxy.cases[0].verdict, 'NOT RUN');
-  assert.equal(proxy.cases[0].ownerAccepted, true);
-  assert.equal(proxy.cases[0].ownerAcceptedNotRun, true);
-  assert.equal(proxy.cases[0].passForbidden, true);
+  assert.equal(proxy.cases[0].verdict, 'FAIL');
   assert.notEqual(proxy.cases[0].verdict, 'PASS');
-  assert.equal(proxy.cases[0].governanceCalled, false);
+  assert.equal(proxy.cases[0].ownerAccepted, undefined);
   assert.equal(proxyCalls, 0);
   const n6 = await runD1Cases(gateInput({ only: ['N6-node-cached-old-allow-replay'], tenantId: 'tenant.lab' }), {
     async query() { throw new Error('sql'); },
@@ -120,7 +117,7 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
   assert.equal(dsh.cases[0].ownerAcceptedNotRun, true);
   assert.equal(dsh.cases[0].taskCompleted, false);
   assert.ok(dsh.cases[0].requires.includes('real DSH CLI'));
-  const accepted = [n6.cases[0], proxy.cases[0], dsh.cases[0]].map((item) => judgeOwnerNotRunCase(item));
+  const accepted = [n6.cases[0], dsh.cases[0]].map((item) => judgeOwnerNotRunCase(item));
   assert.equal(accepted.every((item) => item.ok), true, JSON.stringify(accepted));
   assert.equal(judgeOwnerNotRunCase({ id: 'N6-node-cached-old-allow-replay', verdict: 'PASS', ownerAccepted: true, ownerAcceptedNotRun: true, nodeAgentCache: false }).ok, false);
   assert.equal(judgeOwnerNotRunCase({ id: 'P0-lab-stack-isolation', verdict: 'NOT RUN' }).reasons.includes('unexpected-not-run'), true);
@@ -131,7 +128,6 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
     cases: [
       { id: 'N8-503-run-grant-store', verdict: 'PASS' },
       n6.cases[0],
-      proxy.cases[0],
       dsh.cases[0],
     ],
   });
@@ -208,7 +204,7 @@ test('freeze manifest and host plan stay unfilled and offline', () => {
   assert.equal(manifest.dumpPresent, false);
   assert.equal(manifest.ownerAcceptedNotRun, false);
   assert.equal(manifest.ownerDecision.decidedAt, '2026-12-27T22:22:00+08:00');
-  assert.deepEqual(manifest.ownerDecision.cases.map((item) => item.caseId), ['N6-node-cached-old-allow-replay', 'N8-502-b-run-helper', 'DSH-full-task']);
+  assert.deepEqual(manifest.ownerDecision.cases.map((item) => item.caseId), ['N6-node-cached-old-allow-replay', 'DSH-full-task']);
   assert.equal(manifest.ownerDecision.cases.every((item) => item.verdict === 'NOT RUN' && item.ownerAccepted === true && item.passForbidden === true), true);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: '0'.repeat(40) }), /frozen-head/);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: B2_CANDIDATE_BASE }), /frozen-head/);
@@ -496,6 +492,7 @@ function stableClaims(payload) {
 
 test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async () => {
   let sessionCalls = 0;
+  let n502Posts = 0;
   const full = await runD1Cases(gateInput({
     currentEpoch: 3,
     template: 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\nRIT_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n',
@@ -507,6 +504,13 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
         const deny = spec.sql.includes("decision = 'DENY'");
         return { rows: [{ id: deny ? 'deny.real' : 'permit.old', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
       }
+      if (spec.name === 'n502-lease-snapshot-before' || spec.name === 'n502-lease-snapshot-after') {
+        return { rows: [{ table_name: 'market_lease', owner: 'mfg', columns: '8', rowcount: '1' }] };
+      }
+      if (spec.name === 'n502-session') return { rows: [{ status: 'TERMINATED' }] };
+      if (spec.name === 'n502-lease') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502-audit') return { rows: [{ event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: 'RUNNING' }] };
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
         return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
@@ -520,6 +524,26 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       const url = request.url;
       if (request.body?.method === 'tools/call') {
         return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: url, responseSource: 'governance' };
+      }
+      if (url.includes('d1-n502')) {
+        n502Posts += 1;
+        if (n502Posts === 1) {
+          return {
+            status: 502,
+            body: {
+              code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+              details: {
+                retryable: true,
+                sessionTerminated: true,
+                leaseRevoked: true,
+                runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'wave2_n8502_block_termination' }] },
+              },
+            },
+            requestUrl: url,
+            responseSource: 'governance',
+          };
+        }
+        return { status: 200, body: { ok: true }, requestUrl: url, responseSource: 'governance' };
       }
       if (url.includes('/complete')) {
         const code = Number.isInteger(request.body?.leaseGeneration) ? 'LEASE_GENERATION_STALE' : 'LEASE_EXPIRED';
@@ -539,7 +563,7 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
   assert.equal(epochCase.verdict, 'NOT RUN');
   assert.equal(epochCase.passForbidden, true);
   assert.ok(epochCase.reasons.includes('epoch-stale-not-legally-reproducible'));
-  const acceptedIds = ['N6-node-cached-old-allow-replay', 'N8-502-b-run-helper', 'DSH-full-task'];
+  const acceptedIds = ['N6-node-cached-old-allow-replay', 'DSH-full-task'];
   for (const id of acceptedIds) {
     const item = full.cases.find((row) => row.caseId === id);
     assert.equal(item.verdict, 'NOT RUN');
@@ -550,8 +574,10 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
     assert.equal(item.passForbidden, true);
   }
   assert.equal(full.cases.find((row) => row.caseId === 'N6-node-cached-old-allow-replay').nodeAgentCache, false);
-  assert.equal(full.cases.find((row) => row.caseId === 'N8-502-b-run-helper').governanceCalled, false);
-  assert.notEqual(full.cases.find((row) => row.caseId === 'N8-502-b-run-helper').responseSource, 'fault-proxy');
+  const n502Case = full.cases.find((row) => row.caseId === 'N8-502-b-run-helper');
+  assert.equal(n502Case.ok, true, JSON.stringify(n502Case));
+  assert.equal(n502Case.responseSource, 'governance');
+  assert.equal(n502Case.ownerAccepted, undefined);
   assert.equal(full.cases.find((row) => row.caseId === 'DSH-full-task').taskCompleted, false);
   for (const id of ['N8-503-run-grant-store', 'N8-503-b-grant-store', 'N8-503-b-decision-store', 'N9-lease-expiry-while-authorized', 'N9-lease-stale-generation-while-authorized']) {
     const item = full.cases.find((row) => row.caseId === id);
@@ -563,9 +589,9 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
   const flipped = full.cases.map((item) => (item.caseId === 'N6-node-cached-old-allow-replay' ? { ...item, ok: true, verdict: 'PASS' } : item));
   assert.equal(summarizeD1Cases(flipped).ok, false);
   assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: flipped }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-pass'), true);
-  const undisclosed = full.cases.map((item) => (item.caseId === 'N8-502-b-run-helper' ? { ...item, governanceCalled: true } : item));
+  const undisclosed = full.cases.map((item) => (item.caseId === 'N6-node-cached-old-allow-replay' ? { ...item, nodeAgentCache: true } : item));
   assert.equal(summarizeD1Cases(undisclosed).code, 'WAVE2_D1_FAIL');
-  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: undisclosed }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('n8-disclosure'), true);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: undisclosed }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('n6-disclosure'), true);
   const extra = [...full.cases, { caseId: 'N9-extra-not-run', verdict: 'NOT RUN', ok: false }];
   assert.equal(summarizeD1Cases(extra).ok, false);
   assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: extra }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('unexpected-not-run'), true);

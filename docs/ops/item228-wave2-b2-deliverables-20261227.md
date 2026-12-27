@@ -21,7 +21,7 @@ Owner item 229 选项 1 书面接受恰好下列三项保持 verdict `NOT RUN`�
 | Case | 为什么现在不能判 PASS | item 221 后续，不再作为 B-2 冻结前置 |
 |---|---|---|
 | `N6-node-cached-old-allow-replay` | node-agent 没有本地 Decision 缓存。`wave2-decision-replay.mjs` 不是治理消费方。进程内重放不能当拒绝旧 ALLOW 的证据。`nodeAgentCache` 保持 false | 真实消费方持有旧 PERMIT 并经治理或工具门拒绝；成功计数不增；旧 PERMIT 仍在；没有新 Decision。这不是本轮 B-2 冻结前置 |
-| `N8-502-b-run-helper` | 治理 502 来自 `session-api` 的同进程 `runSubmitter` 失败，transport 是 `in_process_helper`。fault proxy 不转发，治理也不会调用它。代理自己的 502 不能当治理 502。`governanceCalled` 保持 false | 隔离 LAB 里让治理进程自己返回 502 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，库里出现 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED`，并且 task_run 未变。这不是本轮 B-2 冻结前置 |
+| `N8-502-b-run-helper` | 已移出 Owner-accepted NOT RUN。真实路径是 session 与 lease 提交之后，`task_run` 上的可逆 CHECK 让同进程 `runSubmitter` 失败。HTTP 502 的 code 是 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，`responseSource` 必须是 governance。fault proxy 的 502 不是 PASS。`N6-old-epoch` 与 N8-503 的最终范围仍待 Owner item 234 | 隔离 LAB 预窗必须看到真实 502、session 终止、lease 撤销、审计 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED`，并在去掉 CHECK 后用同一 decisionId 重试不再返回 502 |
 | `DSH-full-task` | 模板里的 DSH CLI 仍是 `unused`。没有真实任务运行时、release 签名和完成证据。禁止请求 `/api/v1/task-runs/dsh.lab`。`taskCompleted` 保持 false | 真实 DSH CLI、trusted session/release keys、开启中的 audience、`REQUIRE_RELEASE_SIGNATURE` 和 epoch，以及 `09-step6-dsh.json` 里的真实完成记录。这不是本轮 B-2 冻结前置 |
 
 ## 宿主机构建时才做的步骤

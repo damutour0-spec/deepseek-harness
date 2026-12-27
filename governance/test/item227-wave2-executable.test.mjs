@@ -246,6 +246,13 @@ function queryByName(names) {
         const deny = spec.sql.includes("decision = 'DENY'");
         return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
       }
+      if (spec.name === 'n502-lease-snapshot-before' || spec.name === 'n502-lease-snapshot-after') {
+        return { rows: [{ table_name: 'market_lease', owner: 'mfg', columns: '8', rowcount: '1' }] };
+      }
+      if (spec.name === 'n502-session') return { rows: [{ status: 'TERMINATED' }] };
+      if (spec.name === 'n502-lease') return { rows: [{ status: 'REVOKED' }] };
+      if (spec.name === 'n502-audit') return { rows: [{ event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' }] };
+      if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: 'RUNNING' }] };
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
         return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
@@ -304,13 +311,44 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   });
   assert.equal(cleaned.cases[0].ok, false);
   assert.ok(cleaned.cases[0].reasons.includes('cleanup'));
+  let n502Posts = 0;
+  const n502 = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
+    query: queryByName({}).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      n502Posts += 1;
+      if (n502Posts === 1) {
+        return {
+          status: 502,
+          body: {
+            code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+            details: {
+              retryable: true,
+              sessionTerminated: true,
+              leaseRevoked: true,
+              runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'wave2_n8502_block_termination' }] },
+            },
+          },
+          requestUrl: request.url,
+          responseSource: 'governance',
+        };
+      }
+      return { status: 200, body: { ok: true }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n502.cases[0].ok, true, JSON.stringify(n502.cases[0]));
+  assert.equal(n502.cases[0].responseSource, 'governance');
+  assert.equal(n502.cases[0].ownerAccepted, undefined);
+  assert.equal(n502.cases[0].retryStatus, 200);
   const proxyCase = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
     query: queryByName({}).query,
-    async http() { throw new Error('governance-http'); },
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 502, body: { code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED' }, requestUrl: request.url, responseSource: 'fault-proxy' };
+    },
   });
-  assert.equal(proxyCase.cases[0].verdict, 'NOT RUN');
-  assert.ok(proxyCase.cases[0].reasons.includes('governance-fault-not-connected'));
-  assert.equal(proxyCase.cases[0].faultProxy.forwardsToGovernance, false);
+  assert.equal(proxyCase.cases[0].verdict, 'FAIL');
+  assert.ok(proxyCase.cases[0].reasons.includes('proxy-is-not-governance'));
   assert.equal(proxyCase.lifecycle.faultProxy.stopped, true);
   assert.equal(proxyCase.lifecycle.decisionReplay.stopped, true);
   const n6db = queryByName({});
