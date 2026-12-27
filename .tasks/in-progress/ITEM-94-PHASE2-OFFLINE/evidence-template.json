@@ -1,0 +1,29 @@
+{
+  "item": "item 223 / item 94 phase 2 offline prep + item 80 condition 3",
+  "liveDrill": "NOT RUN",
+  "reason": "This preparation does not start Docker, PostgreSQL, a remote LAB, or production. No PASS is claimed for a live run.",
+  "expectedWhenRunOnIsolatedPg": {
+    "id": "item80-hard-edge-for-update",
+    "sessionUser": "eaagp_app",
+    "forUpdate": "ok",
+    "projectionUpdate": "ok",
+    "hardEdgeInsert": "one row",
+    "auditInsert": "ok",
+    "denied": {
+      "contentDigestUpdate": "42501",
+      "schemaUpdate": "42501",
+      "delete": "42501"
+    },
+    "contentUnchanged": true,
+    "privilegesUnchanged": true,
+    "grantsAdded": false,
+    "rowSecurityAltered": false,
+    "mfgBypassCountedAsPass": false,
+    "failure": "SQLSTATE 42501 on FOR UPDATE, the projection update, the hard-edge insert, or the audit insert; or a forbidden content update or delete succeeds; or privileges or RLS change during the probe"
+  },
+  "pg16Docker": {
+    "image": "postgres:16.16",
+    "registryPull": "not invoked",
+    "thisPreparation": "NOT RUN"
+  }
+}
