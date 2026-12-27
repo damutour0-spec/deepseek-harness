@@ -90,7 +90,7 @@ services:
       JWT_SECRET: ${LAB_JWT_SECRET:?LAB_JWT_SECRET is required (generated LAB-only temp secret)}
       AUTH_DISABLED: "false"
       AUTH_COOKIE_SECURE: "true"
-      AUTH_REDIRECT_URI: https://127.0.0.1:${LAB_CADDY_PORT:-14433}/auth/wecom/callback
+      AUTH_REDIRECT_URI: https://localhost:${LAB_CADDY_PORT:-14433}/auth/wecom/callback
       SERVICE_TENANT_ID: ${LAB_NODE_TENANT:-tenant-a}
       # No real WeCom/SSO call in the isolated LAB; login endpoint fails closed without WECOM_*.
       # ---- enforcement flags (AUTHZ_PEP_MODE intentionally unset) ----

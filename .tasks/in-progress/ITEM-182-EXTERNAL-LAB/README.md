@@ -4,6 +4,7 @@
 - 标签：`lab` / `LAB182` / **not production** / **not admission** / **not M4 PASS** / **not item182 verified**。
 - 基线：`origin/feat/eaagp001-ontology-skill`（2026-12-25，PR #168 未合并）；分支 `docs/item182-external-lab-script-draft-20261225`。
 - 本草案的 LAB 栈、G1、runner、preflight 与 `current-20261225.dump` 恢复**未**在 10.0.6.185 / 生产执行。D1–D5 单测与 `node --check` 只覆盖本地脚本与文档。对修订后的 `compose.lab182.yml` 重跑 `docker compose config --quiet` 仍 **NOT RUN**（WO-6；留到 05c/04 新冻结或新窗口 Step1/preflight，对仓库里的 compose 重跑并留痕）。详见「NOT RUN」。
+- 2026-12-27 离线修复 D6（LAB 仍 **DRAFT / NOT RUN**）：Caddy `client_auth { mode request }` 会打开 strict SNI-Host。控制面、healthz、node-agent `CONTROL_PLANE` 与 runner 一律使用证书 SAN 匹配的 `https://localhost:<port>`。IP 字面 URL 不发送 SNI，Caddy 返回 HTTP 421。宿主端口绑定仍是 loopback `127.0.0.1`，数据库连接 host 仍是 `127.0.0.1`。不关闭 `client_auth`，不加 `strict_sni_host off`，不跳过证书校验。D2 条件 b、D3 nats、D5 mounts 口径不变。05d 重冻结与新窗口不在本次修订内，须等 A/C PASS。旧 evidence 目录与封存哈希不改。
 - 2026-12-27 离线修复 D1–D5（LAB 仍 **DRAFT / NOT RUN**）：`lab-pg-restore` 增加 `-d "$PGDATABASE"`；baseline 纳入 `deploy-nats-1` 且 mounts 按集合比较；runner 在完成矩阵出现 FAIL 或其他非 PASS/NOT RUN 裁决时退出码为 1；归档命名以 05c 模板取代历史 04/05/05b 冲突句。离线提交当时未跑 LAB 栈、未跑 G1、未做 pg_restore 测量；该「未测量」是当时时点。其后于 **2026-12-27 10:07:34–10:07:48 CST**，B/ops 在 10.0.6.185 对严格隔离的合成 fixture 实测 **PASS**（`ISOLATED_PROBE_PASS`；`docker compose -p eaagp-pgrestore-test-20261227 --profile restore run --rm --no-deps lab-pg-restore`；`negativeExitNonZero=true`，`restoreExitCode=0`，`restoredRowCount=2`）。证据不入库：`evidence-d1d5-fixes-20261227/REPORT.md` sha256 `47a081cb91ea61f2cd7eaddf17810951abd7a96f43d5650d50d9199ea203c62d`；该目录 `SHA256SUMS.txt` sha256 `798b9aa2b180609cbf8394524e1ef8fef5a60f176192c32f4b013d43b84ed66a`（内容 8/8）；stdout JSON 321 B sha256 `4a17257ee4da6f842e172cc340574c8fe6e1f79f3581d37999ef2d493688b466`；cleanup 残留 0；生产 4 容器未变；无生产写入。**仅隔离合成 fixture，不是生产 dump 恢复，不是 item 182 验证，不是 M4 PASS/准入。** 封存 REPORT 的 §6「未执行」与 §4「两路 regression pending」是实测前或查询当时的历史时点，该文件不改。终局 CI 以 PR #173 最新 head 的 3 checks 为准（见 §7.2）。
 - 相关文档：
   - 验收矩阵：[`docs/ops/item182-external-lab-acceptance-matrix-20261225.md`](../../../docs/ops/item182-external-lab-acceptance-matrix-20261225.md)
@@ -24,7 +25,7 @@
 | `run-item182-external-lab.mjs` | 验收矩阵 runner（DRAFT）；默认 preflight-only/NOT RUN；需 `--i-understand-lab-only` **且** `LAB182_CONFIRM=LAB-ONLY-182` 且 preflight 通过才执行；永不调用 ERP 写工具 |
 | `baseline-prod-readonly.mjs` | DRAFT/NOT RUN 只读生产基线 + LAB 隔离证明；默认 dry-run（不执行任何 docker/http/DB 命令）；`--capture --phase pre|mid|post` 需 `LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE`；检查生产 4 容器（含 `deploy-nats-1`）；mounts 按归一化集合比较；仅允许 docker ps/inspect/network ls|inspect/volume ls|inspect、固定 SELECT-only psql、loopback HTTP GET |
 | `isolated-pg-restore-probe.mjs` | D4 本地 dry-run。不启动容器，默认 `NOT RUN` / `measured=false`。远端脚本 `isolated-pg-restore-remote-probe.sh` 在未设 `LAB182_D4_AC_GO` 时退出 2。2026-12-27 10:07 CST 在 A/C Go 之后对隔离合成 fixture 实测 PASS 一次；不是生产 dump 恢复 |
-| `item182-d1-d5.test.mjs` | D1–D5 单测（退出码、nats、mounts 顺序、compose `-d`、归档文档）。不启动 LAB 栈 |
+| `item182-d1-d5.test.mjs` | D1–D6 单测（退出码、nats、mounts 顺序、compose `-d`、归档文档、localhost 控制面与 strict SNI-Host）。不启动 LAB 栈、不连生产 |
 
 ## 2. Owner 2026-12-25 最终契约（已体现在草案中）
 
@@ -42,7 +43,7 @@
    - `rit-private.pem`（**新建临时 LAB Ed25519 PKCS8** RIT 签发密钥；与生产 RIT 密钥隔离）
    - **无 `erp-ssh.json`**；**无生产 RIT 密钥**；不复制/不包含任何其他文件。
 6. **RIT/mTLS 节点**：新建独立临时 LAB CA、server 证书、node 客户端证书（`CN=node.lab.182`、`clientAuth`、SAN）；独立目录运行 node-agent 进程（`node-agent.mjs` 自动加载自身目录 `config.env`）；**不改**生产 `node.win.1` 配置/密钥。
-   - 节点/客户端真实契约：`MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`、`CONTROL_PLANE=https://127.0.0.1:<lab-caddy-port>`、`DEPLOYMENT_ENV=lab`、`NODE_ID=node.lab.182`、`QMS_MCP_ENABLED=true`、`ERP_MCP_ENABLED=true`。
+   - 节点/客户端真实契约：`MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`、`CONTROL_PLANE=https://localhost:<lab-caddy-port>`、`DEPLOYMENT_ENV=lab`、`NODE_ID=node.lab.182`、`QMS_MCP_ENABLED=true`、`ERP_MCP_ENABLED=true`。
    - runner 复用 `node-agent/transport.mjs` + `node-agent/rit.mjs` 获取真实 RIT（真实 mTLS）并调用 MCP。
 7. **MCP 端点**：QMS/ERP MCP HTTP 由 LAB governance 自身提供（`/api/v1/integrations/qms/mcp`、`/api/v1/integrations/erp/mcp`，经 lab-caddy HTTPS/mTLS），**不是**外部第三方 MCP。**禁止**把不存在的静态 `QMS_MCP_URL` / `QMS_MCP_TOKEN` / `ERP_MCP_URL` / `ERP_MCP_TOKEN` / `RIT_NODE_URL` / `RIT_NODE_CERT` / `RIT_NODE_KEY` / `RIT_CA` 作为外部后端输入；preflight 发现即 fail-closed。
 8. **LAB-only 最小开关**：governance 隔离环境为 `DEPLOYMENT_ENV=lab`、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`AUTHZ_PEP_MODE` **unset**、`LAB_JWT_SECRET`（compose 映射容器 `JWT_SECRET`；`.env.lab182` 不直接使用 `JWT_SECRET`）；compose 将已知 `MARKET_*`（`MARKET_LISTING_ENABLED`/`MARKET_GRANT_ENABLED`/`MARKET_APPLICATION_ENABLED`/`MARKET_SUBSCRIPTION_ENABLED`/`MARKET_SUBSCRIPTION_REQUIRED`/`MARKET_SUBSCRIPTION_REQUIRED_TENANTS`）透传到 lab-governance 且默认关闭（`false`/空，治理面 fail-closed；生产保持关闭）；若隔离 LAB 确需最小开关，必须在 `.env.lab182` 设置并在 `LAB_ALLOWED_MARKET_FLAGS` 逐项列出，preflight 校验 allowlist 且要求该 flag 确实接线到 compose（allowlist 有实义）、记录名称，不得继承宿主环境。
@@ -77,7 +78,7 @@
 | Governance flags | `DEPLOYMENT_ENV=lab`、`NODE_ENV=lab`、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`RUNTIME_IDENTITY_LEGACY_JWT=deny`、`AUTHZ_PEP_MODE` **ABSENT/UNSET** | present / explicit absent(unset) |
 | SecretRef | `QMS_DB_MODE=mysql`、`QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json`、`ERP_ADAPTER_MODE=real`、`ERP_BACKEND=oracle-db`、`ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json`、`ERP_WRITE_BACKEND=ssh-program`、`RUNTIME_IDENTITY_PRIVATE_KEY_FILE=/run/secrets/rit-private.pem` | present（值非 secret） |
 | ERP read path | `LAB_ERP_DB_CONNECT_STRING`、`LAB_ERP_DB_USER`（窗口填写；值在 evidence 只记录 present/redacted）、`ERP_DB_CLIENT_LIB_DIR=/opt/oracle/instantclient_19_28` | present；连接串/用户值脱敏 |
-| Node / mTLS→RIT | `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://127.0.0.1:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`INSTANCE_ID`、`RIT_RESOURCE_ID`、`MTLS_CLIENT_CERT_FILE`、`MTLS_CLIENT_KEY_FILE`、`MTLS_CA_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`、`QMS_MCP_ENABLED=true`、`ERP_MCP_ENABLED=true` | present；无 legacy token/URL 覆盖 |
+| Node / mTLS→RIT | `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://localhost:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`INSTANCE_ID`、`RIT_RESOURCE_ID`、`MTLS_CLIENT_CERT_FILE`、`MTLS_CLIENT_KEY_FILE`、`MTLS_CA_FILE`、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`、`QMS_MCP_ENABLED=true`、`ERP_MCP_ENABLED=true` | present；无 legacy token/URL 覆盖 |
 | Explicit ABSENT/UNSET（两处模板+preflight fail-closed） | `AUTHZ_PEP_MODE`、`JWT_SECRET`（LAB env 文件不得直接提供，仅 compose 由 `LAB_JWT_SECRET` 映射）、`MARKET_*`（默认全部；compose 透传默认关闭）、`QMS_MCP_URL`、`QMS_MCP_TOKEN`、`QMS_MCP_TOKEN_FILE`、`ERP_MCP_URL`、`ERP_MCP_TOKEN`、`ERP_MCP_TOKEN_FILE`、`RIT_NODE_URL`、`RIT_NODE_CERT`、`RIT_NODE_KEY`、`RIT_CA`、`QMS_MYSQL_PASSWORD`、`QMS_MYSQL_HOST`、`QMS_MYSQL_PORT`、`QMS_MYSQL_DATABASE`、`ERP_DB_PASSWORD`、`ERP_ALLOW_MOCK_IN_PRODUCTION`、全部 `ERP_SSH_*`、`RUNTIME_IDENTITY_PRIVATE_KEY`、`RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE`、node 侧 `DSH_MCP_GATEWAY_TOKEN*`、`ENROLLMENT_TOKEN` | explicit absent(unset)；出现即 preflight fail-closed |
 | 禁止文件 | `erp-ssh.json`（LAB secrets 目录）、任何生产私钥/`node.win.1` 证书、生产 `.env.prod` | explicit absent；secrets 目录恰 3 文件 |
 
@@ -204,7 +205,7 @@ cp -a bundles/. "$LAB182_RUN_DIR/bundles/"
 chmod 600 "$LAB182_RUN_DIR/node-agent/config.env"
 ```
 
-- `node-agent.mjs` 会自动加载自身目录的 `config.env`；`CONTROL_PLANE=https://127.0.0.1:<LAB_CADDY_PORT>`。
+- `node-agent.mjs` 会自动加载自身目录的 `config.env`；`CONTROL_PLANE=https://localhost:<LAB_CADDY_PORT>`。
 - `node.lab.182` 由 runner 在隔离 DB 以 LAB 客户端证书指纹预登记为 `enrolled`（指纹统一为冒号分隔大写 `XX:XX:…`，与 `governance/src/tls.ts` 的 `X-Client-Cert-Fingerprint` 归一化及 `node WHERE certificate_fingerprint=$1` 匹配逻辑一致；不消费生产 enrollment token、不改生产 `node.win.1`）；`ENROLLMENT_TOKEN` 故意不配置。
 - 该进程只从 LAB 目录运行；**不得**修改/重启生产节点或复制生产节点密钥/配置。
 
@@ -241,7 +242,7 @@ LAB182_BASELINE_CONFIRM=LAB182-READONLY-BASELINE \
 3. 启动隔离 governance + lab-caddy：
    ```bash
    docker compose -p eaagp-lab182 -f compose.lab182.yml --env-file .env.lab182 up -d lab-governance lab-caddy
-   curl --cacert "$LAB182_RUN_DIR/certs/ca.pem" https://127.0.0.1:14433/healthz   # 期望 200
+   curl --cacert "$LAB182_RUN_DIR/certs/ca.pem" https://localhost:14433/healthz   # 期望 200
    ```
    - 核对运行镜像 ID 为 `sha256:830ec81c...`；`DEPLOYMENT_ENV=lab`；`AUTH_DISABLED=false`；`LEASE_ENFORCEMENT=enforce`；`RUNTIME_IDENTITY_MODE=enforce`；`AUTHZ_PEP_MODE` 未设置；无 `ERP_SSH_*`/明文凭据 env。
    - 运行 `baseline-prod-readonly.mjs --capture --phase mid --baseline "$LAB182_RUN_DIR/evidence/baseline-pre.json" --env-file .tasks/in-progress/ITEM-182-EXTERNAL-LAB/.env.lab182 --evidence-dir "$LAB182_RUN_DIR/evidence"`，证明 LAB 容器/网络/端口/卷/挂载与生产完全分离、secrets 仅 3 文件只读、`erp-ssh.json` absent、LAB 证书目录只读且 node 证书指纹为冒号大写格式；失败 → 停止/No-Go。
@@ -307,7 +308,7 @@ rm -rf -- "$LAB182_RUN_DIR"
 
 ## 7. 已知假设 / 窗口前 Owner/A/C 确认项（未确认前不得写成已授权/已通过）
 
-1. **`client_auth mode request`**：沿用生产 `Caddyfile.4433`（`request` + `trust_pool`），以便人类 admin JWT 走 HTTPS 时不携带客户端证书；节点 mTLS 路径仍由全局身份门强制校验节点证书。若 A/C 要求 `require`，需为人类调用单独监听/路径方案（保留为窗口前确认项）。
+1. **`client_auth mode request`**：沿用生产 `Caddyfile.4433`（`request` + `trust_pool`），以便人类 admin JWT 走 HTTPS 时不携带客户端证书；节点 mTLS 路径仍由全局身份门强制校验节点证书。该配置会启用 strict SNI-Host，所以 healthz、`CONTROL_PLANE` 与 runner 必须使用 `https://localhost:<LAB_CADDY_PORT>`（SAN `DNS:localhost`；容器内名字 `lab-caddy` 仅当该名字可解析且证书 SAN 含它）。不要改成 IP 字面 URL，不要加 `strict_sni_host off`，不要跳过证书校验。若 A/C 要求 `require`，需为人类调用单独监听/路径方案（保留为窗口前确认项）。
 2. **端口边界（governance 不发布宿主端口；caddy + pg loopback）**：当前设计 lab-caddy `127.0.0.1:14433` 与 lab-postgres `127.0.0.1:15432` 均仅 loopback 发布，governance 不发布宿主端口，runner 的 admin/node/MCP 调用都经 lab-caddy HTTPS（CA 校验；节点调用带客户端证书 + RIT）。任务措辞「仅 lab-caddy 127.0.0.1:14433」与当前 caddy+pg loopback 设计存在边界差异 → **Owner/A-C 窗口前确认**是否接受 lab-postgres loopback 发布（如不接受须改 compose/preflight/矩阵后重审）。
 3. **Oracle Instant Client / 10.0.6.185 资源**：按「无生产卷」约束复制到 `$LAB182_RUN_DIR/instantclient` 再只读挂载到容器 `/opt/oracle/instantclient_19_28`；非直接挂载 `/opt/oracle`。**Owner 窗口前核对 10.0.6.185 磁盘/内存/Instant Client 架构（x86_64 与 `libclntsh.so`）/`openssl`/Docker/Compose/只读 Docker 权限**，并确认 `erp-oracle.json` 只读账号边界（Oracle 只读账号/权限、不可写）。
 4. **node 预登记**：`node.lab.182` 由 runner 在隔离 DB 用 LAB 证书指纹（冒号分隔大写 `XX:XX:…`，与 governance TLS 归一化一致）预登记 `enrolled`（无 enrollment token、无生产节点）；生产 `node.win.1` 行仅作为隔离 dump 历史数据存在于只读副本中，不被 LAB 使用或修改。runner/preflight/baseline 均校验指纹格式。

@@ -28,7 +28,7 @@
 
 **环境变量口径（以 Owner 2026-12-25 最终契约为准；值脱敏，不落盘/不打印 secret）**：
 - Governance：`DEPLOYMENT_ENV=lab`、`AUTH_DISABLED=false`、`LEASE_ENFORCEMENT=enforce`、`RUNTIME_IDENTITY_MODE=enforce`、`AUTHZ_PEP_MODE` **ABSENT/UNSET**、`QMS_DB_MODE=mysql` + `QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json`、`ERP_ADAPTER_MODE=real` + `ERP_BACKEND=oracle-db` + `ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json`、`ERP_WRITE_BACKEND=ssh-program`（无 `erp-ssh.json`/`ERP_SSH_*`）；`MARKET_*` 默认全部 absent，确需最小开关须登记在 `LAB_ALLOWED_MARKET_FLAGS`。
-- Node（mTLS→RIT）：独立目录 `config.env` 的 `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://127.0.0.1:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`MTLS_CLIENT_CERT_FILE`/`MTLS_CLIENT_KEY_FILE`/`MTLS_CA_FILE`（LAB 临时 CA/证书）、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`。
+- Node（mTLS→RIT）：独立目录 `config.env` 的 `DEPLOYMENT_ENV=lab`、`CONTROL_PLANE=https://localhost:<LAB_CADDY_PORT>`、`NODE_ID=node.lab.182`、`MTLS_CLIENT_CERT_FILE`/`MTLS_CLIENT_KEY_FILE`/`MTLS_CA_FILE`（LAB 临时 CA/证书）、`RUNTIME_IDENTITY_ENABLED=true`、`RIT_LEGACY_FALLBACK=false`、`RIT_SCOPES=erp.tool.invoke,qms.tool.invoke,mkt.session.read`。
 - 显式 FORBIDDEN/ABSENT：`QMS_MCP_URL`/`QMS_MCP_TOKEN`/`ERP_MCP_URL`/`ERP_MCP_TOKEN`/`RIT_NODE_URL`/`RIT_NODE_CERT`/`RIT_NODE_KEY`/`RIT_CA`、`QMS_MYSQL_PASSWORD`、`ERP_DB_PASSWORD`、全部 `ERP_SSH_*`、`ENROLLMENT_TOKEN`；出现即 preflight fail-closed。preflight/runbook 模板直出脱敏 `envPresence`（explicit present/absent(unset)）。
 - 任一必需变量缺失或出现禁止项 → 脚本 fail-closed 退出（不跑 mock 替代）；不打印 token/key。
 

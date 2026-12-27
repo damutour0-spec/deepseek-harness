@@ -27,6 +27,7 @@
 import { createHmac, createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,6 +67,22 @@ const QMS_MCP_PATH = '/api/v1/integrations/qms/mcp';
 const ERP_MCP_PATH = '/api/v1/integrations/erp/mcp';
 const ERP_TOOL_ACTION = 'erp.tool.invoke';
 const QMS_LIFECYCLE = ['FROZEN', 'EVALUATED', 'APPROVED', 'PUBLISHED'];
+
+// Caddy client_auth enables strict SNI-Host. Clients must use a SAN name.
+// localhost matches DNS:localhost. An IP literal sends no SNI and gets HTTP 421.
+export const LAB_CADDY_CLIENT_HOST = 'localhost';
+
+export function labCaddyOrigin(env) {
+  const port = Number(env?.LAB_CADDY_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('LAB_CADDY_PORT must be an integer port');
+  }
+  const host = String(env?.LAB_CADDY_HOST ?? LAB_CADDY_CLIENT_HOST).trim().toLowerCase();
+  if (host !== LAB_CADDY_CLIENT_HOST) {
+    throw new Error('LAB_CADDY_HOST must be localhost so TLS SNI matches the server certificate SAN');
+  }
+  return `https://${host}:${port}`;
+}
 
 /* ==================== generic helpers ==================== */
 
@@ -212,6 +229,9 @@ function httpsRequest(url, { method = 'GET', headers = {}, body, mtls = {}, time
   const parsed = new URL(url);
   if (HARD_DENY_HOSTS.includes(parsed.hostname)) {
     return Promise.reject(new Error(`refusing forbidden production host ${parsed.hostname}`));
+  }
+  if (isIP(parsed.hostname)) {
+    return Promise.reject(new Error('LAB control-plane URL must use SAN name localhost; an IP literal sends no SNI and Caddy returns HTTP 421'));
   }
   return new Promise((resolveReq, rejectReq) => {
     const req = https.request(parsed, { method, headers, timeout: timeoutMs, ...mtls }, (res) => {
@@ -821,8 +841,7 @@ async function setupRit(env, mtlsOptions, transportRequest) {
   const { createRitProvider, createRitTokenFetcher, resolveRitConfig } = await import(
     pathToFileURL(join(REPO_ROOT, 'node-agent', 'rit.mjs')).href
   );
-  const caddyPort = Number(env.LAB_CADDY_PORT);
-  const controlPlane = `https://127.0.0.1:${caddyPort}`;
+  const controlPlane = labCaddyOrigin(env);
   const ritConfig = resolveRitConfig({
     NODE_ID: String(env.LAB_NODE_ID || REQUIRED_NODE_ID),
     RIT_SCOPES: 'erp.tool.invoke,qms.tool.invoke,mkt.session.read',
@@ -844,7 +863,7 @@ async function setupRit(env, mtlsOptions, transportRequest) {
 }
 
 async function callQms(env, mtls, token, ids, body, timeoutMs = 90_000) {
-  const url = `https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}${QMS_MCP_PATH}`;
+  const url = `${labCaddyOrigin(env)}${QMS_MCP_PATH}`;
   const headers = {
     authorization: `Bearer ${token}`,
     'content-type': 'application/json',
@@ -856,7 +875,7 @@ async function callQms(env, mtls, token, ids, body, timeoutMs = 90_000) {
 }
 
 async function callErp(env, mtls, token, toolName, args, timeoutMs = 90_000) {
-  const url = `https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}${ERP_MCP_PATH}`;
+  const url = `${labCaddyOrigin(env)}${ERP_MCP_PATH}`;
   const body = {
     jsonrpc: '2.0',
     id: `lab182-${toolName}-${randomBytes(3).toString('hex')}`,
@@ -873,7 +892,7 @@ async function callErp(env, mtls, token, toolName, args, timeoutMs = 90_000) {
 
 async function callAdmin(env, caOnlyMtls, jwtSecret, userId, method, path, body) {
   const token = issueHumanToken(userId, jwtSecret);
-  const url = `https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}${path}`;
+  const url = `${labCaddyOrigin(env)}${path}`;
   return httpsRequest(url, {
     method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
@@ -892,7 +911,7 @@ async function runMatrix(ctx) {
 
   // P0: LAB stack isolation + governance adapter status (real / mysql)
   try {
-    const health = await httpsRequest(`https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}/healthz`, { mtls: caOnlyMtls });
+    const health = await httpsRequest(`${labCaddyOrigin(env)}/healthz`, { mtls: caOnlyMtls });
     const erpStatus = await callAdmin(env, caOnlyMtls, jwtSecret, world.adminUser, 'GET', '/api/v1/integrations/erp/adapter-status');
     const qmsStatus = await callAdmin(env, caOnlyMtls, jwtSecret, world.adminUser, 'GET', '/api/v1/integrations/qms/adapter-status');
     const erpBody = erpStatus.json ?? {};
@@ -944,7 +963,7 @@ async function runMatrix(ctx) {
     const ritState = await ctx.rit.provider.getToken({ minRemainingSeconds: 60 });
     const claims = ritState.ok ? decodeRitClaims(ritState.token) : null;
     const heartbeat = await httpsRequest(
-      `https://127.0.0.1:${Number(env.LAB_CADDY_PORT)}/api/v1/nodes/${encodeURIComponent(REQUIRED_NODE_ID)}/heartbeat`,
+      `${labCaddyOrigin(env)}/api/v1/nodes/${encodeURIComponent(REQUIRED_NODE_ID)}/heartbeat`,
       { method: 'POST', headers: { authorization: `Bearer ${ritState.token ?? ''}`, 'content-type': 'application/json' }, body: { capabilities: ['ontology.artifact.v1', 'knowledge.reference.v1'] }, mtls },
     );
     const ritAuditRows = (await q(
@@ -999,7 +1018,7 @@ async function runMatrix(ctx) {
           heartbeat: { action: 'runtime.node.heartbeat', outcome: 'PERMIT', reason_code: 'HEARTBEAT_ACCEPTED' },
         },
       },
-      transport: 'https://127.0.0.1:<lab-caddy-port> via node-agent/transport.mjs + node-agent/rit.mjs (real mTLS)',
+      transport: 'https://localhost:<lab-caddy-port> via node-agent/transport.mjs + node-agent/rit.mjs (real mTLS; SAN localhost)',
     });
   } catch (error) {
     recorder.record('P1-rit-mtls-node', 'Real LAB RIT over mTLS through lab-caddy for node.lab.182', 'FAIL', {

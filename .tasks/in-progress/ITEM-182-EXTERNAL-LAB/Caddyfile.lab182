@@ -1,6 +1,9 @@
 # DRAFT ONLY - NOT RUN.
 # item 182 isolated LAB reverse proxy: HTTPS/mTLS termination + fingerprint injection.
 # Listens only on container :14433; compose publishes 127.0.0.1:${LAB_CADDY_PORT:-14433}->14433.
+# Clients must use a SAN-matching name (localhost or lab-caddy). client_auth keeps
+# strict SNI-Host enabled, so an IP literal URL has no SNI and is answered 421.
+# Do not disable that host check, do not skip certificate verification, and do not remove client_auth.
 # Governance is NOT published directly; it is reachable only through this proxy.
 # LAB CA / server cert / key are mounted read-only from ${LAB_CERTS_DIR}.
 

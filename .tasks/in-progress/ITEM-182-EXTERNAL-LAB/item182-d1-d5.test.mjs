@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +12,7 @@ import {
   ABORTED_EXIT_CODE,
   completedMatrixExitCode,
   dryRunExitCode,
+  labCaddyOrigin,
 } from './run-item182-external-lab.mjs';
 import {
   PROD_CONTAINERS,
@@ -238,5 +242,167 @@ test('D1 controlled docs supersede archive-name clashes and do not rewrite histo
   ]) {
     const text = readRepo(rel);
     assert.equal(text.includes('后续新窗口 PASS 证据再使用'), false, rel);
+  }
+});
+
+const D6_CLIENT_URL_FILES = [
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/env.lab182.example',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/node-agent.config.env.example',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/compose.lab182.yml',
+  '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/Caddyfile.lab182',
+  'docs/ops/item182-external-lab-plan-20261225.md',
+  'docs/ops/item182-external-lab-acceptance-matrix-20261225.md',
+  'docs/ops/item182-05c-archive-naming-freeze-template-20261227.md',
+  'docs/ops/item182-d4-isolated-pg-restore-probe-plan-20261227.md',
+  'docs/ops/README.md',
+];
+
+test('D6 active LAB client URLs use localhost and keep Caddy client_auth', () => {
+  for (const rel of D6_CLIENT_URL_FILES) {
+    assert.equal(readRepo(rel).includes('https://127.0.0.1'), false, rel);
+  }
+  const runner = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs');
+  const preflight = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs');
+  const caddy = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/Caddyfile.lab182');
+  const envExample = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/env.lab182.example');
+  const nodeConfig = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/node-agent.config.env.example');
+  const readme = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md');
+  const compose = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/compose.lab182.yml');
+  const baseline = readRepo('.tasks/in-progress/ITEM-182-EXTERNAL-LAB/baseline-prod-readonly.mjs');
+  assert.match(envExample, /^LAB_CADDY_HOST=localhost$/m);
+  assert.match(nodeConfig, /^CONTROL_PLANE=https:\/\/localhost:__LAB_CADDY_PORT__$/m);
+  assert.match(readme, /https:\/\/localhost:14433\/healthz/);
+  assert.match(caddy, /client_auth\s*\{/);
+  assert.match(caddy, /mode request/);
+  assert.match(caddy, /trust_pool file/);
+  assert.equal(/strict_sni_host\s+off/i.test(caddy), false);
+  assert.equal(/tls_insecure_skip_verify|insecure_skip_verify/i.test(caddy), false);
+  assert.match(preflight, /controlPlaneSniLocalhost/);
+  assert.match(preflight, /serverSan\.includes\('DNS:localhost'\)/);
+  assert.match(preflight, /strictSniHostKept/);
+  assert.match(runner, /export function labCaddyOrigin/);
+  assert.match(runner, /host: '127\.0\.0\.1'/);
+  assert.match(compose, /127\.0\.0\.1:\$\{LAB_CADDY_PORT:-14433\}:14433/);
+  assert.match(compose, /127\.0\.0\.1:\$\{LAB_PG_PORT:-15432\}:5432/);
+  assert.match(compose, /AUTH_REDIRECT_URI: https:\/\/localhost:/);
+  assert.match(compose, /NATS_URL: nats:\/\/127\.0\.0\.1:4222/);
+  assert.match(baseline, /http:\/\/127\.0\.0\.1:8080\/healthz/);
+  assert.equal(labCaddyOrigin({ LAB_CADDY_PORT: '14433', LAB_CADDY_HOST: 'localhost' }), 'https://localhost:14433');
+  assert.equal(labCaddyOrigin({ LAB_CADDY_PORT: 14433 }), 'https://localhost:14433');
+  assert.throws(() => labCaddyOrigin({ LAB_CADDY_PORT: 14433, LAB_CADDY_HOST: '127.0.0.1' }), /localhost/);
+});
+
+function opensslAvailable() {
+  const probe = spawnSync('openssl', ['version'], { encoding: 'utf8' });
+  return probe.status === 0;
+}
+
+function openssl(args, cwd) {
+  const result = spawnSync('openssl', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || `openssl ${args[0]} failed`);
+  }
+}
+
+function writeExt(dir, name, body) {
+  writeFileSync(join(dir, name), body);
+}
+
+function httpsStatus(url, options) {
+  return new Promise((resolveStatus, rejectStatus) => {
+    const requestOptions = {
+      method: 'GET',
+      family: 4,
+      rejectUnauthorized: true,
+      ca: options.ca,
+      timeout: 5000,
+    };
+    if (options.cert) requestOptions.cert = options.cert;
+    if (options.key) requestOptions.key = options.key;
+    if (options.servername) requestOptions.servername = options.servername;
+    if (options.headers) requestOptions.headers = options.headers;
+    const req = https.request(url, requestOptions, (res) => {
+      res.resume();
+      res.on('end', () => resolveStatus(res.statusCode ?? 0));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', rejectStatus);
+    req.end();
+  });
+}
+
+test('D6 simulated strict SNI-Host returns 421 for an IP literal and 200 for localhost mTLS', { timeout: 30_000 }, async (t) => {
+  if (!opensslAvailable()) {
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      assert.fail('openssl is required on CI so the D6 SNI test actually runs');
+    }
+    t.skip('openssl is not on PATH');
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'item182-d6-'));
+  let server;
+  try {
+    openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '1', '-subj', '/CN=EAAGP LAB 182 CA/O=EAAGP-LAB-182'], dir);
+    openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-subj', '/CN=lab-caddy.lab182/O=EAAGP-LAB-182'], dir);
+    writeExt(dir, 'server.ext', 'subjectAltName=DNS:localhost,DNS:lab-caddy,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
+    openssl(['x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'server.pem', '-days', '1', '-extfile', 'server.ext'], dir);
+    openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'client.key', '-out', 'client.csr', '-subj', '/CN=node.lab.182/O=EAAGP-LAB-182'], dir);
+    writeExt(dir, 'client.ext', 'subjectAltName=DNS:node.lab.182\nextendedKeyUsage=clientAuth\n');
+    openssl(['x509', '-req', '-in', 'client.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'client.pem', '-days', '1', '-extfile', 'client.ext'], dir);
+    openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'other-ca.key', '-out', 'other-ca.pem', '-days', '1', '-subj', '/CN=OTHER CA'], dir);
+    openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'other.key', '-out', 'other.csr', '-subj', '/CN=other'], dir);
+    writeExt(dir, 'other.ext', 'extendedKeyUsage=clientAuth\n');
+    openssl(['x509', '-req', '-in', 'other.csr', '-CA', 'other-ca.pem', '-CAkey', 'other-ca.key', '-CAcreateserial', '-out', 'other.pem', '-days', '1', '-extfile', 'other.ext'], dir);
+
+    const ca = readFileSync(join(dir, 'ca.pem'));
+    const serverCert = new X509Certificate(readFileSync(join(dir, 'server.pem')));
+    assert.match(serverCert.subjectAltName ?? '', /DNS:localhost/);
+    const clientCert = readFileSync(join(dir, 'client.pem'));
+    const clientKey = readFileSync(join(dir, 'client.key'));
+    const otherCert = readFileSync(join(dir, 'other.pem'));
+    const otherKey = readFileSync(join(dir, 'other.key'));
+
+    server = https.createServer({
+      cert: readFileSync(join(dir, 'server.pem')),
+      key: readFileSync(join(dir, 'server.key')),
+      ca,
+      requestCert: true,
+      rejectUnauthorized: false,
+    }, (req, res) => {
+      const sni = String(req.socket.servername || '').toLowerCase();
+      const host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+      if (sni !== 'localhost' || host !== 'localhost') {
+        res.writeHead(421);
+        res.end();
+        return;
+      }
+      if (req.socket.authorized !== true) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"status":"ok"}');
+    });
+    const port = await new Promise((resolveListen, rejectListen) => {
+      server.once('error', rejectListen);
+      server.listen(0, '127.0.0.1', () => resolveListen(server.address().port));
+    });
+    const client = { ca, cert: clientCert, key: clientKey };
+    assert.equal(await httpsStatus(`https://127.0.0.1:${port}/healthz`, { ca }), 421);
+    assert.equal(await httpsStatus(`https://localhost:${port}/healthz`, client), 200);
+    assert.equal(await httpsStatus(`https://localhost:${port}/healthz`, { ca }), 401);
+    assert.equal(await httpsStatus(`https://localhost:${port}/healthz`, { ca, cert: otherCert, key: otherKey }), 401);
+    await assert.rejects(
+      () => httpsStatus(`https://localhost:${port}/healthz`, { ...client, servername: 'not-localhost' }),
+      (error) => error.code === 'ERR_TLS_CERT_ALTNAME_INVALID',
+    );
+  } finally {
+    if (server) await new Promise((resolveClose) => server.close(resolveClose));
+    rmSync(dir, { recursive: true, force: true });
   }
 });

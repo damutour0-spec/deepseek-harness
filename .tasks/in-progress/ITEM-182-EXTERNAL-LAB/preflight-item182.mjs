@@ -432,6 +432,12 @@ export async function runPreflight(options = {}) {
     ];
     const placeholders = requiredNonPlaceholder.filter((key) => isPlaceholder(env[key]));
     add('env-no-placeholders', placeholders.length === 0, { placeholderKeys: placeholders });
+    const caddyClientHost = String(env.LAB_CADDY_HOST ?? '').trim().toLowerCase();
+    add('lab-caddy-host-sni-localhost', caddyClientHost === 'localhost', {
+      host: caddyClientHost,
+      ipLiteralRejected: caddyClientHost !== 'localhost',
+      note: 'Caddy client_auth enables strict SNI-Host; an IP literal client URL returns HTTP 421',
+    });
   }
   fingerprint.envPresence = buildEnvPresence(env, processEnv);
 
@@ -535,6 +541,8 @@ export async function runPreflight(options = {}) {
       listen14433: /^:14433\s*\{/m.test(caddyText),
       tlsCertKey: /tls\s+\/etc\/caddy\/certs\/server\.pem\s+\/etc\/caddy\/certs\/server\.key/.test(caddyText),
       clientAuthTrustPool: /client_auth\s*\{[\s\S]*?trust_pool\s+file\s+\/etc\/caddy\/certs\/ca\.pem/.test(caddyText),
+      strictSniHostKept: !/strict_sni_host\s+off/i.test(caddyText),
+      noTlsInsecureSkip: !/tls_insecure_skip_verify|insecure_skip_verify/i.test(caddyText),
       proxyGovernance: /reverse_proxy\s+lab-governance:3000/.test(caddyText),
       injectClientCertFingerprint: /header_up\s+X-Client-Cert-Fingerprint\s+\{http\.request\.tls\.client\.fingerprint\}/.test(caddyText),
       noPlainHttp8080: !/^:8080\s*\{/m.test(caddyText) && !/http:\/\//.test(caddyText),
@@ -722,7 +730,7 @@ export async function runPreflight(options = {}) {
           && serverSubject.includes(`O=${REQUIRED_LAB_CA_MARKER}`)
           && validityOk(serverCert)
           && keyMatchesCert(serverKeyPath, serverCert)
-          && (serverSan.includes('127.0.0.1') || serverSan.includes('DNS:localhost'))
+          && serverSan.includes('DNS:localhost')
           && !/node\.win\.1/i.test(`${serverSubject}|${serverIssuer}|${serverSan}`);
         add('server-cert-lab-issued-with-san', serverOk, {
           subject: serverSubject,
@@ -960,7 +968,12 @@ export async function runPreflight(options = {}) {
     const nodeChecks = {
       deploymentEnvLab: cfg.DEPLOYMENT_ENV === 'lab',
       nodeIdLab: cfg.NODE_ID === REQUIRED_NODE_ID && !stripped.includes('node.win.1'),
-      controlPlaneHttpsLoopback: new RegExp(`^https://(127\\.0\\.0\\.1|localhost):${Number(env.LAB_CADDY_PORT)}(/)?$`).test(String(cfg.CONTROL_PLANE ?? '').trim()),
+      controlPlaneSniLocalhost: (() => {
+        const controlPlane = String(cfg.CONTROL_PLANE ?? '').trim();
+        const port = Number(env.LAB_CADDY_PORT);
+        const ipLiteral = new RegExp(`^https://(?:127\\.0\\.0\\.1|\\[::1\\]):${port}(/)?$`, 'i').test(controlPlane);
+        return !ipLiteral && new RegExp(`^https://localhost:${port}(/)?$`, 'i').test(controlPlane);
+      })(),
       instanceIdPresent: !isPlaceholder(cfg.INSTANCE_ID),
       runtimeIdentityEnabled: String(cfg.RUNTIME_IDENTITY_ENABLED ?? '').toLowerCase() === 'true',
       ritLegacyFallbackFalse: String(cfg.RIT_LEGACY_FALLBACK ?? '').toLowerCase() === 'false',

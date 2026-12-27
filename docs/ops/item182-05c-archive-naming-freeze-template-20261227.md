@@ -47,3 +47,15 @@
 ## 4. 仍待 Owner / A/C
 
 本模板不是窗口 05c 冻结记录。下一窗口的 05c 由 Owner 定日期（意向与 item 117 2B 错开）后再把当次文件名抄进窗口 SOP。在那之前，item 182 保持 NOT RUN。
+
+## 5. D6 与下一窗口（05d 备注）
+
+Caddy `client_auth { mode request; trust_pool ... }` 保持开启，并因此启用 strict SNI-Host。窗口健康检查、node-agent `CONTROL_PLANE` 与 runner 的控制面请求使用证书 SAN 匹配的名字：
+
+```bash
+curl --cacert "$LAB182_RUN_DIR/certs/ca.pem" "https://localhost:${LAB_CADDY_PORT:-14433}/healthz"
+```
+
+期望 HTTP 200。不要对 lab-caddy 使用 IP 字面 URL：那种请求没有 SNI，Caddy 返回 HTTP 421。宿主发布绑定仍是 `127.0.0.1`（caddy 与 postgres），隔离库连接 host 仍是 `127.0.0.1`。不要设置 `strict_sni_host off`，不要跳过证书校验，不要去掉 `client_auth`。
+
+D2 条件 b、D3 `deploy-nats-1`、D5 mounts 集合比较口径不变。若 A/C PASS 之后 Owner 授权新的冻结，使用新的 `evidence-YYYYMMDD/`（05d 或 Owner 指定的日期）。不要改 `evidence-20261226/`、`evidence-20261227/`、`evidence-20261228/`，也不要改其中的封存哈希或 FAIL 原件。本次修订不执行 05d 重冻结，也不开新窗口。
