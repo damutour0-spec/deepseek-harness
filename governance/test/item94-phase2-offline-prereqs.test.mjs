@@ -110,28 +110,91 @@ test('item 80 SQL keeps FOR UPDATE and does not grant content writes', () => {
 test('offline docs state the credential split, drain, duties, and NOT RUN boundary', () => {
   const plan = read('docs/ops/item94-mfg-eaagp-app-account-separation-plan.md');
   assert.match(plan, /没有 `DATABASE_URL`/);
-  assert.match(plan, /不得把 `POSTGRES_PASSWORD` 交给 `eaegp_app`/);
+  assert.match(plan, /不得把 `POSTGRES_PASSWORD` 交给 `eaagp_app`/);
   assert.match(plan, /EAAGP_APP_PASSWORD/);
   assert.match(plan, /MIGRATION_DATABASE_URL/);
   assert.match(plan, /MIGRATION_PASSWORD_PLACEHOLDER/);
-  assert.match(plan, /docker-compose\.l3-eaegp-app\.override\.yml/);
+  assert.match(plan, /docker-compose\.l3-eaagp-app\.override\.yml/);
+  assert.match(plan, /解耦/);
+  assert.match(plan, /事件驱动/);
+  assert.match(plan, /未获书面授权前不执行/);
+  assert.match(plan, /2026-12-30 12:30 CST/);
+  assert.match(plan, /72h/);
+  assert.match(plan, /只读复查/);
+  assertNoOldSwitchGate(plan);
   const runbook = read('docs/ops/item94-l3-switch-rollback-runbook.md');
   assert.match(runbook, /2026-12-30 12:30 CST/);
   assert.match(runbook, /72h/);
+  assert.match(runbook, /解耦/);
+  assert.match(runbook, /事件驱动/);
+  assert.match(runbook, /单窗排他/);
+  assert.match(runbook, /A\/C 同步见证/);
+  assert.match(runbook, /相对窗长 cutoff/);
+  assert.match(runbook, /未获 Owner 书面授权前不执行/);
+  assert.match(runbook, /只读复查/);
+  assert.match(runbook, /RBK-ITEM117-NODE-20261227-121738/);
+  assertNoOldSwitchGate(runbook);
   assert.match(runbook, /pg_terminate_backend/);
   assert.match(runbook, /idle in transaction/);
   assert.match(runbook, /docker stop --time 20/);
   assert.match(runbook, /--no-build/);
   assert.match(runbook, /A\/C 只见证/);
   assert.match(runbook, /不得长期作为运行池账号/);
-  assert.match(runbook, /本 PR 不执行该复查，不执行切换/);
+  assert.match(runbook, /本 PR 不执行切换，也不构成该批准/);
   const template = JSON.parse(read('.tasks/in-progress/ITEM-94-PHASE2-OFFLINE/evidence-template.json'));
   assert.equal(template.liveDrill, 'NOT RUN');
+  assert.equal(template.expectedWhenRunOnIsolatedPg.sessionUser, 'eaagp_app');
   assert.equal(template.expectedWhenRunOnIsolatedPg.denied.contentDigestUpdate, '42501');
   assert.equal(template.pg16Docker.registryPull, 'not invoked');
   const note = read('docs/ops/item94-phase2-offline-prereqs-20261227.md');
   assert.match(note, /NOT RUN/);
   assert.match(note, /不称 M4 PASS/);
+  assert.match(note, /解耦/);
+  assert.match(note, /事件驱动/);
+  assert.match(note, /未获 Owner 书面授权前/);
+  assert.match(note, /2026-12-30 12:30 CST/);
+  assert.match(note, /72h 保留只读复查要求保留/);
+  assertNoOldSwitchGate(note);
+  assert.equal(note.includes(misspelledStem), false);
+  const index = read('docs/ops/README.md');
+  assert.match(index, /波次3与 node\.win\.1 72h 观察解耦/);
+  assertNoOldSwitchGate(index);
+});
+
+const misspelledStem = ['eae', 'gp'].join('');
+const misspelledRole = `${misspelledStem}_app`;
+const misspelledEnv = `${misspelledStem}-app`;
+const oldSwitchGate = [
+  '必须' + '等',
+  '72h 稳定复查已经 ' + 'PASS',
+  '72h 稳定复查 ' + 'PASS',
+  '72h ' + 'PASS 之后',
+  '72h 后另行' + '批准',
+];
+
+function assertNoOldSwitchGate(text) {
+  for (const phrase of oldSwitchGate) {
+    assert.equal(text.includes(phrase), false, phrase);
+  }
+}
+
+test('PR text uses eaagp_app and does not keep the misspelled role or env names', () => {
+  const files = [
+    'docs/ops/item94-phase2-offline-prereqs-20261227.md',
+    'docs/ops/item94-l3-switch-rollback-runbook.md',
+    'docs/ops/item94-mfg-eaagp-app-account-separation-plan.md',
+    'docs/ops/item94-phase1-pg16-account-drill-20261225.md',
+    'docs/ops/README.md',
+    '.tasks/in-progress/ITEM-94-PHASE1-DRILL/drill-guards.mjs',
+    '.tasks/in-progress/ITEM-94-PHASE1-DRILL/run-drill.mjs',
+    '.tasks/in-progress/ITEM-94-PHASE2-OFFLINE/evidence-template.json',
+  ];
+  for (const file of files) {
+    const text = read(file);
+    assert.equal(text.includes(misspelledRole), false, file);
+    assert.equal(text.includes(misspelledEnv), false, file);
+    assert.match(text, /eaagp_app/, file);
+  }
 });
 
 test('changed scripts parse', () => {

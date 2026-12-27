@@ -57,7 +57,7 @@
 
 ## 4. phase ② 切换前必须先完成的“迁移/运行凭据拆分”（本任务不改代码/配置）
 
-当前缺口有两层，不能再写成“改 `.env.prod` 里的 `DATABASE_URL`”。`governance/scripts/migrate-and-start.mjs` 把同一个连接串用于迁移和 API；`deploy/docker-compose.prod.yml` 把 `DATABASE_URL` 写成 `postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`。`.env.prod` 没有 `DATABASE_URL` 键，复用点是 owner 口令 `POSTGRES_PASSWORD`。不得把 `POSTGRES_PASSWORD` 交给 `eaegp_app`。只改运行用户会导致：
+当前缺口有两层，不能再写成“改 `.env.prod` 里的 `DATABASE_URL`”。`governance/scripts/migrate-and-start.mjs` 把同一个连接串用于迁移和 API；`deploy/docker-compose.prod.yml` 把 `DATABASE_URL` 写成 `postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`。`.env.prod` 没有 `DATABASE_URL` 键，复用点是 owner 口令 `POSTGRES_PASSWORD`。不得把 `POSTGRES_PASSWORD` 交给 `eaagp_app`。只改运行用户会导致：
 
 - 启动时 `runMigrations()` 以 `eaagp_app` 连接；当前无待迁移时可能跳过，但**一旦存在待迁移文件，DDL 会因非所有者/无 `CREATE` 失败**，容器进入 fail-closed 重启循环；
 - 或在迁移阶段绕过 `mfg` 角色要求，破坏“迁移账号/运行账号分离”的口径。
@@ -70,8 +70,8 @@
 |---|---|---|---|---|---|
 | owner 口令 | `.env.prod` 的 `POSTGRES_PASSWORD`（保持 1 行）。该文件继续没有 `DATABASE_URL` | 只进入 postgres 服务的 `POSTGRES_PASSWORD`，供 `mfg` 使用 | 目标 mode 0600、root。本 PR 不改服务器文件 | 只按 `pg-password-rotation-runbook.md` 轮换 `mfg`。新值仍须 URL-safe（`[A-Za-z0-9_-]`），因为 compose 拼接未做 URL 编码 | 按口令轮换 runbook 恢复该行。这不是 L3 应用切换的回滚单元 |
 | 迁移连接 | 变量 `MIGRATION_DATABASE_URL`。提议密钥文件 `/opt/eaagp/.runtime/security/mfg-migration.url`，内容占位 `postgres://mfg:<MIGRATION_PASSWORD_PLACEHOLDER>@postgres:5432/mfg_governance` | 只挂到一次性迁移作业或将来拆分后的迁移入口 | mode 0600、root；不进 git、不进镜像层、不进 governance 长期环境 | 与 `mfg` 口令同时换；不把新值抄到 `EAAGP_APP_PASSWORD` | 恢复该文件字节并核对 sha256。不把内容写回 `.env.prod` |
-| 运行口令 | 变量 `EAAGP_APP_PASSWORD`。提议文件 `/opt/eaagp/deploy/eaegp-app.env`，唯一键占位 `EAAGP_APP_PASSWORD=<APP_PASSWORD_PLACEHOLDER>` | 只被 compose override 插进运行 `DATABASE_URL` | mode 0600。不放进 `.env.prod`，避免 `env_file: .env.prod` 把 owner 口令和应用口令一起注入 | `ALTER ROLE eaegp_app PASSWORD`（会话不回显）后只更新该文件并只重建 governance。不改 `POSTGRES_PASSWORD` | 启动命令去掉 `--env-file eaegp-app.env`。另批可把角色设回 `NOLOGIN`；不删除角色 |
-| 运行 URL | 不是 `.env.prod` 的键。今天的单元是 compose 里写死的 `postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`。切换单元是服务器本地 `/opt/eaagp/deploy/docker-compose.l3-eaegp-app.override.yml`（不入库），只把 governance 的 `DATABASE_URL` 覆盖为 `postgres://eaegp_app:${EAAGP_APP_PASSWORD}@postgres:5432/mfg_governance`，且不向 governance 传入 `POSTGRES_PASSWORD` | governance 进程只读 `DATABASE_URL` | mode 0600。文件里不写出口令字面量 | 随 `EAAGP_APP_PASSWORD` | 重建时不带这份 override，用户名回到 `mfg`。只恢复 `.env.prod` 不会改变用户名 |
+| 运行口令 | 变量 `EAAGP_APP_PASSWORD`。提议文件 `/opt/eaagp/deploy/eaagp-app.env`，唯一键占位 `EAAGP_APP_PASSWORD=<APP_PASSWORD_PLACEHOLDER>` | 只被 compose override 插进运行 `DATABASE_URL` | mode 0600。不放进 `.env.prod`，避免 `env_file: .env.prod` 把 owner 口令和应用口令一起注入 | `ALTER ROLE eaagp_app PASSWORD`（会话不回显）后只更新该文件并只重建 governance。不改 `POSTGRES_PASSWORD` | 启动命令去掉 `--env-file eaagp-app.env`。另批可把角色设回 `NOLOGIN`；不删除角色 |
+| 运行 URL | 不是 `.env.prod` 的键。今天的单元是 compose 里写死的 `postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`。切换单元是服务器本地 `/opt/eaagp/deploy/docker-compose.l3-eaagp-app.override.yml`（不入库），只把 governance 的 `DATABASE_URL` 覆盖为 `postgres://eaagp_app:${EAAGP_APP_PASSWORD}@postgres:5432/mfg_governance`，且不向 governance 传入 `POSTGRES_PASSWORD` | governance 进程只读 `DATABASE_URL` | mode 0600。文件里不写出口令字面量 | 随 `EAAGP_APP_PASSWORD` | 重建时不带这份 override，用户名回到 `mfg`。只恢复 `.env.prod` 不会改变用户名 |
 
 将来的代码/配置 PR 还要让 governance 生效环境的键名里不再出现 `POSTGRES_PASSWORD`，并让迁移只读 `MIGRATION_DATABASE_URL`、API 只读 `DATABASE_URL`。缺任一变量或角色不符即 fail-closed。核对只用键名，不打印值。本任务不改这些文件。
 
@@ -79,18 +79,18 @@
 
 | 方案 | 做法 | 影响面 | 建议 |
 |---|---|---|---|
-| **A（推荐）** | 上表四单元同时落地。迁移作业只拿 `MIGRATION_DATABASE_URL`；运行容器只拿 override 拼出的 `eaegp_app` URL 和 `EAAGP_APP_PASSWORD`。L3 生产执行还要等 2026-12-30 12:30 CST 节点 72h 稳定复查 PASS 之后另行批准 | 单独 PR、非生产 LAB、Owner 窗口 | 采用 |
-| B（无新代码的最小作业分离） | 用一次性迁移作业（只挂 `mfg-migration.url`）跑完 `migrate-up.mjs`，再用 override 启动 governance，并保证重启不会再以 `eaegp_app` 跑迁移 | 依赖 compose/命令 override 与运维流程；需确保不会因容器重启再次以 `eaagp_app` 执行迁移 | 可作备选；必须把“启动内迁移必须停用/不触发待迁移分支”写进窗口单并演练；不如 A 可维护 |
-| 禁止 | 把 `POSTGRES_PASSWORD` 抄给 `eaegp_app`，或只改 `.env.prod` 就认为 `DATABASE_URL` 已切换 | 用户名不在 `.env.prod` 里 | 禁止 |
+| **A（推荐）** | 上表四单元同时落地。迁移作业只拿 `MIGRATION_DATABASE_URL`；运行容器只拿 override 拼出的 `eaagp_app` URL 和 `EAAGP_APP_PASSWORD`。L3 生产执行与 node.win.1 72h 观察解耦，按事件驱动：前置离线准备、隔离演练与 A/C 复核 PASS 后可提请 Owner 书面审批；未获书面授权前不执行。保留对象仍保留至 2026-12-30 12:30 CST 只读复查后再议清理 | 单独 PR、非生产 LAB、Owner 窗口 | 采用 |
+| B（无新代码的最小作业分离） | 用一次性迁移作业（只挂 `mfg-migration.url`）跑完 `migrate-up.mjs`，再用 override 启动 governance，并保证重启不会再以 `eaagp_app` 跑迁移 | 依赖 compose/命令 override 与运维流程；需确保不会因容器重启再次以 `eaagp_app` 执行迁移 | 可作备选；必须把“启动内迁移必须停用/不触发待迁移分支”写进窗口单并演练；不如 A 可维护 |
+| 禁止 | 把 `POSTGRES_PASSWORD` 抄给 `eaagp_app`，或只改 `.env.prod` 就认为 `DATABASE_URL` 已切换 | 用户名不在 `.env.prod` 里 | 禁止 |
 
 > 本任务只提出方案与前置条件，不改 `migrate-and-start.mjs`、`docker-compose.prod.yml`、`.env.prod` 或任何开关。
 
 ## 5. phase ② 验收口径（供 A/C 审阅，生产仍 NOT RUN）
 
-1. 迁移作业以 `mfg` 完成且 `schema_migrations` 符合预期。governance 生效环境有 `DATABASE_URL`，用户名是 `eaegp_app`，键名列表里没有 `POSTGRES_PASSWORD`。`.env.prod` 仍然没有 `DATABASE_URL`，并且没有 `EAAGP_APP_PASSWORD`。两份口令文件只记录 sha256。
+1. 迁移作业以 `mfg` 完成且 `schema_migrations` 符合预期。governance 生效环境有 `DATABASE_URL`，用户名是 `eaagp_app`，键名列表里没有 `POSTGRES_PASSWORD`。`.env.prod` 仍然没有 `DATABASE_URL`，并且没有 `EAAGP_APP_PASSWORD`。两份口令文件只记录 sha256。
 2. `pg_stat_activity` 显示 governance 运行连接 `usename=eaagp_app`；`eaagp_app` 仍非所有者/非超级用户/无 DDL；对象所有者仍 `mfg`。
 3. 隔离演练覆盖正常写路径，包括 item 80 条件③的 hard 边 `SELECT ... FOR UPDATE` 与允许写入无 `42501`，内容列 UPDATE / DELETE 仍为 `42501`。Phase 1 与本准备都不代替生产验收。生产切换后的观察当前 NOT RUN。
-4. 回滚单元是 override 与 `eaegp-app.env` 的 sha256，加上未改动的 `.env.prod` sha256 和镜像 digest。回滚命令见 L3 runbook §6.1，不是把 `.env.prod` 里不存在的 `DATABASE_URL` 改回去。
+4. 回滚单元是 override 与 `eaagp-app.env` 的 sha256，加上未改动的 `.env.prod` sha256 和镜像 digest。回滚命令见 L3 runbook §6.1，不是把 `.env.prod` 里不存在的 `DATABASE_URL` 改回去。
 5. 未执行项如实标 `NOT RUN`。不得把本地 LAB、离线文档或本 PR 写成生产完成、全量验证、M4 PASS 或准入。
 
 ## 6. 风险与缓解

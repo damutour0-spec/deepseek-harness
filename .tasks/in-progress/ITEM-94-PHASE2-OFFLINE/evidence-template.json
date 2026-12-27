@@ -4,7 +4,7 @@
   "reason": "This preparation does not start Docker, PostgreSQL, a remote LAB, or production. No PASS is claimed for a live run.",
   "expectedWhenRunOnIsolatedPg": {
     "id": "item80-hard-edge-for-update",
-    "sessionUser": "eaegp_app",
+    "sessionUser": "eaagp_app",
     "forUpdate": "ok",
     "projectionUpdate": "ok",
     "hardEdgeInsert": "one row",
