@@ -10,7 +10,7 @@
 | 时点 | 决定 | 当前含义 |
 |---|---|---|
 | Owner 2026-12-27 11:20 CST，决策助理 item 213 event `e2979` | 新 E-00 / 阶段 2B 事件驱动授权。旧 E-00（event `e2500`，旧目标 zip `3eea21b2…`）superseded | 授权全文仍是 [`item117-e00-stage2b-owner-authorization-20261227.md`](item117-e00-stage2b-owner-authorization-20261227.md)。该文记录的是授权当时 “W-0..W-5 待 A/C Go”，不在本文回写 |
-| Owner 2026-12-27 13:20 CST，决策助理 item 215 event `e3040` | 收口治理：PR #183 转正合并；PR #177 补本终局记录，A/C 复核 PASS 后转正合并；PR #173 保持 OPEN/DRAFT；节点回滚点/临时文件至少保留 72h，不得清理；真实引擎继续 NOT RUN | 本文执行的是其中 “PR #177 补终局收口记录” 这一项，且只做到推送普通 commit、CI 全绿、保持 OPEN/DRAFT |
+| Owner 2026-12-27 13:20 CST，决策助理 item 215 event `e3040` | 收口治理三项。① **item 182 新 E-00 正式批准（方案 A）**：绑定 PR #173 最终 head `47e2e68f951b2c88c97c403b3cec158283983311`（OPEN/DRAFT/CLEAN，不合并）、05c/04 PASS WO 草案 `evidence-20261228/`（`SHA256SUMS.txt` 529 B / `65316ed4…`，5/5；该目录不在本工作区，本 commit 未重算）与远端两安全骨架（PREP `/tmp/eaagp-lab182-20261228-prep` 152/31/0，cocomao，0700；RUN_DIR `/tmp/eaagp-lab182-20261228` 152/31/2，root，0700；无 runtime、secrets、certs、dump、`.env`、instantclient、node-rt、target）。授权 B 在隔离 `/tmp` 两树补齐运行时（bundled Node/pg、Instant Client、生产只读 dump 且不写库、LAB secrets 只做形状校验且不打印值、LAB certs、`.env.lab182` 三只读样本 + LCCS + MARKET 关、LAB `config.env` 与符号链接；补齐期不启容器、不写生产、不触 `node.win.1`，旧 evidence 只读），再重生成完整 05c/04 哈希交 A/C 复核 PASS。开窗预检获 A/C Go 后，按事件驱动即刻启动 item 182 新执行窗口（自实际启动起 3 小时相对硬截止）：G1 → PG16/restore → healthz → G2 → node-agent → preflight（A/C 核 06–08 后 Go）→ runner → A/C 直读 `results.json` / `report.md` 内容裁决（D2 条件 b）→ teardown/G3 → 独立归档封存与清理的 A/C 最终见证。窗口不碰 `node.win.1`。PR #173 保持 OPEN/DRAFT 直到 item 182 闭环。item 182 未全量验证，不是 M4 PASS，也不是准入。真实引擎 NOT RUN。② PR #183 转正合并（已执行，merge `0d11143dfcec3cc923226f19f511734c07592097`）；PR #177 本记录在 A/C 复核 PASS 后转正合并。③ `node.win.1` 回滚点、备份、staging、解包目录与 `$E` 全部保留至少 72 小时，严禁清理。真实引擎 E-05..E-09 与 E-01 继续 NOT RUN。item 117 与 item 182 都不称全量验证、M4 PASS 或准入。 | ① 的运行时补齐与开窗尚未在本收口会话执行，骨架仍是只读草图，详见 §5。② 的 PR #183 合并已完成；本文只追加 docs commit，PR #177 保持 OPEN/DRAFT，不在本文 ready 或合并。③ 的 72h 保留见 §4。 |
 
 PR 事实（2026-12-27 本记录写入时只读核对）：
 
@@ -106,7 +106,7 @@ item 182 与本次节点升级不是同一个闭环：
 
 - PR #173 `47e2e68f951b2c88c97c403b3cec158283983311` 保持 OPEN/DRAFT，不合并。
 - 05c/04 新冻结草案和安全冻结骨架已获 A/C **PASS WITH OBSERVATIONS**（msg_d5fcd96dbf14）。Owner 决定里记录的骨架是：PREP `/tmp/eaagp-lab182-20261228-prep`（152/31/0，cocomao，0700）；RUN_DIR `/tmp/eaagp-lab182-20261228`（152/31/2，root，0700）；无 runtime secrets、certs、dump、`.env`、instantclient、node-rt、target。本收口是离线文档，**没有在本会话复测这些远端目录**。
-- item 182 的新 E-00、新窗口和日期（意向 2026-12-28）以及运行时补齐范围，待 Owner item 215 决定。Owner 授权前不补齐 runtime，不启 G1/LAB/runner/preflight/baseline，不开新窗口，不清理骨架。
+- **Owner 已批准**上述 item 182 新 E-00（方案 A）与 §1 的运行时补齐范围。**截至本收口文档写入时**安全骨架仍为只读草图（尚未补 runtime、尚未开窗；当前不启容器、G1、LAB、runner、preflight、baseline，不触 `node.win.1`，不清理骨架）。B 将按受控流程补齐运行时，并重生成完整 05c/04 清单、closure 与 04，交 A/C 复核 PASS；获 A/C 完整 PASS 且开窗预检 Go 后，按事件驱动即刻开窗（自实际启动起 3 小时相对截止）。PR #173 仍保持 OPEN/DRAFT，不合并，直到 item 182 闭环。item 182 仍未端到端验证，不是 M4 PASS，也不是准入。真实引擎 E-05..E-09 与 E-01 继续 NOT RUN。不得把 mock 或隔离夹具写成真实引擎通过。
 - **item 182 仍未端到端验证，不是 M4 PASS，也不是准入。**
 
 真实引擎与其余 NOT RUN：
