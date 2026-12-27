@@ -31,6 +31,7 @@ import {
   writeControlledConfig,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import { resolveAgentLogPath, watchNodeAgent } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/run-wave2-window.mjs';
+import { d1WindowFields } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const scriptDir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
@@ -87,6 +88,7 @@ function gateInput(extra = {}) {
     writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    ...d1WindowFields(),
     boundE00: {
       sourceCommit: 'c'.repeat(40),
       sourceTree: 'd'.repeat(40),

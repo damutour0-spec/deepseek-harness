@@ -8,6 +8,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
+import { assertWindowD1Fields, d1WindowFields } from './wave2-b3-fixtures.mjs';
 import { E00_ID, E00_STATUS, evaluateBoundWindowE00, resolveBoundE00 } from './wave2-e00-draft.mjs';
 import { assessDshTemplate, judgeOwnerNotRunCase } from './wave2-offline-contracts.mjs';
 import {
@@ -386,6 +387,21 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   QMS_DELEGATED_BY: 'qmsDelegatedBy',
   QMS_CALL_ID: 'qmsCallId',
   FIXTURE_SEED_SCRIPT: 'fixtureSeedScript',
+  D1_N8_SESSION_ID: 'd1N8SessionId',
+  D1_N8_TASK_ID: 'd1N8TaskId',
+  D1_N8_GRANT_ID: 'd1N8GrantId',
+  D1_N8_CALL_ID: 'd1N8CallId',
+  D1_N8_DELEGATED_BY: 'd1N8DelegatedBy',
+  D1_N6_SESSION_ID: 'd1N6SessionId',
+  D1_N6_TASK_ID: 'd1N6TaskId',
+  D1_N6_GRANT_ID: 'd1N6GrantId',
+  D1_N6_CALL_ID: 'd1N6CallId',
+  D1_N6_DELEGATED_BY: 'd1N6DelegatedBy',
+  D1_N9_SESSION_ID: 'd1N9SessionId',
+  D1_N9_TASK_ID: 'd1N9TaskId',
+  D1_N9_GRANT_ID: 'd1N9GrantId',
+  D1_N9_CALL_ID: 'd1N9CallId',
+  D1_N9_DELEGATED_BY: 'd1N9DelegatedBy',
   LAB_RIT_TOKEN_FILE: 'ritTokenFile',
   LAB_PG_PASSWORD: 'dbPassword',
 });
@@ -397,6 +413,7 @@ const AUTHORIZED_STRINGS = Object.freeze([
   'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject',
   'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject',
   'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript',
+  ...Object.keys(d1WindowFields()),
 ]);
 
 export function parseEnvAssignments(text) {
@@ -457,6 +474,7 @@ export function assessAuthorizedConfig(input = {}) {
   if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
   if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
   if (!assertCleanupPath(input.runDir).ok) reasons.push('run-dir');
+  reasons.push(...assertWindowD1Fields(input).reasons);
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -776,6 +794,7 @@ export function buildWindowPlan(input = {}) {
       n7TaskId: input.n7TaskId ?? null,
       n7GrantId: input.n7GrantId ?? null,
       fixtureSeedScript: input.fixtureSeedScript ?? null,
+      ...Object.fromEntries(Object.keys(d1WindowFields()).map((key) => [key, input[key] ?? null])),
       markerPath: input.markerPath ?? '',
     },
     steps,

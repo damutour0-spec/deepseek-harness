@@ -17,6 +17,7 @@ import { judgeRetainedObservation, runItem220Hook } from '../../.tasks/in-progre
 import { WAVE2_GATES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-contracts.mjs';
 import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
 import { psqlCommand } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { d1WindowFields } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -83,6 +84,7 @@ function gateInput(extra = {}) {
     writeGateCallId: 'wave2-write-call',
     writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    ...d1WindowFields(),
     boundE00: {
       sourceCommit: 'c'.repeat(40),
       sourceTree: 'd'.repeat(40),
@@ -235,9 +237,18 @@ function queryByName(names) {
     calls,
     async query(spec) {
       calls.push(spec.name);
-      if (spec.name === 'grant' && names.failCleanup) throw Object.assign(new Error('cleanup'), { code: 'cleanup' });
+      if (spec.name === 'n8-rename-back' && names.failCleanup) throw Object.assign(new Error('cleanup'), { code: 'cleanup' });
       if (spec.name === 'n6-before') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
       if (spec.name === 'n6-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }], succeeded: 1 };
+      if (spec.name === 'permit-capture') {
+        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+        if (names.denyAuth) return { rows: [] };
+        return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: call }] };
+      }
+      if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
+        const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
+        return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
+      }
       if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-auth') return { rows: names.denyAuth ? [] : [{ decision: 'PERMIT' }] };
       if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T00:00:00Z', generation: 4 }] };
@@ -258,33 +269,41 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.ok(refused.reasons.includes('db-host'));
   const secret = await runD1Cases(gateInput({ values: { KEY: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----' } }), { query() { throw new Error('called'); } });
   assert.equal(secret.reasons.includes('secret-material'), true);
-  const n8 = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'], taskRunId: 'task.lab', tenantId: 'tenant.lab', decisionId: 'decision.lab' }), {
+  const n8 = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'] }), {
     query: quiet.query,
-    async http() {
+    async http(request) {
       httpCalls += 1;
-      return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } } };
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
   assert.equal(n8.cases[0].ok, true, JSON.stringify(n8.cases));
-  assert.match(n8.cases[0].requestUrl, /^https:\/\/localhost:14433\/api\/v1\/task-runs\/task\.lab\/authorization-decision$/);
+  assert.match(n8.cases[0].requestUrl, /^https:\/\/localhost:14433\/api\/v1\/task-runs\/wave2-b3-d1-n8-task\/authorization-decision$/);
+  assert.equal(n8.cases[0].decisionSource, 'real-governance-call');
   assert.equal(n8.cases[0].responseSource, 'governance');
-  assert.ok(quiet.calls.includes('revoke'));
-  assert.ok(quiet.calls.includes('grant'));
+  assert.ok(quiet.calls.includes('n8-rename-away'));
+  assert.ok(quiet.calls.includes('n8-rename-back'));
   const wrong = queryByName({});
-  const n8Fail = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab', decisionId: 'decision.lab' }), {
+  const n8Fail = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
     query: wrong.query,
-    async http() { return { status: 500, body: { code: 'NO' } }; },
+    async http(request) {
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 500, body: { code: 'NO' }, requestUrl: request.url, responseSource: 'governance' };
+    },
   });
   assert.equal(n8Fail.cases[0].ok, false);
-  assert.ok(wrong.calls.includes('grant'));
+  assert.ok(wrong.calls.includes('n8-rename-back'));
   const cleanup = queryByName({ failCleanup: true });
-  const cleaned = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'], taskRunId: 'task.lab', tenantId: 'tenant.lab', decisionId: 'decision.lab' }), {
+  const cleaned = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'] }), {
     query: cleanup.query,
-    async http() { return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } } }; },
+    async http(request) {
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
   });
   assert.equal(cleaned.cases[0].ok, false);
   assert.ok(cleaned.cases[0].reasons.includes('cleanup'));
-  const proxyCase = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab', decisionId: 'decision.lab' }), {
+  const proxyCase = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
     query: queryByName({}).query,
     async http() { throw new Error('governance-http'); },
   });
@@ -307,9 +326,12 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(n6db.calls.includes('n6-before'), false);
   assert.deepEqual(removed, []);
   let epochHttp = 0;
-  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], taskRunId: 'task.lab', sessionId: 'session.lab', grantId: 'grant.lab', tenantId: 'tenant.lab', permitCallId: 'call.lab', currentEpoch: 3 }), {
+  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], currentEpoch: 3 }), {
     async query(spec) {
-      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: 'call.lab' }] };
+      if (spec.name === 'permit-capture') {
+        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+        return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: call }] };
+      }
       return queryByName({}).query(spec);
     },
     async http() {
@@ -322,19 +344,22 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(epoch.cases[0].oldPermitSource, 'real-governance-call');
   assert.equal(epoch.cases[0].oldPermitId, 'permit.old');
   const denied = queryByName({ denyAuth: true });
-  const n9deny = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'], taskRunId: 'task.lab', tenantId: 'tenant.lab' }), {
+  const n9deny = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
     query: denied.query,
     async http() { throw new Error('http'); },
   });
   assert.equal(n9deny.cases[0].ok, false);
   assert.equal(denied.calls.includes('n9-inject'), false);
   const restored = [];
-  const n9 = await runD1Cases(gateInput({ only: ['N9-lease-stale-generation-while-authorized'], taskRunId: 'task.lab', tenantId: 'tenant.lab' }), {
+  const n9 = await runD1Cases(gateInput({ only: ['N9-lease-stale-generation-while-authorized'] }), {
     async query(spec) {
       restored.push(spec.sql);
       return queryByName({}).query(spec);
     },
-    async http() { return { status: 409, body: { code: 'LEASE_GENERATION_STALE' } }; },
+    async http(request) {
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { code: 'LEASE_GENERATION_STALE' }, requestUrl: request.url, responseSource: 'governance' };
+    },
   });
   assert.equal(n9.cases[0].ok, true, JSON.stringify(n9.cases));
   assert.ok(restored.some((sql) => sql.includes('generation = 4')));
@@ -355,7 +380,7 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(dsh.cases[0].ok, false);
   assert.ok(dsh.cases[0].reasons.includes('dsh-harness-not-connected'));
   assert.equal(dshSpawned, false);
-  assert.equal(httpCalls, 1);
+  assert.equal(httpCalls, 2);
 });
 
 function retainedObservations() {
@@ -511,7 +536,7 @@ test('entrypoint syntax check and CLI dry-run stay offline', () => {
   const d1 = spawnSync(process.execPath, [`${dir}d1-injection.mjs`], { encoding: 'utf8' });
   assert.equal(d1.status, 0, d1.stderr);
   assert.match(d1.stdout, /WAVE2_D1_NOT_RUN/);
-  assert.match(d1.stdout, /REVOKE SELECT/);
+  assert.match(d1.stdout, /ALTER TABLE market_grant RENAME TO market_grant__wave2_n8_fault/);
   const hook = spawnSync(process.execPath, [`${dir}item220-matrix-hook.mjs`], { encoding: 'utf8' });
   assert.equal(hook.status, 0, hook.stderr);
   assert.match(hook.stdout, /ITEM220_NOT_RUN/);

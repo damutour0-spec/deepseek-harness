@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { labOwnerTarget, n8RenameAway, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import { buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   D1_FIXTURE_IDS,
@@ -16,6 +16,7 @@ import {
   assertResidueClear,
   buildFixturePlan,
   fixtureCleanupStatements,
+  d1WindowFields,
   fixtureDeleteStatements,
   fixturePsqlCommand,
   residueStatements,
@@ -140,7 +141,14 @@ function queryByName() {
       return { rows: [{ status: 'RUNNING' }] };
     }
     if (spec.name === 'acl-before' || spec.name === 'acl-after') return { rows: [{ grantee: 'eaagp_app', privilege_type: 'SELECT' }] };
-    if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: D1_N6_FIXTURE.callId }] };
+    if (spec.name === 'permit-capture') {
+      const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+      return { rows: [{ id: 'permit.real', decision: 'PERMIT', request_id: call }] };
+    }
+    if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
+      const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
+      return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
+    }
     if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.real', decision: 'PERMIT' }] };
     if (spec.name === 'n9-auth') return { rows: [{ decision: 'PERMIT' }] };
     if (spec.name === 'n9-save') return { rows: [{ generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
@@ -177,6 +185,7 @@ test('connected D1 cases fail closed without a real captured permit or when clea
   }, {
     query: queryByName(),
     async http(request) {
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
       assert.equal(request.url.includes(D1_N8_FIXTURE.taskId), true);
       return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
     },
@@ -232,13 +241,25 @@ test('connected D1 cases fail closed without a real captured permit or when clea
     tenantId: D1_N9_FIXTURE.tenantId,
   }, {
     query: queryByName(),
-    async http() { return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: 'https://localhost:14433/api/v1/task-runs/x/complete', responseSource: 'governance' }; },
+    async http(request) {
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: request.url, responseSource: 'governance' };
+    },
   });
   assert.equal(n9.cases[0].ok, true, JSON.stringify(n9.cases[0]));
   const step6 = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
   assert.equal(step6.some((sql) => sql.includes(`'${WRITE_GATE_FIXTURE.sessionId}'`) || sql.includes(`'${QMS_FIXTURE.sessionId}'`)), false);
-  const owner = psqlCommand({ ...WAVE2_LAB_DB, role: 'mfg', ownerInjection: true }, 'REVOKE SELECT ON TABLE market_grant FROM eaagp_app');
+  const owner = psqlCommand(labOwnerTarget(WAVE2_LAB_DB), n8RenameAway('market_grant'));
   assert.equal(owner.args[owner.args.indexOf('-U') + 1], 'mfg');
+  assert.match(owner.args.at(-1), /ALTER TABLE market_grant RENAME TO market_grant__wave2_n8_fault/);
+  assert.throws(() => psqlCommand(WAVE2_LAB_DB, n8RenameAway('market_grant')), /db-role/);
+  assert.throws(() => n8RenameAway('users'), /sql/);
+  const mismatched = await runD1Cases({ ...base, only: ['N8-503-run-grant-store'], sessionId: 'other-session' }, {
+    async query() { throw new Error('query'); },
+    async http() { throw new Error('http'); },
+  });
+  assert.equal(mismatched.cases[0].ok, false);
+  assert.ok(mismatched.cases[0].reasons.includes('fixture-mismatch'));
 });
 
 test('the window seeds fixtures before Step5 and refuses an unbound frozen head', async () => {
@@ -326,6 +347,7 @@ test('the window seeds fixtures before Step5 and refuses an unbound frozen head'
     writeGateCallId: WRITE_GATE_FIXTURE.callId,
     writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    ...d1WindowFields(),
     expectedQmsActor: QMS_FIXTURE.expectedActor,
     writeGate: { expectedActor: WRITE_GATE_FIXTURE.expectedActor, evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true } },
   }, { async execute() { throw new Error('ran'); } });

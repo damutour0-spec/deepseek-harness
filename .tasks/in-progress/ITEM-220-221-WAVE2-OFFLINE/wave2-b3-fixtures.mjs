@@ -269,13 +269,37 @@ export function windowFixtureConfig() {
     writeGateCallId: WRITE_GATE_FIXTURE.callId,
     writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    ...d1WindowFields(),
+  };
+}
+
+export function d1WindowFields() {
+  return {
     d1N8SessionId: D1_N8_FIXTURE.sessionId,
     d1N8TaskId: D1_N8_FIXTURE.taskId,
+    d1N8GrantId: D1_N8_FIXTURE.grantId,
+    d1N8CallId: D1_N8_FIXTURE.callId,
+    d1N8DelegatedBy: D1_N8_FIXTURE.delegatedBy,
     d1N6SessionId: D1_N6_FIXTURE.sessionId,
     d1N6TaskId: D1_N6_FIXTURE.taskId,
+    d1N6GrantId: D1_N6_FIXTURE.grantId,
+    d1N6CallId: D1_N6_FIXTURE.callId,
+    d1N6DelegatedBy: D1_N6_FIXTURE.delegatedBy,
     d1N9SessionId: D1_N9_FIXTURE.sessionId,
     d1N9TaskId: D1_N9_FIXTURE.taskId,
+    d1N9GrantId: D1_N9_FIXTURE.grantId,
+    d1N9CallId: D1_N9_FIXTURE.callId,
+    d1N9DelegatedBy: D1_N9_FIXTURE.delegatedBy,
   };
+}
+
+export function assertWindowD1Fields(input = {}) {
+  const expected = d1WindowFields();
+  const reasons = [];
+  for (const [key, value] of Object.entries(expected)) {
+    if (input[key] !== value) reasons.push(`fixture:${key}`);
+  }
+  return { ok: reasons.length === 0, reasons };
 }
 
 export function fixturePsqlCommand(target, sql) {

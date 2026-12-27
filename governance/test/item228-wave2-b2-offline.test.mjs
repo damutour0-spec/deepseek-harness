@@ -58,10 +58,14 @@ test('N9 psql timestamps parse and the preflight can restore them', () => {
 test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run', async () => {
   const restored = [];
   let httpCalls = 0;
-  const n9 = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab' }), {
+  const n9 = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
     async query(spec) {
       restored.push(spec.sql);
-      if (spec.name === 'n9-auth') return { rows: [{ decision: 'PERMIT' }] };
+      if (spec.name === 'permit-capture') {
+        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+        return { rows: [{ id: 'permit.n9', decision: 'PERMIT', request_id: call }] };
+      }
+      if (spec.name === 'n9-auth') return { rows: [{ id: 'permit.n9', decision: 'PERMIT' }] };
       if (spec.name === 'n9-save') return { stdout: '2026-12-27 13:48:55.123456+00\n' };
       if (spec.name === 'n9-status') return { rows: [{ status: 'RUNNING' }] };
       return { rows: [] };
@@ -71,17 +75,18 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
       assert.equal(request.servername, 'localhost');
       assert.equal(request.rejectUnauthorized, true);
       assert.equal(request.headers['x-dsh-resource-id'], 'dshres.lab');
-      assert.equal(request.headers['x-eaagp-session-id'], 'session.lab');
+      assert.equal(request.headers['x-eaagp-session-id'], 'wave2-b3-d1-n9-session');
       assert.equal(request.headers.authorization, undefined);
+      if (request.body?.callId) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
       return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
   assert.equal(n9.cases[0].ok, true, JSON.stringify(n9.cases));
   assert.ok(restored.some((sql) => sql.includes('to_char(expires_at AT TIME ZONE')));
   assert.ok(restored.some((sql) => sql.includes("'2026-12-27T13:48:55.123456Z'")));
-  assert.equal(httpCalls, 1);
+  assert.equal(httpCalls, 2);
   let proxyCalls = 0;
-  const proxy = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab' }), {
+  const proxy = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'] }), {
     async query() { return { rows: [{ status: 'RUNNING' }] }; },
     async http() {
       proxyCalls += 1;
@@ -494,18 +499,19 @@ function stableClaims(payload) {
 test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async () => {
   let sessionCalls = 0;
   const full = await runD1Cases(gateInput({
-    taskRunId: 'task.lab',
-    tenantId: 'tenant.lab',
-    sessionId: 'session.lab',
-    grantId: 'grant.lab',
-    permitCallId: 'call.lab',
-    decisionId: 'decision.lab',
     currentEpoch: 3,
     template: 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\nRIT_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n',
     values: { LAB_SESSION_RESOURCE_ID: 'dshres.lab' },
   }), {
     async query(spec) {
-      if (spec.name === 'permit-capture') return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: 'call.lab' }] };
+      if (spec.name === 'permit-capture') {
+        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
+        return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: call }] };
+      }
+      if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
+        const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
+        return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
+      }
       if (spec.name === 'n9-auth' || spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-save' && spec.columns?.includes('generation')) return { rows: [{ generation: 4 }] };
       if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T13:48:55Z' }] };
