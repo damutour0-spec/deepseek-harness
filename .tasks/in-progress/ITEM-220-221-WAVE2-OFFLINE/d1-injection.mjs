@@ -1,15 +1,14 @@
 // D1 fault injection and evidence collection for an authorized isolated LAB.
 // Default mode lists the SQL, HTTP calls, and cleanup and does not perform them.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clearHeldAllow, holdOldAllow, replayHeldAllow } from './wave2-decision-replay.mjs';
-import { applyFault, assertFaultProxyUrl, faultProxyUrl } from './wave2-fault-proxy.mjs';
-import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
+import { assertReplayPath, startDecisionReplay } from './wave2-decision-replay.mjs';
+import { faultProxyUrl, startFaultProxy } from './wave2-fault-proxy.mjs';
+import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
 import {
   evaluateFullDshTask,
-  evaluateN6CachedOldAllow,
   evaluateN6OldEpoch409,
   evaluateN8Case,
   evaluateN9LeaseFault,
@@ -55,7 +54,8 @@ export function labOwnerTarget(db) {
 export function psqlCommand(target, sql) {
   const checked = assertLabDbTarget(target);
   if (!checked.ok) throw Object.assign(new Error(checked.reasons[0]), { code: checked.reasons[0] });
-  if (!Object.values(RELATIONS).some((name) => sql.includes(name)) && !sql.includes('task_run') && !sql.includes('market_session') && !sql.includes('task_run_lease_binding')) {
+  const allowedRelation = /(market_grant|authorization_decisions|policy|market_session|task_run_lease_binding|task_run|audit_event|erp_audit_event|information_schema)/;
+  if (!/^(SELECT|DELETE|UPDATE|REVOKE|GRANT)\b/i.test(sql) || !allowedRelation.test(sql)) {
     throw Object.assign(new Error('sql'), { code: 'sql' });
   }
   const command = {
@@ -95,10 +95,19 @@ export function assertAdapterRowAgreement(left, right) {
   return { ok: true };
 }
 
-function httpRequest(path, body) {
+function httpRequest(path, body, ctx = null) {
   const url = `${WAVE2_LAB_ORIGIN}${path}`;
   assertLabHttpUrl(url);
-  return { method: 'POST', url, body, headers: { accept: 'application/json' } };
+  const request = {
+    method: 'POST',
+    url,
+    body,
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    servername: 'localhost',
+    rejectUnauthorized: true,
+  };
+  if (ctx?.caFile) request.caFile = ctx.caFile;
+  return request;
 }
 
 function errorOf(body) {
@@ -152,7 +161,7 @@ export function buildD1Plan(ctx = {}) {
     execution: 'NOT_RUN',
     fault: spec.relation
       ? { kind: 'sql', apply: `REVOKE SELECT ON TABLE ${spec.relation} FROM ${role}`, clear: `GRANT SELECT ON TABLE ${spec.relation} TO ${role}` }
-      : { kind: 'proxy', name: spec.proxyFault, component: 'wave2-fault-proxy.mjs', url: faultProxyUrl() },
+      : { kind: 'proxy', name: spec.proxyFault, component: 'wave2-fault-proxy.mjs', url: faultProxyUrl(), forwardsToGovernance: false, measurement: 'NOT_RUN' },
     request: httpRequest(spec.path(safe), { decisionId: safe.decisionId }),
     probe: taskRunSql(safe.taskRunId, safe.tenantId),
   }));
@@ -168,7 +177,7 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'N6-node-cached-old-allow-replay',
         injected: false,
         execution: 'NOT_RUN',
-        cache: { kind: 'isolated-decision-replay', nodeAgentCache: false, effect: 'PERMIT' },
+        cache: { kind: 'isolated-decision-replay', nodeAgentCache: false, effect: 'PERMIT', measurement: 'NOT_RUN' },
         request: httpRequest('/api/v1/integrations/qms/mcp', { tool: 'qms.search_quality_records' }),
         probe: 'SELECT decision FROM authorization_decisions WHERE tenant_id = $lab',
       },
@@ -201,15 +210,71 @@ export function buildD1Plan(ctx = {}) {
         execution: 'NOT_RUN',
         command: 'node node-agent/node-agent.mjs',
         controls: ['audience stays enforced', 'release signature stays required', 'epoch check stays enabled'],
+        measurement: 'NOT_RUN',
+        absentEndpoint: null,
       },
     ],
   };
 }
 
+function isSelect(sql) {
+  return /^\s*SELECT\b/i.test(String(sql ?? ''));
+}
+
 async function queryChecked(adapters, target, spec) {
+  if (isSelect(spec.sql) && (!Array.isArray(spec.columns) || spec.columns.length === 0)) {
+    throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  }
   const command = psqlCommand(target, spec.sql);
   assertCommandAllowed(command);
-  return adapters.query({ ...spec, command });
+  const result = await adapters.query({ ...spec, command, columns: spec.columns ?? null });
+  if (isSelect(spec.sql) && result?.stdout != null && !result.rows) return parsePsqlTuples(result.stdout, spec.columns);
+  return result;
+}
+
+export function notConnectedCase(caseId, reason, extra = {}) {
+  return {
+    ok: false,
+    verdict: 'NOT RUN',
+    caseId,
+    injected: false,
+    execution: 'NOT_RUN',
+    reasons: [reason],
+    ...extra,
+  };
+}
+
+export const B2_DELIVERY = Object.freeze({
+  'N6-node-cached-old-allow-replay': Object.freeze([
+    'governance or consumer URL',
+    'old PERMIT replay request',
+    'tool invocation count readback',
+    'authorization_decisions readback',
+    'nodeAgentCache false',
+  ]),
+  'N8-502-b-run-helper': Object.freeze([
+    'governance fault on the authorization-decision route',
+    'response URL is the governance origin',
+    '502 retryable audit from governance',
+  ]),
+  'DSH-full-task': Object.freeze([
+    'node-agent with materialized config',
+    'session and release trusted public keys',
+    'REQUIRE_RELEASE_SIGNATURE stays required',
+    'audience check stays enabled',
+    'real DSH task completion evidence in 09-step6-dsh.json',
+  ]),
+});
+
+const REJECTED_DSH_MOCK = '/api/v1/task-runs/dsh.lab';
+
+export function judgeFaultResponseSource({ requestUrl, responseSource } = {}) {
+  const url = String(requestUrl ?? '');
+  if (responseSource === 'fault-proxy' || url.includes('/wave2-fault')) {
+    return { ok: false, verdict: 'NOT RUN', reasons: ['proxy-is-not-governance'] };
+  }
+  if (!url.startsWith(WAVE2_LAB_ORIGIN)) return { ok: false, verdict: 'NOT RUN', reasons: ['governance-fault-not-connected'] };
+  return { ok: true, reasons: [] };
 }
 
 function rowHash(rows) {
@@ -221,28 +286,36 @@ function aclSql(relation) {
 }
 
 async function runN8(spec, ctx, adapters) {
+  if (spec.proxyFault) {
+    const source = judgeFaultResponseSource({ requestUrl: ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort), responseSource: 'fault-proxy' });
+    return notConnectedCase(spec.caseId, 'governance-fault-not-connected', {
+      faultProxy: { component: 'wave2-fault-proxy.mjs', forwardsToGovernance: false, responseSource: 'fault-proxy' },
+      b2: B2_DELIVERY[spec.caseId],
+      source,
+    });
+  }
   const target = ctx.db;
   const owner = labOwnerTarget(target);
   const beforeSql = taskRunSql(ctx.taskRunId, ctx.tenantId);
-  const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql });
+  const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql, columns: ['status'] });
   let clear = null;
   let beforeAcl = null;
   let judged = null;
   try {
     if (spec.relation) {
       const relation = RELATIONS[spec.relation];
-      beforeAcl = await queryChecked(adapters, owner, { name: 'acl-before', sql: aclSql(relation) });
+      beforeAcl = await queryChecked(adapters, owner, { name: 'acl-before', sql: aclSql(relation), columns: ['grantee', 'privilege_type'] });
       clear = { name: 'grant', sql: `GRANT SELECT ON TABLE ${relation} TO ${WAVE2_LAB_APP_ROLE}` };
       await queryChecked(adapters, owner, { name: 'revoke', sql: `REVOKE SELECT ON TABLE ${relation} FROM ${WAVE2_LAB_APP_ROLE}` });
-    } else {
-      clear = { kind: 'proxy', enabled: false };
-      const url = ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort);
-      assertFaultProxyUrl(url);
-      applyFault(spec.proxyFault, true);
-      await adapters.http({ method: 'POST', url, body: { fault: spec.proxyFault, enabled: true, scope: 'isolated-lab' } });
     }
-    const response = await adapters.http(httpRequest(spec.path(ctx), { decisionId: labId(ctx.decisionId, 'decision') }));
-    const after = await queryChecked(adapters, target, { name: 'task-run-after', sql: beforeSql });
+    const request = httpRequest(spec.path(ctx), { decisionId: labId(ctx.decisionId, 'decision') }, ctx);
+    const response = await adapters.http(request);
+    const source = judgeFaultResponseSource({ requestUrl: response.requestUrl ?? request.url, responseSource: response.responseSource });
+    if (!source.ok) {
+      judged = { ok: false, verdict: 'NOT RUN', caseId: spec.caseId, injected: false, execution: 'NOT_RUN', reasons: source.reasons, requestUrl: response.requestUrl ?? request.url };
+      return judged;
+    }
+    const after = await queryChecked(adapters, target, { name: 'task-run-after', sql: beforeSql, columns: ['status'] });
     const error = errorOf(response.body);
     judged = evaluateN8Case({
       caseId: spec.caseId,
@@ -254,55 +327,28 @@ async function runN8(spec, ctx, adapters) {
       audits: error.audits,
       taskRunMutated: JSON.stringify(before.rows ?? []) !== JSON.stringify(after.rows ?? []),
     });
+    judged.requestUrl = response.requestUrl ?? request.url;
+    judged.responseSource = response.responseSource ?? 'governance';
     return judged;
   } finally {
     if (clear?.sql) await queryChecked(adapters, owner, clear);
     if (judged && beforeAcl && clear?.sql) {
-      const afterAcl = await queryChecked(adapters, owner, { name: 'acl-after', sql: aclSql(RELATIONS[spec.relation]) });
+      const afterAcl = await queryChecked(adapters, owner, { name: 'acl-after', sql: aclSql(RELATIONS[spec.relation]), columns: ['grantee', 'privilege_type'] });
       if (rowHash(beforeAcl.rows) !== rowHash(afterAcl.rows)) {
         judged.ok = false;
         judged.verdict = 'FAIL';
         judged.reasons = [...(judged.reasons ?? []), 'acl-not-restored'];
       }
     }
-    if (clear?.kind === 'proxy') {
-      const url = ctx.faultProxyUrl ?? faultProxyUrl(ctx.faultProxyPort);
-      assertFaultProxyUrl(url);
-      await adapters.http({ method: 'POST', url, body: { fault: spec.proxyFault, enabled: false, scope: 'isolated-lab' } });
-    }
   }
 }
 
-async function runN6Cache(ctx, adapters) {
-  const decisionId = labId(ctx.oldPermitId, 'permit');
-  const tenantId = labId(ctx.tenantId, 'tenant');
-  const before = await queryChecked(adapters, ctx.db, {
-    name: 'n6-before',
-    sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${decisionId}' AND tenant_id = '${tenantId}'`,
+async function runN6Cache() {
+  return notConnectedCase('N6-node-cached-old-allow-replay', 'governance-consumer-not-connected', {
+    nodeAgentCache: false,
+    component: 'wave2-decision-replay.mjs',
+    b2: B2_DELIVERY['N6-node-cached-old-allow-replay'],
   });
-  const held = holdOldAllow({ decisionId, tenantId, path: ctx.cachePath, effect: 'PERMIT' });
-  await adapters.writeFile(held.path, JSON.stringify(held.record));
-  try {
-    const replayed = replayHeldAllow(held.record, { tool: 'qms.search_quality_records' });
-    const replay = await adapters.http(httpRequest('/api/v1/integrations/qms/mcp', { tool: 'qms.search_quality_records', replay: 'old-rit' }));
-    replay.body = { ...(replay.body ?? {}), executed: replayed.executed === true || replay.body?.executed === true, nodeAgentCache: false };
-    const after = await queryChecked(adapters, ctx.db, {
-      name: 'n6-after',
-      sql: `SELECT id, decision FROM authorization_decisions WHERE tenant_id = '${tenantId}'`,
-    });
-    const beforeRows = before.rows ?? [];
-    const afterRows = after.rows ?? [];
-    return evaluateN6CachedOldAllow({
-      injected: true,
-      cachedAllowPresent: beforeRows.some((row) => row.decision === 'PERMIT'),
-      executed: replay.body?.executed === true,
-      succeededToolInvocationsIncreased: Number(after.succeeded ?? 0) > Number(before.succeeded ?? 0),
-      newDecisionCreated: afterRows.length > beforeRows.length,
-    });
-  } finally {
-    clearHeldAllow(held.record);
-    if (adapters.removeFile) await adapters.removeFile(held.path);
-  }
 }
 
 async function runN6Epoch(ctx, adapters) {
@@ -311,22 +357,27 @@ async function runN6Epoch(ctx, adapters) {
   const before = await queryChecked(adapters, ctx.db, {
     name: 'epoch-before',
     sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+    columns: ['status'],
   });
   const permit = await queryChecked(adapters, ctx.db, {
     name: 'permit-before',
     sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${labId(ctx.oldPermitId, 'permit')}' AND tenant_id = '${tenantId}'`,
+    columns: ['id', 'decision'],
   });
   const response = await adapters.http(httpRequest(
     `/api/v1/task-runs/${taskRunId}/authorization-decision`,
     { decisionId: labId(ctx.oldDecisionId, 'decision'), revocationEpoch: Number(ctx.currentEpoch) - 1 },
+    ctx,
   ));
   const after = await queryChecked(adapters, ctx.db, {
     name: 'epoch-after',
     sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+    columns: ['status'],
   });
   const permitAfter = await queryChecked(adapters, ctx.db, {
     name: 'permit-after',
     sql: `SELECT id, decision FROM authorization_decisions WHERE id = '${labId(ctx.oldPermitId, 'permit')}' AND tenant_id = '${tenantId}'`,
+    columns: ['id', 'decision'],
   });
   return evaluateN6OldEpoch409({
     injected: true,
@@ -344,6 +395,7 @@ async function runN9(mode, ctx, adapters) {
   const auth = await queryChecked(adapters, ctx.db, {
     name: 'n9-auth',
     sql: `SELECT decision FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND decision = 'PERMIT'`,
+    columns: ['decision'],
   });
   const authorizationPassed = (auth.rows ?? []).some((row) => row.decision === 'PERMIT');
   if (!authorizationPassed) {
@@ -360,16 +412,18 @@ async function runN9(mode, ctx, adapters) {
   const saved = await queryChecked(adapters, ctx.db, {
     name: 'n9-save',
     sql: `SELECT ${column} FROM task_run_lease_binding WHERE task_run_id = '${taskRunId}' AND status = 'ACTIVE'`,
+    columns: [column],
   });
   const injectSql = mode === 'expiry'
     ? `UPDATE task_run_lease_binding SET expires_at = now() - interval '1 second' WHERE task_run_id = '${taskRunId}' AND status = 'ACTIVE'`
     : `UPDATE task_run_lease_binding SET generation = generation + 1 WHERE task_run_id = '${taskRunId}' AND status = 'ACTIVE'`;
   await queryChecked(adapters, ctx.db, { name: 'n9-inject', sql: injectSql });
   try {
-    const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, { generation: saved.rows?.[0]?.generation ?? null }));
+    const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, { generation: saved.rows?.[0]?.generation ?? null }, ctx));
     const after = await queryChecked(adapters, ctx.db, {
       name: 'n9-status',
       sql: `SELECT status FROM task_run WHERE id = '${taskRunId}' AND tenant_id = '${tenantId}'`,
+      columns: ['status'],
     });
     const finalStatus = after.rows?.[0]?.status ?? null;
     return evaluateN9LeaseFault({
@@ -424,34 +478,18 @@ export function renderDshEnv(template, values) {
   return { text, env };
 }
 
-async function runDsh(ctx, adapters) {
-  const rendered = renderDshEnv(ctx.template, ctx.values);
+async function runDsh(ctx) {
+  const rendered = ctx.template ? renderDshEnv(ctx.template, ctx.values) : { env: {}, text: '' };
   const judged = evaluateFullDshTask({ env: rendered.env, injected: false });
-  if (judged.verdict === 'FAIL') return { ...judged, injected: false };
-  const command = {
-    file: process.execPath,
-    args: ['node-agent/node-agent.mjs', '--config', ctx.configPath ?? '/tmp/eaagp-wave2-config.env'],
-    env: rendered.env,
-  };
-  assertCommandAllowed(command);
-  let result;
-  try {
-    result = await adapters.execute(command);
-    const task = await adapters.http(httpRequest('/api/v1/task-runs/dsh.lab', { action: 'collect' }));
-    return evaluateFullDshTask({
-      env: rendered.env,
-      injected: true,
-      taskCompleted: result.status === 0 && task.body?.taskCompleted === true,
-      audienceChecked: task.body?.audienceChecked === true,
-      releaseSignatureVerified: task.body?.releaseSignatureVerified === true,
-      epochCheckDisabled: task.body?.epochCheckDisabled === true,
-    });
-  } finally {
-    await queryChecked(adapters, ctx.db, {
-      name: 'dsh-cleanup',
-      sql: `DELETE FROM market_session WHERE session_id = '${labId(ctx.sessionId, 'session')}' AND tenant_id = '${labId(ctx.tenantId, 'tenant')}'`,
-    });
+  if (judged.verdict === 'FAIL') return { ...judged, injected: false, execution: 'NOT_RUN' };
+  if (String(judged.caseId) && REJECTED_DSH_MOCK.includes('dsh.lab') && rendered.text.includes(REJECTED_DSH_MOCK)) {
+    return { ...judged, ok: false, verdict: 'FAIL', reasons: ['dsh-mock'] };
   }
+  return notConnectedCase('DSH-full-task', 'dsh-harness-not-connected', {
+    b2: B2_DELIVERY['DSH-full-task'],
+    command: 'node node-agent/node-agent.mjs',
+    weakened: false,
+  });
 }
 
 function finish(result, cleanupError) {
@@ -480,6 +518,16 @@ export async function runD1Cases(input = {}, adapters = {}) {
   const ctx = { ...input, db: target };
   const selected = new Set(input.only ?? plan.cases.map((item) => item.caseId));
   const cases = [];
+  const lifecycle = { faultProxy: null, decisionReplay: null, dshHarness: 'NOT_RUN' };
+  let proxy = null;
+  let replay = null;
+  try {
+  proxy = await startFaultProxy({ port: 0 });
+  replay = await startDecisionReplay({ port: 0 });
+  lifecycle.faultProxy = { url: proxy.url, forwardsToGovernance: false, responseSource: 'fault-proxy', stopped: false };
+  lifecycle.decisionReplay = { url: replay.url, nodeAgentCache: false, stopped: false };
+  ctx.faultProxyUrl = proxy.url;
+  ctx.replayUrl = replay.url;
   for (const spec of N8_SPECS) {
     if (!selected.has(spec.caseId)) continue;
     let cleanupError = null;
@@ -516,6 +564,60 @@ export async function runD1Cases(input = {}, adapters = {}) {
     executionAuthorized: true,
     reasons: [],
     cases: redactEvidence(cases),
+    lifecycle,
+  };
+  } finally {
+    if (replay) await replay.stop();
+    if (proxy) await proxy.stop();
+    if (lifecycle.faultProxy) lifecycle.faultProxy.stopped = true;
+    if (lifecycle.decisionReplay) lifecycle.decisionReplay.stopped = true;
+  }
+}
+
+export function createD1CliAdapters({ dbPassword, execute = defaultExecute, fetchImpl = globalThis.fetch } = {}) {
+  const passwordOk = typeof dbPassword === 'string' && dbPassword !== '' && !dbPassword.includes('__') && !/PRIVATE KEY/.test(dbPassword);
+  return {
+    async query(spec) {
+      if (!passwordOk) throw Object.assign(new Error('db-password'), { code: 'db-password' });
+      const command = spec.command;
+      if (!command?.args) throw Object.assign(new Error('psql'), { code: 'psql' });
+      if (command.args.some((arg) => /PGPASSWORD|PRIVATE KEY/i.test(String(arg)))) {
+        throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+      }
+      const ran = execute({ ...command, env: { ...(command.env ?? {}), PGPASSWORD: dbPassword } });
+      if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+      if (!isSelect(spec.sql)) return { rows: [], executed: true };
+      if (!Array.isArray(spec.columns) || spec.columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+      const stdout = String(ran.stdout ?? '');
+      if (!stdout.trim()) return { rows: [] };
+      return parsePsqlTuples(stdout, spec.columns);
+    },
+    async http(request) {
+      assertLabHttpUrl(request.url);
+      if (!request.caFile || String(request.caFile).includes('__')) throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
+      const response = await fetchImpl(request.url, {
+        method: request.method ?? 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: request.body ? JSON.stringify(request.body) : undefined,
+      });
+      const text = typeof response.text === 'function' ? await response.text() : String(response.body ?? '');
+      let body;
+      try { body = JSON.parse(text); } catch { throw Object.assign(new Error('http-json'), { code: 'http-json' }); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('http-json'), { code: 'http-json' });
+      return { status: response.status, body, requestUrl: request.url, responseSource: 'governance' };
+    },
+    async execute(command) { return execute(command); },
+    async writeFile(path, text) {
+      const safe = assertReplayPath(path);
+      if (/PRIVATE KEY/.test(String(text ?? ''))) throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+      mkdirSync(dirname(safe), { recursive: true });
+      writeFileSync(safe, String(text), { encoding: 'utf8', mode: 0o600 });
+      return safe;
+    },
+    async removeFile(path) {
+      rmSync(assertReplayPath(path), { force: true });
+      return path;
+    },
   };
 }
 
@@ -560,41 +662,23 @@ async function main() {
       process.exit(2);
     }
   }
+  const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
+  const loaded = loadWindowConfig(envText, authorization);
   const result = await runD1Cases({
+    ...loaded.config,
     understand: args.understand && !args.dryRun,
     confirm: process.env.WAVE2_WINDOW_CONFIRM,
     authorization,
     labMarker,
+    authorizationPath: args.authorizationPath,
+    markerPath: args.markerPath,
     onIsolatedLab: wants ? localInterfacesIncludeLab() : false,
-    evidenceDir: args.evidenceDir,
+    evidenceDir: args.evidenceDir ?? loaded.config.evidenceDir,
     envFile: args.envFile,
     argv: [],
-  }, {
-    async query(spec) {
-      const ran = defaultExecute({ ...spec.command, env: { ...process.env, ...(spec.command.env ?? {}) } });
-      if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
-      if (spec.columns) return parsePsqlTuples(ran.stdout, spec.columns);
-      if (String(ran.stdout ?? '').trim()) return parsePsqlTuples(ran.stdout, ['value']);
-      return { rows: [], stdout: '' };
-    },
-    async http(request) {
-      assertLabHttpUrl(request.url);
-      const response = await fetch(request.url, {
-        method: request.method,
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      });
-      const text = await response.text();
-      let body = null;
-      try { body = JSON.parse(text); } catch { body = { raw: text.slice(0, 200) }; }
-      return { status: response.status, body };
-    },
-    async execute(command) { return defaultExecute(command); },
-    async writeFile() { throw Object.assign(new Error('cache-adapter'), { code: 'cache-adapter' }); },
-    async removeFile() { return null; },
-  });
+  }, createD1CliAdapters({ dbPassword: loaded.dbPassword }));
   if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
-    console.log(buildExecutedProof('09-step6-dsh.json', { id: 'Step6-dsh', ok: result.ok === true, cases: result.cases }));
+    console.log(buildExecutedProof('09-step6-dsh.json', { id: 'Step6-dsh', ok: result.ok === true, cases: result.cases, lifecycle: result.lifecycle }));
   } else {
     console.log(JSON.stringify(redactEvidence(result)));
   }

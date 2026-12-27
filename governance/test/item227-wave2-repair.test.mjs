@@ -12,18 +12,25 @@ import {
   psqlCommand,
   rowsFromPgResult,
   assertAdapterRowAgreement,
+  createD1CliAdapters,
+  judgeFaultResponseSource,
   runD1Cases,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { createItem220CliAdapters, executeTenantCleanup, parsePsqlJsonRows } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import { applyFault, assertFaultProxyUrl, startFaultProxy } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-fault-proxy.mjs';
 import { holdOldAllow, replayHeldAllow, startDecisionReplay } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-decision-replay.mjs';
 import {
   acceptChildResult,
+  assertCaPem,
   assertCleanupPath,
   buildExecutedProof,
   cleanupRunDir,
+  loadWindowConfig,
   runWave2Window,
   scanRedactionTexts,
+  writeControlledConfig,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
+import { resolveAgentLogPath, watchNodeAgent } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/run-wave2-window.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const scriptDir = fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/', import.meta.url));
@@ -52,6 +59,25 @@ function gateInput(extra = {}) {
     expectedImageDigest: digest,
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
+    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-run/certs/node.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-run/certs/node.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
+    caddyPort: '14433',
+    nodeId: 'node.lab.wave2',
+    n7TenantId: 'tenant-n7',
+    writeGateTenantId: 'tenant-write',
+    qmsTenantId: 'tenant-n7',
+    n7SessionId: 'sess-n7',
+    n7PolicySubject: 'runtime:node:node.lab.wave2',
+    writeGateSessionId: 'sess-write',
+    writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
+    expectedQmsActor: { runtimeIdentity: 'runtime:node:node.lab.wave2', tenantId: 'tenant-n7', sessionId: 'sess-n7', taskId: 'task-n7', grantId: 'grant-n7', delegatedBy: null },
+    writeGate: {
+      expectedActor: { runtimeIdentity: 'runtime:node:node.lab.wave2.write-gate', tenantId: 'tenant-write', sessionId: 'sess-write', taskId: 'task-write', grantId: 'grant-write', delegatedBy: null },
+      evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true },
+    },
     ...extra,
   };
 }
@@ -85,6 +111,7 @@ function deps(execute) {
     async http() { return { status: 200, body: '' }; },
     async readText() { return 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n'; },
     async readTextFiles(files) { return files.map((file) => ({ path: file, text: 'ok\n' })); },
+    async writeConfig() { return { mode: 0o600 }; },
   };
 }
 
@@ -245,4 +272,167 @@ test('fault proxy and decision replay bind loopback and then stop', async () => 
   }
   const remote = await runD1Cases({ db: { ...WAVE2_LAB_DB, host: '10.0.6.185' } }, { query() { throw new Error('called'); } });
   assert.equal(remote.exitCode, 2);
+});
+
+test('child proof fails closed on body, evidence, hash, and NOT RUN cases', () => {
+  const badBody = buildExecutedProof('08-step5-matrix.json', { ok: false, results: [{ id: 'P0-lab-stack-isolation', verdict: 'PASS' }] });
+  assert.equal(acceptChildResult({ stdout: badBody, status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('body-ok'), true);
+  assert.equal(acceptChildResult({ stdout: '{"execution":"EXECUTED","evidenceSha256":"abc","body":{"ok":true}}', status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('evidence-missing'), true);
+  const mismatched = JSON.parse(buildExecutedProof('08-step5-matrix.json', { ok: true }));
+  mismatched.evidenceSha256 = 'a'.repeat(64);
+  assert.equal(acceptChildResult({ stdout: JSON.stringify(mismatched), status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('evidence-sha'), true);
+  const failedCase = buildExecutedProof('09-step6-dsh.json', { ok: true, cases: [{ id: 'N9-lease-expiry-while-authorized', verdict: 'FAIL' }] });
+  assert.equal(acceptChildResult({ stdout: failedCase, status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('case-verdict'), true);
+  const notRunCase = buildExecutedProof('09-step6-dsh.json', { ok: true, cases: [{ id: 'DSH-full-task', verdict: 'NOT RUN' }] });
+  assert.equal(acceptChildResult({ stdout: notRunCase, status: 0, expectedEvidence: '09-step6-dsh.json' }).ok, false);
+  const excluded = buildExecutedProof('08-step5-matrix.json', { ok: true, results: [{ id: 'D3_TOOL_GRANT', verdict: 'NOT RUN', exclusion: true }, { id: 'P0-lab-stack-isolation', verdict: 'PASS' }] });
+  assert.equal(acceptChildResult({ stdout: excluded, status: 0, expectedEvidence: '08-step5-matrix.json' }).ok, true);
+  const excludedPass = buildExecutedProof('08-step5-matrix.json', { ok: true, results: [{ id: 'D2_REAL_ENGINES', verdict: 'PASS', exclusion: true }] });
+  assert.equal(acceptChildResult({ stdout: excludedPass, status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('exclusion-pass'), true);
+  const proof = buildExecutedProof('08-step5-matrix.json', { ok: true });
+  const parsed = JSON.parse(proof);
+  assert.equal(acceptChildResult({ stdout: proof, status: 0, expectedEvidence: '08-step5-matrix.json', storedText: null }).reasons.includes('evidence-file'), true);
+  assert.equal(acceptChildResult({ stdout: proof, status: 0, expectedEvidence: '08-step5-matrix.json', storedText: `${JSON.stringify(parsed.body)}\n` }).ok, true);
+});
+
+test('window config reaches the plan, the config file, and the agent log path', async () => {
+  const runDir = `/tmp/eaagp-wave2-20261227-cfg${process.pid}`;
+  const password = 'wave2-db-secret-do-not-print';
+  const parent = mkdtempSync(join(tmpdir(), 'wave2-cfg-'));
+  const envFile = join(parent, 'lab.env');
+  const authFile = join(parent, 'window-authorization.json');
+  const marker = join(parent, 'marker.txt');
+  writeFileSync(envFile, `LAB_CA_FILE=${runDir}/certs/ca.pem\nLAB_PG_PASSWORD=${password}\nLAB_SESSION_RESOURCE_ID=dshres.lab\n`);
+  writeFileSync(authFile, JSON.stringify({ ...authorization, windowConfig: { n7TenantId: 'tenant-n7', writeGateTenantId: 'tenant-write', qmsTenantId: 'tenant-qms' } }));
+  writeFileSync(marker, 'isolated-lab-10.0.6.185\n');
+  const loaded = loadWindowConfig(readFileSync(envFile, 'utf8'), JSON.parse(readFileSync(authFile, 'utf8')));
+  assert.equal(loaded.config.caFile, `${runDir}/certs/ca.pem`);
+  assert.equal(loaded.config.n7TenantId, 'tenant-n7');
+  assert.equal(loaded.dbPassword, password);
+  const dry = spawnSync(process.execPath, [`${scriptDir}run-wave2-window.mjs`, '--env-file', envFile, '--window-authorization', authFile, '--lab-marker', marker, '--run-dir', runDir, '--dry-run'], { encoding: 'utf8' });
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.equal(dry.stdout.includes(password), false);
+  assert.match(dry.stdout, /tenant-n7/);
+  assert.match(dry.stdout, /node-agent\/config\.env/);
+  assert.match(dry.stdout, /node-agent\/node-agent\.log/);
+  assert.match(dry.stdout, /window-authorization\.json/);
+  const template = readFileSync(`${scriptDir}node-agent.config.env.example`, 'utf8');
+  const written = [];
+  const materialized = await runWave2Window(gateInput({ runDir, configPath: `${runDir}/node-agent/config.env` }), {
+    ...deps((command) => proofFor(command)),
+    async readText() { return template; },
+    async writeConfig(outputPath, text) {
+      const saved = writeControlledConfig(outputPath, text, runDir);
+      saved.text = readFileSync(outputPath, 'utf8');
+      written.push(saved);
+    },
+  });
+  assert.equal(materialized.exitCode, 0, JSON.stringify(materialized.results?.find((item) => item.ok === false) ?? materialized.reasons));
+  assert.equal(written.length, 1);
+  assert.equal(written[0].path.endsWith('/node-agent/config.env'), true);
+  assert.equal(written[0].mode, 0o600);
+  assert.equal(written[0].text.includes('__'), false);
+  assert.equal(existsSync(runDir), false);
+  assert.equal(existsSync('node-agent-wave2.log'), false);
+  assertCaPem('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+  assert.throws(() => assertCaPem('plain'), /ca-file/);
+  assert.throws(() => resolveAgentLogPath({ runDir: '.', logPath: 'node-agent-wave2.log' }), /log-path/);
+  rmSync(runDir, { recursive: true, force: true });
+  rmSync(parent, { recursive: true, force: true });
+});
+
+test('CLI adapters parse psql and HTTP JSON and fail closed without config', async () => {
+  const sample = psqlCommand(WAVE2_LAB_DB, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_name = 'market_grant'");
+  const parsed = await createD1CliAdapters({
+    dbPassword: 'lab-only-password',
+    execute(command) {
+      assert.equal(command.args.includes('lab-only-password'), false);
+      assert.equal(command.env.PGPASSWORD, 'lab-only-password');
+      assert.equal(command.args[command.args.indexOf('-h') + 1], '127.0.0.1');
+      assert.equal(command.args[command.args.indexOf('-d') + 1], 'mfg_governance_lab');
+      return { status: 0, stdout: 'eaagp_app|SELECT\n' };
+    },
+  }).query({ ...sample, sql: sample.args.at(-1), columns: ['grantee', 'privilege_type'], command: sample });
+  assert.deepEqual(parsed.rows, [{ grantee: 'eaagp_app', privilege_type: 'SELECT' }]);
+  await assert.rejects(() => createD1CliAdapters({ dbPassword: '__GENERATE_AT_WINDOW_64HEX__' }).query({ sql: 'SELECT status FROM task_run', columns: ['status'], command: sample }), /db-password/);
+  const sql = "SELECT action, decision, environment FROM authorization_decisions WHERE tenant_id = 'tenant-write'";
+  const hook = createItem220CliAdapters({
+    dbPassword: 'lab-only-password',
+    ritToken: 'rit-token-value',
+    execute(command) {
+      assert.equal(command.args.includes('lab-only-password'), false);
+      return { status: 0, stdout: '[{"action":"qms.tool.invoke","decision":"PERMIT","environment":{"runtimeActor":{"runtimeIdentity":"runtime:node:node.lab.wave2"}}}]' };
+    },
+    async fetchImpl(url, init) {
+      assert.equal(url, 'https://localhost:14433/api/v1/integrations/qms/mcp');
+      assert.equal(init.headers.authorization, 'Bearer rit-token-value');
+      assert.equal(init.headers['x-eaagp-session-id'], 'sess-n7');
+      assert.equal(JSON.parse(init.body).jsonrpc, '2.0');
+      return { status: 200, async text() { return '{"jsonrpc":"2.0","result":{"isError":false}}'; } };
+    },
+  });
+  const rows = await hook.query({ sql, columns: ['action', 'decision', 'environment'], format: 'json' });
+  assert.equal(rows.rows[0].environment.runtimeActor.runtimeIdentity, 'runtime:node:node.lab.wave2');
+  const http = await hook.http({
+    method: 'POST',
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    headers: { 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-task-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab', accept: 'application/json', 'content-type': 'application/json' },
+    body: { jsonrpc: '2.0', id: 'wave2', method: 'tools/call', params: { name: 'qms.search_quality_records', arguments: { tenantId: 'tenant-n7' } } },
+  });
+  assert.equal(http.body.result.isError, false);
+  assert.equal(typeof http.body, 'object');
+  await assert.rejects(() => createItem220CliAdapters({ dbPassword: 'lab-only-password', ritToken: '' }).http({
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    headers: { 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab' },
+    body: { jsonrpc: '2.0', method: 'tools/call', params: { name: 'qms.search_quality_records' } },
+  }), /auth-context/);
+  const deletes = [];
+  const cleaned = await executeTenantCleanup({
+    tenantId: 'tenant-write',
+    n7TenantId: 'tenant-n7',
+    dbPassword: 'lab-only-password',
+    async execute(command) {
+      deletes.push(command.args.at(-1));
+      assert.equal(command.env.PGPASSWORD, 'lab-only-password');
+      assert.equal(command.args.includes('lab-only-password'), false);
+      return { status: 0, stdout: 'DELETE 0\n' };
+    },
+  });
+  assert.equal(cleaned.tenantId, 'tenant-write');
+  assert.equal(cleaned.touchedN7, false);
+  assert.equal(deletes.length, 7);
+  assert.equal(judgeFaultResponseSource({ requestUrl: 'http://127.0.0.1:18099/wave2-fault', responseSource: 'fault-proxy' }).reasons.includes('proxy-is-not-governance'), true);
+  const direct = parsePsqlJsonRows('[{"n":0}]', ['n']);
+  assert.equal(direct.rows[0].n, 0);
+  const cache = `/tmp/eaagp-wave2-20261227-cache${process.pid}.json`;
+  const writer = createD1CliAdapters({ dbPassword: 'lab-only-password', execute() { return { status: 0, stdout: '' }; } });
+  await writer.writeFile(cache, '{"nodeAgentCache":false}\n');
+  assert.equal(existsSync(cache), true);
+  await writer.removeFile(cache);
+  assert.equal(existsSync(cache), false);
+});
+
+test('node-agent log stays under the run dir and is removed on stop', async () => {
+  const runDir = `/tmp/eaagp-wave2-20261227-log${process.pid}`;
+  const script = join(tmpdir(), `wave2-speak-${process.pid}.mjs`);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(script, "import { writeSync } from 'node:fs'; writeSync(1, '已 enrolled\\n启动完成\\n'); setInterval(() => {}, 1000);\n");
+  const watched = await watchNodeAgent({
+    file: process.execPath,
+    args: [script],
+    cwd: tmpdir(),
+    runDir,
+    logPath: `${runDir}/node-agent/node-agent.log`,
+    env: {},
+  });
+  assert.equal(watched.agent.ritReady, true);
+  assert.equal(existsSync(`${runDir}/node-agent/node-agent.log`), true);
+  assert.equal(existsSync('node-agent-wave2.log'), false);
+  watched.stop();
+  await new Promise((wait) => setTimeout(wait, 200));
+  assert.equal(existsSync(`${runDir}/node-agent/node-agent.log`), false);
+  rmSync(runDir, { recursive: true, force: true });
+  rmSync(script, { force: true });
 });

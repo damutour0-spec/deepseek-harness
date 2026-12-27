@@ -1,11 +1,11 @@
 // Wave-2 window entrypoint. With no confirm this prints the command plan and
 // exits. It runs the gate steps only after the window authorization checks pass.
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import https from 'node:https';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildExecutedProof, defaultExecute, defaultProbeTcp, localInterfacesIncludeLab, redactEvidence, runWave2Window } from './wave2-executable-gate.mjs';
+import { assertCaPem, buildExecutedProof, defaultExecute, defaultProbeTcp, loadWindowConfig, localInterfacesIncludeLab, nodeAgentLogPath, redactEvidence, runWave2Window, writeControlledConfig } from './wave2-executable-gate.mjs';
 import { WAVE2_CONFIRM_ENV } from './wave2-reuse-manifest.mjs';
 
 function parseArgs(argv) {
@@ -46,7 +46,9 @@ function parseArgs(argv) {
 }
 
 function labHttps(request) {
-  const ca = request.caFile ? readFileSync(request.caFile) : undefined;
+  if (!request.caFile) throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
+  const ca = readFileSync(request.caFile);
+  assertCaPem(ca.toString('utf8'));
   const url = new URL(request.url);
   return new Promise((resolveResponse, reject) => {
     const req = https.request({
@@ -68,9 +70,20 @@ function labHttps(request) {
   });
 }
 
-async function watchNodeAgent(command) {
-  const logPath = resolve(command.cwd ?? '.', 'node-agent-wave2.log');
-  const fd = openSync(logPath, 'a');
+export function resolveAgentLogPath(command) {
+  const runDir = String(command?.runDir ?? '').replace(/\\/g, '/');
+  const logPath = String(command?.logPath ?? '').replace(/\\/g, '/');
+  if (!/^\/tmp\/eaagp-wave2-\d{8}-[A-Za-z0-9._-]+$/.test(runDir)) {
+    throw Object.assign(new Error('log-path'), { code: 'log-path' });
+  }
+  if (logPath !== nodeAgentLogPath(runDir)) throw Object.assign(new Error('log-path'), { code: 'log-path' });
+  return { runDir, logPath };
+}
+
+export async function watchNodeAgent(command) {
+  const { logPath } = resolveAgentLogPath(command);
+  mkdirSync(dirname(logPath), { recursive: true });
+  const fd = openSync(logPath, 'a', 0o600);
   const child = spawn(command.file, command.args, {
     cwd: command.cwd ?? '.',
     env: { ...process.env, ...(command.env ?? {}) },
@@ -104,8 +117,18 @@ async function watchNodeAgent(command) {
     status: 0,
     pid: child.pid,
     agent,
-    stop() { child.kill(); },
-    stdout: buildExecutedProof('07-step4b-node-agent.json', { pid: child.pid, logPath, enrolled, started }, { agent }),
+    logPath,
+    stop() {
+      child.kill();
+      rmSync(logPath, { force: true });
+    },
+    stdout: buildExecutedProof('07-step4b-node-agent.json', {
+      ok: agent.ritReady === true && agent.degraded !== true && agent.status421 !== true && agent.status401 !== true,
+      pid: child.pid,
+      logPath,
+      enrolled,
+      started,
+    }, { agent }),
   };
 }
 
@@ -129,26 +152,41 @@ async function main() {
   const wants = args.understand && !args.dryRun && process.env[WAVE2_CONFIRM_ENV] === 'WAVE2-ISOLATED-LAB-WINDOW';
   let authorization = null;
   let labMarker = '';
-  if (wants) {
+  if (args.authorizationPath) {
     try {
       authorization = JSON.parse(readFileSync(args.authorizationPath, 'utf8'));
+    } catch {
+      if (wants) {
+        console.error('WAVE2_WINDOW_REFUSED window-authorization');
+        process.exit(2);
+      }
+    }
+  }
+  if (wants) {
+    try {
       labMarker = readFileSync(args.markerPath, 'utf8').trim();
     } catch {
       console.error('WAVE2_WINDOW_REFUSED window-authorization');
       process.exit(2);
     }
   }
+  const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
+  const loaded = loadWindowConfig(envText, authorization);
+  const runDir = args.runDir ?? loaded.config.runDir ?? null;
   const result = await runWave2Window({
+    ...loaded.config,
     understand: args.understand && !args.dryRun,
     confirm: process.env[WAVE2_CONFIRM_ENV],
     authorization,
     labMarker,
+    authorizationPath: args.authorizationPath,
+    markerPath: args.markerPath,
     onIsolatedLab: wants ? localInterfacesIncludeLab() : false,
     evidenceDir: args.evidenceDir,
     evidenceExists: args.evidenceDir ? existsSync(args.evidenceDir) : false,
     persistEvidence: wants,
     envFile: args.envFile ?? undefined,
-    runDir: args.runDir,
+    runDir,
     imageRef: args.imageRef ?? undefined,
     expectedImageDigest: args.expectedImageDigest ?? undefined,
     argv: [],
@@ -159,6 +197,7 @@ async function main() {
     async http(request) { return labHttps(request); },
     async readText(file) { return readFileSync(file, 'utf8'); },
     async readTextFiles(files) { return files.map((file) => ({ path: file, text: readFileSync(file, 'utf8') })); },
+    async writeConfig(outputPath, text) { return writeControlledConfig(outputPath, text, runDir); },
   });
   console.log(JSON.stringify(redactEvidence(result)));
   const line = result.executionAuthorized ? result.code : (result.exitCode === 0 ? 'WAVE2_WINDOW_NOT_RUN' : result.code);

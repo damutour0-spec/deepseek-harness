@@ -3,10 +3,10 @@
 // The default call is a dry-run plan. It does not spawn or open a socket.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
 import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
 import { assessDshTemplate } from './wave2-offline-contracts.mjs';
@@ -216,15 +216,44 @@ export function parseExecutedPayload(stdout) {
   return { ok: true, reasons: [], payload };
 }
 
-export function acceptChildResult({ stdout = '', status = 0, expectedEvidence = null } = {}) {
+const EXCLUDED_CASE_IDS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
+
+function caseVerdictProblem(item) {
+  const id = String(item?.id ?? item?.caseId ?? '');
+  const exclusion = item?.exclusion === true || EXCLUDED_CASE_IDS.has(id);
+  const verdict = item?.verdict;
+  const notRun = verdict === 'NOT RUN' || verdict === 'NOT_RUN';
+  if (exclusion) {
+    if (verdict === 'PASS') return 'exclusion-pass';
+    if (notRun) return null;
+    return 'case-verdict';
+  }
+  if (verdict !== 'PASS') return 'case-verdict';
+  return null;
+}
+
+export function acceptChildResult({ stdout = '', status = 0, expectedEvidence = null, storedText = undefined } = {}) {
   if (status !== 0) return { ok: false, reasons: ['exit'] };
   const parsed = parseExecutedPayload(stdout);
   if (!parsed.ok) return { ok: false, reasons: parsed.reasons };
   const payload = parsed.payload ?? {};
+  if (!payload.evidence) return { ok: false, reasons: ['evidence-missing'] };
   if (expectedEvidence && payload.evidence !== expectedEvidence) return { ok: false, reasons: ['evidence-binding'] };
   if (!payload.body || typeof payload.body !== 'object') return { ok: false, reasons: ['evidence-body'] };
   const text = canonicalJson(payload.body);
   if (payload.evidenceSha256 !== sha256Text(text)) return { ok: false, reasons: ['evidence-sha'] };
+  if (payload.body.ok !== true) return { ok: false, reasons: ['body-ok'], text, payload };
+  const cases = [
+    ...(Array.isArray(payload.body.results) ? payload.body.results : []),
+    ...(Array.isArray(payload.body.cases) ? payload.body.cases : []),
+  ];
+  const reasons = [];
+  for (const item of cases) {
+    const problem = caseVerdictProblem(item);
+    if (problem) reasons.push(problem);
+  }
+  if (reasons.length > 0) return { ok: false, reasons, text, payload };
+  if (storedText !== undefined && String(storedText) !== text) return { ok: false, reasons: ['evidence-file'], text, payload };
   return { ok: true, reasons: [], body: payload.body, evidence: payload.evidence, evidenceSha256: payload.evidenceSha256, text, payload };
 }
 
@@ -266,6 +295,145 @@ export function configValuesFromInput(input = {}) {
     DSH_CLI_PATH_OR_UNUSED_PLACEHOLDER: input.dshCli ?? 'unused',
     ...(input.configValues ?? {}),
   };
+}
+
+const WINDOW_ENV_FIELDS = Object.freeze({
+  LAB_CA_FILE: 'caFile',
+  LAB_NODE_CERT_FILE: 'nodeCertFile',
+  LAB_NODE_KEY_FILE: 'nodeKeyFile',
+  LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE: 'sessionKeysFile',
+  LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE: 'releaseKeysFile',
+  LAB_CADDY_PORT: 'caddyPort',
+  LAB_NODE_RESOURCE_ID: 'sessionResourceId',
+  LAB_SESSION_RESOURCE_ID: 'sessionResourceId',
+  LAB_NODE_ID: 'nodeId',
+  LAB_RUN_DIR: 'runDir',
+  N7_TENANT_ID: 'n7TenantId',
+  WRITE_GATE_TENANT_ID: 'writeGateTenantId',
+  QMS_TENANT_ID: 'qmsTenantId',
+  N7_SESSION_ID: 'n7SessionId',
+  N7_POLICY_SUBJECT: 'n7PolicySubject',
+  WRITE_GATE_SESSION_ID: 'writeGateSessionId',
+  WRITE_GATE_POLICY_SUBJECT: 'writeGatePolicySubject',
+  LAB_RIT_TOKEN_FILE: 'ritTokenFile',
+  LAB_PG_PASSWORD: 'dbPassword',
+});
+
+const AUTHORIZED_STRINGS = Object.freeze([
+  'authorizationPath', 'markerPath', 'runDir', 'caFile', 'sessionResourceId',
+  'nodeCertFile', 'nodeKeyFile', 'sessionKeysFile', 'releaseKeysFile', 'caddyPort',
+  'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject',
+  'writeGateSessionId', 'writeGatePolicySubject',
+]);
+
+export function parseEnvAssignments(text) {
+  const values = {};
+  for (const line of String(text ?? '').split(/\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 1) continue;
+    values[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+  }
+  return values;
+}
+
+function parseJsonField(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+export function loadWindowConfig(envText, authorization = null) {
+  const env = parseEnvAssignments(envText);
+  const fromEnv = {};
+  for (const [key, field] of Object.entries(WINDOW_ENV_FIELDS)) {
+    if (env[key]) fromEnv[field] = env[key];
+  }
+  const windowConfig = authorization?.windowConfig && typeof authorization.windowConfig === 'object'
+    ? { ...authorization.windowConfig }
+    : {};
+  delete windowConfig.dbPassword;
+  delete windowConfig.password;
+  const config = { ...fromEnv, ...windowConfig };
+  config.expectedQmsActor = parseJsonField(config.expectedQmsActor);
+  if (config.writeGate && typeof config.writeGate === 'object') {
+    config.writeGate = { ...config.writeGate, expectedActor: parseJsonField(config.writeGate.expectedActor) };
+  }
+  const dbPassword = fromEnv.dbPassword ?? env.LAB_PG_PASSWORD ?? null;
+  delete config.dbPassword;
+  return { config, dbPassword };
+}
+
+export function filledSecretFree(value) {
+  return typeof value === 'string' && value.trim() !== '' && !value.includes('__') && !SECRET_TEXT.test(value);
+}
+
+export function assessAuthorizedConfig(input = {}) {
+  const reasons = [];
+  for (const key of AUTHORIZED_STRINGS) {
+    const value = input[key];
+    if (value == null || value === '') reasons.push(`missing:${key}`);
+    else if (!filledSecretFree(String(value))) reasons.push(`placeholder:${key}`);
+  }
+  if (input.caddyPort && input.caddyPort !== '14433') reasons.push('caddy-port');
+  if (!input.expectedQmsActor || typeof input.expectedQmsActor !== 'object') reasons.push('missing:expectedQmsActor');
+  if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
+  if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
+  if (!assertCleanupPath(input.runDir).ok) reasons.push('run-dir');
+  return { ok: reasons.length === 0, reasons };
+}
+
+export function nodeAgentEnv(input = {}) {
+  const resource = input.sessionResourceId ?? '';
+  const port = input.caddyPort ?? '14433';
+  return {
+    CONTROL_PLANE: `https://localhost:${port}`,
+    DEPLOYMENT_ENV: 'lab',
+    NODE_ID: input.nodeId ?? 'node.lab.wave2',
+    INSTANCE_ID: input.instanceId ?? 'dsh.lab.wave2.node',
+    MTLS_CLIENT_CERT_FILE: input.nodeCertFile ?? '',
+    MTLS_CLIENT_KEY_FILE: input.nodeKeyFile ?? '',
+    MTLS_CA_FILE: input.caFile ?? '',
+    SESSION_RESOURCE_ID: resource,
+    RIT_RESOURCE_ID: resource,
+    SESSION_TRUSTED_PUBLIC_KEYS_FILE: input.sessionKeysFile ?? '',
+    RELEASE_TRUSTED_PUBLIC_KEYS_FILE: input.releaseKeysFile ?? '',
+  };
+}
+
+export function nodeAgentConfigPath(runDir) {
+  return `${String(runDir ?? '').replace(/\\/g, '/')}/node-agent/config.env`;
+}
+
+export function nodeAgentLogPath(runDir) {
+  return `${String(runDir ?? '').replace(/\\/g, '/')}/node-agent/node-agent.log`;
+}
+
+export function assertCaPem(text) {
+  const body = String(text ?? '');
+  if (!body.includes('BEGIN CERTIFICATE') || body.includes('PRIVATE KEY')) {
+    throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
+  }
+  return { ok: true };
+}
+
+export function writeControlledConfig(outputPath, text, runDir) {
+  const expected = nodeAgentConfigPath(runDir);
+  const got = String(outputPath ?? '').replace(/\\/g, '/');
+  if (!assertCleanupPath(String(runDir ?? '').replace(/\\/g, '/')).ok || got !== expected) {
+    throw Object.assign(new Error('config-path'), { code: 'config-path' });
+  }
+  if (String(text ?? '').includes('__') || SECRET_TEXT.test(text)) {
+    throw Object.assign(new Error('placeholder'), { code: 'placeholder' });
+  }
+  mkdirSync(dirname(outputPath), { recursive: true });
+  writeFileSync(outputPath, text, { encoding: 'utf8', mode: 0o600 });
+  chmodSync(outputPath, 0o600);
+  return { path: got, mode: 0o600, sha256: sha256Text(text), inEvidence: false };
 }
 
 export function openEvidenceArchive(dir) {
@@ -382,9 +550,10 @@ export function buildWindowPlan(input = {}) {
   const evidenceDir = input.evidenceDir ?? 'evidence-YYYYMMDD-wave2-item220-d1-window';
   const envFile = input.envFile ?? ENV_EXAMPLE;
   const baselineEnv = { [ 'LAB182_BASELINE_CONFIRM' ]: 'LAB182-READONLY-BASELINE' };
-  const configPath = input.configPath ?? (input.runDir ? `${input.runDir}/node-agent.config.env` : 'wave2-node-agent.config.env');
-  const resourceId = input.sessionResourceId ?? '';
+  const configPath = input.configPath ?? (input.runDir ? nodeAgentConfigPath(input.runDir) : 'wave2-node-agent.config.env');
   const childEnv = { [WAVE2_CONFIRM_ENV]: input.confirm ?? '' };
+  const agentEnv = nodeAgentEnv(input);
+  const agentLog = input.runDir ? nodeAgentLogPath(input.runDir) : null;
   const steps = [
     nodeStep('G1-baseline-pre', `${LAB182_DIR}/baseline-prod-readonly.mjs`, ['--capture', '--phase', 'pre', '--env-file', envFile, '--evidence-dir', evidenceDir], baselineEnv, '01-g1-baseline-pre.json'),
     {
@@ -434,7 +603,7 @@ export function buildWindowPlan(input = {}) {
         {
           kind: 'http',
           confirms: 'healthz',
-          request: { method: 'GET', url: `${WAVE2_LAB_ORIGIN}${WAVE2_HEALTHZ_PATH}`, servername: 'localhost', rejectUnauthorized: true, caFile: input.caFile ?? null },
+          request: { method: 'GET', url: `${WAVE2_LAB_ORIGIN}${WAVE2_HEALTHZ_PATH}`, servername: 'localhost', rejectUnauthorized: true, caFile: input.caFile ?? null, caCheck: 'provided-ca' },
           expectStatus: 200,
         },
       ],
@@ -449,20 +618,17 @@ export function buildWindowPlan(input = {}) {
       outputs: ['07-step4b-node-agent.json'],
       inputs: ['CONTROL_PLANE is localhost', 'release signature stays required', 'audience stays enforced', 'background pid and log'],
       actions: [
-        { kind: 'materialize-config', file: NODE_TEMPLATE, values: configValuesFromInput(input), outputPath: configPath },
+        { kind: 'materialize-config', file: NODE_TEMPLATE, values: configValuesFromInput(input), outputPath: configPath, runDir: input.runDir ?? null },
         {
           kind: 'spawn-background',
           evidence: '07-step4b-node-agent.json',
           command: {
             file: process.execPath,
             args: ['node-agent/node-agent.mjs', '--config', configPath],
-            env: {
-              CONTROL_PLANE: WAVE2_LAB_ORIGIN,
-              DEPLOYMENT_ENV: 'lab',
-              SESSION_RESOURCE_ID: resourceId,
-              RIT_RESOURCE_ID: resourceId,
-            },
-            cwd: '.',
+            env: agentEnv,
+            cwd: input.runDir ?? '.',
+            runDir: input.runDir ?? null,
+            logPath: agentLog,
           },
         },
       ],
@@ -496,6 +662,29 @@ export function buildWindowPlan(input = {}) {
     replacesProductionImage830ec81c: false,
     evidenceDir,
     evidenceManifest: EVIDENCE_MANIFEST,
+    lifecycle: {
+      owner: `${WAVE2_DIR}/d1-injection.mjs`,
+      faultProxy: `${WAVE2_DIR}/wave2-fault-proxy.mjs`,
+      decisionReplay: `${WAVE2_DIR}/wave2-decision-replay.mjs`,
+      dshHarness: 'NOT_RUN',
+    },
+    windowConfig: {
+      caFile: input.caFile ?? null,
+      sessionResourceId: input.sessionResourceId ?? null,
+      nodeCertFile: input.nodeCertFile ?? null,
+      nodeKeyFile: input.nodeKeyFile ?? null,
+      sessionKeysFile: input.sessionKeysFile ?? null,
+      releaseKeysFile: input.releaseKeysFile ?? null,
+      caddyPort: input.caddyPort ?? null,
+      n7TenantId: input.n7TenantId ?? null,
+      writeGateTenantId: input.writeGateTenantId ?? null,
+      qmsTenantId: input.qmsTenantId ?? null,
+      n7SessionId: input.n7SessionId ?? null,
+      n7PolicySubject: input.n7PolicySubject ?? null,
+      writeGateSessionId: input.writeGateSessionId ?? null,
+      writeGatePolicySubject: input.writeGatePolicySubject ?? null,
+      markerPath: input.markerPath ?? '',
+    },
     steps,
   };
 }
@@ -541,8 +730,9 @@ async function runAction(action, deps) {
     try {
       const template = await deps.readText(action.file);
       const text = materializeNodeConfig(template, action.values);
-      if (deps.writeConfig) await deps.writeConfig(action.outputPath, text);
-      return { ok: true, reasons: [], kind: 'materialize-config', configSha256: sha256Text(text) };
+      if (!deps.writeConfig) return { ok: false, reasons: ['write-config'], kind: 'materialize-config' };
+      await deps.writeConfig(action.outputPath, text, action.runDir);
+      return { ok: true, reasons: [], kind: 'materialize-config', configSha256: sha256Text(text), configPath: action.outputPath };
     } catch (error) {
       return { ok: false, reasons: [error.code || 'placeholder'], kind: 'materialize-config' };
     }
@@ -583,6 +773,12 @@ async function runAction(action, deps) {
   }
   if (action.kind === 'spawn-background') {
     if (commandHasPlaceholder(action.command)) return { ok: false, reasons: ['placeholder'], kind: 'spawn-background' };
+    const requiredEnv = ['CONTROL_PLANE', 'NODE_ID', 'MTLS_CLIENT_CERT_FILE', 'MTLS_CLIENT_KEY_FILE', 'MTLS_CA_FILE', 'SESSION_RESOURCE_ID', 'RIT_RESOURCE_ID', 'SESSION_TRUSTED_PUBLIC_KEYS_FILE', 'RELEASE_TRUSTED_PUBLIC_KEYS_FILE'];
+    const missingEnv = requiredEnv.filter((key) => !filledSecretFree(action.command?.env?.[key]));
+    if (missingEnv.length > 0) return { ok: false, reasons: missingEnv.map((key) => `missing-env:${key}`), kind: 'spawn-background' };
+    if (!action.command?.logPath || !String(action.command.logPath).startsWith(`${String(action.command.runDir ?? '').replace(/\\/g, '/')}/`)) {
+      return { ok: false, reasons: ['log-path'], kind: 'spawn-background' };
+    }
     assertCommandAllowed(action.command);
     const started = deps.spawnBackground ? await deps.spawnBackground(action.command) : await deps.execute(action.command);
     const accepted = acceptChildResult({
@@ -631,6 +827,7 @@ async function runAction(action, deps) {
     if (action.request.servername !== 'localhost' || action.request.rejectUnauthorized !== true) {
       return { ok: false, reasons: ['tls'], kind: 'http' };
     }
+    if (!filledSecretFree(action.request.caFile)) return { ok: false, reasons: ['ca-file'], kind: 'http' };
     if (String(action.request.url).includes('127.0.0.1')) return { ok: false, reasons: ['origin'], kind: 'http' };
     assertLabHttpUrl(action.request.url);
     const response = await deps.http(action.request);
@@ -658,6 +855,20 @@ export async function runWave2Window(input = {}, deps = {}) {
       execution: 'NOT_RUN',
       executionAuthorized: false,
       reasons: gate.reasons,
+      plan: redactEvidence(plan),
+      results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
+    };
+  }
+  const configGate = assessAuthorizedConfig(input);
+  if (!configGate.ok) {
+    return {
+      ok: false,
+      exitCode: 2,
+      code: 'WAVE2_WINDOW_REFUSED',
+      runStatus: 'NOT RUN',
+      execution: 'NOT_RUN',
+      executionAuthorized: false,
+      reasons: configGate.reasons,
       plan: redactEvidence(plan),
       results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
     };
@@ -709,6 +920,10 @@ export async function runWave2Window(input = {}, deps = {}) {
           actionResults.push({ ok: false, reasons: ['evidence-sha'] });
         }
         await rememberEvidence(runtime, step.evidence, carried.evidenceText);
+        if (runtime.store.text(step.evidence) !== carried.evidenceText) {
+          stepOk = false;
+          actionResults.push({ ok: false, reasons: ['evidence-file'] });
+        }
       } else {
         await rememberEvidence(runtime, step.evidence, canonicalJson({
           id: step.id,

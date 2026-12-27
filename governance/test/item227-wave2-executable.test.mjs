@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
@@ -51,6 +53,27 @@ function gateInput(extra = {}) {
     evidenceDir: 'evidence-20261227-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
     runDir: '/tmp/eaagp-wave2-20261227-run',
+    authorizationPath: 'window-authorization.json',
+    markerPath: 'lab-marker.txt',
+    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-run/certs/node.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-run/certs/node.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
+    caddyPort: '14433',
+    nodeId: 'node.lab.wave2',
+    n7TenantId: 'tenant-n7',
+    writeGateTenantId: 'tenant-write',
+    qmsTenantId: 'tenant-n7',
+    n7SessionId: 'sess-n7',
+    n7PolicySubject: 'runtime:node:node.lab.wave2',
+    writeGateSessionId: 'sess-write',
+    writeGatePolicySubject: 'runtime:node:node.lab.wave2.write-gate',
+    expectedQmsActor: actor,
+    writeGate: {
+      expectedActor: writeActor,
+      evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true },
+    },
     ...extra,
   };
 }
@@ -94,6 +117,7 @@ function windowDeps(execute) {
     async readText() { return 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n'; },
     async readTextFiles(files) { return files.map((file) => ({ path: file, text: 'ok\n' })); },
     async writeEvidence() { return null; },
+    async writeConfig() { return { mode: 0o600 }; },
   };
 }
 
@@ -157,6 +181,16 @@ test('an authorized window runs steps in order and a failed step still cleans up
   }));
   assert.equal(ok.exitCode, 0, JSON.stringify(ok.results));
   assert.equal(ok.executionAuthorized, true);
+  const step5 = ok.plan.steps.find((step) => step.id === 'Step5-matrix');
+  assert.ok(step5.command.args.includes('window-authorization.json'));
+  assert.ok(step5.command.args.includes('lab-marker.txt'));
+  const step4 = ok.plan.steps.find((step) => step.id === 'Step4b-node-agent').actions[1].command;
+  assert.equal(step4.env.SESSION_RESOURCE_ID, 'dshres.lab');
+  assert.equal(step4.env.RIT_RESOURCE_ID, 'dshres.lab');
+  assert.equal(step4.env.MTLS_CA_FILE, gateInput().caFile);
+  assert.equal(step4.logPath, '/tmp/eaagp-wave2-20261227-run/node-agent/node-agent.log');
+  assert.equal(ok.plan.steps.find((step) => step.id === 'Step3a-d6-localhost').actions[1].request.caFile, gateInput().caFile);
+  assert.equal(ok.plan.windowConfig.n7TenantId, 'tenant-n7');
   assert.deepEqual(ok.results.map((item) => item.verdict), ok.results.map(() => 'PASS'));
   assert.ok(seen.some((item) => String(item).endsWith('preregister-lab182-node.mjs')));
   const calls = [];
@@ -208,6 +242,8 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
     },
   });
   assert.equal(n8.cases[0].ok, true, JSON.stringify(n8.cases));
+  assert.match(n8.cases[0].requestUrl, /^https:\/\/localhost:14433\/api\/v1\/task-runs\/task\.lab\/authorization-decision$/);
+  assert.equal(n8.cases[0].responseSource, 'governance');
   assert.ok(quiet.calls.includes('revoke'));
   assert.ok(quiet.calls.includes('grant'));
   const wrong = queryByName({});
@@ -218,25 +254,34 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(n8Fail.cases[0].ok, false);
   assert.ok(wrong.calls.includes('grant'));
   const cleanup = queryByName({ failCleanup: true });
-  const cleaned = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab', decisionId: 'decision.lab' }), {
+  const cleaned = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'], taskRunId: 'task.lab', tenantId: 'tenant.lab', decisionId: 'decision.lab' }), {
     query: cleanup.query,
-    async http(request) {
-      if (request.body?.enabled === false) throw Object.assign(new Error('cleanup'), { code: 'cleanup' });
-      return { status: 502, body: { code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED', details: { retryable: true }, audits: ['SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED'] } };
-    },
+    async http() { return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } } }; },
   });
   assert.equal(cleaned.cases[0].ok, false);
   assert.ok(cleaned.cases[0].reasons.includes('cleanup'));
+  const proxyCase = await runD1Cases(gateInput({ only: ['N8-502-b-run-helper'], taskRunId: 'task.lab', tenantId: 'tenant.lab', sessionId: 'session.lab', decisionId: 'decision.lab' }), {
+    query: queryByName({}).query,
+    async http() { throw new Error('governance-http'); },
+  });
+  assert.equal(proxyCase.cases[0].verdict, 'NOT RUN');
+  assert.ok(proxyCase.cases[0].reasons.includes('governance-fault-not-connected'));
+  assert.equal(proxyCase.cases[0].faultProxy.forwardsToGovernance, false);
+  assert.equal(proxyCase.lifecycle.faultProxy.stopped, true);
+  assert.equal(proxyCase.lifecycle.decisionReplay.stopped, true);
   const n6db = queryByName({});
   const removed = [];
   const n6 = await runD1Cases(gateInput({ only: ['N6-node-cached-old-allow-replay'], tenantId: 'tenant.lab', oldPermitId: 'permit.old', cachePath: '/tmp/eaagp-wave2-cache.json' }), {
     query: n6db.query,
-    async http() { return { status: 403, body: { executed: false } }; },
-    async writeFile() { return null; },
+    async http() { throw new Error('governance-http'); },
+    async writeFile() { throw new Error('write'); },
     async removeFile(path) { removed.push(path); },
   });
-  assert.equal(n6.cases[0].ok, true, JSON.stringify(n6.cases));
-  assert.deepEqual(removed, ['/tmp/eaagp-wave2-cache.json']);
+  assert.equal(n6.cases[0].ok, false, JSON.stringify(n6.cases));
+  assert.equal(n6.cases[0].verdict, 'NOT RUN');
+  assert.equal(n6.cases[0].nodeAgentCache, false);
+  assert.equal(n6db.calls.includes('n6-before'), false);
+  assert.deepEqual(removed, []);
   const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], taskRunId: 'task.lab', tenantId: 'tenant.lab', oldPermitId: 'permit.old', oldDecisionId: 'decision.old', currentEpoch: 3 }), {
     query: queryByName({}).query,
     async http() { return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' } }; },
@@ -268,12 +313,14 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
     values: { LAB_SESSION_RESOURCE_ID: 'dshres.lab' },
     configPath: '/tmp/eaagp-wave2-config.env',
   }), {
-    query: queryByName({}).query,
+    query() { throw new Error('sql'); },
     async execute() { dshSpawned = true; return { status: 0 }; },
-    async http() { return { status: 200, body: { taskCompleted: true, audienceChecked: true, releaseSignatureVerified: true, epochCheckDisabled: false } }; },
+    async http() { dshSpawned = true; return { status: 200, body: { taskCompleted: true } }; },
   });
-  assert.equal(dsh.cases[0].ok, true, JSON.stringify(dsh.cases));
-  assert.equal(dshSpawned, true);
+  assert.equal(dsh.cases[0].verdict, 'NOT RUN', JSON.stringify(dsh.cases));
+  assert.equal(dsh.cases[0].ok, false);
+  assert.ok(dsh.cases[0].reasons.includes('dsh-harness-not-connected'));
+  assert.equal(dshSpawned, false);
   assert.equal(httpCalls, 1);
 });
 
@@ -400,6 +447,18 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
   assert.equal(dirtyResult.results.find((item) => item.id === 'cleanup').verdict, 'FAIL');
   const remote = await runItem220Hook({ origin: 'https://10.0.6.185:14433' }, { execute() { throw new Error('called'); } });
   assert.equal(remote.exitCode, 2);
+  const parent = mkdtempSync(join(tmpdir(), 'wave2-retained-'));
+  const dir = join(parent, 'evidence-20261227-wave2-item220-d1-window');
+  mkdirSync(dir);
+  const files = retainedFiles(retainedObservations());
+  writeFileSync(join(dir, 'results.json'), files.resultsText);
+  writeFileSync(join(dir, 'report.md'), files.reportText);
+  const disk = hookAdapters(retainedObservations());
+  disk.readText = async (file) => readFileSync(file, 'utf8');
+  const fromDisk = await runItem220Hook(hookInput({ evidenceDir: dir.replace(/\\/g, '/') }), disk);
+  assert.equal(fromDisk.exitCode, 0, JSON.stringify(fromDisk.results));
+  assert.equal(fromDisk.results.filter((item) => item.verdict === 'PASS').length, RETAINED_EXECUTABLE_CASES.length + 2);
+  rmSync(parent, { recursive: true, force: true });
 });
 
 test('entrypoint syntax check and CLI dry-run stay offline', () => {

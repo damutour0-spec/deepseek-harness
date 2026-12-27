@@ -19,7 +19,8 @@ import {
   evaluateP3,
   evaluateP4,
 } from '../ITEM-182-EXTERNAL-LAB/item182-matrix-assertions.mjs';
-import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
+import { psqlCommand } from './d1-injection.mjs';
+import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
 import { completedWave2ExitCode, evaluateWriteGateIsolation } from './wave2-lab-contracts.mjs';
 import {
   RETAINED_EXECUTABLE_CASES,
@@ -97,14 +98,108 @@ export function judgeRetainedObservation(caseId, observation) {
   }
 }
 
-function mcpRequest(path, tool, tenantId) {
+function mcpRequest(path, tool, tenantId, ctx = {}) {
   const url = `${WAVE2_LAB_ORIGIN}${path}`;
   assertLabHttpUrl(url);
   return {
     method: 'POST',
     url,
-    body: { jsonrpc: '2.0', method: 'tools/call', params: { name: tool, arguments: { tenantId } } },
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    caFile: ctx.caFile ?? null,
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'x-eaagp-session-id': ctx.sessionId ?? '',
+      'x-eaagp-task-id': ctx.taskId ?? '',
+      'x-eaagp-resource-id': ctx.resourceId ?? '',
+    },
+    body: {
+      jsonrpc: '2.0',
+      id: `wave2-${tool}`,
+      method: 'tools/call',
+      params: { name: tool, arguments: { tenantId } },
+    },
   };
+}
+
+function requestContext(input, kind) {
+  return {
+    caFile: input.caFile,
+    sessionId: kind === 'write' ? input.writeGateSessionId : input.n7SessionId,
+    taskId: kind === 'write' ? input.writeGateSessionId : input.n7SessionId,
+    resourceId: input.sessionResourceId,
+  };
+}
+
+export function jsonAggregate(innerSelect, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  const fields = columns.map((column) => `'${column}', ${column}`).join(', ');
+  return `SELECT coalesce(json_agg(json_build_object(${fields})), '[]'::json) FROM (${innerSelect}) AS wave2_rows`;
+}
+
+export function parsePsqlJsonRows(stdout, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  const text = String(stdout ?? '').trim();
+  if (!text || text === '[]') return { rows: [] };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+  }
+  if (!Array.isArray(parsed)) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+  return {
+    rows: parsed.map((row) => {
+      if (!row || typeof row !== 'object') throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+      const out = {};
+      for (const column of columns) {
+        if (!Object.prototype.hasOwnProperty.call(row, column)) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+        let value = row[column];
+        if (column === 'environment' && typeof value === 'string') {
+          try { value = JSON.parse(value); } catch { /* keep the raw cell */ }
+        }
+        out[column] = value;
+      }
+      return out;
+    }),
+  };
+}
+
+export const CLEANUP_TABLES = Object.freeze([
+  'authorization_decisions', 'policy', 'market_session', 'task_run_lease_binding', 'task_run', 'audit_event', 'erp_audit_event',
+]);
+
+export function missingHookConfig(input = {}) {
+  const reasons = [];
+  for (const key of ['caFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject', 'writeGateSessionId', 'writeGatePolicySubject']) {
+    const value = input[key];
+    if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`missing:${key}`);
+  }
+  if (!input.expectedQmsActor || typeof input.expectedQmsActor !== 'object') reasons.push('missing:expectedQmsActor');
+  if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
+  if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
+  return reasons;
+}
+
+export async function executeTenantCleanup({ execute, tenantId, n7TenantId, dbPassword }) {
+  const writeTenant = labId(tenantId, 'tenant');
+  const n7Tenant = labId(n7TenantId, 'n7-tenant');
+  if (writeTenant === n7Tenant) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+  if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+    throw Object.assign(new Error('db-password'), { code: 'db-password' });
+  }
+  for (const table of CLEANUP_TABLES) {
+    const sql = `DELETE FROM ${table} WHERE tenant_id = '${writeTenant}'`;
+    if (sql.includes(n7Tenant)) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+    const command = psqlCommand(WAVE2_LAB_DB, sql);
+    if (command.args.some((arg) => String(arg).includes(dbPassword))) {
+      throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+    }
+    const ran = await execute({ ...command, env: { PGPASSWORD: dbPassword } });
+    if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+  }
+  return { tenantId: writeTenant, touchedN7: false, tables: [...CLEANUP_TABLES] };
 }
 
 function countSql(table, tenantId, predicate) {
@@ -132,15 +227,15 @@ export function buildItem220Plan() {
   };
 }
 
-async function collectSixFields(adapters, action, tenantId) {
+async function collectSixFields(adapters, action, tenantId, input) {
+  const kind = action === 'qms.tool.invoke' ? 'qms' : 'write';
   const request = action === 'qms.tool.invoke'
-    ? mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', tenantId)
-    : mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', tenantId);
+    ? mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', tenantId, requestContext(input, kind))
+    : mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', tenantId, requestContext(input, kind));
   await adapters.http(request);
-  return adapters.query({
-    name: 'decisions',
-    sql: `SELECT action, decision, environment FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}'`,
-  });
+  const columns = ['action', 'decision', 'environment'];
+  const inner = `SELECT ${columns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}'`;
+  return adapters.query({ name: 'decisions', sql: jsonAggregate(inner, columns), columns, format: 'json' });
 }
 
 export async function runItem220Hook(input = {}, adapters = {}) {
@@ -163,6 +258,10 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       plan,
       results: [...RETAINED_EXECUTABLE_CASES, 'P2-qms-runtimeActor-six-fields', 'ERP-write-gate-runtimeActor-six-fields'].map((id) => ({ id, verdict: 'NOT RUN' })),
     };
+  }
+  const missing = missingHookConfig(input);
+  if (missing.length > 0) {
+    return { ok: false, exitCode: 2, code: 'ITEM220_REFUSED', runStatus: 'NOT RUN', executionAuthorized: false, reasons: ['missing-config', ...missing], plan, results: [] };
   }
   const n7Tenant = labId(input.n7TenantId, 'n7-tenant');
   const writeTenant = labId(input.writeGateTenantId, 'write-tenant');
@@ -201,7 +300,7 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     results.push({ id: caseId, verdict: judged.ok ? 'PASS' : 'FAIL', reasons: judged.reasons });
     if (caseId === 'N7-erp-write-failclosed') n7Pass = judged.ok;
   }
-  const qmsRows = await collectSixFields(adapters, 'qms.tool.invoke', labId(input.qmsTenantId ?? n7Tenant, 'qms-tenant'));
+  const qmsRows = await collectSixFields(adapters, 'qms.tool.invoke', labId(input.qmsTenantId ?? n7Tenant, 'qms-tenant'), input);
   const qms = evaluateQmsRuntimeActorCase({
     evidence: { authorizationDecisions: qmsRows.rows ?? [] },
     expectedActor: input.expectedQmsActor,
@@ -210,17 +309,23 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (!n7Pass) {
     results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'NOT RUN', reasons: ['n7-not-sealed'] });
   } else {
+    const n7Columns = ['n'];
     const counts = await adapters.query({
       name: 'n7-counts',
-      sql: countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"),
+      sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), n7Columns),
+      columns: n7Columns,
+      format: 'json',
     });
     if (Number(counts.rows?.[0]?.n ?? 1) !== 0) {
       results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'FAIL', reasons: ['n7-measurement'] });
     } else {
-      await adapters.http(mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', writeTenant));
+      await adapters.http(mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', writeTenant, requestContext(input, 'write')));
+      const writeColumns = ['action', 'decision', 'environment', 'tenant_id'];
       const decisionRows = await adapters.query({
         name: 'write-gate-decisions',
-        sql: countSql('authorization_decisions', writeTenant, "action = 'erp.update_work_order_status'").replace('count(*)::int AS n', 'action, decision, environment, tenant_id'),
+        sql: jsonAggregate(`SELECT ${writeColumns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${writeTenant}' AND action = 'erp.update_work_order_status'`, writeColumns),
+        columns: writeColumns,
+        format: 'json',
       });
       const evidence = { ...(input.writeGate?.evidence ?? {}), authorizationDecisions: decisionRows.rows ?? [] };
       const isolation = evaluateWriteGateIsolation({
@@ -272,7 +377,9 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (againHash !== sealedHash) cleanupReasons.push('n7-evidence-changed');
   const recounted = await adapters.query({
     name: 'n7-counts',
-    sql: countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"),
+    sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), ['n']),
+    columns: ['n'],
+    format: 'json',
   });
   if (Number(recounted.rows?.[0]?.n ?? 1) !== 0) cleanupReasons.push('n7-measurement');
   if (cleanupReasons.length > 0) results.push({ id: 'cleanup', verdict: 'FAIL', reasons: cleanupReasons });
@@ -282,7 +389,8 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     results.push({ id: kind, verdict: judged.ok ? 'NOT RUN' : 'FAIL', exclusion: true, reasons: judged.reasons });
   }
   const exitCode = completedWave2ExitCode(results.filter((item) => item.id !== 'cleanup'));
-  const failed = exitCode !== 0 || results.some((item) => item.verdict === 'FAIL');
+  const measurementNotRun = results.some((item) => item.exclusion !== true && item.id !== 'cleanup' && (item.verdict === 'NOT RUN' || item.verdict === 'NOT_RUN'));
+  const failed = exitCode !== 0 || results.some((item) => item.verdict === 'FAIL') || measurementNotRun;
   return {
     ok: !failed,
     exitCode: failed ? 1 : 0,
@@ -310,6 +418,54 @@ function parseArgs(argv) {
   return args;
 }
 
+export function createItem220CliAdapters({ dbPassword, ritToken, execute = defaultExecute, fetchImpl = globalThis.fetch } = {}) {
+  return {
+    async execute(command) { return execute(command); },
+    async readText(file) { return readFileSync(file, 'utf8'); },
+    async http(request) {
+      assertLabHttpUrl(request.url);
+      if (!request.caFile || String(request.caFile).includes('__')) throw Object.assign(new Error('ca-file'), { code: 'ca-file' });
+      const session = request.headers?.['x-eaagp-session-id'];
+      const resource = request.headers?.['x-eaagp-resource-id'];
+      if (!session || !resource || request.body?.jsonrpc !== '2.0' || request.body?.method !== 'tools/call') {
+        throw Object.assign(new Error('auth-context'), { code: 'auth-context' });
+      }
+      if (typeof ritToken !== 'string' || ritToken === '' || ritToken.includes('__')) {
+        throw Object.assign(new Error('auth-context'), { code: 'auth-context' });
+      }
+      const response = await fetchImpl(request.url, {
+        method: 'POST',
+        headers: { ...request.headers, authorization: `Bearer ${ritToken}` },
+        body: JSON.stringify(request.body),
+      });
+      const text = typeof response.text === 'function' ? await response.text() : String(response.body ?? '');
+      let body;
+      try { body = JSON.parse(text); } catch { throw Object.assign(new Error('http-json'), { code: 'http-json' }); }
+      if (!body || typeof body !== 'object' || typeof body === 'string') throw Object.assign(new Error('http-json'), { code: 'http-json' });
+      return { status: response.status, body, requestUrl: request.url, responseSource: 'governance' };
+    },
+    async query(spec) {
+      if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+        throw Object.assign(new Error('db-password'), { code: 'db-password' });
+      }
+      const command = psqlCommand({ ...WAVE2_LAB_DB }, spec.sql);
+      if (command.args.some((arg) => String(arg).includes(dbPassword))) {
+        throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+      }
+      const ran = execute({ ...command, env: { PGPASSWORD: dbPassword } });
+      if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
+      if (!Array.isArray(spec.columns) || spec.columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+      if (spec.format === 'json') return parsePsqlJsonRows(ran.stdout, spec.columns);
+      const stdout = String(ran.stdout ?? '');
+      if (!stdout.trim()) return { rows: [] };
+      return parsePsqlJsonRows(stdout, spec.columns);
+    },
+    async cleanup(spec) {
+      return executeTenantCleanup({ execute, tenantId: spec.tenantId, n7TenantId: spec.n7TenantId, dbPassword });
+    },
+  };
+}
+
 async function main() {
   let args;
   try {
@@ -334,39 +490,33 @@ async function main() {
       process.exit(2);
     }
   }
+  const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
+  const loaded = loadWindowConfig(envText, authorization);
+  let ritToken = '';
+  if (loaded.config.ritTokenFile) {
+    try { ritToken = readFileSync(loaded.config.ritTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
+  }
+  const adapters = createItem220CliAdapters({ dbPassword: loaded.dbPassword, ritToken });
   const result = await runItem220Hook({
+    ...loaded.config,
     understand: args.understand && !args.dryRun,
     confirm: process.env.WAVE2_WINDOW_CONFIRM,
     authorization,
     labMarker,
+    authorizationPath: args.authorizationPath,
+    markerPath: args.markerPath,
     onIsolatedLab: wants ? localInterfacesIncludeLab() : false,
-    evidenceDir: args.evidenceDir,
+    evidenceDir: args.evidenceDir ?? loaded.config.evidenceDir,
     envFile: args.envFile,
     argv: [],
   }, {
-    async execute(command) { return defaultExecute(command); },
+    ...adapters,
     async readText(file) { return readFileSync(file, 'utf8'); },
-    async http(request) {
-      assertLabHttpUrl(request.url);
-      const response = await fetch(request.url, {
-        method: request.method,
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      });
-      const text = await response.text();
-      return { status: response.status, body: text };
-    },
-    async query(spec) {
-      const ran = defaultExecute(spec.command ?? spec);
-      if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
-      return { rows: [], stdout: ran.stdout };
-    },
-    async cleanup() { return { tenantId: null, touchedN7: false }; },
     async writeEvidence(name, value) {
       if (!args.evidenceDir) return null;
       const target = resolve(args.evidenceDir, name);
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, `${JSON.stringify(value)}\n`, 'utf8');
+      writeFileSync(target, `${JSON.stringify(redactEvidence(value))}\n`, 'utf8');
       return target;
     },
   });
