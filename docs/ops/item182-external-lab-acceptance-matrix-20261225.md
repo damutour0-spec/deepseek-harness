@@ -6,7 +6,7 @@
 - 基线：`origin/feat/eaagp001-ontology-skill`（2026-12-25；PR #168 未合并不影响）；镜像 `deploy-governance:window1-407bc56-20261225` = `sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917`（`830ec81c`）；备份 `current-20261225.dump` sha256 `ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10`（88 迁移/v82 + policy 20/21/22）。
 - 证据标签：`lab` / `LAB182` / `not-production` / `not-admission` / `not-M4-PASS` / `not-item182-verified`；所有输出不得升级为生产验收。
 - 角色：Owner 排半日窗口并最终判定；B/ops 操作；A/C 独立见证/复核；回滚责任人 B/ops；LAB 拆除后生产保持未触碰。
-- 复核修订（PR #173，仍 DRAFT/NOT RUN）：统一 `LAB_JWT_SECRET`（compose 映射容器 `JWT_SECRET`）、节点证书指纹冒号大写格式、QMS P2 `runtimeActor` 六字段按 830ec81c 明确 NOT RUN/预期未覆盖、N6 新增 DENY 审计断言与节点缓存 NOT RUN、N9 显式「有 Lease 无新 Decision 不执行」子例与字面 ToolGrant NOT RUN、runner/preflight/baseline `evidenceDir` 置于 LAB 临时目录、compose 透传 `MARKET_*` 默认关闭；未执行任何脚本/容器/DB/外部调用。
+- 复核修订（PR #173，矩阵仍 DRAFT/NOT RUN）：统一 `LAB_JWT_SECRET`（compose 映射容器 `JWT_SECRET`）、节点证书指纹冒号大写格式、QMS P2 `runtimeActor` 六字段按 830ec81c 明确 NOT RUN/预期未覆盖、N6 新增 DENY 审计断言与节点缓存 NOT RUN、N9 显式「有 Lease 无新 Decision 不执行」子例与字面 ToolGrant NOT RUN、runner/preflight/baseline `evidenceDir` 置于 LAB 临时目录、compose 透传 `MARKET_*` 默认关闭。本矩阵各行仍未执行。2026-12-27 10:07 CST 的 D4 隔离合成 `pg_restore` 是矩阵以外的一次探针，不把任何矩阵行改成 PASS。
 
 ## 1. 锁定环境契约（Owner 2026-12-25 最终版；纠正旧计划错误 env 名）
 
@@ -35,7 +35,7 @@
 | 4) LAB DB | `current-20261225.dump`（sha `ab3c16b9…`）恢复；migrations 88/v82；计数/orphans/policy 20/21/22；`eaagp_app` 运行角色无 42501（与 item 94 ① 合并考虑，可做前置校验）；lab 内可写、生产后端只读 | preflight §2（dump sha、PG16、migrations 88/v82、恢复计数 listing 19/grant 22/session 80/lease 80/manifest 80/task_run 50/policy 5、4 项 orphans=0、policy 20/21/22=3、`transaction_read_only=off`、运行角色 SELECT 权限 no 42501、`eaagp_app` observation）；§3.0 G1/G2/G3；P2/P3 只读外呼 | DRAFT / NOT RUN |
 | 5) ERP/QMS 真实只读 | ERP `ssh-program` 写路径 fail-closed 负向证据 + 只读查询正向（`erp.query_work_order` 等）；QMS 只读查询正向；真实 HTTP 经 lab governance（真实路由/PDP） | P2（QMS MySQL 只读经工具门）、P3（ERP Oracle 只读 4 工具）、P4（`ERP_NOT_FOUND`）、N7（写路径 fail-closed、永不调用写工具）；runner 仅经 lab-caddy HTTPS/mTLS 调 LAB governance MCP 端点 | DRAFT / NOT RUN |
 | 6) 用例覆盖 | QMS/ERP 只读真实 HTTP；Grant revoke/expired/旧 ALLOW 不重放/旧 epoch 409；Lease≠Decision；503 映射（RUN vs B）；跨租户/无权限；Decision/审计/outbox/历史不改写；逐项 PASS/FAIL/NOT RUN；字面 ToolGrant 已剥离 | P0–P4、N1–N7（runner 执行路径）；N6 记录旧 epoch 401/403/409 + 新 `runtime_audit_event` DENY 审计、旧 PERMIT 保留、`task_run` 历史不可变，节点缓存旧 ALLOW 重放/旧 epoch 409 注入 **NOT RUN**；N9 显式「有 Lease 无新 Decision 不执行」子例（runner 演练）与 N-2/N-3 lease 故障注入 **NOT RUN**；N8 503 映射（RUN vs B）故障注入 **NOT RUN**；字面 `public.tool_grant`（ToolGrant）按 Owner 已剥离并记 **NOT RUN**；表名 `outbox_events` | DRAFT / NOT RUN |
-| 7) 证据与闭环 | 脱敏请求响应/DB 行/命令/可复现脚本 + A/C 独立复跑/抽查；闭环 + A/C 复核 PASS + Owner/A/C 记录前 item 182 保持 NOT RUN、不关闭不降级；`MARKET_` 关闭、M4 退出 HOLD | §3.3 证据字段、§4 脱敏/标签、runner `results.json`/`report.md`；§5 流程（A/C 复核/独立复跑/抽查）；§7 NOT RUN；`MARKET_*` 生产保持关闭、M4 退出 HOLD | DRAFT / NOT RUN；A/C 复核/复跑未发生 |
+| 7) 证据与闭环 | 脱敏请求响应/DB 行/命令/可复现脚本 + A/C 独立复跑/抽查；闭环 + A/C 复核 PASS + Owner/A/C 记录前 item 182 保持 NOT RUN、不关闭不降级；`MARKET_` 关闭、M4 退出 HOLD | §3.3 证据字段、§4 脱敏/标签、runner `results.json`/`report.md`；§5 流程（A/C 复核/独立复跑/抽查）；§7 NOT RUN；`MARKET_*` 生产保持关闭、M4 退出 HOLD | DRAFT / NOT RUN；LAB 独立复跑未发生。D1–D5 文档复核不把本行改成 PASS |
 | 8) 模板直出 | 后续所有窗口脚本模板补齐「脱敏变量存在性直出」（explicit absent/unset） | preflight summary/fingerprint `envPresence`+`explicitAbsentUnset`；baseline `baseline-*.json|txt` 的 `[production]` presence 段；env/node 模板 `EXPLICIT ABSENT/UNSET` 段；preflight/runner 输出均脱敏 | IMPLEMENTED（静态）；脚本未执行 |
 
 ## 1.2 env 变量名清单（值脱敏；explicit present/absent(unset)）
@@ -177,7 +177,7 @@
 ## 5. 窗口流程 / 见证 / 拆除 / 回滚
 
 1. **窗口前（Owner 批准后）**：先完成 §6.1 Owner/A-C 确认项；运行 `baseline-prod-readonly.mjs --phase pre`（G1；只读、写脱敏 `baseline-pre.json|txt`；`--env-file`/`--evidence-dir` 指向 LAB 临时目录）；冻结镜像 `830ec81c` 与 dump `ab3c16b9…`；按任务目录 `README.md` §4 建 `$LAB182_RUN_DIR`、复制 2 个 SecretRef JSON（不复制 `erp-ssh.json`）、生成 LAB CA/server/node 证书与临时 `rit-private.pem`、复制 dump/Instant Client/node-agent+bundles；填 `.env.lab182`（`LAB_JWT_SECRET`，不写 `JWT_SECRET`）与独立 `config.env`；A/C 只读核对脚本/清单。
-2. **窗口内**：启动 PG16 → `docker compose --profile restore run --rm lab-pg-restore`（容器内 `pg_restore --no-owner --no-privileges --exit-on-error -d "$PGDATABASE"`；口令仅 `PGPASSWORD`）→ 核对恢复计数/orphans/policy（preflight 校验，含 `eaagp_app` observation）→ 启动 lab-governance + lab-caddy → 运行 `baseline-prod-readonly.mjs --phase mid`（G2：生产 4 容器含 `deploy-nats-1` 未变，mounts 按集合比较，LAB 完全分离）→ 核对镜像/健康/隔离 DB（88/v82/policy 20/21/22）→ 启动独立 node-agent（`node.lab.182`）→ preflight（fail-closed；写脱敏 fingerprint，直出 `envPresence`）→ A/C 见证下 `run-item182-external-lab.mjs --i-understand-lab-only`（需 `LAB182_CONFIRM=LAB-ONLY-182`）执行 P0–P4 / N1–N7（N8/N9 为映射/可选，故障注入未做记 NOT RUN）→ 完成矩阵时任一 FAIL 或其他非 PASS/NOT RUN 裁决使进程退出码为 1（显式 NOT RUN 不改写成 PASS；dry-run 的 NOT RUN 仍按 preflight 退出码，不是矩阵 PASS）→ 收集 evidence/时间线/NOT RUN → 按 [`item182-05c-archive-naming-freeze-template-20261227.md`](item182-05c-archive-naming-freeze-template-20261227.md) 归档到当次 `evidence-YYYYMMDD/` → A/C 复核/独立复跑/抽查。
+2. **窗口内**：启动 PG16 → `docker compose --profile restore run --rm lab-pg-restore`（容器内 `pg_restore --no-owner --no-privileges --exit-on-error -d "$PGDATABASE"`；口令仅 `PGPASSWORD`）→ 核对恢复计数/orphans/policy（preflight 校验，含 `eaagp_app` observation）→ 启动 lab-governance + lab-caddy → 运行 `baseline-prod-readonly.mjs --phase mid`（G2：生产 4 容器含 `deploy-nats-1` 未变，mounts 按集合比较，LAB 完全分离）→ 核对镜像/健康/隔离 DB（88/v82/policy 20/21/22）→ 启动独立 node-agent（`node.lab.182`）→ preflight（fail-closed；写脱敏 fingerprint，直出 `envPresence`）→ A/C 见证下 `run-item182-external-lab.mjs --i-understand-lab-only`（需 `LAB182_CONFIRM=LAB-ONLY-182`）执行 P0–P4 / N1–N7（N8/N9 为映射/可选，故障注入未做记 NOT RUN）→ 完成矩阵时任一 FAIL 或其他非 PASS/NOT RUN 裁决使进程退出码为 1（显式 NOT RUN 不改写成 PASS；至少一条 PASS 且其余仅为 PASS 或显式 NOT RUN 时退出码可为 0，但 Owner 条件 b：FAIL 或 NOT RUN 不因 exit 0 视为 PASS；窗口报告必须原样列出 NOT RUN 与缺口，不得写成矩阵全 PASS；dry-run 的 NOT RUN 仍按 preflight 退出码，不是矩阵 PASS）→ 收集 evidence/时间线/NOT RUN → 按 [`item182-05c-archive-naming-freeze-template-20261227.md`](item182-05c-archive-naming-freeze-template-20261227.md) 归档到当次 `evidence-YYYYMMDD/` → A/C 复核/独立复跑/抽查。
 3. **停止点/No-Go**：G1/G2/G3 基线任一失败、preflight 任一失败、任何生产引用/明文凭据/`erp-ssh.json`/`ERP_SSH_*`/`db-update`、外部系统不可达、需要真实 ERP 写、任何误触生产风险 → 立即停止，不向前硬修，不切生产。
 4. **拆除（关窗后必做）**：停止独立 node-agent；`docker compose -p eaagp-lab182 ... down -v --remove-orphans`；核对 `docker ps -a`/`network ls`/`volume ls` 无 `eaagp-lab182`；**在删除 `$LAB182_RUN_DIR` 之前**运行 `baseline-prod-readonly.mjs --phase post`（G3；写 `$LAB182_RUN_DIR/evidence/baseline-post.json|txt`）证明生产基线未变且 LAB 资源已清空（不由脚本改生产）；归档脱敏证据；确认 `$LAB182_RUN_DIR` 为 LAB 临时路径后删除（临时 secrets、LAB CA/key、RIT key、证书、dump/Instant Client/node-agent/bundles 副本、临时证据）；销毁临时 LAB 密码/JWT secret。
 5. **回滚**：LAB 无生产变更，回滚 = 停止并销毁 LAB 栈/临时材料 + 记录失败/NOT RUN；若发现生产被误触，立即停止、保留脱敏证据并按 Owner 升级处理（不自行清理生产）。item 182 在真实外部 LAB + A/C 复核 + Owner/A-C 记录前保持 NOT RUN/残余；M4 退出保持 HOLD，`MARKET_*` 保持关闭。
@@ -189,15 +189,15 @@
 - [ ] compose 隔离：project/网络/端口/卷/镜像 `830ec81c`/无生产卷；服务集合恰为 `{lab-postgres, lab-pg-restore, lab-governance, lab-caddy}`；governance 不发布宿主端口；Caddy HTTPS/mTLS + `X-Client-Cert-Fingerprint`；`JWT_SECRET` 由 `${LAB_JWT_SECRET:?}` 映射。
 - [ ] secrets 目录恰 3 文件、root 0700/0600、无 `erp-ssh.json`、无生产 RIT key；LAB 证书/RIT key 为独立临时生成且 `node.win.1` 不被引用；node 证书指纹为冒号大写格式且与 governance 匹配逻辑一致。
 - [ ] `baseline-prod-readonly.mjs`（G1–G3）只读白名单/确认门/脱敏/`pre`/`mid`/`post` 检查覆盖生产基线与 LAB 完全分离证明；生产 4 容器含 `deploy-nats-1`（镜像 `5498ba57…` / `nats:2.10` / StartedAt `2026-11-24T07:55:08.264819863Z` / RestartCount 0）；mounts 顺序不同但集合相同不算变化；默认 dry-run/NOT RUN；本草案未执行。
-- [ ] runner 完成矩阵的退出码：FAIL 或其他非 PASS/NOT RUN 裁决为 1；全 PASS（可含显式 NOT RUN 缺口）为 0；dry-run NOT RUN 不是矩阵 PASS；ABORTED 为 1。
+- [ ] runner 完成矩阵的退出码：FAIL 或其他非 PASS/NOT RUN 裁决为 1；至少一条 PASS 且其余仅为 PASS 或显式 NOT RUN 时为 0。Owner 条件 b：FAIL 或 NOT RUN 不因 exit 0 视为 PASS；窗口报告必须原样列出 NOT RUN 与缺口，不得写成矩阵全 PASS。dry-run NOT RUN 不是矩阵 PASS；ABORTED 为 1。
 - [ ] 归档命名遵循 05c 模板：当次 `evidence-YYYYMMDD/`，不覆盖 `06-g1-baseline-pre-*` 原件与 FAIL 副本，不改 `evidence-20261226/` / `evidence-20261227/`。
-- [ ] `lab-pg-restore` command 含 `-d "$PGDATABASE"` 且保留 `--no-owner --no-privileges --exit-on-error`；真实隔离 pg_restore 以探针 JSON 为准，未测量前不是 PASS。
+- [ ] `lab-pg-restore` command 含 `-d "$PGDATABASE"` 且保留 `--no-owner --no-privileges --exit-on-error`。2026-12-27 10:07 CST 隔离合成探针 JSON 为 `ISOLATED_PROBE_PASS`（证据 `evidence-d1d5-fixes-20261227/`，REPORT sha256 `47a081cb91ea61f2cd7eaddf17810951abd7a96f43d5650d50d9199ea203c62d`）。该测量不是 `current-20261225.dump` 恢复，矩阵第 4 行仍为 NOT RUN。
 - [ ] preflight 检查覆盖任务 B 全部要点、fail-closed、脱敏 fingerprint；直出 `envPresence`/`explicitAbsentUnset`；恢复计数/orphans/`eaagp_app` 42501 预检；`LAB_JWT_SECRET`/`LAB_ERP_SAMPLE_MATERIAL_CODE` 必填；`evidenceDir` 位于 LAB 临时目录；默认 preflight-only。
 - [ ] runner 默认 dry-run/NOT RUN、需 `--i-understand-lab-only` + `LAB182_CONFIRM=LAB-ONLY-182` + preflight PASS；永不调用 `erp.update_work_order_status`；不访问 10.0.6.185/生产。
 - [ ] 矩阵覆盖 G1–G3、P0–P4、N1–N9（N8 503 映射、N9 N-2/N-3 lease 故障注入、N6 节点缓存旧 ALLOW 重放/旧 epoch 409 注入均 NOT RUN 如实标注）、N9 显式子例「有 Lease 无新 Decision 不执行」、字面 ToolGrant NOT RUN、old epoch 新 DENY 审计、历史不改写、证据字段/脱敏/标签/NOT RUN、teardown/rollback，不写 M4 PASS/准入/item182 已验证。
 - [ ] 示例 env 文件仅占位符：无真实凭据/令牌/私钥 PEM/生产主机密钥/生产主机值（§7 静态扫描记录）。
 - [ ] 假设项与 §6.1 窗口前确认项均交 Owner/A-C 确认（未确认前不写已授权/已通过）。
-- [ ] 本草案未执行任何主机/容器/DB/外部调用；仅语法/静态检查。
+- [ ] 本矩阵未执行。D4 隔离合成探针是矩阵外的一次实测，不改各行 NOT RUN。对修订后 `compose.lab182.yml` 的 `docker compose config --quiet` 仍待 05c/04 冻结或新窗口 Step1/preflight 重跑（WO-6）。
 
 ### 6.1 窗口前 Owner/A-C 确认项（保留/待确认；不得写成已授权/已通过）
 
@@ -211,9 +211,9 @@
 
 ## 7. 本文件 NOT RUN 声明
 
-- 本矩阵及配套脚本/清单为 **DRAFT**；在 10.0.6.185/生产/任何 LAB 主机上 **NOT RUN**。
-- 未创建容器/网络/卷、未恢复 DB、未连接真实 QMS MySQL/Oracle ERP、未获取/使用真实外部 RIT 节点/证书、未读写生产密钥/DB/SSH、未调用 ERP 写工具；真实外部 LAB/QMS/ERP/RIT、生产操作、MARKET 开启与 teardown 演练均 **NOT RUN**。
-- 未宣称 M4 PASS、未宣称准入转正、未宣称 item 182 已验证；`MARKET_*` 生产保持关闭；item 182 保持残余，等待 Owner 窗口与 A/C 复核。
-- `baseline-prod-readonly.mjs` / `preflight-item182.mjs` / `run-item182-external-lab.mjs` 均 **NOT RUN**（未执行任何脚本）；本修订仅执行 `node --check`（三脚本）、`docker compose config --quiet`、`git diff --check`、示例模板占位符/静态敏感扫描。
+- 本矩阵为 **DRAFT / NOT RUN**。LAB 栈、G1、runner、preflight 与 `current-20261225.dump` 恢复在 10.0.6.185/生产上 **NOT RUN**。
+- 未恢复 `current-20261225.dump`，未创建 `eaagp-lab182` 容器/网络/卷，未连接真实 QMS MySQL/Oracle ERP，未获取/使用真实外部 RIT 节点/证书，未读写生产密钥/DB/SSH，未调用 ERP 写工具。真实外部 LAB/QMS/ERP/RIT、生产操作、MARKET 开启与 teardown 演练均 **NOT RUN**。2026-12-27 10:07:34–10:07:48 CST 的 D4 探针只在隔离合成项目 `eaagp-pgrestore-test-20261227` 上实测 PASS，随后已清理；它不把本矩阵写成 PASS。
+- 未宣称 M4 PASS、未宣称准入转正、未宣称 item 182 已验证；`MARKET_*` 生产保持关闭；item 182 保持残余，等待 Owner 窗口。
+- `baseline-prod-readonly.mjs` / `preflight-item182.mjs` / `run-item182-external-lab.mjs` 均 **NOT RUN**。D1–D5 单测为 7/7。对修订后 compose 的 `docker compose config --quiet` 在本修订中 **NOT RUN**（较早草案上的 config 记录不覆盖 D4 之后的 compose；WO-6 留到新窗口 Step1/preflight）。`git diff --check` 与示例模板占位符/静态敏感扫描仍适用。封存 `evidence-d1d5-fixes-20261227/REPORT.md` 的 CI pending 是历史快照；终局 CI 以 PR #173 最新 head 的 3 checks 为准，`governance-node24` 不含 item182 单测。
 - 模板静态扫描结果：`env.lab182.example` 与 `node-agent.config.env.example` 无真实凭据/令牌值、无 PEM 私钥块、无生产主机密钥、无 `10.0.6.185`/`node.win.1`/`erp-ssh.json` 生效值（仅注释说明与 `__…__` 占位符）。
 - QMS P2 `runtimeActor` 六字段（830ec81c 早于 PR #170）、ERP 写门 runtimeActor（PR #172 不在镜像且写工具永不调用）、字面 ToolGrant、N8 503 映射（RUN vs B）、N9 N-2/N-3 lease 故障注入、N6 节点缓存旧 ALLOW 重放、N6b 旧 epoch Decision 409 故障注入、A/C 独立复跑/抽查、Owner 窗口与 teardown 演练均 **NOT RUN**；不以源码映射代替 PASS。

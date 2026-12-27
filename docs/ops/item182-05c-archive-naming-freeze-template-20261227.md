@@ -29,7 +29,7 @@
    - `evidence-20261226/` 内 04/05/05b 与其余原件
    - `evidence-20261227/` 内全部原件（含 D4 `pg_restore` 失败与 D5 mounts 误报）
 3. 远端脚本在当次 `$LAB182_RUN_DIR/evidence/` 里仍写 `baseline-pre.json`、`baseline-mid.json`、`baseline-post.json`、`results.json`、`report.md`。这些是窗口临时文件。归档时**复制**到本节的日期文件名，不覆盖临时目录以外的旧文件。
-4. 清理不得使用 `rm -rf /tmp/eaagp-lab182*`。该通配会删掉仍需保留的 `/tmp/eaagp-lab182-20261225-fail-g1/`。只在 `realpath` 确认等于当次 `$LAB182_RUN_DIR` 之后删除该精确路径。
+4. 清理不得使用 `rm -rf /tmp/eaagp-lab182*`。该通配会一次删掉所有 `/tmp/eaagp-lab182*` 路径，包括当次窗口以外的目录。只在 `realpath` 确认等于当次 `$LAB182_RUN_DIR` 之后删除该精确路径。远端 `/tmp/eaagp-lab182-20261225-fail-g1/` 已于 2026-12-27 09:04 CST 在失败窗口清理中经 A/C 确认删除；本地 FAIL 副本仍在 `evidence-20261226/`，哈希未改。禁止通配删除的规则仍然有效。
 
 ## 3. 新窗口文件名
 

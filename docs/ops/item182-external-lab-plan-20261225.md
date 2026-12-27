@@ -1,7 +1,8 @@
 # item 182 真实外部 QMS/ERP/RIT 联合 LAB 计划（2026-12-25 启动）
 
 - 状态：**NOT RUN**；A/C 无外部环境/证书访问权限；需 **Owner/环境 owner** 提供独立受控环境入口/凭据/外部 RIT 节点与证书
-- 2026-12-25 后续更新：Owner 最终环境方案改为 **10.0.6.185 容器级隔离 LAB（复用只读后端 + 方式 A 恢复隔离 PG16 + SecretRef + node-agent mTLS→RIT）**；本文 §2 原列的静态 `QMS_MCP_URL/QMS_MCP_TOKEN/ERP_MCP_URL/ERP_MCP_TOKEN/RIT_NODE_URL/RIT_NODE_CERT/RIT_NODE_KEY/RIT_CA` **已废弃/不得使用**。当前草案契约以 [`item182-external-lab-acceptance-matrix-20261225.md`](item182-external-lab-acceptance-matrix-20261225.md) 与配套目录 `.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md` 为准；仍为 **DRAFT / NOT RUN**。
+- 2026-12-25 后续更新：Owner 最终环境方案改为 **10.0.6.185 容器级隔离 LAB（复用只读后端 + 方式 A 恢复隔离 PG16 + SecretRef + node-agent mTLS→RIT）**；本文 §2 原列的静态 `QMS_MCP_URL/QMS_MCP_TOKEN/ERP_MCP_URL/ERP_MCP_TOKEN/RIT_NODE_URL/RIT_NODE_CERT/RIT_NODE_KEY/RIT_CA` **已废弃/不得使用**。当前草案契约以 [`item182-external-lab-acceptance-matrix-20261225.md`](item182-external-lab-acceptance-matrix-20261225.md) 与配套目录 `.tasks/in-progress/ITEM-182-EXTERNAL-LAB/README.md` 为准；本计划仍为 **DRAFT / NOT RUN**。
+- 2026-12-27 状态同步：D4 只完成隔离合成 fixture 的 `pg_restore` 实测（见 [`item182-d4-isolated-pg-restore-probe-plan-20261227.md`](item182-d4-isolated-pg-restore-probe-plan-20261227.md) 与未入库 `evidence-d1d5-fixes-20261227/`）。那不是本计划的 `current-20261225.dump` 恢复，不是 item 182 验证。封存 REPORT 里的 CI pending 是查询当时的历史快照，不改该文件；终局 CI 以 PR #173 最新 head 的 3 checks 为准，其中 `governance-node24` 不含 item182 单测。
 - Owner 判定：item 182 为 **M3 残余后置**（不阻断 M3 PASS）；但为 **开启生产 `MARKET_*` / M4 退出前硬前置**；不关闭、不降级为已验证
 - 字面 ToolGrant（`public.tool_grant` / ADR-0010）已从 item 182 剥离，本计划不包含；当前消费链统一走 `market_grant`
 - 角色：B 线出脚本/隔离库；A/C 独立复核；Owner/环境 owner 提供环境与窗口；不接生产、不改生产开关
