@@ -24,6 +24,8 @@ const previousAuthDisabled = process.env.AUTH_DISABLED;
 const operatorA = { userId: 'u.op-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const operatorB = { userId: 'u.op-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const observerA = { userId: 'u.obs-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+// 有 ast.draft.read、没有 ast.draft.update，也不是资产 owner：同租户默认只有 VIEW。
+const readerA = { userId: 'u.reader-a', roles: ['viewer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 
 const MODELING_BODY = (name) => ({
   name,
@@ -408,6 +410,261 @@ test('PDP 不可达：connector 与 modeling 都 503，且不新增 Decision/审
   assert.equal(await count('SELECT count(*)::int AS n FROM asset_audit_event'), beforeAudits);
   assert.equal(await count('SELECT count(*)::int AS n FROM connector'), beforeConnectors);
   assert.equal(await count('SELECT count(*)::int AS n FROM modeling_sessions'), beforeSessions);
+});
+
+async function ensurePolicy(subject, resource, action) {
+  await pool.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     SELECT $1, $2, $3, NULL, 'allow'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM policy WHERE subject = $1 AND resource = $2 AND action = $3 AND effect = 'allow'
+      )`,
+    [subject, resource, action],
+  );
+}
+
+async function seedConnectorDraft({ assetId, draftId, tenantId, owner, name }) {
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+     VALUES ($1, 'connector', $2, $3, $4, 'draft', 'connector')`,
+    [assetId, name, owner, tenantId],
+  );
+  await pool.query(
+    `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+     VALUES ($1, $2, $3::jsonb, 1, $4)`,
+    [draftId, assetId, JSON.stringify({ schema: { type: 'database' } }), owner],
+  );
+}
+
+test('health-check/test-connection：草稿绑定的读授权调用方仍被写门拒绝，同租户 EDIT 对照可写且拒绝响应不带 secret', async () => {
+  // 契约边界：draft_id 为空的 legacy 行，读和 health-check 都是同一动作 ast.connector.manage，
+  // 因此「能读 legacy 行」的主体也能跑 health-check。读/写分离在草稿绑定路径：
+  // 读走 ast.draft.read + VIEW，health-check/test-connection 走 ast.draft.update + EDIT。
+  await ensurePolicy('viewer', 'asset-draft:*', 'ast.draft.read');
+  await ensurePolicy('operator', 'asset-draft:*', 'ast.draft.read');
+  await ensurePolicy('operator', 'asset-draft:*', 'ast.draft.update');
+
+  const assetId = 'asset.m162.health';
+  const draftId = 'draft.m162.health';
+  const connectorId = 'connector.m162.health';
+  const secret = 'secretref.m162.health-only';
+  await seedConnectorDraft({
+    assetId, draftId, tenantId: 'tenant-a', owner: operatorA.userId, name: 'Health reader fixture',
+  });
+  await pool.query(
+    `INSERT INTO connector
+       (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, draft_id)
+     VALUES ($1, $2, 'postgresql', 'http://health-a.internal', 'unknown', $3::jsonb, 'none', $4, 'tenant a health', 'tenant-a', $5)`,
+    [connectorId, 'conn.m162.health', JSON.stringify({ host: 'health-a-db' }), secret, draftId],
+  );
+
+  const readPath = `/api/v1/connectors/${encodeURIComponent(connectorId)}`;
+  const historyPath = `${readPath}/health-history`;
+  const healthPath = `${readPath}/health-check`;
+  const testPath = `${readPath}/test-connection`;
+  const read = await call('GET', readPath, { auth: readerA });
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.id, connectorId);
+  assert.equal(read.body.tenant_id, 'tenant-a');
+  assert.equal(read.body.draft_id, draftId);
+  assert.equal(read.body.secret_ref, secret, '读授权必须真正读到本租户行，而不是空 200');
+
+  const history = await call('GET', historyPath, { auth: readerA });
+  assert.equal(history.status, 200, JSON.stringify(history.body));
+  assert.equal(history.body.connectorId, connectorId);
+  assert.deepEqual(history.body.items, []);
+
+  const readPermitsBefore = await count(
+    `SELECT count(*)::int AS n FROM authorization_decisions
+      WHERE action = 'ast.draft.read' AND decision = 'PERMIT' AND subject = $1`,
+    [readerA.userId],
+  );
+  assert.ok(readPermitsBefore >= 1, '读路由必须已经留下 ast.draft.read PERMIT');
+
+  const snapshotsBefore = await count(
+    'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id = $1',
+    [connectorId],
+  );
+  const rowBefore = (await pool.query(
+    'SELECT status, secret_ref, draft_id, endpoint FROM connector WHERE id = $1',
+    [connectorId],
+  )).rows[0];
+
+  for (const path of [healthPath, testPath]) {
+    const denied = await call('POST', path, { auth: readerA });
+    assert.equal(denied.status, 403, `${path}: ${JSON.stringify(denied.body)}`);
+    assert.equal(denied.body.error.code, 'ACTION_DENIED');
+    assert.match(denied.body.error.decisionId, /^dec_/);
+    const serialized = JSON.stringify(denied.body);
+    assert.equal(serialized.includes(secret), false, serialized);
+    assert.equal(serialized.includes(connectorId), false, serialized);
+    assert.equal(denied.body.secret_ref, undefined);
+    assert.equal(denied.body.id, undefined);
+  }
+  assert.equal(await count(
+    'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id = $1',
+    [connectorId],
+  ), snapshotsBefore);
+  const rowAfterDeny = (await pool.query(
+    'SELECT status, secret_ref, draft_id, endpoint FROM connector WHERE id = $1',
+    [connectorId],
+  )).rows[0];
+  assert.deepEqual(rowAfterDeny, rowBefore);
+  assert.ok(await count(
+    `SELECT count(*)::int AS n FROM authorization_decisions
+      WHERE action = 'ast.draft.update' AND decision = 'DENY' AND subject = $1`,
+    [readerA.userId],
+  ) >= 2);
+  assert.ok(await count(
+    `SELECT count(*)::int AS n FROM asset_audit_event
+      WHERE action = 'ast.draft.update' AND outcome = 'DENY' AND resource_id = $1`,
+    [draftId],
+  ) >= 2);
+
+  // 同一读者补上写动作策略后仍只有 VIEW：写门改由资产权限拒绝，读路由继续允许。
+  await ensurePolicy('viewer', 'asset-draft:*', 'ast.draft.update');
+  const stillReads = await call('GET', historyPath, { auth: readerA });
+  assert.equal(stillReads.status, 200, JSON.stringify(stillReads.body));
+  const viewOnly = await call('POST', healthPath, { auth: readerA });
+  assert.equal(viewOnly.status, 403, JSON.stringify(viewOnly.body));
+  assert.equal(viewOnly.body.error.code, 'ASSET_PERMISSION_DENIED');
+  assert.match(viewOnly.body.error.decisionId, /^dec_/);
+  assert.equal(JSON.stringify(viewOnly.body).includes(secret), false);
+  assert.equal(await count(
+    'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id = $1',
+    [connectorId],
+  ), snapshotsBefore);
+  assert.equal((await pool.query('SELECT status FROM connector WHERE id = $1', [connectorId])).rows[0].status, 'unknown');
+
+  const allowed = await call('POST', healthPath, { auth: operatorA });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.equal(allowed.body.connector_id, connectorId);
+  assert.equal(allowed.body.status, 'healthy');
+  assert.equal(await count(
+    'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id = $1',
+    [connectorId],
+  ), snapshotsBefore + 1);
+  assert.equal((await pool.query('SELECT status FROM connector WHERE id = $1', [connectorId])).rows[0].status, 'up');
+  assert.equal((await pool.query('SELECT secret_ref FROM connector WHERE id = $1', [connectorId])).rows[0].secret_ref, secret);
+});
+
+test('draftId：跨租户不能读、改或用同名草稿接管另一租户的连接，同租户对照可以绑定自己的 draftId', async () => {
+  await ensurePolicy('operator', 'asset-draft:*', 'ast.draft.read');
+  await ensurePolicy('operator', 'asset-draft:*', 'ast.draft.update');
+
+  const name = 'conn.m162.takeover';
+  const secret = 'secretref.m162.takeover-a';
+  const draftA = 'draft.m162.takeA';
+  const draftB = 'draft.m162.takeB';
+  await seedConnectorDraft({
+    assetId: 'asset.m162.takeA', draftId: draftA, tenantId: 'tenant-a', owner: operatorA.userId, name: 'Takeover A',
+  });
+  await seedConnectorDraft({
+    assetId: 'asset.m162.takeB', draftId: draftB, tenantId: 'tenant-b', owner: operatorB.userId, name: 'Takeover B',
+  });
+
+  const created = await call('POST', '/api/v1/connectors', {
+    auth: operatorA,
+    body: {
+      name,
+      draftId: draftA,
+      type: 'postgresql',
+      endpoint: 'http://takeover-a.internal',
+      databaseConfig: { host: 'takeover-a-db' },
+      secretRef: secret,
+    },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.tenant_id, 'tenant-a');
+  assert.equal(created.body.draft_id, draftA);
+  assert.equal(created.body.secret_ref, secret);
+  const connectorId = created.body.id;
+
+  const rowSql = `SELECT id, tenant_id, draft_id, secret_ref, endpoint, status, database_config
+                    FROM connector WHERE name = $1`;
+  const owned = (await pool.query(rowSql, [name])).rows[0];
+  assert.equal(owned.id, connectorId);
+
+  // 同租户再次用自己的 draftId：幂等返回本行，不改 secret。
+  const sameTenant = await call('POST', '/api/v1/connectors', {
+    auth: operatorA,
+    body: { name, draftId: draftA, type: 'postgresql', endpoint: 'http://takeover-a-replay.internal', secretRef: 'secretref.m162.replay' },
+  });
+  assert.equal(sameTenant.status, 200, JSON.stringify(sameTenant.body));
+  assert.equal(sameTenant.body.id, connectorId);
+  assert.equal(sameTenant.body.draft_id, draftA);
+  assert.equal(sameTenant.body.secret_ref, secret);
+  assert.equal(sameTenant.body.endpoint, 'http://takeover-a.internal');
+
+  const missingDraft = await call('POST', '/api/v1/connectors', {
+    auth: operatorB,
+    body: { name, draftId: 'draft.m162.missing', type: 'postgresql' },
+  });
+  const foreignDraft = await call('POST', '/api/v1/connectors', {
+    auth: operatorB,
+    body: { name, draftId: draftA, type: 'postgresql', endpoint: 'http://attacker.internal', secretRef: 'secretref.m162.attacker' },
+  });
+  assert.equal(foreignDraft.status, 404, JSON.stringify(foreignDraft.body));
+  assert.equal(foreignDraft.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(foreignDraft.body.error.decisionId, undefined);
+  assert.deepEqual(foreignDraft.body, missingDraft.body);
+  assert.equal(JSON.stringify(foreignDraft.body).includes(secret), false);
+  assert.equal(JSON.stringify(foreignDraft.body).includes(connectorId), false);
+
+  const claimByOwnDraft = await call('POST', '/api/v1/connectors', {
+    auth: operatorB,
+    body: {
+      name,
+      draftId: draftB,
+      type: 'postgresql',
+      endpoint: 'http://attacker.internal',
+      databaseConfig: { host: 'attacker-db' },
+      secretRef: 'secretref.m162.attacker',
+    },
+  });
+  assert.equal(claimByOwnDraft.status, 409, JSON.stringify(claimByOwnDraft.body));
+  assert.equal(claimByOwnDraft.body.error.code, 'CONNECTOR_NAME_CONFLICT');
+  const claimText = JSON.stringify(claimByOwnDraft.body);
+  assert.equal(claimText.includes(secret), false, claimText);
+  assert.equal(claimText.includes(connectorId), false, claimText);
+  assert.equal(claimByOwnDraft.body.secret_ref, undefined);
+  assert.equal(claimByOwnDraft.body.id, undefined);
+  assert.equal(claimByOwnDraft.body.tenant_id, undefined);
+
+  const foreignRead = await call('GET', `/api/v1/connectors/${encodeURIComponent(connectorId)}`, { auth: operatorB });
+  const foreignByDraft = await call('GET', `/api/v1/connectors/${encodeURIComponent(draftA)}`, { auth: operatorB });
+  for (const res of [foreignRead, foreignByDraft]) {
+    assert.equal(res.status, 404, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'DRAFT_NOT_FOUND');
+    assert.equal(res.body.error.decisionId, undefined);
+    assert.equal(JSON.stringify(res.body).includes(secret), false);
+    assert.equal(JSON.stringify(res.body).includes(connectorId), false);
+  }
+  const missingConnector = await call('GET', '/api/v1/connectors/connector.m162.missing', { auth: operatorB });
+  assert.equal(missingConnector.status, 404, JSON.stringify(missingConnector.body));
+  assert.equal(missingConnector.body.error.code, 'CONNECTOR_NOT_FOUND');
+
+  const beforeWrite = (await pool.query(rowSql, [name])).rows[0];
+  const foreignPut = await call('PUT', `/api/v1/connectors/${encodeURIComponent(connectorId)}`, {
+    auth: operatorB,
+    body: { endpoint: 'http://attacker.internal', secretRef: 'secretref.m162.attacker' },
+  });
+  const foreignHealth = await call('POST', `/api/v1/connectors/${encodeURIComponent(connectorId)}/health-check`, { auth: operatorB });
+  for (const res of [foreignPut, foreignHealth]) {
+    assert.equal(res.status, 404, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'DRAFT_NOT_FOUND');
+    assert.equal(res.body.error.decisionId, undefined);
+    assert.equal(JSON.stringify(res.body).includes(secret), false);
+  }
+  assert.equal(await count('SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id = $1', [connectorId]), 0);
+  const afterWrite = (await pool.query(rowSql, [name])).rows[0];
+  assert.deepEqual(afterWrite, beforeWrite);
+  assert.equal(await count('SELECT count(*)::int AS n FROM connector WHERE name = $1', [name]), 1);
+
+  const ownerRead = await call('GET', `/api/v1/connectors/${encodeURIComponent(connectorId)}`, { auth: operatorA });
+  assert.equal(ownerRead.status, 200, JSON.stringify(ownerRead.body));
+  assert.equal(ownerRead.body.secret_ref, secret);
+  assert.equal(ownerRead.body.draft_id, draftA);
 });
 
 test('未注册 Action 在求值前 403，不写 Decision；注册的新 Action 为 active canonical', async () => {
