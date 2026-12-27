@@ -1,8 +1,8 @@
 # item 94 ① / item 200：L3 运行时连接切换与秒级回滚 Runbook（PREPARED / NOT RUN）
 
-- 日期：2026-12-25
-- PR：[#176](https://github.com/damutour0-spec/deepseek-harness/pull/176)
-- 状态：**PREPARED / NOT RUN（生产 phase ②，未获授权，本任务不执行）**。
+- 日期：2026-12-25；§4/§6.1 于 2026-12-27 按 item 223 / item 94 phase ② 离线准备修订（Owner item 222 event e3240 只批准离线准备）
+- PR：[#176](https://github.com/damutour0-spec/deepseek-harness/pull/176)（阶段①已合并）；本修订在其后的独立 PR，不合并
+- 状态：**PREPARED / NOT RUN**。生产切到 `eaegp_app` 必须先等到 **2026-12-30 12:30 CST** 节点 72h 稳定复查 PASS，再由 Owner 另行书面批准。本 PR 不执行该复查，不执行切换，也不构成该批准。
 - 适用：`mfg`（迁移/所有者）与 `eaagp_app`（运行池）账号分离方案落地后的 **L3 运行时连接切换**与配置级快速回滚。
 - 前置方案：[item94-mfg-eaagp-app-account-separation-plan.md](item94-mfg-eaagp-app-account-separation-plan.md)；演练证据：[item94-phase1-pg16-account-drill-20261225.md](item94-phase1-pg16-account-drill-20261225.md)。
 
@@ -21,8 +21,9 @@
 
 | # | 条件 | 证据/检查 | 不满足处置 |
 |---|---|---|---|
-| P1 | Owner 书面批准本次 phase ② 窗口、范围（仅 L3 运行时切换 + 回滚）、操作人/见证人、回滚责任人 | 变更单/窗口单 | **STOP** |
-| P2 | **迁移/运行凭据拆分已落地**：方案 A（`MIGRATION_DATABASE_URL` 给迁移、`DATABASE_URL` 给运行）或经 Owner 批准的等效方案；`migrate-and-start` 不会以 `eaagp_app` 执行待迁移文件 | 代码/配置 PR、LAB 证据、窗口单 | **STOP**（禁止仅改 `DATABASE_URL` 直接切，见账号分离方案 §4） |
+| P0 | **2026-12-30 12:30 CST** 节点 72h 稳定复查已经 PASS，且 Owner 在该 PASS 之后另行书面批准本次 L3 切换 | 复查记录 + 新的批准。本 PR 两者都不是 | **STOP** |
+| P1 | Owner 书面批准本次 phase ② 窗口、范围（仅 L3 运行时切换 + 回滚）、操作人、复核人、止损决定人、记录人；A/C 只见证 | 变更单/窗口单 | **STOP** |
+| P2 | **迁移/运行凭据拆分已落地**：`MIGRATION_DATABASE_URL` 只给迁移作业；运行 URL 来自 `docker-compose.l3-eaegp-app.override.yml` + `EAAGP_APP_PASSWORD`；`POSTGRES_PASSWORD` 不进入 governance，也不交给 `eaegp_app`。`.env.prod` 仍无 `DATABASE_URL`。`migrate-and-start` 不会以 `eaegp_app` 执行待迁移文件 | 代码/配置 PR、LAB 证据、窗口单 | **STOP**（见账号分离方案 §4） |
 | P3 | 当前迁移已全部应用、无待迁移 | 只读查询 `schema_migrations` 计数与末项（当前基线 88 / v82）；确认本次不夹带新迁移 | **STOP** |
 | P4 | `eaagp_app` 角色/ACL 基线符合 v72/v75/v77（非所有者、非超级用户、NOLOGIN 时无口令） | 只读 catalog 查询（见 §3） | **STOP** |
 | P5 | `eaagp_app` 独立口令已按部署密钥流程生成并注入受控环境（不是 `mfg` 口令，不在 git/镜像/历史明文） | 密钥系统记录；不打印值 | **STOP** |
@@ -49,20 +50,21 @@
 
 ## 4. L3 切换步骤（生产窗口；本次 NOT RUN）
 
-> 具体命令以经批准的部署包为准；下面给出最小可审计步骤。若方案 A 需要新镜像/新入口，按部署包先构建/部署；切换前仍须满足 §2。
+> 本节是 runbook，不是本次授权。容器名使用 2026-12-01 只读基线里的 `deploy-postgres-1` 与 `deploy-governance-1`；开窗时先核对实际名称。工作目录为 `/opt/eaagp/deploy`。命令里不出现口令值。
 
-1. **冻结变更面**：窗口内禁止其他部署/迁移/配置/开关变更；记录开始时刻 `T0`（UTC/CST）。
-2. **准备 `eaagp_app` 登录凭据（密钥注入）**：
-   - 使用部署密钥系统生成/注入独立随机口令；仅在受控数据库会话（不经 shell 历史、不落盘明文）执行 `ALTER ROLE eaagp_app LOGIN PASSWORD ...`，并确认 `rolcanlogin=true`、其余高危属性仍为 false。
-   - 不把口令发到聊天/工单/证据；不在命令回显中出现。
-3. **写入运行时连接配置**：
-   - 将治理面运行配置中的 `DATABASE_URL` 设为 `eaagp_app` 角色连接 `postgres:5432/mfg_governance`；口令由受控密钥流程注入，不写入 git/文档/证据，连接串原值不落证据。
-   - 确认迁移步骤只使用 `mfg` 的迁移凭据（方案 A 的 `MIGRATION_DATABASE_URL` 或等效流程），且**不会**以 `eaagp_app` 执行迁移。
-   - 复核 `.env.prod`/生效 env：只有 `DATABASE_URL` 用户名变化，`AUTHZ_PEP_MODE`/`MARKET_*`/迁移清单/镜像其他配置未变。
-4. **重建治理面容器（不 build）**：
-   - 使用批准命令（示例）：`docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-deps --no-build governance`。
-   - 记录 `T1`（recreate 发出）与 `T2`（healthz 200）。
-5. **切换后验证（全部通过才算切换成功；任一失败按 §6 回滚/停窗）**：
+1. **冻结变更面**：窗口内禁止其他部署、迁移、配置和开关变更。记录 `T0`。确认 P0：2026-12-30 12:30 CST 的 72h 复查 PASS 和新的 Owner 批准都已在窗口单上。不满足则 STOP。
+2. **职责**：操作人执行下列命令；复核人核对命令文本、override 与 `eaegp-app.env` 的 sha256，并确认 override 没有把 `POSTGRES_PASSWORD` 交给 `eaegp_app`；止损决定人在触发条件出现时宣布回滚；记录人写入脱敏证据；A/C 只见证，不发批准、不在生产主机上执行写命令。
+3. **准备独立运行口令**：在不回显的数据库会话里执行 `ALTER ROLE eaegp_app LOGIN PASSWORD`，口令只写入 `/opt/eaagp/deploy/eaegp-app.env` 的 `EAAGP_APP_PASSWORD`。该值不得等于 `.env.prod` 的 `POSTGRES_PASSWORD`。核对 `rolcanlogin=true`，`rolsuper` / `rolcreatedb` / `rolcreaterole` / `rolbypassrls` 仍为 false。不修改 `.env.prod`。
+4. **放置切换单元**：写入 mode 0600 的 `/opt/eaagp/deploy/docker-compose.l3-eaegp-app.override.yml`，只覆盖 governance 的 `DATABASE_URL` 为 `postgres://eaegp_app:${EAAGP_APP_PASSWORD}@postgres:5432/mfg_governance`。不要在 `.env.prod` 里新增 `DATABASE_URL`：这个文件今天没有该键，用户名写在 compose 里。迁移作业另行使用 `MIGRATION_DATABASE_URL`，不进入这个 override。记录两份新文件的 sha256，不记录内容。
+5. **连接排空**（先停应用，再处理在途事务）：
+   - 只读查看：`docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -c "SELECT pid, usename, state, wait_event_type, wait_event, now()-xact_start AS xact_age FROM pg_stat_activity WHERE datname='mfg_governance' AND pid<>pg_backend_pid() ORDER BY xact_start NULLS LAST;"`。预期是脱敏后的行集，无连接串。
+   - 排空：`docker stop --time 20 deploy-governance-1`。预期退出码 0，容器在 20 秒内停止。
+   - 在途：`docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -c "SELECT count(*) AS idle_in_transaction FROM pg_stat_activity WHERE datname='mfg_governance' AND state='idle in transaction';"`。预期 `idle_in_transaction=0`。若非 0，最多再等 30 秒重查；仍非 0 则 STOP，除非止损决定人与复核人同意后才进入终止。
+   - 终止残留的客户端后端（不终止本会话、autovacuum、复制）：`docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -c "SELECT pid, pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='mfg_governance' AND backend_type='client backend' AND application_name<>'psql' AND pid<>pg_backend_pid();"`。预期每个残留后端一行 `t`，随后同一查询的客户端后端数为 0。调用方对中断连接自行重试；本步骤不代替应用层幂等。
+   - 可观测：记录 stop 的退出码、`idle_in_transaction`、终止行数，以及随后 health 代理从 200 变为不可用。不把查询正文里的字面量写入证据。
+6. **只重建 governance 容器，不构建镜像**：`docker compose -f docker-compose.prod.yml -f docker-compose.l3-eaegp-app.override.yml --env-file .env.prod --env-file eaegp-app.env up -d --no-deps --no-build --force-recreate governance`。`--no-build` 禁止在本步骤构建或更换镜像。不重建 postgres，不 `docker compose pull`，不启动远端 LAB。记录 `T1`（命令发出）和 `T2`（healthz 连续 200）。镜像重建或镜像回滚不属于本命令；若未来窗口要换镜像，必须写在 72h PASS 之后的那份单独批准里，并先记录旧镜像 id。本 PR 不批准换镜像。
+7. **旧 `mfg` 凭据**：`POSTGRES_PASSWORD` 继续只服务于 postgres 角色 `mfg` 和迁移密钥。成功切换后不得留在 governance 容器环境里，也不得长期作为运行池账号。回滚可以暂时恢复 `mfg` 运行连接，但那是事故路径，必须限时并另开窗口，不能把 owner 凭据留在应用容器里当稳态。
+8. **切换后验证（全部通过才算切换成功；任一失败按 §6 回滚）**：
 
 | # | 检查 | 通过标准 |
 |---|---|---|
@@ -74,7 +76,7 @@
 | V6 | 角色/ACL 未放宽 | `eaagp_app` 仍非所有者/非超级用户/无 DDL；v72/v75/v77 关键权限未变 |
 | V7 | 观测与留证 | 记录 `T0/T1/T2`、切换窗口、操作人/见证人、验证输出（脱敏）、任何偏差 |
 
-6. **观察窗**：按窗口单观察（建议至少 30–60 分钟；期间无未预期 42501、5xx、审计/outbox 中断）。关窗记录最终状态；若需延长，另行记录。
+9. **观察窗**：按窗口单观察（建议至少 30–60 分钟；期间无未预期 42501、5xx、审计/outbox 中断）。关窗记录最终状态；若需延长，另行记录。不得把本次观察写成生产完成、全量验证、M4 PASS 或准入。
 
 ## 5. 触发回滚的条件（任一满足即按 §6 处置，不等待）
 
@@ -91,19 +93,16 @@
 
 > 设计性质：L3 切换只改变运行凭据/连接配置；`mfg` 仍是表所有者/超级用户，且 v72/v75/v77 从未改数据/schema。因此回滚只需**恢复切换前配置并重建治理面容器**，不需要 DB dump 恢复、不需要把内容列 `GRANT` 回来、不需要改 `schema_migrations`。目标为配置回切 + 容器重建 + healthz 恢复在**秒级**完成；**实际生产耗时 NOT RUN，未实测不得写成 SLA**。
 
-### 6.1 L3-R1：配置回滚（首选，秒级）
+### 6.1 L3-R1：配置回滚（首选；本次 NOT RUN）
 
-1. 记录回滚开始时刻 `R0` 与触发原因（关联 V 项/日志/时刻）。
-2. 将 `.env.prod` 用 §3 的逐字节备份恢复（保留权限），核对 `sha256` 与切换前完全一致；确认 `DATABASE_URL` 回到 `mfg`（或切换前批准值），`AUTHZ_PEP_MODE`/`MARKET_*` 未被改动。
-3. 使用同一批准命令重建治理面容器（不 build）：
-   `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-deps --no-build governance`
-4. 等待/验证：
-   - healthz 连续 200；容器 running、restart 0；
-   - 记录 `R1`（回滚命令发出）与 `R2`（healthz 200），计算 `R2 - R1` 与窗口耗时；
-   - `pg_stat_activity` 显示 governance 应用连接 `usename=mfg`（恢复切换前行为）；
-   - 正常读写/审计/outbox 恢复；无新增异常 42501；
-   - `schema_migrations`、关键表行数/审计链未被删除或改写（只做只读核对；不删审计/不改迁移/不 `DROP`/不 `GRANT` 放宽）。
-5. 证据：回滚前后 `.env.prod` sha256、容器 inspect、healthz 输出、`pg_stat_activity` 脱敏租户聚合、日志脱敏片段、时刻与耗时、操作人/见证人/决定人。
+回滚单元是**去掉 override 和 `eaegp-app.env` 后重建 governance**。`.env.prod` 没有 `DATABASE_URL`，默认切换也不改这个文件，所以恢复 `.env.prod` 不会把用户名改回 `mfg`。用户名在 `docker-compose.prod.yml` 里，去掉 override 后才会回到 `postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`。
+
+1. 记录 `R0` 和触发原因。止损决定人宣布回滚，操作人执行，复核人核对命令，记录人留证，A/C 只见证。
+2. 若 `.env.prod` 的 sha256 与切换前一致，不要改它。只有该文件被误改时，才用切换前的逐字节备份恢复并再核对 sha256。恢复后它仍然不应该出现 `DATABASE_URL` 或 `EAAGP_APP_PASSWORD`。
+3. 按 §4 的排空顺序停止当前 governance，确认 `idle in transaction` 为 0，再按同一 `pg_terminate_backend` 语句清理残留客户端后端。
+4. 回滚命令（不构建、不重建 postgres、不换镜像）：`docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --no-deps --no-build --force-recreate governance`。不要再传入 `-f docker-compose.l3-eaegp-app.override.yml` 或 `--env-file eaegp-app.env`。
+5. 验证：healthz 连续 200；容器 running、restart 0；记录 `R1`（命令发出）与 `R2`（healthz 200）。`pg_stat_activity` 中 governance 应用连接 `usename=mfg`。正常读写、审计和 outbox 恢复。`schema_migrations` 与审计链只做只读核对。不 `DROP`、不 `GRANT`、不删除审计。governance 环境键名里可以再次出现 `POSTGRES_PASSWORD`，因为这是切回现行 compose 的事故状态；关窗记录必须写明这不是稳态，owner 口令不得长期留在运行容器。
+6. 证据只记 sha256、退出码、`usename` 计数、`42501` 计数、时刻和人员。不记口令或 URL 原值。镜像 id 应与切换前相同。若一份更晚的单独批准真的换过镜像，镜像回滚才是把容器指回切换前记录的镜像 id，并且那份批准不在本 PR 里。
 
 ### 6.2 回滚后收口（可审批后追加，不属于秒级恢复本身）
 

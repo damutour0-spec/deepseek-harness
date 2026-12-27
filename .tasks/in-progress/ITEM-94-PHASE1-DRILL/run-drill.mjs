@@ -1,12 +1,19 @@
 // item 94 ① / item 200：非生产隔离 PostgreSQL 账号分离与 eaagp_app 运行池 42501 误伤演练。
 //
 // 范围与边界：
-//   - 仅本地一次性隔离库：优先 Docker postgres:16；不可用时用 governance 内嵌 PostgreSQL 18.4，
-//     并把 PG16-Docker 如实记录为 NOT RUN（附原因）。两种路径均实现；本机无 Docker daemon 时走内嵌回退。
+//   - 仅本地一次性隔离库：优先 Docker postgres:16.16（钉住 tag，拒绝浮动 postgres:16；
+//     记录 item 137 的 index digest，本文件不主动 pull、不把未拉取写成已验证）。
+//     Docker 不可用时用 governance 内嵌 PostgreSQL 18.4，并把 PG16-Docker 如实记录为 NOT RUN。
 //   - 迁移账号 mfg（表所有者/超级用户）与运行账号 eaagp_app（非所有者/非超级用户）分离演练：
 //     迁移用 mfg 执行 governance/scripts/migrate-up.mjs；演练期间仅在本隔离库为 eaagp_app 临时打开
 //     LOGIN 并设置随机临时口令（只在内存中，不写仓库、不打印、不入证据），随后用一个真实 pg.Pool
 //     以 eaagp_app 登录并执行运行期读写，检查正常路径没有 42501 误伤、预期收紧仍为 42501。
+//   - item 80 条件③：v72 撤权之后，以 eaagp_app 执行 hard 边路径的
+//     SELECT id FROM asset_version FOR UPDATE、允许的投影列 UPDATE、asset_dependencies INSERT
+//     与审计 INSERT，确认无 42501 误伤；内容列 UPDATE / DELETE 仍须 42501。
+//     不 GRANT、不关闭 RLS、不把 mfg 所有者绕过计为通过。
+//   - 每次演练使用独立 run 目录（默认 <本目录>/.tmp/run-<pid>-<id>）。只删除带本 run
+//     marker 的子目录，不删除 .tmp 父目录、不删除兄弟目录、不复用非空 PGDATA。
 //   - 不改产品代码/迁移/配置/开关；不连接生产、不读生产凭据/dump；不写密码/token 到仓库或输出。
 //   - 反向复核：同时以外部隔离库 URL 跑既有 governance/test/gapa-r2-02-audit-revoke.test.mjs
 //     （覆盖 v75 全部 26 张审计/追加表的 INSERT 与 42501 拒绝），并跑 26×3 拒绝探针。
@@ -15,21 +22,41 @@
 //   node .tasks/in-progress/ITEM-94-PHASE1-DRILL/run-drill.mjs
 // 可选环境变量：
 //   ITEM94_SKIP_EXISTING_AUDIT_TEST=1  跳过既有审计表回归子进程
-//   ITEM94_PGDATA=<ASCII 路径>         指定内嵌 PG 数据目录（Windows 非 ASCII 路径可能影响 initdb）
+//   ITEM94_TEMP_ROOT=<绝对路径>        临时父目录（只创建唯一子目录；从不删除该父目录）
+//   ITEM94_PGDATA=<run 目录内的绝对路径>  仅允许本次 run 目录下的新 pgdata，拒绝共享集群
+//   ITEM94_PG_IMAGE=postgres:16.16     可选 tag 或 postgres:16.16@sha256:<64>；拒绝 postgres:16
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  ITEM80_COLUMN_PRIV_SQL,
+  ITEM80_CONTENT_UPDATE_SQL,
+  ITEM80_DELETE_SQL,
+  ITEM80_FOR_UPDATE_SQL,
+  ITEM80_INSERT_SQL,
+  ITEM80_LOCK_KEY,
+  ITEM80_PROJECTION_UPDATE_SQL,
+  ITEM80_READ_SQL,
+  ITEM80_RLS_SQL,
+  ITEM80_SCHEMA_UPDATE_SQL,
+  ITEM80_TABLE_PRIV_SQL,
+  PG16_IMAGE_TAG,
+  PG16_PIN_BASIS,
+  PG16_RECORDED_INDEX_DIGEST,
+  cleanupRunDirectory,
+  planRunDirectory,
+  prepareRunDirectory,
+  resolvePgDataDir,
+  resolvePgImage,
+} from './drill-guards.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
 const GOV = join(ROOT, 'governance');
 const EVIDENCE = join(HERE, 'evidence');
-const TMP = process.env.ITEM94_PGDATA
-  ? dirname(process.env.ITEM94_PGDATA)
-  : join(HERE, '.tmp', `run-${process.pid}-${randomUUID().slice(0, 8)}`);
 const href = (path) => pathToFileURL(path).href;
 
 const DB = 'mfg_item94_drill';
@@ -91,6 +118,7 @@ const state = {
   dockerContainer: null,
   dockerMode: false,
   pg16Docker: { status: 'NOT RUN', detail: 'not attempted' },
+  tempPlan: null,
   databaseMode: null,
   postgresVersion: null,
   port: null,
@@ -292,6 +320,17 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function imagePinDetail() {
+  const image = resolvePgImage(process.env.ITEM94_PG_IMAGE || PG16_IMAGE_TAG);
+  return {
+    image,
+    pin: image.includes('@sha256:') ? 'tag-and-digest' : 'tag',
+    recordedIndexDigest: PG16_RECORDED_INDEX_DIGEST,
+    pinBasis: PG16_PIN_BASIS,
+    registryPull: 'not invoked',
+  };
+}
+
 async function labPort(freePort) {
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const port = await freePort();
@@ -301,6 +340,7 @@ async function labPort(freePort) {
 }
 
 async function maybeDockerPg16(Client, freePort) {
+  const image = resolvePgImage(process.env.ITEM94_PG_IMAGE || PG16_IMAGE_TAG);
   const info = runDocker(['info', '--format', '{{.ServerVersion}}'], 15000);
   if (!info.ok) {
     const reason = (info.stderr || info.stdout || `docker info exited ${info.status}`).split(/\r?\n/)[0].slice(0, 240);
@@ -315,7 +355,7 @@ async function maybeDockerPg16(Client, freePort) {
       'run', '-d', '--name', containerName,
       '-e', `POSTGRES_USER=${PG_USER}`, '-e', `POSTGRES_PASSWORD=${bootstrapPassword}`,
       '-e', 'POSTGRES_DB=postgres',
-      '-p', `127.0.0.1:${port}:5432`, 'postgres:16',
+      '-p', `127.0.0.1:${port}:5432`, image,
     ], 180000);
     if (!started.ok) throw new Error(started.stderr || `docker run exited ${started.status}`);
     state.dockerContainer = containerName;
@@ -332,7 +372,7 @@ async function maybeDockerPg16(Client, freePort) {
         await client.end();
         return {
           status: 'PASS',
-          detail: `Docker postgres:16 container ${containerName} on 127.0.0.1:${port}`,
+          detail: `Docker ${image} container ${containerName} on 127.0.0.1:${port}`,
           container: containerName,
           port,
           serverVersion: info.stdout,
@@ -358,16 +398,30 @@ async function maybeDockerPg16(Client, freePort) {
   }
 }
 
+function ensureRunDirectory() {
+  if (state.tempPlan) return state.tempPlan;
+  const runId = randomUUID().replace(/-/g, '').slice(0, 12);
+  const plan = planRunDirectory({
+    here: HERE,
+    runId,
+    pid: process.pid,
+    tempRoot: process.env.ITEM94_TEMP_ROOT,
+  });
+  prepareRunDirectory(plan);
+  state.tempPlan = plan;
+  return plan;
+}
+
 async function openDatabase({ bootEmbeddedPostgres, freePort, Client }) {
-  mkdirSync(TMP, { recursive: true });
+  const plan = ensureRunDirectory();
   const docker = await maybeDockerPg16(Client, freePort);
-  state.pg16Docker = { status: docker.status, detail: docker.detail };
+  state.pg16Docker = { status: docker.status, detail: docker.detail, ...imagePinDetail() };
   if (docker.status === 'PASS') {
-    state.databaseMode = 'docker-postgres:16';
+    state.databaseMode = `docker-${resolvePgImage(process.env.ITEM94_PG_IMAGE || PG16_IMAGE_TAG)}`;
     state.port = docker.port;
     return { host: '127.0.0.1', port: docker.port, user: PG_USER, password: docker.bootstrapPassword, database: DB };
   }
-  const pgDir = process.env.ITEM94_PGDATA || join(TMP, 'pgdata');
+  const pgDir = resolvePgDataDir(plan.runDir, process.env.ITEM94_PGDATA);
   const bootstrapPassword = randomBytes(24).toString('base64url');
   state.bootstrapPasswordGenerated = true;
   let epg;
@@ -517,9 +571,15 @@ async function main() {
   });
   record(
     'pg16-docker',
-    state.pg16Docker.status === 'PASS' ? 'Docker postgres:16 隔离演练环境' : 'Docker postgres:16 演练（NOT RUN，回退到内嵌 PostgreSQL 18.4）',
+    state.pg16Docker.status === 'PASS' ? `Docker ${state.pg16Docker.image} 隔离演练环境` : `Docker ${state.pg16Docker.image} 演练（NOT RUN，回退到内嵌 PostgreSQL 18.4）`,
     state.pg16Docker.status,
-    { detail: state.pg16Docker.detail },
+    {
+      detail: state.pg16Docker.detail,
+      image: state.pg16Docker.image,
+      pin: state.pg16Docker.pin,
+      recordedIndexDigest: state.pg16Docker.recordedIndexDigest,
+      registryPull: state.pg16Docker.registryPull,
+    },
   );
   if (state.databaseMode === 'embedded-postgres') {
     record('embedded-pg-18.4', '内嵌 PostgreSQL 18.4 隔离实例启动（Docker PG16 不可用时的既定回退）', 'PASS', {
@@ -528,7 +588,7 @@ async function main() {
     });
   } else {
     record('embedded-pg-18.4', '内嵌 PostgreSQL 18.4 回退未使用（Docker PG16 可用）', 'NOT RUN', {
-      reason: 'Docker postgres:16 was available and used',
+      reason: `Docker ${state.pg16Docker.image} was available and used`,
     });
   }
 
@@ -1002,6 +1062,100 @@ async function main() {
     };
   });
 
+  await runCheck('item80-hard-edge-for-update', 'item 80③：eaagp_app hard 边 FOR UPDATE 与允许写路径无 42501，内容列 UPDATE/DELETE 仍拒绝', async () => {
+    const sourceId = 'asset.item94@1.0.0';
+    const targetId = 'asset.item94.import@1.0.0';
+    const edgeId = 'dep.item94.hard.1';
+    const before = {
+      rls: (await appPool.query(ITEM80_RLS_SQL)).rows,
+      tables: (await appPool.query(ITEM80_TABLE_PRIV_SQL)).rows,
+      columns: (await appPool.query(ITEM80_COLUMN_PRIV_SQL, [[...ASSET_VERSION_CONTENT_COLUMNS, ...ASSET_VERSION_PROJECTION_COLUMNS]])).rows,
+    };
+    const contentBefore = (await mfgClient.query(
+      'SELECT content_digest, schema FROM asset_version WHERE id=$1',
+      [sourceId],
+    )).rows[0];
+    for (const column of ASSET_VERSION_CONTENT_COLUMNS) {
+      const row = before.columns.find((item) => item.attname === column);
+      if (!row || row.can_update !== false) throw new Error(`content column ${column} UPDATE is not revoked`);
+    }
+    for (const column of ASSET_VERSION_PROJECTION_COLUMNS) {
+      const row = before.columns.find((item) => item.attname === column);
+      if (!row || row.can_update !== true) throw new Error(`projection column ${column} UPDATE is missing`);
+    }
+    const client = await appPool.connect();
+    try {
+      await client.query('BEGIN');
+      const who = (await client.query('SELECT session_user AS session_user, current_user AS current_user')).rows[0];
+      if (who.session_user !== APP_ROLE || who.current_user !== APP_ROLE) {
+        throw new Error(`hard-edge session is ${who.session_user}/${who.current_user}`);
+      }
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1::text))', [ITEM80_LOCK_KEY]);
+      for (const id of [sourceId, targetId].sort()) {
+        const locked = await client.query(ITEM80_FOR_UPDATE_SQL, [id]);
+        if (locked.rowCount !== 1) throw new Error(`FOR UPDATE locked ${locked.rowCount} rows for ${id}`);
+      }
+      const projection = await client.query(ITEM80_PROJECTION_UPDATE_SQL, [sourceId]);
+      if (projection.rowCount !== 1) throw new Error('allowed projection update did not match one row');
+      const inserted = await client.query(ITEM80_INSERT_SQL, [
+        edgeId, TENANT, sourceId, targetId, `sha256:${'a'.repeat(64)}`, 'item94',
+      ]);
+      if (inserted.rowCount !== 1) throw new Error('hard edge insert did not insert one row');
+      const read = await client.query(ITEM80_READ_SQL, [edgeId]);
+      if (read.rowCount !== 1 || read.rows[0].relation_type !== 'hard') throw new Error('hard edge readback mismatch');
+      const audit = await appendAssetAuditEvent(client, {
+        tenantId: TENANT,
+        chainId: `${TENANT}:item80:hard`,
+        action: 'ast.dependency.update',
+        resourceType: 'asset_dependency',
+        resourceId: edgeId,
+        outcome: 'SUCCEEDED',
+        safeReasonCode: 'ITEM80_HARD_EDGE',
+        requestId: 'req-item80-hard-edge',
+      });
+      if (!audit?.eventId) throw new Error('hard-edge audit insert returned no event');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    const denied = {};
+    await expectSqlState(appPool, ITEM80_CONTENT_UPDATE_SQL, [sourceId, `sha256:${'b'.repeat(64)}`], '42501');
+    denied.contentDigestUpdate = '42501';
+    await expectSqlState(appPool, ITEM80_SCHEMA_UPDATE_SQL, [sourceId], '42501');
+    denied.schemaUpdate = '42501';
+    await expectSqlState(appPool, ITEM80_DELETE_SQL, [sourceId], '42501');
+    denied.delete = '42501';
+    const contentAfter = (await mfgClient.query(
+      'SELECT content_digest, schema FROM asset_version WHERE id=$1',
+      [sourceId],
+    )).rows[0];
+    if (JSON.stringify(contentBefore) !== JSON.stringify(contentAfter)) throw new Error('asset_version content changed');
+    const after = {
+      rls: (await appPool.query(ITEM80_RLS_SQL)).rows,
+      tables: (await appPool.query(ITEM80_TABLE_PRIV_SQL)).rows,
+      columns: (await appPool.query(ITEM80_COLUMN_PRIV_SQL, [[...ASSET_VERSION_CONTENT_COLUMNS, ...ASSET_VERSION_PROJECTION_COLUMNS]])).rows,
+    };
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('role privileges or RLS changed during the probe');
+    return {
+      sessionUser: APP_ROLE,
+      forUpdateSql: ITEM80_FOR_UPDATE_SQL,
+      forUpdate: 'ok',
+      projectionUpdate: 'ok',
+      hardEdgeInsert: edgeId,
+      auditInsert: 'ok',
+      denied,
+      contentUnchanged: true,
+      privilegesUnchanged: true,
+      rls: before.rls,
+      mfgBypassCountedAsPass: false,
+      grantsAdded: false,
+      rowSecurityAltered: false,
+    };
+  });
+
   await runCheck('expected-42501-still-enforced', '预期收紧仍返回 42501（非误伤）：内容列/身份列/DELETE/skill.content_digest/混合更新', async () => {
     const hash = (ch) => `sha256:${ch.repeat(64)}`;
     const before = (await mfgClient.query(
@@ -1105,8 +1259,12 @@ async function cleanup() {
     runDocker(['rm', '-f', state.dockerContainer], 30000);
     state.dockerContainer = null;
   }
-  if (!process.env.ITEM94_PGDATA) {
-    try { rmSync(TMP, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows handles may lag */ }
+  if (state.tempPlan) {
+    try {
+      cleanupRunDirectory(state.tempPlan);
+    } catch (error) {
+      log(`temp cleanup refused: ${sanitizeText(error?.message ?? error)}`);
+    }
   }
 }
 

@@ -10,6 +10,7 @@
   - 账号分离方案：[item94-mfg-eaagp-app-account-separation-plan.md](item94-mfg-eaagp-app-account-separation-plan.md)
   - L3 切换与秒级回滚 runbook：[item94-l3-switch-rollback-runbook.md](item94-l3-switch-rollback-runbook.md)
 - 状态：**Phase 1 非生产隔离演练完成（embedded PostgreSQL 18.4）**；**PG16-Docker = NOT RUN**；**生产 phase ② = NOT RUN**（未获授权，不在本任务范围）。
+- 2026-12-27：脚本后续修订（钉住 `postgres:16.16`、独立临时目录、item 80③ hard 边探针）见 [item94-phase2-offline-prereqs-20261227.md](item94-phase2-offline-prereqs-20261227.md)。本节计数仍是 2026-12-25 那次运行；旧证据文件未改，live 重跑 NOT RUN。
 
 > 一句话：仅在本机一次性隔离库验证 `mfg`（迁移/所有者）与 `eaagp_app`（运行账号）分离，并用真实 `pg.Pool` 以 `eaagp_app` 登录执行运行期读写：**正常写路径无 42501 误伤**；内容列/身份列/`DELETE`/`skill.content_digest`/26 张审计表写保护仍按预期返回 `42501`。**没有连接生产、没有读取生产凭据或 dump、没有改产品代码/迁移/配置/开关。**
 
