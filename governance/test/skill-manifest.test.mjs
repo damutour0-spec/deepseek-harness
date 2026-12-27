@@ -760,12 +760,23 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     assert.equal(crossTenantRead.json().error.decisionId, undefined);
     const nodeRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ nodeId: 'node.1', tenantId: 'tenant-a' }) });
     assert.equal(nodeRead.statusCode, 403);
-    // 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 仍租户无关，保持改动前的 200。
-    // 语义收紧另开卡。不要把空数组改成某个租户来掩盖真实行为。
+    // item 62 ③ / T1：admin 角色不替代显式租户 membership。空 tenantIds 的平台 admin 与
+    // 非 admin 空租户、跨租户一样按不可见对象 404 投影，不返回 decisionId、不泄露清单。
     const adminRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: [] }) });
-    assert.equal(adminRead.statusCode, 200);
-    assert.equal(adminRead.json().contentDigest, envelope.contentDigest);
-    // 非 admin 的空 tenantIds 不享受该例外：角色仍被清空，按不可见对象 404，与跨租户同形。
+    assert.equal(adminRead.statusCode, 404);
+    assert.equal(adminRead.json().error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(adminRead.json().error.decisionId, undefined);
+    assert.equal(adminRead.json().error.message, crossTenantRead.json().error.message);
+    // 显式 tenant-a membership 的 admin 保持其租户内能力（admin allow 策略可命中）。
+    const adminMemberRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin.a', roles: ['admin'], tenantIds: ['tenant-a'] }) });
+    assert.equal(adminMemberRead.statusCode, 200);
+    assert.equal(adminMemberRead.json().contentDigest, envelope.contentDigest);
+    // 只属于其他租户的 admin 不能跨租户读。
+    const adminOtherRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin.b', roles: ['admin'], tenantIds: ['tenant-b'] }) });
+    assert.equal(adminOtherRead.statusCode, 404);
+    assert.equal(adminOtherRead.json().error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(adminOtherRead.json().error.decisionId, undefined);
+    // 非 admin 的空 tenantIds 仍按不可见对象 404，与跨租户同形。
     const emptyTenantRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.empty', roles: ['editor'], tenantIds: [] }) });
     assert.equal(emptyTenantRead.statusCode, 404);
     assert.equal(emptyTenantRead.json().error.code, 'RELEASE_MANIFEST_NOT_FOUND');
@@ -793,6 +804,16 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     const memberEval = await app.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation', headers: auth({ userId: 'u.member', roles: ['editor'], tenantIds: ['tenant-a'] }) });
     assert.equal(memberEval.statusCode, 200);
     assert.equal(memberEval.json().binding, 'bound');
+    // 既有 Release 管理守卫同样要求显式 membership（item 62 ③ T1）：admin 角色不替代 membership。
+    const adminEvalNone = await app.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation', headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: [] }) });
+    assert.equal(adminEvalNone.statusCode, 403);
+    assert.equal(adminEvalNone.json().error.code, 'TENANT_FORBIDDEN');
+    const adminEvalOther = await app.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation', headers: auth({ userId: 'u.admin.b', roles: ['admin'], tenantIds: ['tenant-b'] }) });
+    assert.equal(adminEvalOther.statusCode, 403);
+    assert.equal(adminEvalOther.json().error.code, 'TENANT_FORBIDDEN');
+    const adminEvalMember = await app.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation', headers: auth({ userId: 'u.admin.a', roles: ['admin'], tenantIds: ['tenant-a'] }) });
+    assert.equal(adminEvalMember.statusCode, 200);
+    assert.equal(adminEvalMember.json().binding, 'bound');
   } finally {
     await app.close();
     if (saved.auth === undefined) delete process.env.AUTH_DISABLED; else process.env.AUTH_DISABLED = saved.auth;

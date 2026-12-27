@@ -1,0 +1,73 @@
+{
+  "evidenceId": "AC-M4-R4-02-GOVERNANCE-NODE24-20261225",
+  "role": "A/C implementation worker (local run; not independent QA)",
+  "environment": {
+    "node": "v24.19.0",
+    "nodePath": "C:\\Program Files\\nodejs\\node.exe",
+    "platform": "win32",
+    "database": "embedded PostgreSQL 18.4 (governance/node_modules/embedded-postgres), isolated temp data dirs removed after run",
+    "produces": "local Node 24 run; CI runs the same commands in .github/workflows/regression.yml job governance-node24 on ubuntu-latest Node 24"
+  },
+  "checks": [
+    {
+      "id": "governance-e03-and-release-manifest-tests",
+      "status": "PASS",
+      "workingDirectory": "governance",
+      "command": "node --import tsx --test --test-concurrency=1 --test-reporter=spec test/deliv-node-agent-protocol.test.mjs test/deliv-session-manifest.test.mjs test/deliv-session-e2.test.mjs test/release-signing.test.mjs test/skill-manifest.test.mjs",
+      "result": {
+        "tests": 66,
+        "suites": 0,
+        "pass": 66,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 73246.3573
+      },
+      "coverage": [
+        "deliv-node-agent-protocol.test.mjs: governance/node-agent wire contract; E-03 validateReadyEvidence 11-step chain, tamper/unknown-key/replay rejection",
+        "deliv-session-manifest.test.mjs: signed SessionManifest build/verify, v2 signedAt binding, digest/signature fail-closed",
+        "deliv-session-e2.test.mjs: real governance HTTP/app E-01 -> E-02 manifest -> node-agent load -> E-03 200 READY (and DEGRADED/replay/tamper/terminated/human-read paths) against embedded PostgreSQL 18.4",
+        "release-signing.test.mjs: PackageRelease Ed25519 signing/verification and fail-closed cases",
+        "skill-manifest.test.mjs: skill bundle digests, ReleaseManifest issuance/verification (verifyReleaseManifest), v2 signedAt, reissue/idempotency/limits/routes/evaluation binding"
+      ]
+    },
+    {
+      "id": "governance-real-https-mtls",
+      "status": "PASS",
+      "workingDirectory": "governance",
+      "command": "PATH=\"C:\\Program Files\\Git\\usr\\bin;$env:PATH\"; npm.cmd run test:mtls",
+      "result": {
+        "ok": true,
+        "topology": "HTTPS for all; verified client certificate for node identity; Bearer SSO for humans",
+        "testCa": true,
+        "enterpriseCaVerified": false,
+        "externalWeComOAuthVerified": false,
+        "checks": {
+          "certificateMaterialGenerated": true,
+          "realHttpsWithoutClientCertificate": true,
+          "bearerSsoWithoutClientCertificate": true,
+          "sameCertificateRestartIdempotent": true,
+          "untrustedCertificateRejected": true,
+          "crossNodeRejectedBeforeMutation": true,
+          "instanceAndEventOwnership": true,
+          "usedTokenCannotRotateCertificate": true,
+          "crossTenantEnrollmentGuard": true,
+          "newTokenRotatesAndRevokesOldCertificate": true
+        }
+      },
+      "evidenceCopy": "evidence/mtls-live-verification.json",
+      "notRun": "enterprise CA and external WeCom OAuth are explicitly false in the script and were NOT RUN"
+    }
+  ],
+  "ci": {
+    "workflow": ".github/workflows/regression.yml",
+    "job": "governance-node24",
+    "nodeVersion": "24",
+    "runs": [
+      "node --import tsx --test --test-concurrency=1 test/deliv-node-agent-protocol.test.mjs test/deliv-session-manifest.test.mjs test/deliv-session-e2.test.mjs test/release-signing.test.mjs test/skill-manifest.test.mjs",
+      "npm run test:mtls"
+    ],
+    "statusAtAuthoring": "workflow job added; result is reported on the PR checks (did not claim green before CI ran)"
+  }
+}

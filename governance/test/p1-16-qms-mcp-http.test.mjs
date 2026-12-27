@@ -41,6 +41,7 @@ import {
   createMockQmsAdapter,
 } from '../src/integrations/qms-tool-adapter.ts';
 import { TOOL_ERROR_CODES } from '../src/tools/tool-contract.ts';
+import { recordToolDecision } from '../src/tools/tool-invocation.ts';
 import { issueRuntimeIdentity } from '../src/runtime-identity/index.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -381,6 +382,18 @@ function contextHeaders(overrides = {}) {
   };
 }
 
+/** M4-B2：runtime_audit_event 六字段 → 与 Decision environment.runtimeActor 同形的对象。 */
+function runtimeActorOfAudit(audit) {
+  return {
+    runtimeIdentity: audit.runtime_identity,
+    tenantId: audit.tenant_id,
+    sessionId: audit.session_id,
+    taskId: audit.task_id,
+    grantId: audit.grant_id,
+    delegatedBy: audit.delegated_by,
+  };
+}
+
 async function inject(app, body, headers = contextHeaders()) {
   const response = await app.inject({ method: 'POST', url: QMS_MCP_HTTP_PATH, payload: body, headers });
   return { statusCode: response.statusCode, body: response.body, json: () => JSON.parse(response.body) };
@@ -564,6 +577,19 @@ test('PERMIT：manifest Entry/Grant/dataScope + PDP allow → mock 结果 + tool
     assert.equal(audit.details.adapterMode, 'mock');
     assert.equal(JSON.stringify(audit.details).includes('P-QMS-1001'), false, 'audit must not store query body');
 
+    // M4-B2：QMS 工具门 Decision 行 `environment.runtimeActor` 六字段与 runtime_audit_event 同源一致。
+    assert.equal(audit.decision_id, decision.id, 'runtime_audit_event.decision_id = authorization_decisions.id join preserved');
+    assert.deepEqual(decision.environment.runtimeActor, runtimeActorOfAudit(audit));
+    assert.deepEqual(Object.keys(decision.environment.runtimeActor).sort(), [
+      'delegatedBy', 'grantId', 'runtimeIdentity', 'sessionId', 'taskId', 'tenantId',
+    ]);
+    assert.equal(decision.environment.runtimeActor.runtimeIdentity, 'qms-mcp-human:human:u.qms');
+    assert.equal(decision.environment.runtimeActor.tenantId, TENANT);
+    assert.equal(decision.environment.runtimeActor.sessionId, SESSION_ID);
+    assert.equal(decision.environment.runtimeActor.taskId, TASK_RUN_ID);
+    assert.equal(decision.environment.runtimeActor.grantId, GRANT_ID);
+    assert.equal(decision.environment.runtimeActor.delegatedBy, 'u.qms');
+
     console.log('[evidence] tool_invocations row =', JSON.stringify({
       id: invocation.id, tenant_id: invocation.tenant_id, session_id: invocation.session_id,
       task_run_id: invocation.task_run_id, tool_version_id: invocation.tool_version_id,
@@ -652,6 +678,10 @@ test('DENY：PDP 显式 deny / 无 Grant / dataScope 缺失 / Entry digest 不�
       const audit = db.state.audits.at(-1);
       assert.equal(audit.outcome, 'DENY', item.name);
       assert.equal(audit.reason_code, item.reason, item.name);
+      // M4-B2：DENY Decision 行同样带六字段 runtimeActor，与同次 runtime_audit_event 一致。
+      // （DENY 响应的 authorizationDecisionId 位于 error.details 下，runtime_audit_event.decision_id
+      //  的既有行为不变；此处只断言 actor 六字段同源。）
+      assert.deepEqual(db.state.decisions[0].environment.runtimeActor, runtimeActorOfAudit(audit), item.name);
     } finally {
       await app.close();
     }
@@ -671,6 +701,11 @@ test('DENY：无会话/无 TaskRun 声明 → 前置门禁拒绝（不触达 Ada
     assert.equal(db.state.decisions.length, 0, 'no session identity → no authorization_decisions row');
     assert.equal(db.state.audits.at(-1).outcome, 'DENY');
     assert.equal(db.state.audits.at(-1).reason_code, 'SESSION_REQUIRED');
+    // 无会话绑定：审计 actor 的会话/委托字段保持 null（不把未校验声明写进字段）。
+    assert.equal(db.state.audits.at(-1).session_id, null);
+    assert.equal(db.state.audits.at(-1).task_id, null);
+    assert.equal(db.state.audits.at(-1).grant_id, null);
+    assert.equal(db.state.audits.at(-1).delegated_by, null);
 
     const noTask = await inject(app, toolCallBody(), contextHeaders({ [QMS_TASK_ID_HEADER]: '' }));
     const noTaskResult = noTask.json().result;
@@ -735,10 +770,24 @@ test('RIT（enforce）：scope qms.tool.invoke + runtime 身份策略 → PERMIT
     assert.equal(decision.decision, 'PERMIT');
     assert.equal(decision.subject, NODE_ID);
     assert.equal(decision.subject_kind, 'node');
+    // M4-B2：QMS 工具门 Decision 行 `environment.runtimeActor` 含冻结六字段（服务端派生）。
+    assert.deepEqual(decision.environment.runtimeActor, {
+      runtimeIdentity: `runtime:node:${NODE_ID}`,
+      tenantId: TENANT,
+      sessionId: SESSION_ID,
+      taskId: TASK_RUN_ID,
+      grantId: GRANT_ID,
+      delegatedBy: 'u.qms',
+    });
     const audit = db.state.audits.at(-1);
     assert.equal(audit.outcome, 'PERMIT');
     assert.equal(audit.runtime_identity, `runtime:node:${NODE_ID}`);
     assert.equal(audit.session_id, SESSION_ID);
+    assert.equal(audit.task_id, TASK_RUN_ID);
+    assert.equal(audit.grant_id, GRANT_ID);
+    assert.equal(audit.delegated_by, 'u.qms');
+    assert.equal(audit.decision_id, decision.id);
+    assert.deepEqual(decision.environment.runtimeActor, runtimeActorOfAudit(audit));
 
     // scope 不足：RIT 只带 knowledge.retrieve → 403 scope 预检（先于 PDP，不写工具决策）。
     const narrow = await issueRuntimeIdentity(db, {
@@ -765,6 +814,93 @@ test('RIT（enforce）：scope qms.tool.invoke + runtime 身份策略 → PERMIT
   } finally {
     await app.close();
   }
+});
+
+test('RIT（enforce）Manifest 缺 principal.userId → 拒绝且不伪造 delegatedBy（不触达工具门 Decision）', async () => {
+  setRuntimeIdentityEnv('enforce');
+  const manifest = sessionManifestFixture();
+  delete manifest.principal.userId;
+  const db = createFakeQmsDb({ manifest });
+  const { app, adapter } = buildApp(db);
+  try {
+    const issued = await issueRuntimeIdentity(db, {
+      kind: 'node',
+      nodeId: NODE_ID,
+      resourceId: RESOURCE_ID,
+      requestedScope: ['qms.tool.invoke'],
+      ttlSeconds: 300,
+      env: process.env,
+    });
+    const response = await inject(app, toolCallBody(), {
+      'content-type': 'application/json',
+      authorization: `Bearer ${issued.token}`,
+      [QMS_SESSION_ID_HEADER]: SESSION_ID,
+      [QMS_TASK_ID_HEADER]: TASK_RUN_ID,
+    });
+    assert.equal(response.statusCode, 401, response.body);
+    const failure = response.json().error.data;
+    assert.equal(failure.code, 'RUNTIME_IDENTITY_INVALID');
+    assert.equal(failure.details.reasonCode, 'RUNTIME_MANIFEST_PRINCIPAL_MISSING');
+    assert.equal(adapter.calls, 0);
+    assert.equal(db.state.decisions.length, 0, 'delegation binding failure must not reach the tool gate');
+    const audit = db.state.audits.at(-1);
+    assert.equal(audit.outcome, 'DENY');
+    assert.equal(audit.reason_code, 'RUNTIME_IDENTITY_INVALID');
+    assert.equal(audit.runtime_identity, `runtime:node:${NODE_ID}`);
+    assert.equal(audit.session_id, null);
+    assert.equal(audit.task_id, null);
+    assert.equal(audit.grant_id, null);
+    assert.equal(audit.delegated_by, null, 'missing manifest principal must not fake delegatedBy');
+  } finally {
+    await app.close();
+  }
+});
+
+test('M4-B2：human legacy 路径 Manifest 缺 principal.userId → Decision/audit 六字段保留但 delegatedBy=null', async () => {
+  setRuntimeIdentityEnv('shadow');
+  const manifest = sessionManifestFixture();
+  delete manifest.principal.userId;
+  const db = createFakeQmsDb({ manifest });
+  const { app } = buildApp(db);
+  try {
+    const response = await inject(app, toolCallBody());
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().result.isError, false, response.body);
+    const decision = db.state.decisions[0];
+    const audit = db.state.audits.at(-1);
+    assert.ok(decision && audit, 'legacy path must still record decision + audit');
+    assert.deepEqual(decision.environment.runtimeActor, runtimeActorOfAudit(audit));
+    assert.equal(decision.environment.runtimeActor.runtimeIdentity, 'qms-mcp-human:human:u.qms');
+    assert.equal(decision.environment.runtimeActor.tenantId, TENANT);
+    assert.equal(decision.environment.runtimeActor.sessionId, SESSION_ID);
+    assert.equal(decision.environment.runtimeActor.taskId, TASK_RUN_ID);
+    assert.equal(decision.environment.runtimeActor.grantId, GRANT_ID);
+    assert.equal(decision.environment.runtimeActor.delegatedBy, null, 'no manifest principal → no faked delegation');
+    assert.equal(audit.delegated_by, null);
+  } finally {
+    await app.close();
+  }
+});
+
+test('M4-B2：无运行身份上下文（未提供 runtimeActor）→ Decision environment.runtimeActor=null（不伪造）', async () => {
+  const db = createFakeQmsDb();
+  const recorded = await recordToolDecision(db, {
+    actor: { subjectId: 'u.qms', tenantId: TENANT, kind: 'human', roles: ['qms-operator'] },
+    toolName: QMS_TOOL_NAME,
+    toolKind: 'read',
+    action: QMS_PERMISSION_REF,
+    resource: `qms-tool:${QMS_TOOL_NAME}`,
+    effect: 'DENY',
+    reasonCode: 'SESSION_REQUIRED',
+    requestId: 'req-no-runtime-actor',
+  });
+  assert.ok(recorded?.id.startsWith('ad_tool_'));
+  assert.equal(db.state.decisions.length, 1);
+  const decision = db.state.decisions[0];
+  assert.equal(decision.environment.runtimeActor, null);
+  assert.equal(decision.environment.sessionId, null);
+  assert.equal(decision.environment.taskRunId, null);
+  assert.equal(decision.environment.grantId, null);
 });
 
 test('RIT（enforce）无 token 的工具调用 → 401 RUNTIME_IDENTITY_REQUIRED', async () => {

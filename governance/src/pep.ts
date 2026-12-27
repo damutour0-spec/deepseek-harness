@@ -385,13 +385,15 @@ export function registerRoutePep(
 
     if (perRoute === 'enforce') {
       if (result.failure || result.decision?.effect !== 'PERMIT') {
-        // GAPC-P0-05：Grant 绑定的 DENY 必须留下可查询的 Decision 证据（含 grant_id/epoch/Policy ID）。
-        // 既有非 Grant 路由的 enforce DENY 行为保持不变（只写拒绝审计 authz_log）。
-        if (result.decision && result.decision.grantId) {
+        // GAPC-P0-05：Grant 绑定的 DENY 留下可查询的 Decision 证据（含 grant_id/epoch/Policy ID）。
+        // M4-B2（A/C 2026-12-25）：非 Grant 的 enforce DENY 在 PDP 已给出 Decision 时同样落库；
+        // environment 仍由 recordRouteDecision 统一生成（grant 字段为 null）。
+        // failure／无 Decision 路径不写 authorization_decisions（只走 denyRoute 的 authz_log best-effort）。
+        if (result.decision) {
           try {
             await recordRouteDecision(pool, req, result);
           } catch (error: any) {
-            (req as any).log?.error?.({ err: error?.message ?? String(error), requestId: routeRequestIdSafe(req), routeId: entry.id }, 'route PEP grant denial decision audit failed; request failed closed');
+            (req as any).log?.error?.({ err: error?.message ?? String(error), requestId: routeRequestIdSafe(req), routeId: entry.id }, 'route PEP denial decision audit failed; request failed closed');
             return reply.code(503).send({
               error: {
                 code: AUTHORIZATION_UNAVAILABLE_CODE,

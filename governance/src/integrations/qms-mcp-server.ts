@@ -17,6 +17,7 @@
  *   - 未实现 QMS 写工具；P1 只读。
  */
 import { digestContent } from '../compiler.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 import type { ToolRuntimeBinding } from '../tools/tool-contract.js';
 import { TOOL_ERROR_CODES, toolPdpBinding } from '../tools/tool-contract.js';
 import {
@@ -105,6 +106,12 @@ export interface QmsMcpCallContext {
   actor: ToolActor | null;
   requestId: string;
   session?: QmsMcpSessionContext | null;
+  /**
+   * M4-B2：服务端派生的运行审计 actor 六字段（HTTP 传输层用已验签 RIT / 已验证
+   * SessionManifest 绑定派生，与 `runtime_audit_event` 同源），透传到工具门 Decision
+   * 的 `environment.runtimeActor`。缺省/无运行身份上下文时为 null（不伪造委托）。
+   */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface QmsMcpServerOptions {
@@ -277,6 +284,7 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         policyDigest: input.policyDigest ?? null,
         grantId: grantIdOfContext(context),
         requestHash: input.requestHash,
+        runtimeActor: context.runtimeActor ?? null,
       });
       decisionRecordId = recorded?.id ?? null;
     } catch {
@@ -460,6 +468,7 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         grantStatus: decision.grantStatus ?? null,
         grantRevision: decision.grantRevision ?? null,
         requestHash,
+        runtimeActor: context.runtimeActor ?? null,
       });
       authorizationDecisionId = recorded?.id ?? null;
     } catch {

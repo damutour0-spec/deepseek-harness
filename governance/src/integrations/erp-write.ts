@@ -941,6 +941,10 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           adapterMode: deps.adapterMode,
           // task-68：写门 Decision 落库需要与工具门同一 request_id（可追溯同一调用）。
           requestId: input.requestId,
+          // M4-B2：写门 Decision 与工具门/写审计同源使用服务端派生的 runtimeActor 六字段，
+          // 使写门 `ad_erp_*` 行的 environment.runtimeActor/sessionId/taskRunId 与同请求工具门行一致；
+          // legacy/human 未接 RIT 路径为 null（不伪造代办）。
+          runtimeActor: input.runtimeActor ?? null,
           // task-85：两阶段 target 进入 PDP requestHash（release/issue4 是不同操作）。
           ...(isProgramWrite ? { target: programTarget } : {}),
         });

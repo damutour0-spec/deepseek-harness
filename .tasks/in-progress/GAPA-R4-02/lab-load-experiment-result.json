@@ -11,7 +11,7 @@
     "platform": "win32",
     "instanceId": "lab-r4-02",
     "controlPlane": "http://127.0.0.1:9",
-    "labRoot": "C:\\Users\\刘国良\\AppData\\Local\\Temp\\gapa-r4-02-5ObTC1",
+    "labRoot": "C:\\Users\\刘国良\\AppData\\Local\\Temp\\dsh-vpALxm\\gapa-r4-02-3VvliG",
     "hadDatabaseUrl": false,
     "databaseUrlUsed": false,
     "governanceCompilerImported": true
@@ -19,18 +19,18 @@
   "notRun": [
     {
       "id": "governance-release-manifest-verify",
-      "reason": "verifyReleaseManifest lives in governance/src/asset-production.ts, which imports the governance package graph. This worktree has no governance/node_modules, so that import was not attempted.",
-      "ci": "On WSL c1test, ext4, Node 24, UTF-8: cd governance && node --import tsx --test test/skill-manifest.test.mjs"
+      "reason": "This gate-only script does not import the governance package graph. verifyReleaseManifest lives in governance/src/asset-production.ts and is exercised by the dedicated Node 24 governance test evidence in .tasks/in-progress/AC-M4-R4-02/.",
+      "ci": "Node 24 CI job / local: cd governance && node --import tsx --test test/skill-manifest.test.mjs"
     },
     {
       "id": "dsh-process-and-cordis-patch",
-      "reason": "node-agent deploy() is not exported and continues into DSH startRuntime after the digest gate. This experiment stops at that gate and does not write cordis.patch.yml or active.json.",
-      "ci": "A later R4-02 execution drill must start DSH in an isolated lab and compare the execution receipt digest with the signed artifact. This run does not do that."
+      "reason": "This gate-only script stops at activationGate and does not call deploy()/startRuntime(), so it writes neither cordis.patch.yml nor active.json and starts no DSH process. Real deploy()/cordis.patch.yml and isolated real-DSH receipt reconciliation are covered by .tasks/in-progress/AC-M4-R4-02/.",
+      "ci": "node .tasks/in-progress/AC-M4-R4-02/lab-deploy-dsh-receipt.mjs (isolated DSH_HOME inside the workspace; real .dsh untouched)"
     },
     {
       "id": "governance-http-mtls-e03",
-      "reason": "No governance server was started. The Ready POST is answered by the in-process lab transport, which is not E-03.",
-      "ci": "governance/test/deliv-node-agent-protocol.test.mjs on the CI node:24 job, with DATABASE_URL unset and embedded Postgres on ext4 UTF-8."
+      "reason": "No governance server was started by this script. The Ready POST is answered by the in-process lab transport, which is not E-03. Governance HTTP/mTLS E-03 evidence is collected separately in .tasks/in-progress/AC-M4-R4-02/.",
+      "ci": "Node 24 CI job + local: governance deliv-* tests and npm run test:mtls"
     }
   ],
   "cases": [
@@ -75,6 +75,39 @@
       ]
     },
     {
+      "id": "artifact-v3-gate-expected-digest-match",
+      "ok": true,
+      "expect": "pass",
+      "summary": "activationGate accepts a matching expectedDigest via the same assertArtifactDigest used by deploy()",
+      "digest": "sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "expectedDigest": "sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "schema": "eaagp.build-content-digest/v3",
+      "ready": "GATE_PASS",
+      "files": [
+        "lab-activation.json"
+      ]
+    },
+    {
+      "id": "reject-expected-digest-mismatch",
+      "ok": true,
+      "expect": "reject",
+      "summary": "a mismatched expectedDigest is rejected before any activation record is written",
+      "code": "EXPECTED_DIGEST_MISMATCH",
+      "message": "release/artifact digest mismatch: sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff vs sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "filesAfter": [],
+      "files": []
+    },
+    {
+      "id": "reject-content-digest-tamper-before-expected-digest",
+      "ok": true,
+      "expect": "reject",
+      "summary": "a tampered content_digest is rejected before expectedDigest comparison and writes nothing",
+      "code": "DIGEST_MISMATCH",
+      "message": "digest mismatch: sha256:0000000000000000000000000000000000000000000000000000000000000000 vs sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "filesAfter": [],
+      "files": []
+    },
+    {
       "id": "security-patch-does-not-change-signed-digest",
       "ok": true,
       "expect": "observe",
@@ -89,7 +122,7 @@
         "schedule",
         "tool-schedule"
       ],
-      "cordisPatch": "NOT RUN"
+      "cordisPatch": "NOT RUN in this gate-only script; deploy() cordis.patch.yml evidence is in .tasks/in-progress/AC-M4-R4-02/"
     },
     {
       "id": "governance-compiler-parity",
@@ -109,7 +142,7 @@
       "expect": "pass",
       "summary": "v1 SessionManifest verified, loaded, and submitted local Ready evidence",
       "schema": "eaagp.session-manifest/v1",
-      "digest": "sha256:cc13e0b48c7f534ae3701e20c5aa3d694a2be7ed07902d0ff62cf0e6b2a6d2e3",
+      "digest": "sha256:a7ab7d4e1a320d9b6b97a94c1e6f2d7cc3b3c655dd005cbf35adab369829b78d",
       "loadStatus": "READY",
       "readyResult": "READY",
       "phase": "submitted",
@@ -129,8 +162,8 @@
       "expect": "pass",
       "summary": "v2 SessionManifest binds signedAt, then loads and submits local Ready evidence",
       "schema": "eaagp.session-manifest/v2",
-      "digest": "sha256:2a196cb189e6915c3e699c74329bf99fc07e97cbcce8823eae28703b976b47af",
-      "signedAt": "2026-12-12T09:38:18.671Z",
+      "digest": "sha256:2dabe487e2d11f48130a27bc48c5ea2a2cb5316f17374d3c467d237b04ec4899",
+      "signedAt": "2026-12-25T06:52:17.530Z",
       "loadStatus": "READY",
       "readyResult": "READY",
       "phase": "submitted",
@@ -286,8 +319,8 @@
     }
   ],
   "summary": {
-    "total": 17,
-    "passed": 17,
+    "total": 20,
+    "passed": 20,
     "failed": 0
   }
 }

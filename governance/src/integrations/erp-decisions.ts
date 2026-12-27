@@ -381,6 +381,10 @@ export function createRecordingErpWriteAuthorizer(
           action: ERP_WRITE_ACTION,
           resource: erpWorkOrderResource(request.workOrderNo),
           obligations: { approvalRequired: decision.obligations.approvalRequired === true },
+          // M4-B2：写门行携带与工具门行/`erp_audit_event` 同源的服务端派生 runtimeActor 六字段
+          // （`request.runtimeActor` 由写服务从已验证 RIT/SessionManifest 透传；legacy/human 为 null）。
+          // 顶层 `sessionId`/`taskRunId` 由 `environmentOf` 从同一 runtimeActor 投影。
+          runtimeActor: request.runtimeActor ?? null,
         });
       } catch (error) {
         throw new ErpError(

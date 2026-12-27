@@ -406,19 +406,29 @@ test('多租户 Decision 归属：authorization_decisions.tenant_id 与审计同
   ), 0);
 });
 
-// 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 仍租户无关。语义收紧另开卡。
-// 非 admin 的空租户与跨租户仍按不可见对象 404，不因该例外放宽。
+// item 62 ③ / T1：admin 角色不替代显式租户 membership。
+// - tenantIds:[] 的 admin（含 defaultTenantId=default）按不可见对象 404 投影；
+// - 显式 tenant-a 成员 admin 保持租户内读写能力；
+// - 只属于 tenant-b / default 的 admin 不因 admin 角色跨租户；
+// - 非 admin 空租户与跨租户仍 404。
 const adminNone = { userId: 'u.admin-none', roles: ['admin'], tenantIds: [] };
+const adminDefault = { userId: 'u.admin-default', roles: ['admin'], tenantIds: [], defaultTenantId: 'default' };
+const adminDefaultMember = { userId: 'u.admin-default-member', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' };
+const adminTenantA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const adminTenantB = { userId: 'u.admin-b', roles: ['admin'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const emptyOperator = { userId: 'u.empty-op', roles: ['operator'], tenantIds: [] };
 
-test('admin tenantIds:[] 仍可读取 ReleaseManifest；非 admin 空租户与跨租户仍 404', async () => {
+test('item 62 ③：空 tenantIds admin 失败关闭；显式 membership admin 保持租户内能力；default 无 membership 边界正确', async () => {
   assert.ok(await count(`SELECT count(*)::int AS n FROM release_manifest WHERE id='rmf.m1.mf'`) >= 1, 'rmf.m1.mf must already exist');
   await rawPool.query(
-    `INSERT INTO policy (subject, resource, action, data_scope, effect)
-     VALUES ('admin','release-manifest:*','rbr.manifest.read',NULL,'allow')`,
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+      ('admin','release-manifest:*','rbr.manifest.read',NULL,'allow'),
+      ('admin','release:*','rbr.manifest.read',NULL,'allow'),
+      ('admin','release:*','rbr.manifest.issue',NULL,'allow')`,
   );
   try {
-    const allowed = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminNone });
+    // 显式对象租户成员 admin：租户内能力保留。
+    const allowed = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminTenantA });
     assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
     assert.equal(allowed.body.manifest.releaseManifestId, 'rmf.m1.mf');
     const paired = (await rawPool.query(
@@ -426,27 +436,78 @@ test('admin tenantIds:[] 仍可读取 ReleaseManifest；非 admin 空租户与�
          FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
         WHERE d.subject=$1 AND d.action='rbr.manifest.read' AND e.outcome='SUCCEEDED'
         ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
-      [adminNone.userId],
+      [adminTenantA.userId],
     )).rows;
     assert.equal(paired.length, 1);
     assert.equal(paired[0].decision, 'PERMIT');
     assert.equal(paired[0].decision_tenant, 'tenant-a');
     assert.equal(paired[0].audit_tenant, 'tenant-a');
 
-    const emptyRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: emptyOperator });
-    const crossRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: memberB });
+    // 空租户/显式 default 成员/他租户 admin/非 admin：对象路由统一不可见 404。
     const missing = await call('GET', '/api/v1/release-manifests/rmf.m1.missing', { auth: ownerA });
-    assert.equal(emptyRead.status, 404, JSON.stringify(emptyRead.body));
-    assert.equal(crossRead.status, 404, JSON.stringify(crossRead.body));
-    assert.equal(emptyRead.body.error.code, 'RELEASE_MANIFEST_NOT_FOUND');
-    assert.equal(crossRead.body.error.code, 'RELEASE_MANIFEST_NOT_FOUND');
-    assert.equal(emptyRead.body.error.decisionId, undefined);
-    assert.equal(crossRead.body.error.decisionId, undefined);
-    assert.equal(emptyRead.body.error.message, missing.body.error.message);
-    assert.equal(crossRead.body.error.message, missing.body.error.message);
+    const emptyRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminNone });
+    const defaultRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminDefault });
+    const defaultMemberRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminDefaultMember });
+    const crossRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: memberB });
+    const otherAdminRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminTenantB });
+    const emptyOperatorRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: emptyOperator });
+    for (const denied of [emptyRead, defaultRead, defaultMemberRead, crossRead, otherAdminRead, emptyOperatorRead]) {
+      assert.equal(denied.status, 404, JSON.stringify(denied.body));
+      assert.equal(denied.body.error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+      assert.equal(denied.body.error.decisionId, undefined);
+      assert.equal(denied.body.error.message, missing.body.error.message);
+    }
+
+    // 空租户 admin 的拒绝仍写配对 DENY Decision/审计，且都记对象租户。
+    const adminDeny = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='rbr.manifest.read' AND e.outcome='DENY'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [adminNone.userId],
+    )).rows;
+    assert.equal(adminDeny.length, 1);
+    assert.equal(adminDeny[0].decision, 'DENY');
+    assert.equal(adminDeny[0].decision_tenant, 'tenant-a');
+    assert.equal(adminDeny[0].audit_tenant, 'tenant-a');
+    // 他租户 admin 的拒绝按跨租户记录，不因 admin 角色放开。
+    assert.ok(await count(
+      `SELECT count(*)::int AS n FROM asset_audit_event
+        WHERE actor_id=$1 AND action='rbr.manifest.read' AND outcome='DENY' AND safe_reason_code='CROSS_TENANT_READ_DENIED'`,
+      [adminTenantB.userId],
+    ) >= 1);
+
+    // 写路径：空租户/他租户 admin 与跨租户同样 404，且不产生 Manifest。
+    const manifestsBefore = await count('SELECT count(*)::int AS n FROM release_manifest');
+    const emptyIssue = await call('POST', `/api/v1/releases/${RELEASE_ID}/release-manifests`, { auth: adminNone, body: { manifestId: 'rmf.m1.admin-none' } });
+    const otherAdminIssue = await call('POST', `/api/v1/releases/${RELEASE_ID}/release-manifests`, { auth: adminTenantB, body: { manifestId: 'rmf.m1.admin-b' } });
+    for (const denied of [emptyIssue, otherAdminIssue]) {
+      assert.equal(denied.status, 404, JSON.stringify(denied.body));
+      assert.equal(denied.body.error.code, 'RELEASE_NOT_FOUND');
+      assert.equal(denied.body.error.decisionId, undefined);
+    }
+    assert.equal(await count('SELECT count(*)::int AS n FROM release_manifest'), manifestsBefore);
+
+    // 显式 tenant-a 成员 admin 的租户内写能力保留。
+    const adminIssue = await call('POST', `/api/v1/releases/${RELEASE_ID}/release-manifests`, { auth: adminTenantA, body: { manifestId: 'rmf.m1.admin-a' } });
+    assert.equal(adminIssue.status, 200, JSON.stringify(adminIssue.body));
+    // 同一 release 已存在同内容 ACTIVE Manifest 时按幂等回放返回既有信封。
+    assert.equal(adminIssue.body.manifest.releaseManifestId, 'rmf.m1.mf');
+    assert.equal(adminIssue.body.manifest.tenantId, 'tenant-a');
+    assert.equal((await rawPool.query("SELECT tenant_id FROM release_manifest WHERE id='rmf.m1.mf'")).rows[0].tenant_id, 'tenant-a');
+    const issuedPaired = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='rbr.manifest.issue' AND e.outcome='SUCCEEDED'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [adminTenantA.userId],
+    )).rows;
+    assert.equal(issuedPaired.length, 1);
+    assert.equal(issuedPaired[0].decision, 'PERMIT');
+    assert.equal(issuedPaired[0].decision_tenant, 'tenant-a');
+    assert.equal(issuedPaired[0].audit_tenant, 'tenant-a');
   } finally {
-    await rawPool.query(
-      `DELETE FROM policy WHERE subject='admin' AND resource='release-manifest:*' AND action='rbr.manifest.read'`,
-    );
+    await rawPool.query(`DELETE FROM policy WHERE subject='admin' AND resource='release-manifest:*' AND action='rbr.manifest.read'`);
+    await rawPool.query(`DELETE FROM policy WHERE subject='admin' AND resource='release:*' AND action IN ('rbr.manifest.read','rbr.manifest.issue')`);
   }
 });

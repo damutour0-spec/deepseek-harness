@@ -14,6 +14,7 @@
 //   6. when the sibling <zip>.manifest.json is present, its archive sha256/size match.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readZip, sha256Hex, FIXED_DOS_DATE, FIXED_DOS_TIME } from './lib/zip.mjs';
 import { isDeniedFileName, looksLikeText, scanText } from './lib/secrets.mjs';
 
@@ -31,12 +32,8 @@ function parseArgs(argv) {
   return options;
 }
 
-function main() {
-  const options = parseArgs(process.argv.slice(2));
-  if (options.help || !options.zip) {
-    console.log('Usage: node deploy/pkg/verify-node-pkg.mjs <zip> [--manifest <sibling manifest>] [--json]');
-    process.exit(options.help ? 0 : 2);
-  }
+export function verifyNodePackage(input = {}) {
+  const options = { zip: input.zip || '', manifest: input.manifest || '', json: Boolean(input.json) };
   const zipPath = resolve(options.zip);
   const checks = [];
   const fail = (id, detail) => checks.push({ id, ok: false, detail });
@@ -44,7 +41,7 @@ function main() {
 
   if (!existsSync(zipPath)) {
     fail('archive-exists', `not found: ${zipPath}`);
-    return report(checks, options.json, null);
+    return finish(checks, null);
   }
 
   const buffer = readFileSync(zipPath);
@@ -55,7 +52,7 @@ function main() {
     pass('archive-readable', `${entries.length} entries, sha256=${zipSha256}`);
   } catch (error) {
     fail('archive-readable', error.message);
-    return report(checks, options.json, { zipSha256 });
+    return finish(checks, { zipSha256 });
   }
 
   const byName = new Map();
@@ -68,7 +65,7 @@ function main() {
   const manifestEntry = byName.get('MANIFEST.json');
   if (!manifestEntry) {
     fail('manifest-present', 'MANIFEST.json missing');
-    return report(checks, options.json, { zipSha256 });
+    return finish(checks, { zipSha256 });
   }
   let manifest;
   try {
@@ -76,7 +73,7 @@ function main() {
     pass('manifest-present', `schemaVersion=${manifest.schemaVersion} version=${manifest.package?.version}`);
   } catch (error) {
     fail('manifest-present', `MANIFEST.json is not valid JSON: ${error.message}`);
-    return report(checks, options.json, { zipSha256 });
+    return finish(checks, { zipSha256 });
   }
 
   const files = Array.isArray(manifest.files) ? manifest.files : [];
@@ -152,24 +149,38 @@ function main() {
     pass('sibling-manifest', 'not present (embedded manifest only)');
   }
 
-  report(checks, options.json, { zipSha256, zipSize: buffer.length, version: manifest.package?.version, fileCount: manifest.fileCount });
+  return finish(checks, { zipSha256, zipSize: buffer.length, version: manifest.package?.version, fileCount: manifest.fileCount });
 }
 
-function report(checks, json, summary) {
+function finish(checks, summary) {
   const failed = checks.filter((check) => !check.ok);
-  const result = { ok: failed.length === 0, ...summary, checks };
-  if (json) {
+  return { ok: failed.length === 0, ...(summary ?? {}), checks };
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help || !options.zip) {
+    console.log('Usage: node deploy/pkg/verify-node-pkg.mjs <zip> [--manifest <sibling manifest>] [--json]');
+    process.exit(options.help ? 0 : 2);
+  }
+  const result = verifyNodePackage(options);
+  if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
-    for (const check of checks) console.log(`  [${check.ok ? 'PASS' : 'FAIL'}] ${check.id}: ${check.detail}`);
-    console.log(failed.length === 0 ? 'verify-node-pkg: PASS' : `verify-node-pkg: FAIL (${failed.length} check(s))`);
+    for (const check of result.checks) console.log(`  [${check.ok ? 'PASS' : 'FAIL'}] ${check.id}: ${check.detail}`);
+    const failed = result.checks.filter((check) => !check.ok).length;
+    console.log(failed === 0 ? 'verify-node-pkg: PASS' : `verify-node-pkg: FAIL (${failed} check(s))`);
   }
-  process.exit(failed.length === 0 ? 0 : 1);
+  process.exit(result.ok ? 0 : 1);
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`verify-node-pkg: ${error.message}`);
-  process.exit(1);
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  const invoked = resolve(process.argv[1]);
+  const modulePath = resolve(fileURLToPath(import.meta.url));
+  return process.platform === 'win32'
+    ? invoked.toLowerCase() === modulePath.toLowerCase()
+    : invoked === modulePath;
 }
+
+if (isDirectInvocation()) main();

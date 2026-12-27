@@ -322,6 +322,55 @@ test('写工具 allow：工具门 + 写门各写一条 PERMIT（同一 request_i
   }
 });
 
+test('M4-B2 写门记录：服务端 runtimeActor 六字段（含非空 grantId/delegatedBy）透传写入 environment', async () => {
+  const decisionDb = createFakeDecisionDb();
+  const runtimeActor = {
+    runtimeIdentity: 'runtime:node:node-unit',
+    tenantId: 'tenant-a',
+    sessionId: 'ses.unit',
+    taskId: 'run.unit',
+    grantId: 'grant.unit',
+    delegatedBy: 'u.owner',
+  };
+  const authorizer = createRecordingErpWriteAuthorizer({
+    authorize: async () => ({
+      effect: 'PERMIT',
+      reasonCode: 'EXPLICIT_ALLOW',
+      decisionId: 'dec_unit_write_runtime_actor',
+      policyId: null,
+      policyVersion: 'pol_unit',
+      policyDigest: `sha256:${'b'.repeat(64)}`,
+      grantId: 'grant.unit',
+      revocationEpoch: 3,
+      grantStatus: 'ACTIVE',
+      grantRevision: 1,
+      obligations: { approvalRequired: false },
+    }),
+  }, { db: decisionDb });
+  const decision = await authorizer.authorize({
+    actor: ACTOR,
+    grantId: 'grant.unit',
+    workOrderNo: 'WO-UNIT-RA-001',
+    fromStatus: '2',
+    targetStatus: '4',
+    reason: 'unit runtime actor',
+    idempotencyKey: 'unit-ra-idem-1',
+    adapterMode: 'mock',
+    requestId: 'req-unit-write-runtime-actor',
+    runtimeActor,
+  });
+  assert.equal(decision.effect, 'PERMIT');
+  const rows = decisionDb.rowsFor('req-unit-write-runtime-actor');
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.action, 'erp.update_work_order_status');
+  assert.equal(row.environment.decisionSource, 'write');
+  assert.deepEqual(row.environment.runtimeActor, runtimeActor);
+  assert.equal(row.environment.sessionId, runtimeActor.sessionId);
+  assert.equal(row.environment.taskRunId, runtimeActor.taskId);
+  assert.equal(row.environment.grantId, runtimeActor.grantId);
+});
+
 test('写工具 deny（工具门）：ERP_TOOL_DENIED，不写 ERP；只有 1 条 DENY 决策行', async () => {
   const { runtime, decisionDb, dataSource } = setup();
   try {

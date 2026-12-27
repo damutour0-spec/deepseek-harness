@@ -1,0 +1,1629 @@
+{
+  "item": "item 117 / M4-B3 isolated lab (B side)",
+  "generatedAt": "2026-12-25T05:22:03.178Z",
+  "isolation": "isolated-lab-nonproduction",
+  "environment": {
+    "isolation": "isolated-lab-nonproduction",
+    "marker": "item117-m4-b3-isolated-lab-nonproduction",
+    "platform": "win32 x64",
+    "node": "v24.19.0",
+    "cwd": "F:\\orca-workspaces\\deepseek harness\\deepseek harness\\item117-isolated-lab",
+    "nodeAgent": {
+      "version": "1.0.0-p1-24",
+      "baseCommit": "4311dd9",
+      "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+      "headSubject": "Merge pull request #166 from damutour0-spec/fix/item117-unify-m4-kickoff-20261225",
+      "branch": "lab/item117-m4-b3-isolated-20261225",
+      "containsBase4311dd9": true,
+      "hasItem117Whitelist": true,
+      "emptyEvaluationRunIdUsesContextEntryCode": true
+    },
+    "governance": {
+      "version": "0.1.0",
+      "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+      "hasItem117Whitelist": true,
+      "authDisabled": "false",
+      "authzPepMode": "unset",
+      "marketFlags": [],
+      "deploymentEnv": "lab",
+      "nodeEnv": "test",
+      "qmsDbMode": "mock",
+      "erpAdapterMode": "mock"
+    },
+    "database": {
+      "mode": "embedded-postgres",
+      "version": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+      "isolated": true,
+      "name": "mfg_item117_m4_b3_lab",
+      "pg16Docker": {
+        "status": "NOT RUN",
+        "detail": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+      }
+    },
+    "nodeAgentProcess": {
+      "command": "node .tasks/in-progress/ITEM-117-M4-B3-LAB/node-agent-host.mjs <output.json>",
+      "transport": "local HTTP → lab mTLS-termination-standin proxy (X-Client-Cert-Fingerprint) → governance buildGovernanceApp HTTP",
+      "realMtlsHandshake": false,
+      "realRit": false,
+      "nodeCapabilitiesFixture": [
+        "context.provider.v1",
+        "knowledge.reference.v1",
+        "ontology.artifact.v1"
+      ],
+      "pepEvidenceInjectedByLab": true,
+      "fullDaemonMain": false,
+      "dshActivation": false,
+      "logTail": "[node-agent-host] wrote F:\\orca-workspaces\\deepseek harness\\deepseek harness\\item117-isolated-lab\\.tasks\\in-progress\\ITEM-117-M4-B3-LAB\\.tmp\\run-44628-778c51c3\\node-agent-output.json (checks=8, pending=1, runs=1)",
+      "processExit": null
+    },
+    "ambientEnvClearedKeys": [],
+    "tsx": {
+      "ok": true,
+      "method": "governance/node_modules/tsx register()"
+    },
+    "proxyRequests": [
+      {
+        "method": "GET",
+        "path": "/api/v1/market/sessions",
+        "status": 200,
+        "query": "status=MANIFEST_READY&resourceId=dshres.tenant-a.node.item117.lab.instance.item117.lab"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/market/sessions/ses.1798176120289.7bcd1cb6/manifest",
+        "status": 200
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/market/sessions/ses.1798176120289.7bcd1cb6/ready",
+        "status": 200
+      }
+    ],
+    "resourceRegistration": {
+      "status": 200,
+      "resourceId": "dshres.tenant-a.node.item117.lab.instance.item117.lab",
+      "nodeKeyId": "key.e2f3828f53df0e2f",
+      "attestationState": "VALID",
+      "attestationExpiresAt": "2026-12-25T17:22:00.106Z",
+      "resourceRevision": 1
+    }
+  },
+  "nodeChecks": [
+    {
+      "id": "node-context-echo-unknown-key-dropped",
+      "pass": true,
+      "normalizedMetadata": {
+        "schemaVersion": "eaagp.context/v1",
+        "supportedSections": [
+          "work",
+          "realtime"
+        ],
+        "freshnessSeconds": 30,
+        "sourceKind": "request-facts",
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab"
+      },
+      "metadataKeys": [
+        "evaluationRunId",
+        "freshnessSeconds",
+        "schemaVersion",
+        "sourceKind",
+        "supportedSections",
+        "verificationDigest"
+      ],
+      "unknownKeyPresent": false
+    },
+    {
+      "id": "node-empty-evaluationRunId",
+      "pass": true,
+      "input": {
+        "evaluationRunId": "\"\""
+      },
+      "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+      "observed": {
+        "threw": true,
+        "code": "MF_INVALID_CONTEXT_ENTRY",
+        "message": "entries[0].metadata.evaluationRunId must be a non-empty string"
+      }
+    },
+    {
+      "id": "node-whitespace-evaluationRunId",
+      "pass": true,
+      "input": {
+        "evaluationRunId": "\"   \""
+      },
+      "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+      "observed": {
+        "threw": true,
+        "code": "MF_INVALID_CONTEXT_ENTRY",
+        "message": "entries[0].metadata.evaluationRunId must be a non-empty string"
+      }
+    },
+    {
+      "id": "node-bad-verificationDigest",
+      "pass": true,
+      "input": {
+        "verificationDigest": "sha256:not-a-digest"
+      },
+      "expectedCode": "MF_BAD_DIGEST",
+      "observed": {
+        "threw": true,
+        "code": "MF_BAD_DIGEST",
+        "message": "entries[0].metadata.verificationDigest must be sha256:<64 lowercase hex>, got sha256:not-a-digest"
+      }
+    },
+    {
+      "id": "node-uppercase-verificationDigest",
+      "pass": true,
+      "input": {
+        "verificationDigest": "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "expectedCode": "MF_BAD_DIGEST",
+      "observed": {
+        "threw": true,
+        "code": "MF_BAD_DIGEST",
+        "message": "entries[0].metadata.verificationDigest must be sha256:<64 lowercase hex>, got sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    },
+    {
+      "id": "node-oversize-metadata-8kib",
+      "pass": true,
+      "metadataBytes": 9488,
+      "expectedCode": "MF_INVALID_ENTRY",
+      "observed": {
+        "threw": true,
+        "code": "MF_INVALID_ENTRY",
+        "message": "entries[0].metadata exceeds the 8192 byte limit"
+      }
+    },
+    {
+      "id": "node-forbidden-body-key",
+      "pass": true,
+      "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+      "observed": {
+        "threw": true,
+        "code": "MF_INVALID_CONTEXT_ENTRY",
+        "message": "entries[0].metadata.content is forbidden (no body/chunk/endpoint/secret/user list may be referenced)"
+      }
+    },
+    {
+      "id": "node-load-reference-only",
+      "pass": true,
+      "loadStatus": "READY",
+      "failures": [],
+      "degraded": [],
+      "record": {
+        "type": "CONTEXT",
+        "ref": "context.mfg-item-order",
+        "version": "1.2.0",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "mandatory": true,
+        "status": "LOADED",
+        "loadedAt": "2026-12-25T05:22:00.670Z",
+        "delivery": "REFERENCE",
+        "materialized": false,
+        "registered": true,
+        "assetId": "context.mfg-item-order",
+        "assetVersionId": "context.mfg-item-order@1.2.0",
+        "indexBuildId": null,
+        "providerRef": "cp-item117-context@1.2.0",
+        "required": true,
+        "accessScope": "tenant:tenant-a",
+        "reference": {
+          "assetId": "context.mfg-item-order",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "metadata": {
+            "schemaVersion": "eaagp.context/v1",
+            "supportedSections": [
+              "work",
+              "realtime"
+            ],
+            "freshnessSeconds": 30,
+            "sourceKind": "request-facts",
+            "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "evaluationRunId": "aer.ctx.item117.lab"
+          }
+        }
+      },
+      "contextRefs": [
+        {
+          "type": "CONTEXT",
+          "ref": "context.mfg-item-order",
+          "assetId": "context.mfg-item-order",
+          "version": "1.2.0",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "status": "LOADED"
+        }
+      ],
+      "filesOnDisk": [],
+      "leakedBodyKeys": []
+    }
+  ],
+  "negativeCases": [
+    {
+      "id": "empty-evaluationRunId",
+      "releaseId": "rel.item117.neg.empty-eval",
+      "metadataVariant": {
+        "evaluationRunId": ""
+      },
+      "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+      "status": 422,
+      "error": {
+        "code": "MF_INVALID_CONTEXT_ENTRY",
+        "message": "entries[3].metadata.evaluationRunId must be a non-empty string when present",
+        "requestId": "req-7"
+      },
+      "errorCode": "MF_INVALID_CONTEXT_ENTRY",
+      "pass": true
+    },
+    {
+      "id": "whitespace-evaluationRunId",
+      "releaseId": "rel.item117.neg.whitespace-eval",
+      "metadataVariant": {
+        "evaluationRunId": "   "
+      },
+      "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+      "status": 422,
+      "error": {
+        "code": "MF_INVALID_CONTEXT_ENTRY",
+        "message": "entries[3].metadata.evaluationRunId must be a non-empty string when present",
+        "requestId": "req-8"
+      },
+      "errorCode": "MF_INVALID_CONTEXT_ENTRY",
+      "pass": true
+    },
+    {
+      "id": "bad-verificationDigest",
+      "releaseId": "rel.item117.neg.bad-digest",
+      "metadataVariant": {
+        "verificationDigest": "sha256:not-a-digest"
+      },
+      "expectedCode": "MF_BAD_DIGEST",
+      "status": 422,
+      "error": {
+        "code": "MF_BAD_DIGEST",
+        "message": "digest must be sha256:<64 lowercase hex>, got sha256:not-a-digest",
+        "requestId": "req-9"
+      },
+      "errorCode": "MF_BAD_DIGEST",
+      "pass": true
+    },
+    {
+      "id": "oversize-metadata-8kib",
+      "releaseId": "rel.item117.neg.oversize-metadata",
+      "metadataVariant": {
+        "note": "[x repeated 9216 bytes]"
+      },
+      "expectedCode": "MF_INVALID_ENTRY",
+      "status": 422,
+      "error": {
+        "code": "MF_INVALID_ENTRY",
+        "message": "entries[3].metadata exceeds the 8192 byte limit",
+        "requestId": "req-a"
+      },
+      "errorCode": "MF_INVALID_ENTRY",
+      "pass": true
+    }
+  ],
+  "results": [
+    {
+      "id": "runtime-targets",
+      "title": "运行环境/目标（node-agent 4311dd9 基线、治理面、隔离 DB、AUTH_DISABLED=false、AUTHZ_PEP_MODE 未设置、MARKET_* 未开启）",
+      "verdict": "PASS",
+      "nodePrereqs": {
+        "tsx": {
+          "ok": true,
+          "method": "governance/node_modules/tsx register()"
+        },
+        "node": "v24.19.0",
+        "nodeAgentVersion": "1.0.0-p1-24",
+        "governanceVersion": "0.1.0",
+        "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+        "headSubject": "Merge pull request #166 from damutour0-spec/fix/item117-unify-m4-kickoff-20261225",
+        "branch": "lab/item117-m4-b3-isolated-20261225",
+        "containsBase4311dd9": true,
+        "nodeAgentHasItem117Whitelist": true,
+        "nodeAgentEmptyEvalRunIdUsesContextEntryCode": true,
+        "governanceHasItem117Whitelist": true
+      },
+      "environment": {
+        "isolation": "isolated-lab-nonproduction",
+        "marker": "item117-m4-b3-isolated-lab-nonproduction",
+        "platform": "win32 x64",
+        "node": "v24.19.0",
+        "cwd": "F:\\orca-workspaces\\deepseek harness\\deepseek harness\\item117-isolated-lab",
+        "nodeAgent": {
+          "version": "1.0.0-p1-24",
+          "baseCommit": "4311dd9",
+          "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+          "headSubject": "Merge pull request #166 from damutour0-spec/fix/item117-unify-m4-kickoff-20261225",
+          "branch": "lab/item117-m4-b3-isolated-20261225",
+          "containsBase4311dd9": true,
+          "hasItem117Whitelist": true,
+          "emptyEvaluationRunIdUsesContextEntryCode": true
+        },
+        "governance": {
+          "version": "0.1.0",
+          "head": "4311dd9a2e06a1160b6101c082eb2fc61c4391f0",
+          "hasItem117Whitelist": true,
+          "authDisabled": "false",
+          "authzPepMode": "unset",
+          "marketFlags": [],
+          "deploymentEnv": "lab",
+          "nodeEnv": "test",
+          "qmsDbMode": "mock",
+          "erpAdapterMode": "mock"
+        },
+        "database": {
+          "mode": "embedded-postgres",
+          "version": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+          "isolated": true,
+          "name": "mfg_item117_m4_b3_lab",
+          "pg16Docker": {
+            "status": "NOT RUN",
+            "detail": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+          }
+        },
+        "nodeAgentProcess": {
+          "command": "node .tasks/in-progress/ITEM-117-M4-B3-LAB/node-agent-host.mjs <output.json>",
+          "transport": "local HTTP → lab mTLS-termination-standin proxy (X-Client-Cert-Fingerprint) → governance buildGovernanceApp HTTP",
+          "realMtlsHandshake": false,
+          "realRit": false,
+          "nodeCapabilitiesFixture": [
+            "context.provider.v1",
+            "knowledge.reference.v1",
+            "ontology.artifact.v1"
+          ],
+          "pepEvidenceInjectedByLab": true,
+          "fullDaemonMain": false,
+          "dshActivation": false,
+          "logTail": "[node-agent-host] wrote F:\\orca-workspaces\\deepseek harness\\deepseek harness\\item117-isolated-lab\\.tasks\\in-progress\\ITEM-117-M4-B3-LAB\\.tmp\\run-44628-778c51c3\\node-agent-output.json (checks=8, pending=1, runs=1)",
+          "processExit": null
+        },
+        "ambientEnvClearedKeys": [],
+        "tsx": {
+          "ok": true,
+          "method": "governance/node_modules/tsx register()"
+        },
+        "proxyRequests": [
+          {
+            "method": "GET",
+            "path": "/api/v1/market/sessions",
+            "status": 200,
+            "query": "status=MANIFEST_READY&resourceId=dshres.tenant-a.node.item117.lab.instance.item117.lab"
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/market/sessions/ses.1798176120289.7bcd1cb6/manifest",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/market/sessions/ses.1798176120289.7bcd1cb6/ready",
+            "status": 200
+          }
+        ],
+        "resourceRegistration": {
+          "status": 200,
+          "resourceId": "dshres.tenant-a.node.item117.lab.instance.item117.lab",
+          "nodeKeyId": "key.e2f3828f53df0e2f",
+          "attestationState": "VALID",
+          "attestationExpiresAt": "2026-12-25T17:22:00.106Z",
+          "resourceRevision": 1
+        }
+      }
+    },
+    {
+      "id": "positive-governance-e01-e02-manifest",
+      "title": "正向：真实治理 HTTP E-01/E-02 签发并下发带 verificationDigest/evaluationRunId 的 CONTEXT 条目；digest/签名有效",
+      "verdict": "PASS",
+      "e01": {
+        "status": 202,
+        "body": {
+          "sessionId": "ses.1798176120289.7bcd1cb6",
+          "taskId": null,
+          "status": "MANIFEST_READY",
+          "resolvedVersion": {
+            "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+            "reason": "GRANT_PINNED",
+            "revision": 1,
+            "releaseId": "rel.item117.lab.positive"
+          },
+          "manifestRef": "/api/v1/market/sessions/ses.1798176120289.7bcd1cb6/manifest",
+          "lease": null,
+          "expiresAt": "2026-12-25T05:27:00.236Z"
+        }
+      },
+      "sessionId": "ses.1798176120289.7bcd1cb6",
+      "headerDigestMatches": true,
+      "manifestRowDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+      "manifestContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "nodeManifestContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "nodeVerification": {
+        "ok": true,
+        "checks": {
+          "schemaVersion": true,
+          "contentDigest": true,
+          "signatureValid": true,
+          "signingKeyBound": true,
+          "audience": true,
+          "tenant": true,
+          "leaseActive": true,
+          "nonceUnused": true,
+          "leaseSequence": true,
+          "entriesValid": true
+        },
+        "failures": []
+      },
+      "signature": {
+        "alg": "ed25519",
+        "keyId": "key.96978786c402b651",
+        "purpose": "session-manifest",
+        "signedAt": "2026-12-25T05:22:00.290Z",
+        "valuePresent": true
+      }
+    },
+    {
+      "id": "positive-node-context-echo",
+      "title": "正向：本地真实 node-agent 进程 E-02 验签→装载→Ready：CONTEXT 回显 verificationDigest/evaluationRunId；materialized=false/registered=true/无 path",
+      "verdict": "PASS",
+      "nodeRun": {
+        "ok": true,
+        "phase": "submitted",
+        "errorCode": null,
+        "preflight": {
+          "ok": true,
+          "status": "READY",
+          "computedResult": "READY",
+          "declaredResult": "READY",
+          "errorCode": null,
+          "steps": [
+            {
+              "step": 1,
+              "name": "session-state",
+              "passed": true
+            },
+            {
+              "step": 2,
+              "name": "signing-binding",
+              "passed": true
+            },
+            {
+              "step": 3,
+              "name": "signature",
+              "passed": true
+            },
+            {
+              "step": 4,
+              "name": "resource-eligibility",
+              "passed": true
+            },
+            {
+              "step": 5,
+              "name": "mandatory-entries",
+              "passed": true
+            },
+            {
+              "step": 6,
+              "name": "optional-and-connectors",
+              "passed": true
+            },
+            {
+              "step": 7,
+              "name": "pep",
+              "passed": true
+            },
+            {
+              "step": 8,
+              "name": "runtime-config-and-executor",
+              "passed": true
+            },
+            {
+              "step": 9,
+              "name": "time-and-clock",
+              "passed": true
+            },
+            {
+              "step": 10,
+              "name": "manifest-grant-revocation",
+              "passed": true
+            },
+            {
+              "step": 11,
+              "name": "result-and-lease-activation",
+              "passed": true,
+              "delegated": true,
+              "detail": "Lease ISSUED→ACTIVE is server-authoritative on E-03"
+            }
+          ],
+          "delegatedSteps": [
+            11
+          ]
+        },
+        "submission": {
+          "ok": true,
+          "httpStatus": 200,
+          "status": "READY",
+          "errorCode": null,
+          "lease": {
+            "leaseId": "lease.1798176120289.b4713b0d",
+            "status": "ACTIVE"
+          },
+          "body": {
+            "status": "READY",
+            "sessionId": "ses.1798176120289.7bcd1cb6",
+            "manifestDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+            "lease": {
+              "nonce": "[redacted-lab-nonce]",
+              "status": "ACTIVE",
+              "leaseId": "lease.1798176120289.b4713b0d",
+              "issuedAt": "2026-12-25T05:22:00.236Z",
+              "sequence": 1,
+              "tenantId": "tenant-a",
+              "expiresAt": "2026-12-25T05:27:00.236Z",
+              "sessionId": "ses.1798176120289.7bcd1cb6",
+              "renewAfter": "2026-12-25T05:25:20.236Z",
+              "resourceId": "dshres.tenant-a.node.item117.lab.instance.item117.lab",
+              "ttlSeconds": 300,
+              "lastRenewedAt": null,
+              "schemaVersion": "eaagp.session-lease/v1",
+              "leaseGeneration": 1,
+              "revocationEpoch": 1,
+              "renewalGraceUntil": null,
+              "sessionManifestDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+              "signingKeyId": "key.8b7c832da10a1f3b",
+              "signature": {
+                "alg": "ed25519",
+                "keyId": "key.8b7c832da10a1f3b",
+                "purpose": "session-lease",
+                "signedAt": "2026-12-25T05:22:00.862Z",
+                "value": "9is4sduvaRlgKCS66AiOhDL8U7oCLK2YbYe0pv7ph_1Wwp9jm36glJ22rY-efHLkEom_uniPIynVPW76oD6nDg"
+              }
+            },
+            "leaseToken": "[redacted]",
+            "sessionStatus": "READY"
+          }
+        },
+        "loadReport": {
+          "status": "READY",
+          "loaded": [
+            {
+              "type": "ROLE",
+              "ref": "role.item117.lab",
+              "version": "1.0",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "mandatory": true,
+              "status": "LOADED",
+              "loadedAt": "2026-12-25T05:22:00.766Z",
+              "configDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "source": "node-agent/signed-manifest"
+            },
+            {
+              "type": "POLICY",
+              "ref": "policy.item117.lab",
+              "version": "pol.item117.lab",
+              "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "mandatory": true,
+              "status": "LOADED",
+              "loadedAt": "2026-12-25T05:22:00.766Z",
+              "configDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "source": "node-agent/signed-manifest"
+            },
+            {
+              "type": "RUNTIME",
+              "ref": "dsh",
+              "version": "0.2.2-rc.1",
+              "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "mandatory": true,
+              "status": "LOADED",
+              "loadedAt": "2026-12-25T05:22:00.766Z",
+              "configDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "source": "node-agent/signed-manifest"
+            },
+            {
+              "type": "CONTEXT",
+              "ref": "context.mfg-item-order",
+              "version": "1.2.0",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "mandatory": true,
+              "status": "LOADED",
+              "loadedAt": "2026-12-25T05:22:00.766Z",
+              "delivery": "REFERENCE",
+              "materialized": false,
+              "registered": true,
+              "assetId": "context.mfg-item-order",
+              "assetVersionId": "context.mfg-item-order@1.2.0",
+              "indexBuildId": null,
+              "providerRef": "cp-item117-context@1.2.0",
+              "required": true,
+              "accessScope": "tenant:tenant-a",
+              "reference": {
+                "assetId": "context.mfg-item-order",
+                "assetVersionId": "context.mfg-item-order@1.2.0",
+                "indexBuildId": null,
+                "providerRef": "cp-item117-context@1.2.0",
+                "required": true,
+                "accessScope": "tenant:tenant-a",
+                "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "metadata": {
+                  "sourceKind": "request-facts",
+                  "schemaVersion": "eaagp.context/v1",
+                  "evaluationRunId": "aer.ctx.item117.lab",
+                  "freshnessSeconds": 30,
+                  "supportedSections": [
+                    "work",
+                    "realtime"
+                  ],
+                  "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              }
+            }
+          ],
+          "degraded": [],
+          "connectors": [],
+          "failures": [],
+          "artifacts": [],
+          "ontologies": [],
+          "knowledgeRefs": [],
+          "contextRefs": [
+            {
+              "type": "CONTEXT",
+              "ref": "context.mfg-item-order",
+              "assetId": "context.mfg-item-order",
+              "version": "1.2.0",
+              "assetVersionId": "context.mfg-item-order@1.2.0",
+              "indexBuildId": null,
+              "providerRef": "cp-item117-context@1.2.0",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "required": true,
+              "accessScope": "tenant:tenant-a",
+              "status": "LOADED"
+            }
+          ],
+          "startedAt": "2026-12-25T05:22:00.766Z",
+          "completedAt": "2026-12-25T05:22:00.766Z",
+          "runtimeConfigApplied": {
+            "applied": true,
+            "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "appliedAt": "2026-12-25T05:22:00.766Z"
+          }
+        },
+        "loadedContext": {
+          "type": "CONTEXT",
+          "ref": "context.mfg-item-order",
+          "version": "1.2.0",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "mandatory": true,
+          "status": "LOADED",
+          "loadedAt": "2026-12-25T05:22:00.766Z",
+          "delivery": "REFERENCE",
+          "materialized": false,
+          "registered": true,
+          "assetId": "context.mfg-item-order",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "reference": {
+            "assetId": "context.mfg-item-order",
+            "assetVersionId": "context.mfg-item-order@1.2.0",
+            "indexBuildId": null,
+            "providerRef": "cp-item117-context@1.2.0",
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "metadata": {
+              "sourceKind": "request-facts",
+              "schemaVersion": "eaagp.context/v1",
+              "evaluationRunId": "aer.ctx.item117.lab",
+              "freshnessSeconds": 30,
+              "supportedSections": [
+                "work",
+                "realtime"
+              ],
+              "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        },
+        "evidenceLoadedContext": {
+          "type": "CONTEXT",
+          "ref": "context.mfg-item-order",
+          "version": "1.2.0",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "mandatory": true,
+          "status": "LOADED",
+          "loadedAt": "2026-12-25T05:22:00.766Z",
+          "delivery": "REFERENCE",
+          "materialized": false,
+          "registered": true,
+          "assetId": "context.mfg-item-order",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "reference": {
+            "assetId": "context.mfg-item-order",
+            "assetVersionId": "context.mfg-item-order@1.2.0",
+            "indexBuildId": null,
+            "providerRef": "cp-item117-context@1.2.0",
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "metadata": {
+              "sourceKind": "request-facts",
+              "schemaVersion": "eaagp.context/v1",
+              "evaluationRunId": "aer.ctx.item117.lab",
+              "freshnessSeconds": 30,
+              "supportedSections": [
+                "work",
+                "realtime"
+              ],
+              "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        },
+        "evidenceSummary": {
+          "readyEvidenceId": "rev.1798176120790.612e2c55",
+          "sessionId": "ses.1798176120289.7bcd1cb6",
+          "sessionManifestId": "sman.1798176120289.d092c853",
+          "sessionManifestDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+          "result": "READY",
+          "runtimeConfigApplied": {
+            "applied": true,
+            "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "appliedAt": "2026-12-25T05:22:00.766Z"
+          },
+          "pep": {
+            "policyVersion": "pol.item117.lab",
+            "toolGrantVerifierVersion": "1.0.0",
+            "sessionOverlayVersion": "1.0.0",
+            "enforcementPoints": [
+              "LOCAL_PEP",
+              "GATEWAY_PEP"
+            ],
+            "evidenceRef": "sha256:907d6e1b583e5ac89dc5dfe391d159982063ead1b0178538520cdb8c0c9d4aec",
+            "guardInstalled": true
+          },
+          "executorVersions": {
+            "dsh": "0.2.2-rc.1",
+            "nodeAgent": "1.0.0"
+          },
+          "signature": {
+            "alg": "ed25519",
+            "keyId": "key.e2f3828f53df0e2f",
+            "purpose": "ready-evidence",
+            "signedAt": "2026-12-25T05:22:00.790Z",
+            "valuePresent": true
+          }
+        }
+      },
+      "dbEvidenceRow": {
+        "evidenceRowId": "mrev.1798176120863.feed5bfe",
+        "status": "READY",
+        "declaredResult": "READY",
+        "computedResult": "READY",
+        "errorCode": null,
+        "dbEvidenceLoadedContext": {
+          "ref": "context.mfg-item-order",
+          "type": "CONTEXT",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "status": "LOADED",
+          "assetId": "context.mfg-item-order",
+          "version": "1.2.0",
+          "delivery": "REFERENCE",
+          "loadedAt": "2026-12-25T05:22:00.766Z",
+          "required": true,
+          "mandatory": true,
+          "reference": {
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "assetId": "context.mfg-item-order",
+            "metadata": {
+              "sourceKind": "request-facts",
+              "schemaVersion": "eaagp.context/v1",
+              "evaluationRunId": "aer.ctx.item117.lab",
+              "freshnessSeconds": 30,
+              "supportedSections": [
+                "work",
+                "realtime"
+              ],
+              "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            },
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "providerRef": "cp-item117-context@1.2.0",
+            "indexBuildId": null,
+            "assetVersionId": "context.mfg-item-order@1.2.0"
+          },
+          "registered": true,
+          "accessScope": "tenant:tenant-a",
+          "providerRef": "cp-item117-context@1.2.0",
+          "indexBuildId": null,
+          "materialized": false,
+          "assetVersionId": "context.mfg-item-order@1.2.0"
+        },
+        "stepsAllPassed": true
+      },
+      "pending": [
+        {
+          "sessionId": "ses.1798176120289.7bcd1cb6",
+          "status": "MANIFEST_READY",
+          "tenantId": "tenant-a",
+          "resourceId": "dshres.tenant-a.node.item117.lab.instance.item117.lab"
+        }
+      ],
+      "pendingError": null
+    },
+    {
+      "id": "positive-unknown-key-dropped",
+      "title": "未知键不注入：ReleaseManifest 未知键在治理面规范化时丢弃；节点侧白名单同样丢弃（不进入 loaded/reference.metadata）",
+      "verdict": "PASS",
+      "releaseContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "unknownKey",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": true,
+        "metadataBytes": 296
+      },
+      "manifestContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "nodeManifestContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "nodeUnknownKeyCheck": {
+        "id": "node-context-echo-unknown-key-dropped",
+        "pass": true,
+        "normalizedMetadata": {
+          "schemaVersion": "eaagp.context/v1",
+          "supportedSections": [
+            "work",
+            "realtime"
+          ],
+          "freshnessSeconds": 30,
+          "sourceKind": "request-facts",
+          "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "evaluationRunId": "aer.ctx.item117.lab"
+        },
+        "metadataKeys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "unknownKeyPresent": false
+      },
+      "nodeLoadedReferenceMetadataKeys": [
+        "evaluationRunId",
+        "freshnessSeconds",
+        "schemaVersion",
+        "sourceKind",
+        "supportedSections",
+        "verificationDigest"
+      ]
+    },
+    {
+      "id": "positive-reference-only-no-materialization",
+      "title": "仅登记引用：materialized=false / registered=true / 无 path / 无正文 / 无 CONTEXT 落盘文件",
+      "verdict": "PASS",
+      "nodeLoadedContext": {
+        "type": "CONTEXT",
+        "ref": "context.mfg-item-order",
+        "version": "1.2.0",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "mandatory": true,
+        "status": "LOADED",
+        "loadedAt": "2026-12-25T05:22:00.766Z",
+        "delivery": "REFERENCE",
+        "materialized": false,
+        "registered": true,
+        "assetId": "context.mfg-item-order",
+        "assetVersionId": "context.mfg-item-order@1.2.0",
+        "indexBuildId": null,
+        "providerRef": "cp-item117-context@1.2.0",
+        "required": true,
+        "accessScope": "tenant:tenant-a",
+        "reference": {
+          "assetId": "context.mfg-item-order",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "metadata": {
+            "sourceKind": "request-facts",
+            "schemaVersion": "eaagp.context/v1",
+            "evaluationRunId": "aer.ctx.item117.lab",
+            "freshnessSeconds": 30,
+            "supportedSections": [
+              "work",
+              "realtime"
+            ],
+            "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      },
+      "contextFilesInArtifactRoot": [],
+      "artifactFiles": [
+        "instance.item117.lab/resource-key.ed25519.pkcs8",
+        "instance.item117.lab/session-nonces/93447e2cb59021a30d13839c2fcffbeace65d4901a9386b7105ebf02d306413c.json",
+        "instance.item117.lab/sessions/ses.1798176120289.7bcd1cb6/runtime-config.json"
+      ],
+      "leakedBodyKeys": [],
+      "nodeLoadReferenceOnlyCheck": {
+        "id": "node-load-reference-only",
+        "pass": true,
+        "loadStatus": "READY",
+        "failures": [],
+        "degraded": [],
+        "record": {
+          "type": "CONTEXT",
+          "ref": "context.mfg-item-order",
+          "version": "1.2.0",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "mandatory": true,
+          "status": "LOADED",
+          "loadedAt": "2026-12-25T05:22:00.670Z",
+          "delivery": "REFERENCE",
+          "materialized": false,
+          "registered": true,
+          "assetId": "context.mfg-item-order",
+          "assetVersionId": "context.mfg-item-order@1.2.0",
+          "indexBuildId": null,
+          "providerRef": "cp-item117-context@1.2.0",
+          "required": true,
+          "accessScope": "tenant:tenant-a",
+          "reference": {
+            "assetId": "context.mfg-item-order",
+            "assetVersionId": "context.mfg-item-order@1.2.0",
+            "indexBuildId": null,
+            "providerRef": "cp-item117-context@1.2.0",
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "metadata": {
+              "schemaVersion": "eaagp.context/v1",
+              "supportedSections": [
+                "work",
+                "realtime"
+              ],
+              "freshnessSeconds": 30,
+              "sourceKind": "request-facts",
+              "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "evaluationRunId": "aer.ctx.item117.lab"
+            }
+          }
+        },
+        "contextRefs": [
+          {
+            "type": "CONTEXT",
+            "ref": "context.mfg-item-order",
+            "assetId": "context.mfg-item-order",
+            "version": "1.2.0",
+            "assetVersionId": "context.mfg-item-order@1.2.0",
+            "indexBuildId": null,
+            "providerRef": "cp-item117-context@1.2.0",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "required": true,
+            "accessScope": "tenant:tenant-a",
+            "status": "LOADED"
+          }
+        ],
+        "filesOnDisk": [],
+        "leakedBodyKeys": []
+      }
+    },
+    {
+      "id": "positive-digest-signature-8kib-unchanged",
+      "title": "digest/签名/8KiB metadata 上限不变：节点与治理面验签/摘要一致；>8KiB 在两侧均拒绝（MF_INVALID_ENTRY）",
+      "verdict": "PASS",
+      "verificationChecksAllTrue": true,
+      "manifestDigestDb": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+      "nodeHeaderDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+      "nodeManifestContentDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+      "evidenceSessionManifestDigest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+      "evidenceStepsAllPassed": true,
+      "nodeOversizeCheck": {
+        "id": "node-oversize-metadata-8kib",
+        "pass": true,
+        "metadataBytes": 9488,
+        "expectedCode": "MF_INVALID_ENTRY",
+        "observed": {
+          "threw": true,
+          "code": "MF_INVALID_ENTRY",
+          "message": "entries[0].metadata exceeds the 8192 byte limit"
+        }
+      },
+      "governanceOversize": {
+        "id": "oversize-metadata-8kib",
+        "releaseId": "rel.item117.neg.oversize-metadata",
+        "metadataVariant": {
+          "note": "[x repeated 9216 bytes]"
+        },
+        "expectedCode": "MF_INVALID_ENTRY",
+        "status": 422,
+        "error": {
+          "code": "MF_INVALID_ENTRY",
+          "message": "entries[3].metadata exceeds the 8192 byte limit",
+          "requestId": "req-a"
+        },
+        "errorCode": "MF_INVALID_ENTRY",
+        "pass": true
+      }
+    },
+    {
+      "id": "positive-traceability",
+      "title": "可追溯：sessionId / sessionManifestId / manifestDigest / leaseId / E-01 Decision / evaluationRunId / verificationDigest 可互相关联",
+      "verdict": "PASS",
+      "session": {
+        "session_id": "ses.1798176120289.7bcd1cb6",
+        "status": "READY",
+        "tenant_id": "tenant-a",
+        "principal_user_id": "u.admin.item117",
+        "org_position_id": "pos.item117.lab",
+        "grant_id": "agr.rel.item117.lab.positive",
+        "release_id": "rel.item117.lab.positive",
+        "release_manifest_id": "rmf.rel.item117.lab.positive",
+        "release_manifest_digest": "sha256:d63c6dd57b0d7ed259acb2044ffd8ac6ed949734d88f0f4407dbfa73bf71080b",
+        "resource_id": "dshres.tenant-a.node.item117.lab.instance.item117.lab",
+        "attestation_digest": "sha256:f494f26a6644a8de84bcd85b1c6169a16f667c944b6eef2b3d3ed6481b1ed7af",
+        "session_manifest_id": "sman.1798176120289.d092c853",
+        "manifest_digest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+        "lease_id": "lease.1798176120289.b4713b0d",
+        "revocation_epoch": 1,
+        "expires_at": "2026-12-25T05:27:00.236Z",
+        "created_at": "2026-12-25T05:22:00.236Z",
+        "updated_at": "2026-12-25T05:22:00.854Z"
+      },
+      "manifest": {
+        "session_manifest_id": "sman.1798176120289.d092c853",
+        "digest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+        "schema_version": "eaagp.session-manifest/v2",
+        "status": "ACTIVE",
+        "signing_key_id": "key.96978786c402b651"
+      },
+      "lease": {
+        "lease_id": "lease.1798176120289.b4713b0d",
+        "status": "ACTIVE",
+        "sequence": 1,
+        "lease_generation": 1,
+        "revocation_epoch": 1,
+        "expires_at": "2026-12-25T05:27:00.236Z",
+        "created_at": "2026-12-25T05:22:00.236Z"
+      },
+      "readyEvidence": {
+        "evidence_row_id": "mrev.1798176120863.feed5bfe",
+        "status": "READY",
+        "computed_result": "READY",
+        "error_code": null,
+        "stepsAllPassed": true
+      },
+      "e01Decision": {
+        "id": "ad_ses_2b13d0180d251992a00bc871de826679",
+        "action": "mkt.session.create",
+        "decision": "ALLOW",
+        "reason": "SESSION_CREATE_ALLOWED",
+        "resource": "market-session:ses.1798176120289.7bcd1cb6",
+        "subject_kind": "human",
+        "environment_session_id": "ses.1798176120289.7bcd1cb6"
+      },
+      "manifestContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "taskRun": {
+        "applicable": false,
+        "reason": "CONTEXT 引用登记/Ready 不创建 TaskRun；隔离 LAB 未创建 TaskRun（TaskRun 联调不在 item 117 范围，NOT RUN）"
+      }
+    },
+    {
+      "id": "negative-governance-empty-evaluationRunId",
+      "title": "负向（治理面真实 HTTP）：空/空白 evaluationRunId → 422 MF_INVALID_CONTEXT_ENTRY，且不落会话行",
+      "verdict": "PASS",
+      "cases": [
+        {
+          "id": "empty-evaluationRunId",
+          "releaseId": "rel.item117.neg.empty-eval",
+          "metadataVariant": {
+            "evaluationRunId": ""
+          },
+          "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+          "status": 422,
+          "error": {
+            "code": "MF_INVALID_CONTEXT_ENTRY",
+            "message": "entries[3].metadata.evaluationRunId must be a non-empty string when present",
+            "requestId": "req-7"
+          },
+          "errorCode": "MF_INVALID_CONTEXT_ENTRY",
+          "pass": true
+        },
+        {
+          "id": "whitespace-evaluationRunId",
+          "releaseId": "rel.item117.neg.whitespace-eval",
+          "metadataVariant": {
+            "evaluationRunId": "   "
+          },
+          "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+          "status": 422,
+          "error": {
+            "code": "MF_INVALID_CONTEXT_ENTRY",
+            "message": "entries[3].metadata.evaluationRunId must be a non-empty string when present",
+            "requestId": "req-8"
+          },
+          "errorCode": "MF_INVALID_CONTEXT_ENTRY",
+          "pass": true
+        }
+      ],
+      "sessionCountBeforeNeg": 1,
+      "sessionCountAfterNeg": 1
+    },
+    {
+      "id": "negative-node-empty-evaluationRunId",
+      "title": "负向（node-agent 代码）：空/空白 evaluationRunId → MF_INVALID_CONTEXT_ENTRY（与治理面一致）",
+      "verdict": "PASS",
+      "cases": [
+        {
+          "id": "node-empty-evaluationRunId",
+          "pass": true,
+          "input": {
+            "evaluationRunId": "\"\""
+          },
+          "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+          "observed": {
+            "threw": true,
+            "code": "MF_INVALID_CONTEXT_ENTRY",
+            "message": "entries[0].metadata.evaluationRunId must be a non-empty string"
+          }
+        },
+        {
+          "id": "node-whitespace-evaluationRunId",
+          "pass": true,
+          "input": {
+            "evaluationRunId": "\"   \""
+          },
+          "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+          "observed": {
+            "threw": true,
+            "code": "MF_INVALID_CONTEXT_ENTRY",
+            "message": "entries[0].metadata.evaluationRunId must be a non-empty string"
+          }
+        }
+      ],
+      "governanceObservedCodes": [
+        "empty-evaluationRunId:422/MF_INVALID_CONTEXT_ENTRY",
+        "whitespace-evaluationRunId:422/MF_INVALID_CONTEXT_ENTRY"
+      ]
+    },
+    {
+      "id": "negative-bad-verificationDigest",
+      "title": "负向：非法 verificationDigest → MF_BAD_DIGEST（治理面 HTTP 与 node-agent 代码一致）",
+      "verdict": "PASS",
+      "governance": {
+        "id": "bad-verificationDigest",
+        "releaseId": "rel.item117.neg.bad-digest",
+        "metadataVariant": {
+          "verificationDigest": "sha256:not-a-digest"
+        },
+        "expectedCode": "MF_BAD_DIGEST",
+        "status": 422,
+        "error": {
+          "code": "MF_BAD_DIGEST",
+          "message": "digest must be sha256:<64 lowercase hex>, got sha256:not-a-digest",
+          "requestId": "req-9"
+        },
+        "errorCode": "MF_BAD_DIGEST",
+        "pass": true
+      },
+      "node": [
+        {
+          "id": "node-bad-verificationDigest",
+          "pass": true,
+          "input": {
+            "verificationDigest": "sha256:not-a-digest"
+          },
+          "expectedCode": "MF_BAD_DIGEST",
+          "observed": {
+            "threw": true,
+            "code": "MF_BAD_DIGEST",
+            "message": "entries[0].metadata.verificationDigest must be sha256:<64 lowercase hex>, got sha256:not-a-digest"
+          }
+        },
+        {
+          "id": "node-uppercase-verificationDigest",
+          "pass": true,
+          "input": {
+            "verificationDigest": "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "expectedCode": "MF_BAD_DIGEST",
+          "observed": {
+            "threw": true,
+            "code": "MF_BAD_DIGEST",
+            "message": "entries[0].metadata.verificationDigest must be sha256:<64 lowercase hex>, got sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      ]
+    },
+    {
+      "id": "negative-unknown-keys-not-injected",
+      "title": "负向：未知键不注入（治理面 + 节点）；禁止正文键（content）在节点侧被拒绝",
+      "verdict": "PASS",
+      "governanceReleaseContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "unknownKey",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": true,
+        "metadataBytes": 296
+      },
+      "governanceSessionContextMeta": {
+        "keys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evaluationRunId": "aer.ctx.item117.lab",
+        "unknownKeyPresent": false,
+        "metadataBytes": 262
+      },
+      "nodeUnknownKeyCheck": {
+        "id": "node-context-echo-unknown-key-dropped",
+        "pass": true,
+        "normalizedMetadata": {
+          "schemaVersion": "eaagp.context/v1",
+          "supportedSections": [
+            "work",
+            "realtime"
+          ],
+          "freshnessSeconds": 30,
+          "sourceKind": "request-facts",
+          "verificationDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "evaluationRunId": "aer.ctx.item117.lab"
+        },
+        "metadataKeys": [
+          "evaluationRunId",
+          "freshnessSeconds",
+          "schemaVersion",
+          "sourceKind",
+          "supportedSections",
+          "verificationDigest"
+        ],
+        "unknownKeyPresent": false
+      },
+      "nodeForbidden": {
+        "id": "node-forbidden-body-key",
+        "pass": true,
+        "expectedCode": "MF_INVALID_CONTEXT_ENTRY",
+        "observed": {
+          "threw": true,
+          "code": "MF_INVALID_CONTEXT_ENTRY",
+          "message": "entries[0].metadata.content is forbidden (no body/chunk/endpoint/secret/user list may be referenced)"
+        }
+      }
+    },
+    {
+      "id": "negative-oversize-metadata-8kib",
+      "title": "负向：CONTEXT metadata >8KiB → 治理面 HTTP 与节点侧均 MF_INVALID_ENTRY",
+      "verdict": "PASS",
+      "node": {
+        "id": "node-oversize-metadata-8kib",
+        "pass": true,
+        "metadataBytes": 9488,
+        "expectedCode": "MF_INVALID_ENTRY",
+        "observed": {
+          "threw": true,
+          "code": "MF_INVALID_ENTRY",
+          "message": "entries[0].metadata exceeds the 8192 byte limit"
+        }
+      },
+      "governance": {
+        "id": "oversize-metadata-8kib",
+        "releaseId": "rel.item117.neg.oversize-metadata",
+        "metadataVariant": {
+          "note": "[x repeated 9216 bytes]"
+        },
+        "expectedCode": "MF_INVALID_ENTRY",
+        "status": 422,
+        "error": {
+          "code": "MF_INVALID_ENTRY",
+          "message": "entries[3].metadata exceeds the 8192 byte limit",
+          "requestId": "req-a"
+        },
+        "errorCode": "MF_INVALID_ENTRY",
+        "pass": true
+      }
+    },
+    {
+      "id": "isolated-db-write-read",
+      "title": "隔离 DB 写入/读回：会话 READY、Lease ACTIVE、Ready 证据 READY（11 步通过）、E-01 Decision ALLOW；结果可读回",
+      "verdict": "PASS",
+      "databaseMode": "embedded-postgres",
+      "postgresVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+      "pg16Docker": {
+        "status": "NOT RUN",
+        "detail": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+      },
+      "session": {
+        "session_id": "ses.1798176120289.7bcd1cb6",
+        "status": "READY",
+        "tenant_id": "tenant-a",
+        "principal_user_id": "u.admin.item117",
+        "org_position_id": "pos.item117.lab",
+        "grant_id": "agr.rel.item117.lab.positive",
+        "release_id": "rel.item117.lab.positive",
+        "release_manifest_id": "rmf.rel.item117.lab.positive",
+        "release_manifest_digest": "sha256:d63c6dd57b0d7ed259acb2044ffd8ac6ed949734d88f0f4407dbfa73bf71080b",
+        "resource_id": "dshres.tenant-a.node.item117.lab.instance.item117.lab",
+        "attestation_digest": "sha256:f494f26a6644a8de84bcd85b1c6169a16f667c944b6eef2b3d3ed6481b1ed7af",
+        "session_manifest_id": "sman.1798176120289.d092c853",
+        "manifest_digest": "sha256:a18b5c41426549d30d4f8a047717709cf86aebdded8d7b744eafa3f0bd5939fb",
+        "lease_id": "lease.1798176120289.b4713b0d",
+        "revocation_epoch": 1,
+        "expires_at": "2026-12-25T05:27:00.236Z",
+        "created_at": "2026-12-25T05:22:00.236Z",
+        "updated_at": "2026-12-25T05:22:00.854Z"
+      },
+      "lease": {
+        "lease_id": "lease.1798176120289.b4713b0d",
+        "status": "ACTIVE",
+        "sequence": 1,
+        "lease_generation": 1,
+        "revocation_epoch": 1,
+        "expires_at": "2026-12-25T05:27:00.236Z",
+        "created_at": "2026-12-25T05:22:00.236Z"
+      },
+      "readyEvidenceStatus": "READY",
+      "readyEvidenceStepsAllPassed": true,
+      "e01Decision": {
+        "id": "ad_ses_2b13d0180d251992a00bc871de826679",
+        "action": "mkt.session.create",
+        "decision": "ALLOW",
+        "reason": "SESSION_CREATE_ALLOWED",
+        "resource": "market-session:ses.1798176120289.7bcd1cb6",
+        "subject_kind": "human",
+        "environment_session_id": "ses.1798176120289.7bcd1cb6"
+      },
+      "negativeCasesCreatedNoSession": true
+    },
+    {
+      "id": "regression-node-tests",
+      "title": "node-agent 回归：knowledge-reference / session-manifest / session-ready 测试通过",
+      "verdict": "PASS",
+      "status": "PASS",
+      "exitCode": 0,
+      "error": null,
+      "tests": 37,
+      "pass": 37,
+      "fail": 0,
+      "files": [
+        "node-agent/test/knowledge-reference.test.mjs",
+        "node-agent/test/session-manifest.test.mjs",
+        "node-agent/test/session-ready.test.mjs"
+      ],
+      "tail": [
+        "✔ Ready 预检：nonce 重放、会话绑定/撤销 → READY_REPLAY / READY_MANIFEST_MISMATCH / READY_SESSION_REVOKED (1.5812ms)",
+        "✔ Ready 预检：签名密钥不是本资源身份 → READY_SIGNATURE_INVALID (2.4088ms)",
+        "✔ Ready 证据：lease 绑定不一致时拒绝构造 (0.6742ms)",
+        "✔ PEP 证据：只声明真实安装/启用的执行点，evidenceRef 绑定激活证据 (0.3813ms)",
+        "ℹ tests 37",
+        "ℹ suites 0",
+        "ℹ pass 37",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 441.0888"
+      ]
+    },
+    {
+      "id": "static-checks",
+      "title": "静态检查：node --check（LAB 脚本 + node-agent 变更相关文件）与 git diff --check",
+      "verdict": "PASS",
+      "nodeCheck": [
+        {
+          "file": ".tasks/in-progress/ITEM-117-M4-B3-LAB/run-item117-lab.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": ".tasks/in-progress/ITEM-117-M4-B3-LAB/node-agent-host.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": "node-agent/session-protocol.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": "node-agent/session-client.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": "node-agent/session-loader.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": "node-agent/session-ready.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        },
+        {
+          "file": "node-agent/node-agent.mjs",
+          "exitCode": 0,
+          "error": null,
+          "pass": true
+        }
+      ],
+      "gitDiffCheck": {
+        "exitCode": 0,
+        "output": ""
+      },
+      "gitStatus": [
+        "?? .tasks/in-progress/ITEM-117-M4-B3-LAB/",
+        "?? governance/write-test.tmp",
+        "?? package-lock.json"
+      ],
+      "note": "git diff --check 只覆盖已跟踪文件的差异；未跟踪新增文件由提交前人工/CI 复核"
+    },
+    {
+      "id": "notrun-real-production-node",
+      "title": "NOT RUN：真实生产节点（node.win.1 等）与生产网络/DB/SSH",
+      "verdict": "NOT RUN",
+      "reason": "无 Owner 对生产节点升级的授权；本 LAB 不接触 node.win.1、不尝试生产主机或 SSH；仅 127.0.0.1 隔离环境。"
+    },
+    {
+      "id": "notrun-real-mtls-rit-external-node",
+      "title": "NOT RUN：真实 mTLS 握手 / 外部 RIT 节点证书 / 生产 CA",
+      "verdict": "NOT RUN",
+      "reason": "node 身份由本地代理注入 X-Client-Cert-Fingerprint（等价生产 Caddy mTLS 终止路径的替身），非真实 mTLS 握手；无外部 RIT 节点/证书。"
+    },
+    {
+      "id": "notrun-real-engine-ragflow-contextforge",
+      "title": "NOT RUN：真实引擎 RAGFlow / ContextForge",
+      "verdict": "NOT RUN",
+      "reason": "真实引擎未确认/不可用；CONTEXT 验证使用隔离夹具 metadata（verificationDigest/evaluationRunId），不调用真实引擎。"
+    },
+    {
+      "id": "notrun-real-external-qms-erp",
+      "title": "NOT RUN：真实外部 QMS / ERP（外部 HTTP/网络）",
+      "verdict": "NOT RUN",
+      "reason": "未配置外部端点/凭据；本 LAB 不发起外部 QMS/ERP 调用。"
+    },
+    {
+      "id": "notrun-pg16-docker",
+      "title": "NOT RUN：Docker PostgreSQL 16 重跑",
+      "verdict": "NOT RUN",
+      "reason": "Docker daemon unavailable in this environment: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.",
+      "fallbackUsed": "embedded-postgres / PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit"
+    },
+    {
+      "id": "notrun-full-node-agent-daemon-dsh",
+      "title": "NOT RUN：完整 node-agent daemon main() / DSH 激活 / 真实 PEP 激活证据",
+      "verdict": "NOT RUN",
+      "reason": "隔离环境无 DSH CLI/签名 Artifact 激活流程；node-agent-host.mjs 运行 node-agent 生产会话协议装配（createNodeSessionProtocol + session-client/loader/ready + transport），PEP 激活证据由 LAB 注入并明示。"
+    },
+    {
+      "id": "notrun-market-admission-m4",
+      "title": "NOT RUN / 不声称：M4 PASS、生产准入、item 182、MARKET 开启",
+      "verdict": "NOT RUN",
+      "reason": "本证据仅覆盖 item 117 隔离 LAB（CONTEXT node metadata 回显与负向）；MARKET_* 保持未开启，AUTHZ_PEP_MODE 未设置，不声称 M4 PASS/准入/item 182 验证。"
+    }
+  ],
+  "counts": {
+    "pass": 15,
+    "fail": 0,
+    "notRun": 7
+  },
+  "defects": [],
+  "observations": [
+    "node-agent 主线的 NODE_CAPABILITIES 常量为 ontology.artifact.v1 + knowledge.reference.v1（node-agent/node-agent.mjs:218），未声明 context.provider.v1；本隔离 LAB 按既有治理测试夹具做法在 node.capabilities 夹具行声明 context.provider.v1（仅隔离数据，不改产品代码/不伪造心跳）。真实节点升级时需 Owner/A/C 明确 CAPABILITY 声明口径。",
+    "node-agent-host.mjs 以真实生产 createNodeSessionProtocol 装配并走真实治理 HTTP，但未运行 daemon main()/DSH 激活；Ready pep 证据由 LAB 注入（证据中明示 pepEvidenceInjectedByLab=true）；完整 daemon/DSH 联调 NOT RUN。",
+    "节点身份使用 X-Client-Cert-Fingerprint 本地代理头（生产 Caddy mTLS 终止路径的替身），未执行真实 TLS/mTLS 握手；真实 mTLS/RIT NOT RUN。"
+  ],
+  "claims": {
+    "m4Pass": false,
+    "admission": false,
+    "item182Verified": false,
+    "marketOpen": false,
+    "authzPepModeUnset": true
+  }
+}

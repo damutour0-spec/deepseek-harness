@@ -985,14 +985,16 @@ async function loadReleaseGraph(db: Db, releaseId: string): Promise<{ release: a
 }
 
 // P2-2：ReleaseManifest 签发/读取/校验属治理面管理动作——节点证书主体一律拒绝；
-// 人侧主体要求 admin 角色或 manifest 归属租户成员；AUTH_DISABLED 隔离开发环境放行。
+// 人侧主体必须是 manifest 归属租户的显式成员；admin 角色不替代 membership（item 62 ③ T1）；
+// AUTH_DISABLED 隔离开发环境放行。
 export function requireReleaseManagementAccess(req: any, tenantId: string, env: NodeJS.ProcessEnv = process.env): string {
   if (env.AUTH_DISABLED === 'true') return req.auth?.userId ?? 'dev';
   const auth = req.auth;
   if (!auth || (!auth.userId && !auth.nodeId)) throw { status: 401, code: 'AUTH_REQUIRED', message: 'authenticated principal is required' };
   if (auth.nodeId) throw { status: 403, code: 'NODE_PRINCIPAL_FORBIDDEN', message: 'node certificates cannot manage release manifests' };
-  const admin = (auth.roles ?? []).includes('admin');
-  if (!admin && !(auth.tenantIds ?? []).includes(tenantId)) throw { status: 403, code: 'TENANT_FORBIDDEN', message: `principal has no access to tenant ${tenantId}` };
+  if (!Array.isArray(auth.tenantIds) || !auth.tenantIds.includes(tenantId)) {
+    throw { status: 403, code: 'TENANT_FORBIDDEN', message: `principal has no access to tenant ${tenantId}` };
+  }
   return auth.userId;
 }
 

@@ -1,0 +1,17 @@
+[PASS] environment 隔离环境：仅本地一次性数据库，无生产连接/生产凭据
+[NOT RUN] pg16-docker Docker postgres:16 演练（NOT RUN，回退到内嵌 PostgreSQL 18.4）
+[PASS] embedded-pg-18.4 内嵌 PostgreSQL 18.4 隔离实例启动（Docker PG16 不可用时的既定回退）
+[PASS] existing-audit-regression 既有 gapa-r2-02-audit-revoke 回归（隔离集群先跑）：26 张审计表 INSERT 全部成功 + 78 次 42501 拒绝
+[PASS] migration-account 迁移账号 mfg：所有者/超级用户，独立于运行账号
+[PASS] migrations-apply 以 mfg 执行 migrate-up.mjs：首次应用全部迁移，第二次幂等跳过
+[PASS] role-created-nologin 迁移器确保的 eaagp_app（ensureEaagpAppRole）：NOLOGIN、无口令、非超级用户/建库/建角色/BYPASSRLS
+[PASS] ownership-separation 对象所有权分离：eaagp_app 不拥有任何表/序列；表/序列归 mfg；eaagp_app 无 schema CREATE
+[PASS] acl-matrix v72/v75/v77 权限矩阵：26 张审计/追加表仅 SELECT/INSERT，asset_version/skill 内容列收紧，outbox_events 保留 relay UPDATE
+[PASS] mfg-owner-bypass 所有者绕过（mfg）：仅作为边界证据，不计为 eaagp_app 通过
+[PASS] lab-login-enabled 隔离演练专用：为 eaagp_app 临时打开 LOGIN 并设置随机口令（仅内存，不入仓库/输出/证据）
+[PASS] runtime-pool-login 真实 pg.Pool 以 eaagp_app 登录：session_user=eaagp_app，非超级用户/非所有者
+[PASS] runtime-ddl-and-role-escalation-denied eaagp_app 不能 DDL/建角色/切换为 mfg（均 42501）
+[PASS] runtime-legit-writes-no-false-42501 eaagp_app 运行池正常写路径（asset/skill/audit/outbox/audit-events）无 42501 误伤
+[PASS] expected-42501-still-enforced 预期收紧仍返回 42501（非误伤）：内容列/身份列/DELETE/skill.content_digest/混合更新
+[PASS] audit-tables-denial-under-real-login 真实 eaagp_app 登录下 26 张审计/追加表 UPDATE/DELETE/TRUNCATE 共 78 次均为 42501，且不改变行数
+[PASS] runtime-pool-after-checks 全部检查后运行池仍可用，无异常/掉线/未预期 42501

@@ -1,0 +1,81 @@
+[
+  {
+    "insert": [
+      {
+        "id": "agent-preset-registry",
+        "name": "@deepseek-ai/dsh-agent-preset-registry",
+        "config": {
+          "default": "role.r4-02-lab"
+        }
+      },
+      {
+        "id": "preset-r4-02-lab",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "role.r4-02-lab",
+          "name": "role.r4-02-lab",
+          "order": 100,
+          "plugins": [
+            {
+              "id": "permission-pep",
+              "name": "file:///F:/orca-workspaces/deepseek%20harness/deepseek%20harness/starfish/bundles/permission-pep/index.js",
+              "config": {
+                "presetId": "role.r4-02-lab",
+                "toolAllow": [],
+                "toolDeny": [],
+                "guardWrites": true,
+                "mcpGateway": {
+                  "enforce": false
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "sdk-preset-binding",
+        "name": "file:///F:/orca-workspaces/deepseek%20harness/deepseek%20harness/starfish/bundles/sdk-preset-binding/index.js",
+        "config": {
+          "presetId": "role.r4-02-lab"
+        }
+      },
+      {
+        "id": "session-log-deepseek",
+        "name": "@deepseek-ai/dsh-session-log-deepseek",
+        "disabled": true
+      },
+      {
+        "id": "plugin-package-inventory-deepseek",
+        "name": "@deepseek-ai/dsh-plugin-package-inventory-deepseek",
+        "disabled": true
+      },
+      {
+        "id": "session-persistence-jsonl",
+        "name": "@deepseek-ai/dsh-session-persistence-jsonl",
+        "disabled": true
+      },
+      {
+        "id": "session-projection-cache",
+        "name": "@deepseek-ai/dsh-session-projection-cache",
+        "disabled": true
+      },
+      {
+        "id": "session-telemetry-otel",
+        "name": "@deepseek-ai/dsh-session-telemetry-otel",
+        "config": {
+          "mode": "DISABLED"
+        }
+      },
+      {
+        "id": "schedule",
+        "name": "@deepseek-ai/dsh-schedule",
+        "disabled": true
+      },
+      {
+        "id": "tool-schedule",
+        "name": "@deepseek-ai/dsh-tool-schedule",
+        "disabled": true
+      }
+    ]
+  }
+]

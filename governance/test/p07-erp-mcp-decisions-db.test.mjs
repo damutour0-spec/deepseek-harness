@@ -43,6 +43,20 @@ const {
 
 const ACTOR = { subjectId: 'u-mcp-db', tenantId: 'tenant-a', kind: 'human', roles: ['kitting-operator'] };
 
+// M4-B2：服务端派生 RIT actor 六字段夹具（字段形状冻结）。本文件直接注入 `server.handle` context，
+// 等价于 HTTP 传输从已验签 RIT/SessionManifest 派生 `authorization.runtimeActor` 后传入；
+// 非真实 RIT 签发（凭据/签发链路见 p17-rit-pep.test.mjs）。grantId 置 null：写门/工具门 PDP
+// 带 grantId 时会读取权威 `market_grant` 行（本夹具未种 grant）；grantId 透传由 p07-erp-mcp-transport
+// 的写门记录单测覆盖。
+const RUNTIME_ACTOR = Object.freeze({
+  runtimeIdentity: 'runtime:node:node-m4b2',
+  tenantId: 'tenant-a',
+  sessionId: 'ses.m4b2',
+  taskId: 'run.m4b2',
+  grantId: null,
+  delegatedBy: 'u.m4b2.owner',
+});
+
 let epg;
 let pool;
 let runtime;
@@ -259,10 +273,18 @@ test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 d
   assert.equal(writeRow.decision, 'PERMIT');
   assert.equal(writeRow.environment.decisionSource, 'write');
   assert.equal(writeRow.environment.workOrderNo, ERP_MOCK_FIXTURE_IDS.KITTED);
+  // M4-B2 legacy/无 RIT 路径：工具门与写门两行都保持 null（既有 null 语义，不伪造 runtimeActor/代办），
+  // 且写门顶层 sessionId/taskRunId 与工具门一致为 null。
+  for (const row of [toolRow, writeRow]) {
+    assert.equal(row.environment.runtimeActor, null);
+    assert.equal(row.environment.sessionId, null);
+    assert.equal(row.environment.taskRunId, null);
+  }
 
   // task-69：runtime（真 Pool）默认把 ERP 审计写入 `erp_audit_event`（哈希链 + 幂等）。
   const auditRows = (await pool.query(
-    `SELECT event_type, outcome, decision_id, work_order_no
+    `SELECT event_type, outcome, decision_id, work_order_no,
+            runtime_identity, session_id, task_id, grant_id, delegated_by
        FROM erp_audit_event WHERE request_id = $1 ORDER BY sequence`,
     [requestId],
   )).rows;
@@ -270,6 +292,11 @@ test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 d
   assert.ok(accepted, 'write intent must be audited in erp_audit_event');
   assert.equal(accepted.work_order_no, ERP_MOCK_FIXTURE_IDS.KITTED);
   assert.equal(accepted.decision_id, writeRow.environment.pdpDecisionId);
+  assert.ok(
+    auditRows.every((row) => row.runtime_identity === null && row.session_id === null && row.task_id === null
+      && row.grant_id === null && row.delegated_by === null),
+    'legacy 写审计六字段扩展列保持 null',
+  );
   assert.equal((await verifyErpAuditChain(pool)).valid, true);
 });
 
@@ -287,6 +314,72 @@ test('写工具审批缺失：两行 PERMIT 决策已落库，ERP_WRITE_APPROVAL
   const rows = await decisionRows(requestId);
   assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((row) => row.decision), ['PERMIT', 'PERMIT']);
+});
+
+test('M4-B2 写工具 + 服务端 runtimeActor：写门行六字段/sessionId/taskRunId 与工具门行、erp_audit_event 一致，审计仍 join 写门行', async () => {
+  const requestId = 'db-request-write-runtime-actor';
+  const forgedArgs = {
+    sessionId: 'ses.client-forged',
+    taskId: 'run.client-forged',
+    grantId: 'grant.client-forged',
+    delegatedBy: 'u.client-forged',
+  };
+  const result = await toolCall('erp.update_work_order_status', {
+    workOrderNo: ERP_MOCK_FIXTURE_IDS.SHORTAGE,
+    targetStatus: '4',
+    idempotencyKey: 'db-write-runtime-actor-1',
+    approvalId: '901',
+    // 客户端自报字段不得进入任何决策/审计；runtimeActor 只取服务端 context 传入值。
+    ...forgedArgs,
+  }, { actor: ACTOR, requestId, runtimeActor: RUNTIME_ACTOR });
+  assert.equal(result.result.isError, false, JSON.stringify(result.result.structuredContent));
+
+  const rows = await decisionRows(requestId);
+  assert.equal(rows.length, 2);
+  const toolRow = rows.find((row) => row.action === ERP_TOOL_ACTION);
+  const writeRow = rows.find((row) => row.action === 'erp.update_work_order_status');
+  assert.ok(toolRow && writeRow, '工具门与写门决策行都必须落库');
+  assert.notEqual(writeRow.id, toolRow.id);
+  assert.notEqual(writeRow.environment.pdpDecisionId, toolRow.environment.pdpDecisionId);
+
+  // 六字段（含顶层投影 sessionId/taskRunId）在写门行、工具门行完全一致，且等于服务端传入值。
+  for (const row of [toolRow, writeRow]) {
+    assert.deepEqual(row.environment.runtimeActor, RUNTIME_ACTOR);
+    assert.equal(row.environment.sessionId, RUNTIME_ACTOR.sessionId);
+    assert.equal(row.environment.taskRunId, RUNTIME_ACTOR.taskId);
+  }
+  for (const [key, value] of Object.entries(forgedArgs)) {
+    assert.equal(JSON.stringify({ tool: toolRow.environment, write: writeRow.environment }).includes(value), false,
+      `客户端自报 ${key} 不得进入决策 environment`);
+  }
+
+  // erp_audit_event 扩展列与两份决策同源一致（grantId/delegatedBy 均来自 runtimeActor；delegatedBy 仅服务端派生）。
+  const auditRows = (await pool.query(
+    `SELECT event_type, outcome, decision_id, runtime_identity, session_id, task_id, grant_id, delegated_by
+       FROM erp_audit_event WHERE request_id = $1 ORDER BY sequence`,
+    [requestId],
+  )).rows;
+  assert.equal(auditRows.length, 2, 'ATTEMPTED + SUCCEEDED');
+  for (const audit of auditRows) {
+    assert.equal(audit.runtime_identity, RUNTIME_ACTOR.runtimeIdentity);
+    assert.equal(audit.session_id, RUNTIME_ACTOR.sessionId);
+    assert.equal(audit.task_id, RUNTIME_ACTOR.taskId);
+    assert.equal(audit.grant_id, RUNTIME_ACTOR.grantId);
+    assert.equal(audit.delegated_by, RUNTIME_ACTOR.delegatedBy);
+    assert.equal(audit.decision_id, writeRow.environment.pdpDecisionId);
+    assert.notEqual(audit.decision_id, toolRow.environment.pdpDecisionId);
+  }
+
+  // 既有 join 语义不变：erp_audit_event.decision_id 只 join 写门 `ad_erp_*` 行。
+  const joined = await pool.query(
+    `SELECT d.id, d.action FROM erp_audit_event e
+       JOIN authorization_decisions d ON d.environment->>'pdpDecisionId' = e.decision_id
+      WHERE e.request_id = $1 AND d.request_id = $1`,
+    [requestId],
+  );
+  assert.equal(joined.rows.length, 2, 'ATTEMPTED/SUCCEEDED 两条审计都 join 到写门行');
+  assert.ok(joined.rows.every((row) => row.id === writeRow.id && row.action === 'erp.update_work_order_status'));
+  assert.equal((await verifyErpAuditChain(pool)).valid, true);
 });
 
 test('内容寻址 id + ON CONFLICT：同请求重放返回 inserted=false 且不新增行（真库唯一约束）', async () => {

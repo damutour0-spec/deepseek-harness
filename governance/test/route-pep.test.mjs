@@ -2,7 +2,7 @@
 // 覆盖：
 //   1) 启动门禁：registry 可枚举、Action 已注册、Resolver 存在；坏配置直接失败；
 //   2) 默认 shadow：旧调用者策略准入，PDP Decision 只记录（PDP_STRICTER／PDP_LOOSER），不以 shadow PERMIT 放行；
-//   3) enforce（全局或按路由白名单）：PDP DENY → 403 + 拒绝审计；PERMIT → 落 Decision 证据；
+//   3) enforce（全局或按路由白名单）：PDP DENY → 403 + 拒绝审计 + 落 DENY Decision 证据（含非 Grant）；PERMIT → 落 Decision 证据；
 //   4) fail-closed：PDP 存储不可用／Decision 审计写失败 → 503 AUTHORIZATION_UNAVAILABLE；
 //   5) AUTH_DISABLED=true 跳过 PEP（dev 身份），并保留旧口径。
 // 使用 Fastify inject + 内存池，不启动 HTTP 端口、不连真实 PostgreSQL。
@@ -229,7 +229,7 @@ test('shadow：旧守卫拒绝、PDP PERMIT → 仍 403（shadow PERMIT 不放�
 
 // ============================== enforce ==============================
 
-test('enforce：PDP DENY → 403 ACTION_DENIED，写拒绝审计，handler 不执行', async () => {
+test('enforce：非 Grant PDP DENY → 403 ACTION_DENIED，落 DENY Decision 证据并写拒绝审计，handler 不执行', async () => {
   process.env[PEP_ENFORCE_ROUTES_ENV] = 'roles.read';
   await withApp({}, async (app, pool) => {
     const res = await inject(app, 'GET', '/roles/alice', ALICE);
@@ -239,7 +239,33 @@ test('enforce：PDP DENY → 403 ACTION_DENIED，写拒绝审计，handler 不�
     const denied = auditRows(pool, false);
     assert.equal(denied.length, 1);
     assert.equal(denied[0].args[2], 'sec.membership.read');
-    assert.equal(decisionRows(pool).length, 0, 'deny path records the deny audit, not a PERMIT decision row');
+    // M4-B2（A/C 2026-12-25）：非 Grant enforce DENY 仍须持久化 Decision 证据。
+    const rows = decisionRows(pool);
+    assert.equal(rows.length, 1, 'non-Grant enforce DENY must persist a Decision row');
+    assert.equal(rows[0].args[1], 'alice');
+    assert.equal(rows[0].args[2], 'user:alice');
+    assert.equal(rows[0].args[3], 'sec.membership.read');
+    assert.equal(rows[0].args[6], 'DENY');
+    assert.equal(rows[0].args[7], 'NO_MATCHING_POLICY');
+    const environment = decisionEnvironment(rows[0]);
+    assert.equal(environment.pepMode, 'enforce');
+    assert.equal(environment.routeId, 'roles.read');
+    assert.equal(environment.enforced, true);
+    assert.equal(environment.legacy.allowed, true);
+    assert.equal(environment.diff, 'PDP_STRICTER');
+    assert.equal(environment.cacheHit, false);
+    assert.equal(environment.cacheKey, null);
+    assert.equal(environment.requestId, res.body.error.requestId);
+    assert.equal(environment.runtimeActor, null);
+    for (const key of ['grantId', 'revocationEpoch', 'grantStatus', 'grantRevision', 'policyId']) {
+      assert.equal(environment[key], null, `${key} must be null for a non-Grant DENY`);
+    }
+    // denyRoute 的拒绝审计保留，并携带同一 Decision 引用。
+    const dataScope = JSON.parse(denied[0].args[3]).dataScope;
+    assert.equal(dataScope.decisionId, rows[0].args[0]);
+    assert.equal(dataScope.grantId, null);
+    assert.equal(dataScope.revocationEpoch, null);
+    assert.equal(dataScope.policyId, null);
   });
 });
 
@@ -258,13 +284,24 @@ test('enforce：PDP PERMIT + 旧守卫允许 → 200，并落 Decision 证据（
   });
 });
 
-test('enforce：PDP 存储不可用 → 503 AUTHORIZATION_UNAVAILABLE（fail-closed）', async () => {
+test('enforce：PDP 存储不可用 → 503 AUTHORIZATION_UNAVAILABLE（fail-closed），failure 路径不写 Decision', async () => {
   process.env[PEP_ENFORCE_ROUTES_ENV] = 'roles.read';
   await withApp({ failPolicy: true }, async (app, pool) => {
     const res = await inject(app, 'GET', '/roles/alice', ALICE);
     assert.equal(res.status, 503, JSON.stringify(res.body));
     assert.equal(res.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
-    assert.equal(decisionRows(pool).length, 0);
+    assert.equal(decisionRows(pool).length, 0, 'no PDP decision exists on failure, so no Decision row is written');
+  });
+});
+
+test('enforce：无认证主体（failure／无 Decision）→ 401，不写 authorization_decisions', async () => {
+  process.env[PEP_ENFORCE_ROUTES_ENV] = 'roles.read';
+  await withApp({}, async (app, pool) => {
+    const res = await inject(app, 'GET', '/roles/alice', null);
+    assert.equal(res.status, 401, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'AUTHENTICATION_REQUIRED');
+    assert.equal(decisionRows(pool).length, 0, 'failure/no-decision path must not write a Decision row');
+    assert.equal(auditRows(pool, false).length, 1, 'denyRoute authz_log remains best-effort');
   });
 });
 
@@ -276,6 +313,16 @@ test('enforce：Decision 审计写失败 → 503（不执行 handler）', async 
     assert.equal(res.status, 503, JSON.stringify(res.body));
     assert.equal(res.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
     assert.equal(auditRows(pool, true).length, 0);
+  });
+});
+
+test('enforce：非 Grant DENY 的 Decision 审计写失败 → 503 fail-closed（不写拒绝审计、不执行 handler）', async () => {
+  process.env[PEP_ENFORCE_ROUTES_ENV] = 'roles.read';
+  await withApp({ failDecisionInsert: true }, async (app, pool) => {
+    const res = await inject(app, 'GET', '/roles/alice', ALICE);
+    assert.equal(res.status, 503, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(auditRows(pool, false).length, 0, 'audit write failure must fail before denyRoute');
   });
 });
 
@@ -449,7 +496,15 @@ test('OBS-7 enforce：普通成员（operator，无 DB 策略）→ 403 ACTION_D
     assert.equal(denied.length, 1);
     assert.equal(denied[0].args[2], 'mkt.session.read');
     assert.equal(JSON.parse(denied[0].args[3]).dataScope.reasonCode, 'NO_MATCHING_POLICY');
-    assert.equal(decisionRows(pool).length, 0, '拒绝路径只写拒绝审计，不写 PERMIT Decision');
+    const rows = decisionRows(pool);
+    assert.equal(rows.length, 1, 'enforce DENY persists a Decision row (M4-B2)');
+    assert.equal(rows[0].args[6], 'DENY');
+    assert.equal(rows[0].args[7], 'NO_MATCHING_POLICY');
+    const environment = decisionEnvironment(rows[0]);
+    assert.equal(environment.pepMode, 'enforce');
+    assert.equal(environment.routeId, 'mkt.tenant.session.list');
+    assert.equal(environment.enforced, true);
+    assert.equal(environment.grantId, null);
   });
 });
 

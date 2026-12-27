@@ -3,8 +3,12 @@
 - 任务：`B-1-DEPLOY-20261208-01` 的**节点段**；治理面 G1–G7 / policy / 决策查询由治理面 Ops 负责。
 - 执行位置：**`node.win.1` 本机**，管理员 PowerShell。**节点私钥只允许在节点本机**；**严禁**在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 使用 `node.win.1.key` 代节点身份做任何步骤/探针（`09f5cb8` 只是把私钥迁到 root-only 目录，未改变“私钥仍在治理面主机”的事实）。
 - 前置：治理面已通知 **G7 403、policy apply 后置 PASS、V4 200/PERMIT**；未收到 → **不要开始 N1**。
-- 发布物：`eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，**207,318 B**；`MANIFEST.package.version=1.0.0-p1-25-b1`。
+- 发布物（2026-12-08 B-1 历史发布物，已 **superseded**）：`eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，**207,318 B**；`MANIFEST.package.version=1.0.0-p1-25-b1`。**item 117 阶段 1 改用 C1 LF 身份（见下方同步注记与 PR #177 §2.3）**。
 - 本卡**不代签**：见证人 W-1…W-7、QA/SEC 签署由对应人员完成；节点侧 Ops 只回传事实证据。
+
+> **2026-12-26 item 117 阶段 1 同步注记（docs-only；不改变本卡 2026-12-08 B-1 历史记录）**：本卡为 B-1 窗口历史操作卡；旧包 `1.0.0-p1-25-b1`/`da353ff1…67ccb` 已 **superseded**，新 C1 LF 冻结身份为基线 `1.0.0-p1-25-b1-lf1`（`c1db68ad…91630`，206,373 B）与目标 `1.0.0-p1-26-item117-lf1`（`782963ab…bd2a0`，211,043 B），见 PR #177 §2.3 与产品 PR #183（DRAFT/OPEN，未执行）。**唯一规范任务为 `MfgDshNodeAgentSystem`（SYSTEM/Highest、仅 Boot、PT0S、RestartOnFailure 3×PT1M、电池允许）；遗留 `MfgDshNodeAgentResident` 由 Owner 2A-2 独立节点维护窗口备份 XML 后禁用（不删除）；不新增 Logon 触发**；PR #183 `deploy/node/install-resident-task.cmd` 为遗留 tombstone（拒绝注册/运行），`deploy/node/install-system-task.cmd` 按导出 XML 注册且需显式 `/INSTALL`（RECONSTRUCTED/PENDING A/C REVIEW），均**未执行**。复用 N2/N4 时须显式过滤 Disabled 遗留任务（避免 MATCH_COUNT=2）、复制 node-agent + bundles 两目录、保留 config/resident/信任库、启动前 72/72 raw 校验、清理 2 个非 MANIFEST 测试文件与 allowlist 外文件。item 117 升级窗口维持**零配置变更**，本卡 N5（写 `SESSION_PENDING_ROUTE=nodes`）为 B-1 历史动作，不得用于 item 117 升级窗口；S0-4 配置收敛在Owner 2A-2 独立节点维护窗口。Owner 2026-12-26 定案与 S0 只读调查见 PR #177（本地 S0 证据未跟踪、不提交 PR）。
+>
+> **2026-12-26 最终值补充（WO 关闭修复；B 同步）**：PR #183 最终 head（WO 关闭修复；A/C 2A-1(b) 最终复核 PASS；WO 全部关闭） `f86fd002e70bfe5744c3bdce28a36a5b35d6875e`（push run `51919508866`/pull_request run `51919512800` 全绿；A/C Track1 Stage1 R2 最终复评 @4e3b1402（4 个线性普通提交） PASS WITH OBSERVATIONS（无阻断；残留 1–4 已关闭）；A/C 2A-1(b) 初评 PASS WO @cd5a2491；@1bb8baea WO 收口复评需补/修复中；@f86fd002 最终复核 PASS（WO 全部关闭；A/C 报告 item117-phase2a-1b-r2-final-dsh-ac-review.md；A/C 只读见证记录于 item 202/报告；operator-witness.json PENDING 原封存不改）；13 文件/9 线性提交；Stage1 最终 PASS（2026-12-26；Track1 PR #183 @4e3b1402（4 个线性普通提交）= PASS WO；Track2 PR #177 @fb94ac6 = PASS；A/C 报告 AC-STAGE1-MERGE-REVIEW-20261226-R2.md 12,518 B/ba07f354…7aaf，item 202）；本 2A-1 文档观察修订 commit 待 A/C 复核；A/C 2A-1(a) Grok QA 2 项（Stage1 R2 归属恢复 @4e3b1402（4 提交）/@fb94ac6；单测 46/46 区分证据 SHA256SUMS 51 行，历史 48 行→当前 51 行演进已标注）与观察项（Owner 15:16 CST item 210 e2850 2A-2/2A-3 顺延 2026-12-27 13:30–18:00 CST，范围 e2789 不变，2A-1 最终 PASS 前不启动）已在本 PR #177 commit 修复；PR #177 新 head 待 A/C Grok QA + A/C 门控；A/C 两轨均 PASS 后才给 2A-1 整体最终 PASS（整体最终 PASS/准入/已验证/合并仍不得声称）；A/C 2A-1(b) DSH 复核历史：@cd5a2491 初评 PASS WO、@1bb8baea WO 收口复评需补/修复中；PR #183 WO 关闭修复最终 head f86fd002（B 同步；9 提交/13 文件；CI 6 checks 全绿/CLEAN；r2 31/31、51 行封存；Windows fail-closed 23 pass/0 fail/0 skipped）；@f86fd002 最终复核 PASS（WO 全部关闭；A/C 报告 item117-phase2a-1b-r2-final-dsh-ac-review.md；A/C 只读见证记录于 item 202/报告；operator-witness.json PENDING 原封存不改）；2A-1 整体最终 PASS/准入/已验证/合并仍不得声称（2A-1(a) PR #177 新 head 待 A/C Grok QA + A/C 门控；A/C 两轨均 PASS 后才给 2A-1 整体最终 PASS）；witness PENDING/受控脚本历史 PENDING A/C REVIEW 事实保留；Owner 2026-12-26 14:28 CST item 208 event e2789 仅授权 2A-1/2A-2 独立节点维护（2A-2/2A-3 顺延窗口由 Owner 2026-12-26 15:16 CST item 210 event e2850 确认为 2026-12-27 13:30–18:00 CST；范围仍 e2789；2A-1 最终 PASS 前不启动）（2A-2 含 S0-4 方案1/两键/信任库/卫生项、S0-1/2 备份 XML 后禁用不删 Resident/保留 System 唯一 Enabled、S0-3 仅装 LF1 基线包/启动 System 恢复心跳与 RIT ready+稳定只读验证）/2A-3（2A-2 A/C 见证 PASS 且稳定后重跑完整 P0 只读基线/新判据）；未授权目标升级包 1.0.0-p1-26-item117-lf1（782963ab…）部署/W-0..W-5 升级窗口；新 E-00 未签；2A-1/2A-2/2A-3 另行执行/待 A/C 见证；受控脚本未执行）；受控脚本最终哈希/交付/ACL/隔离演练见 PR #177 §2.3/§2.5.1。**旧包内 `node-agent/install-*.cmd` 为遗留风险，禁止运行/重装**（不得用其注册旧 ONLOGON/72h 任务或无导出 XML 设置的任务）。
 
 ## 0. 开窗变量（先填再执行）
 
@@ -12,7 +16,7 @@
 $ErrorActionPreference = 'Stop'
 $E        = 'C:\eaagp\evidence\b-1-<window>'       # 节点本机证据目录
 $zipUrl   = 'https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip'
-$zipSha   = 'da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb'
+$zipSha   = 'da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb'   # 旧 B-1 身份（superseded；item 117 新 C1 LF 身份见顶部同步注记）
 $zipSize  = 207318
 $pkgDir   = 'C:\eaagp\nodepkg-1.0.0-p1-25-b1'
 New-Item -ItemType Directory -Force $E | Out-Null
@@ -45,9 +49,11 @@ if ($markers -lt 1) { throw 'N1_B1_MARKERS=0' }
 ```powershell
 $tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' })
 $tasks | Select-Object TaskName,State | Tee-Object "$E\n2-tasks-before.txt"
-$active = @($tasks | Where-Object { $_.State -in @('Running','Ready') })
-if ($active.Count -ne 1) { throw "N2_ACTIVE_TASK_COUNT=$($active.Count) -> STOP and report" }
-$taskName = $active[0].TaskName
+$enabled = @($tasks | Where-Object { $_.State -ne 'Disabled' })
+$legacy = @($tasks | Where-Object { $_.TaskName -eq 'MfgDshNodeAgentResident' })
+if ($enabled.Count -ne 1 -or $enabled[0].TaskName -ne 'MfgDshNodeAgentSystem') { throw "N2_ENABLED_TASK_COUNT=$($enabled.Count) -> STOP and report (S0-2; 显式过滤 Disabled 遗留任务)" }
+if ($legacy.Count -eq 1 -and $legacy[0].State -ne 'Disabled') { throw "N2_LEGACY_TASK_NOT_DISABLED=$($legacy[0].State) -> STOP and report" }
+$taskName = $enabled[0].TaskName
 "TASK_NAME=$taskName" | Tee-Object "$E\n2-task-name.txt"
 Stop-ScheduledTask -TaskName $taskName
 Start-Sleep -Seconds 5
@@ -97,6 +103,8 @@ if ($cfgBefore -ne $cfgAfter -or $resBefore -ne $resAfter) { throw 'N4_CONFIG_CH
 "N4_OK config_sha=$cfgAfter resident_sha=$resAfter" | Tee-Object "$E\n4-copy.txt"
 ```
 
+> **item 117 同步**：N4 必须复制 `node-agent` 与 `bundles` 两目录、保留 `config.env`/`resident.env`/信任库；按 PR #183 受控脚本口径在备份后清理 2 个非 MANIFEST 测试文件（`bundles/artifact-skill-provider/test/provider.test.mjs`、`bundles/ontology-provider/test/provider.test.mjs`）与 allowlist 外文件，并在启动前完成 72/72 raw MANIFEST 校验（0 CRLF）；本 B-1 历史卡未执行该步骤，item 117 升级窗口不得照搬旧流程跳过校验。
+
 ## N5 写 `SESSION_PENDING_ROUTE=nodes`
 
 ```powershell
@@ -119,6 +127,8 @@ if ($nodeHit.Count -ne 1 -or $nodeHit[0].Line -ne 'NODE_ID=node.win.1') { throw 
 ```
 
 > 只改 supervisor **实际加载**的那份配置（`RESIDENT_CONFIG`）。`config.env` 仅在变量未设置时补充；改错文件会导致变量不生效。若 P0 证明 `SESSION_PENDING_ROUTE` 只由 `config.env` 提供，则把 `$cfg` 指向它，并在 `n5-config.txt` 记录实际路径。
+>
+> **item 117 同步**：N5 属于 2026-12-08 B-1 历史配置动作；item 117 升级窗口维持**零配置变更**，不得在升级窗口执行 N5；S0-4 配置收敛（`SESSION_PROTOCOL_ENABLED`、`SESSION_TRUSTED_PUBLIC_KEYS_FILE`、受限 `session-trusted-public-keys.json`、卫生项）在Owner 2A-2 独立节点维护窗口执行（见 PR #177 §2.4.1）。
 
 ## N6 启动 + 记录 `N6_START_UTC`
 
@@ -180,7 +190,7 @@ if ($rc -ne 0) { throw "N7_LOCAL_HTTP_FAIL=$rc" }
 | # | 判据 | 证据 |
 |---|---|---|
 | N1 | zip sha256/大小/manifest 版本/B-1 标记全部符合 | `n1-verify.txt` |
-| N2 | 实际任务名已记录；停后无 `resident.mjs`/`node-agent.mjs` 进程 | `n2-task-name.txt`、`n2-procs-after-stop.txt` |
+| N2 | 唯一规范任务 `MfgDshNodeAgentSystem` 已记录；遗留 `MfgDshNodeAgentResident` 为 Disabled（显式过滤记录）；停后无 `resident.mjs`/`node-agent.mjs` 进程 | `n2-task-name.txt`、`n2-procs-after-stop.txt` |
 | N3 | `node-agent`、`bundles`、`config.env`、实际 `resident.env` 已备份 | `n3-backup-*` |
 | N4 | `config.env` / `resident.env` 复制前后 sha 不变 | `n4-copy.txt` |
 | N5 | `SESSION_PENDING_ROUTE=nodes` 恰 1 行；`NODE_ID=node.win.1`；UTF-8 no BOM | `n5-config.txt` |

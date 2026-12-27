@@ -7,7 +7,7 @@
 //   2. 未知类型仍 fail-closed（INV-01），不静默忽略；
 //   3. 装载只登记引用（不下载正文、不落盘），字段传递到 loaded[] / knowledgeRefs / Ready 证据；
 //   4. 结构校验 fail-closed（assetId/assetVersionId/indexBuildId/providerRef/accessScope/required/metadata）；
-//   5. CONTEXT 同口径（节点能力门当前不下发，代码路径与治理面一致，避免同类事故重演）。
+//   5. CONTEXT 同口径（节点声明 `context.provider.v1` 后治理面会下发；代码路径与治理面一致，避免同类事故重演）。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';

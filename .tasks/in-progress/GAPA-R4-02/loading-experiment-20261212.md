@@ -13,7 +13,9 @@
 
 本记录只证明：在隔离的实验室进程里，节点装载门对合法 v1/v2/v3 工件和合法 SessionManifest 给出了与脚本预期一致的摘要、版本和本地 Ready，并且列出的负向输入在落盘或回传 Ready 之前被拒绝。它不证明 DSH 进程真的执行过，也不代替另一平台的独立 QA。
 
-后续残留补证见 [residual-evidence.md](residual-evidence.md)。下面的 17/17 与结果 JSON 仍是 PR #81 当时的运行。`activationGate` 现已改为调用 `deploy()` 使用的 `assertArtifactDigest`。`expectedDigest` 不一致拒绝、一致通过，以及外层 `sessionId`、`revocationEpoch`、`audience` 的篡改拒绝和合法值放行，记在 node-agent 测试里。M4 仍然不通过。
+后续残留补证见 [residual-evidence.md](residual-evidence.md)。下面的 17/17 标准输出与用例明细是 PR #81 当时的运行；结果 JSON 已在 2026-12-25 重跑更新为 20/20。`activationGate` 现已改为调用 `deploy()` 使用的 `assertArtifactDigest`。`expectedDigest` 不一致拒绝、一致通过，以及外层 `sessionId`、`revocationEpoch`、`audience` 的篡改拒绝和合法值放行，记在 node-agent 测试里。M4 仍然不通过。
+
+> 2026-12-25 补证：本脚本追加 3 条 `activationGate` + `expectedDigest` 用例（匹配放行、不一致拒绝、`content_digest` 篡改先拒绝）后重跑，结果 JSON 为 **20/20 pass / failed 0**；下方 17/17 标准输出与用例明细为 2026-12-12 快照，新增 3 条与最新 NOT RUN 原因见结果 JSON 和 `.tasks/in-progress/AC-M4-R4-02/report.md`。M4 仍不通过。
 
 ## 1. 环境
 
