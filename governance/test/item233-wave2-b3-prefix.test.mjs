@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildD1Plan, labOwnerTarget, n8RenameAway, n9InjectSql, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
-import { buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
+import { AUTHORIZED_STRINGS, D1_WINDOW_FIELD_NAMES, buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   D1_FIXTURE_IDS,
   D1_N6_FIXTURE,
@@ -713,4 +714,124 @@ test('D1 plan N9 SQL matches market_lease execution, governance error envelopes 
   assert.equal(n9Case.bindingActive, true);
   assert.equal(n9Case.leaseRestored, true);
   assert.ok(executedSql.includes(expiryPlan.sql));
+});
+
+function cleanOfflineEnv() {
+  const env = { ...process.env };
+  delete env.WAVE2_WINDOW_CONFIRM;
+  delete env.LAB_PG_PASSWORD;
+  delete env.PGPASSWORD;
+  return env;
+}
+
+function parseLeadingJsonLine(stdout) {
+  const line = String(stdout ?? '').split(/\r?\n/).find((item) => item.trim().startsWith('{'));
+  assert.ok(line, `expected JSON line in stdout: ${stdout}`);
+  return JSON.parse(line);
+}
+
+test('wave2-b3-fixtures CLI direct entry runs offline without circular-init ReferenceError', () => {
+  const script = '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
+  const env = cleanOfflineEnv();
+  const cases = [
+    ['--i-understand-lab-only'],
+    ['--cleanup-all', '--i-understand-lab-only'],
+    ['--verify-residue', '--i-understand-lab-only'],
+    ['--apply', '--i-understand-lab-only'],
+  ];
+  for (const args of cases) {
+    const res = spawnSync(process.execPath, [script, ...args], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(res.status, 0, `${args.join(' ')} failed: ${res.stderr}`);
+    assert.equal(res.stderr, '', `${args.join(' ')} unexpected stderr: ${res.stderr}`);
+    assert.equal(/ReferenceError/.test(`${res.stdout}\n${res.stderr}`), false);
+    assert.match(res.stdout, /^WAVE2_B3_FIXTURE_NOT_RUN$/m);
+    const plan = parseLeadingJsonLine(res.stdout);
+    assert.equal(plan.schema, 'wave2-b3-fixture-plan-20261228');
+    assert.equal(plan.runStatus, 'NOT RUN');
+    assert.equal(plan.executionAuthorized, false);
+    assert.equal(plan.forgedDecision, false);
+    assert.equal(plan.ok, true);
+  }
+  const help = spawnSync(process.execPath, [script, '--help'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(help.status, 2, `expected refusal exit 2 for --help, got ${help.status}`);
+  assert.equal(/ReferenceError/.test(`${help.stdout}\n${help.stderr}`), false);
+  assert.match(help.stderr, /WAVE2_B3_FIXTURE_REFUSED unknown option --help/);
+});
+
+test('AUTHORIZED_STRINGS static D1 field list matches d1WindowFields and fixtures-seed command runs safely offline', () => {
+  const runtimeKeys = Object.keys(d1WindowFields());
+  assert.deepEqual(D1_WINDOW_FIELD_NAMES, runtimeKeys);
+  assert.equal(runtimeKeys.length, 25);
+  for (const key of runtimeKeys) {
+    assert.ok(AUTHORIZED_STRINGS.includes(key), `missing ${key} in AUTHORIZED_STRINGS`);
+  }
+  assert.deepEqual(AUTHORIZED_STRINGS.slice(-runtimeKeys.length), runtimeKeys);
+
+  const env = cleanOfflineEnv();
+  const importProbe = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      [
+        "import * as fixtures from './.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';",
+        "import * as gate from './.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';",
+        'console.log(JSON.stringify({ runtime: Object.keys(fixtures.d1WindowFields()), staticList: gate.D1_WINDOW_FIELD_NAMES, authTail: gate.AUTHORIZED_STRINGS.slice(-gate.D1_WINDOW_FIELD_NAMES.length) }));',
+      ].join(' '),
+    ],
+    { cwd: root, env, encoding: 'utf8' },
+  );
+  assert.equal(importProbe.status, 0, importProbe.stderr);
+  assert.equal(/ReferenceError/.test(`${importProbe.stdout}\n${importProbe.stderr}`), false);
+  const imported = JSON.parse(importProbe.stdout.trim());
+  assert.deepEqual(imported.staticList, imported.runtime);
+  assert.deepEqual(imported.authTail, imported.runtime);
+
+  const plan = buildWindowPlan();
+  const seed = plan.steps.find((step) => step.id === 'fixtures-seed');
+  assert.ok(seed);
+  assert.equal(seed.command.file, process.execPath);
+  assert.deepEqual(seed.command.args, [
+    '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    '--apply',
+    '--i-understand-lab-only',
+    '--evidence',
+    '07a-fixtures-seed.json',
+  ]);
+  assert.equal(seed.command.env.WAVE2_WINDOW_CONFIRM, '');
+
+  for (const stepId of ['fixtures-seed', 'fixtures-cleanup', 'fixtures-residue']) {
+    const step = plan.steps.find((item) => item.id === stepId);
+    assert.ok(step, stepId);
+    const ran = spawnSync(step.command.file, step.command.args, {
+      cwd: root,
+      env: { ...env, ...step.command.env },
+      encoding: 'utf8',
+    });
+    assert.equal(ran.status, 0, `${stepId} stderr: ${ran.stderr}`);
+    assert.equal(/ReferenceError/.test(`${ran.stdout}\n${ran.stderr}`), false);
+    assert.match(ran.stdout, /^WAVE2_B3_FIXTURE_NOT_RUN$/m);
+    const parsed = parseLeadingJsonLine(ran.stdout);
+    assert.equal(parsed.runStatus, 'NOT RUN');
+    assert.equal(parsed.executionAuthorized, false);
+  }
+});
+
+test('other wave2 CLI entrypoints stay offline safe with exit 0 and no ReferenceError', () => {
+  const env = cleanOfflineEnv();
+  const entrypoints = [
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs', args: ['--dry-run'], marker: /^WAVE2_D1_NOT_RUN$/m },
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs', args: ['--dry-run'], marker: /^ITEM220_NOT_RUN$/m },
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/run-wave2-window.mjs', args: ['--dry-run'], marker: /^WAVE2_WINDOW_NOT_RUN$/m },
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/run-wave2-window.mjs', args: ['--help'], marker: /usage: node run-wave2-window\.mjs/ },
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs', args: [], marker: /^WAVE2_B2_FREEZE_NOT_RUN$/m },
+    { script: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs', args: [], marker: /^WAVE2_B2_HOST_NOT_RUN$/m },
+  ];
+  for (const item of entrypoints) {
+    const res = spawnSync(process.execPath, [item.script, ...item.args], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(res.status, 0, `${item.script} ${item.args.join(' ')} failed: ${res.stderr}`);
+    assert.equal(res.stderr, '', `${item.script} unexpected stderr: ${res.stderr}`);
+    assert.equal(/ReferenceError/.test(`${res.stdout}\n${res.stderr}`), false);
+    assert.match(res.stdout, item.marker);
+  }
 });
