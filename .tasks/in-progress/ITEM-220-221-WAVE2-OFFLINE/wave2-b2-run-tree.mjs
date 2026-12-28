@@ -75,8 +75,26 @@ function spawnNode(args, cwd, env) {
   });
 }
 
+export const PRIVATE_KEY_RE = /BEGIN [A-Z0-9 ]*PRIVATE KEY/;
+export const PRIVATE_KEY_MARKER_RE = /\bPRIVATE\s+KEY\b/i;
+export const JWT_TOKEN_RE = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/;
+export const BEARER_TOKEN_RE = /\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i;
+const SENSITIVE_KEY_NAME_RE = /^(?:privateKey|private_key|password|ritToken|rit_token|token|jwt|secret)$/i;
+const CONFIG_SENSITIVE_ASSIGN_RE = /^\s*(?:RIT_TOKEN|AUTH_TOKEN|ACCESS_TOKEN|LAB_PG_PASSWORD|PGPASSWORD|PASSWORD)\s*=\s*\S+/mi;
+
+function hasSensitiveJsonField(value) {
+  if (Array.isArray(value)) return value.some((item) => hasSensitiveJsonField(item));
+  if (!value || typeof value !== 'object') return false;
+  for (const [key, item] of Object.entries(value)) {
+    if (SENSITIVE_KEY_NAME_RE.test(key) && item !== null && item !== undefined && item !== '') return true;
+    if (hasSensitiveJsonField(item)) return true;
+  }
+  return false;
+}
+
 function leaked(text) {
-  return /BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(String(text ?? '')) || String(text ?? '').includes('eyJ');
+  const body = String(text ?? '');
+  return PRIVATE_KEY_RE.test(body) || JWT_TOKEN_RE.test(body) || BEARER_TOKEN_RE.test(body);
 }
 
 export function smokeNodeAgent(runDir) {
@@ -357,26 +375,59 @@ export function provisionRunTree({
 export function scanPublicRunFiles(runDir) {
   const root = String(runDir).replace(/\\/g, '/');
   const normalize = (file) => String(file).replace(/\\/g, '/');
-  const configFiles = [nodeAgentConfigPath(root), join(root, 'auth', 'context.json')].map(normalize);
-  const publicFiles = [
-    ...configFiles,
-    normalize(join(root, 'node-agent', 'node-agent.mjs')),
+  const configEnvFile = normalize(nodeAgentConfigPath(root));
+  const contextFile = normalize(join(root, 'auth', 'context.json'));
+  const runtimeFile = normalize(join(root, 'node-agent', 'node-agent.mjs'));
+  const trustedKeyFiles = [
     normalize(join(root, 'keys', 'session-trusted-public-keys.json')),
     normalize(join(root, 'keys', 'release-trusted-public-keys.json')),
+  ];
+  const pemPublicFiles = [
     normalize(join(root, 'keys', 'rit-public.pem')),
     normalize(join(root, 'certs', 'server.pem')),
     normalize(join(root, 'certs', 'ca.pem')),
   ];
   const reasons = [];
-  for (const file of publicFiles) {
+
+  for (const file of [configEnvFile, contextFile]) {
     const text = readFileSync(file, 'utf8');
-    if (configFiles.includes(file) && text.includes('__')) reasons.push(`placeholder:${file}`);
-    if (/BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(text)) reasons.push(`secret:${file}`);
-    if (text.includes('eyJ')) reasons.push(`token:${file}`);
+    if (text.includes('__')) reasons.push(`placeholder:${file}`);
+    if (PRIVATE_KEY_RE.test(text)) reasons.push(`secret:${file}`);
+    if (JWT_TOKEN_RE.test(text) || BEARER_TOKEN_RE.test(text)) reasons.push(`token:${file}`);
+    if (file === configEnvFile && CONFIG_SENSITIVE_ASSIGN_RE.test(text)) reasons.push(`secret:${file}`);
   }
-  const context = JSON.parse(readFileSync(join(root, 'auth', 'context.json'), 'utf8'));
-  if (context.ritToken || context.password) reasons.push('context-secret');
-  return { ok: reasons.length === 0, reasons };
+  try {
+    const context = JSON.parse(readFileSync(contextFile, 'utf8'));
+    if (context.ritToken || context.password || hasSensitiveJsonField(context)) reasons.push('context-secret');
+  } catch {
+    reasons.push(`secret:${contextFile}`);
+  }
+
+  {
+    const text = readFileSync(runtimeFile, 'utf8');
+    if (PRIVATE_KEY_RE.test(text)) reasons.push(`secret:${runtimeFile}`);
+    if (JWT_TOKEN_RE.test(text)) reasons.push(`token:${runtimeFile}`);
+  }
+
+  for (const file of pemPublicFiles) {
+    const text = readFileSync(file, 'utf8');
+    if (PRIVATE_KEY_RE.test(text) || PRIVATE_KEY_MARKER_RE.test(text)) reasons.push(`secret:${file}`);
+    if (JWT_TOKEN_RE.test(text) || BEARER_TOKEN_RE.test(text)) reasons.push(`token:${file}`);
+  }
+
+  for (const file of trustedKeyFiles) {
+    const text = readFileSync(file, 'utf8');
+    if (PRIVATE_KEY_RE.test(text) || PRIVATE_KEY_MARKER_RE.test(text)) reasons.push(`secret:${file}`);
+    if (JWT_TOKEN_RE.test(text) || BEARER_TOKEN_RE.test(text)) reasons.push(`token:${file}`);
+    try {
+      const parsed = JSON.parse(text);
+      if (hasSensitiveJsonField(parsed)) reasons.push(`secret:${file}`);
+    } catch {
+      reasons.push(`secret:${file}`);
+    }
+  }
+
+  return { ok: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
 export function clearNodeAgentLog(runDir) {

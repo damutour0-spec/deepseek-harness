@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1014,4 +1014,125 @@ test('material generator refuses a path outside the run directory', () => {
   const refused = generateLabMaterials(outside);
   assert.equal(refused.ok, false);
   rmSync(outside, { recursive: true, force: true });
+});
+
+function writeSyntheticRunTree(dir, overrides = {}) {
+  mkdirSync(join(dir, 'node-agent'), { recursive: true });
+  mkdirSync(join(dir, 'auth'), { recursive: true });
+  mkdirSync(join(dir, 'keys'), { recursive: true });
+  mkdirSync(join(dir, 'certs'), { recursive: true });
+  const pemWithEyJ = (label, salt = 'AAAA') => [
+    `-----BEGIN ${label}-----`,
+    `MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA${salt}eyJBase64Body1234`,
+    '567890+/eyJMoreValidBase64DataWithoutDots9876543210+/==',
+    `-----END ${label}-----`,
+    '',
+  ].join('\n');
+  const files = {
+    'node-agent/config.env': 'DEPLOYMENT_ENV=lab\nCONTROL_PLANE=https://localhost:14433\nNODE_ID=node.lab.182\n',
+    'node-agent/node-agent.mjs': '// runtime script\nexport const ok = true;\n',
+    'auth/context.json': `${JSON.stringify({ sessionId: 'session.lab', taskId: 'task.lab', resourceId: 'dshres.lab182.node.lab.182', principal: 'service.wave2-lab', ritTokenFile: '/tmp/eaagp-wave2-20261228-scan/auth/rit.token' }, null, 2)}\n`,
+    'certs/server.pem': pemWithEyJ('CERTIFICATE', 'SRV'),
+    'certs/ca.pem': pemWithEyJ('CERTIFICATE', 'CA0'),
+    'keys/rit-public.pem': pemWithEyJ('PUBLIC KEY', 'RIT'),
+    'keys/session-trusted-public-keys.json': `${JSON.stringify({ items: [{ kid: 'session-k1', publicKey: pemWithEyJ('PUBLIC KEY', 'SES') }] }, null, 2)}\n`,
+    'keys/release-trusted-public-keys.json': `${JSON.stringify({ items: [{ kid: 'release-k1', publicKey: pemWithEyJ('PUBLIC KEY', 'REL') }] }, null, 2)}\n`,
+    ...overrides,
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    writeFileSync(join(dir, rel), content, 'utf8');
+  }
+}
+
+test('scanPublicRunFiles allows base64 eyJ in PEM/public keys and still catches real JWTs and secrets', () => {
+  const sampleJwt = 'eyJhbGciOiJFZERTQSIsInR5cCI6IkVBQUdQLVJJVC92MSJ9.eyJzdWIiOiJub2RlLmxhYi4xODIiLCJ0ZW5hbnRJZCI6InRlbmFudC1hIn0.c2lnbmF0dXJlMTIzNDU2Nzg5MA';
+  const samplePrivateKey = `-----BEGIN ${'PRIVATE KEY'}-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC\n-----END ${'PRIVATE KEY'}-----\n`;
+  const base = mkdtempSync(join(tmpdir(), 'wave2-scan-'));
+  try {
+    // A) Deterministic base64 containing 'eyJ' across all certs/public keys/trusted-keys JSON must PASS.
+    for (let i = 0; i < 25; i += 1) {
+      const iterDir = join(base, `ok-${i}`);
+      writeSyntheticRunTree(iterDir, {
+        'certs/server.pem': `-----BEGIN CERTIFICATE-----\nMII${i}eyJRandomCertChunk${i}eyJTail==\n-----END CERTIFICATE-----\n`,
+      });
+      const res = scanPublicRunFiles(iterDir);
+      assert.equal(res.ok, true, `iter ${i}: ${res.reasons.join(',')}`);
+      assert.deepEqual(res.reasons, []);
+    }
+
+    // B) Real 3-segment JWT or Bearer token in config/context/keys/certs must FAIL.
+    const jwtInConfig = join(base, 'jwt-config');
+    writeSyntheticRunTree(jwtInConfig, { 'node-agent/config.env': `DEPLOYMENT_ENV=lab\nCUSTOM_HEADER=${sampleJwt}\n` });
+    const jwtConfigRes = scanPublicRunFiles(jwtInConfig);
+    assert.equal(jwtConfigRes.ok, false);
+    assert.ok(jwtConfigRes.reasons.some((r) => r.startsWith('token:')));
+
+    const bearerInConfig = join(base, 'bearer-config');
+    writeSyntheticRunTree(bearerInConfig, { 'node-agent/config.env': 'DEPLOYMENT_ENV=lab\nAUTH=Bearer AbCdEfGhIjKlMnOpQrStUvWxYz\n' });
+    assert.equal(scanPublicRunFiles(bearerInConfig).ok, false);
+
+    const jwtInContext = join(base, 'jwt-context');
+    writeSyntheticRunTree(jwtInContext, { 'auth/context.json': JSON.stringify({ sessionId: 's', note: sampleJwt }) });
+    const jwtContextRes = scanPublicRunFiles(jwtInContext);
+    assert.equal(jwtContextRes.ok, false);
+    assert.ok(jwtContextRes.reasons.some((r) => r.startsWith('token:')));
+
+    const jwtInKeys = join(base, 'jwt-keys');
+    writeSyntheticRunTree(jwtInKeys, { 'keys/session-trusted-public-keys.json': JSON.stringify({ items: [{ kid: 'k1', publicKey: sampleJwt }] }) });
+    const jwtKeysRes = scanPublicRunFiles(jwtInKeys);
+    assert.equal(jwtKeysRes.ok, false);
+    assert.ok(jwtKeysRes.reasons.some((r) => r.startsWith('token:')));
+
+    const jwtInCert = join(base, 'jwt-cert');
+    writeSyntheticRunTree(jwtInCert, { 'certs/server.pem': `-----BEGIN CERTIFICATE-----\n${sampleJwt}\n-----END CERTIFICATE-----\n` });
+    const jwtCertRes = scanPublicRunFiles(jwtInCert);
+    assert.equal(jwtCertRes.ok, false);
+    assert.ok(jwtCertRes.reasons.some((r) => r.startsWith('token:')));
+
+    // C) Private key markers, sensitive fields, and placeholders must FAIL.
+    const privInCert = join(base, 'priv-cert');
+    writeSyntheticRunTree(privInCert, { 'certs/server.pem': samplePrivateKey });
+    assert.ok(scanPublicRunFiles(privInCert).reasons.some((r) => r.startsWith('secret:')));
+
+    const privInKeys = join(base, 'priv-keys');
+    writeSyntheticRunTree(privInKeys, { 'keys/release-trusted-public-keys.json': JSON.stringify({ items: [{ kid: 'k1', privateKey: 'leaked' }] }) });
+    assert.ok(scanPublicRunFiles(privInKeys).reasons.some((r) => r.startsWith('secret:')));
+
+    const ritInContext = join(base, 'rit-context');
+    writeSyntheticRunTree(ritInContext, { 'auth/context.json': JSON.stringify({ sessionId: 's', ritToken: 'raw-token-value' }) });
+    assert.ok(scanPublicRunFiles(ritInContext).reasons.includes('context-secret'));
+
+    const passInContext = join(base, 'pass-context');
+    writeSyntheticRunTree(passInContext, { 'auth/context.json': JSON.stringify({ sessionId: 's', password: 'raw-password' }) });
+    assert.ok(scanPublicRunFiles(passInContext).reasons.includes('context-secret'));
+
+    const passInConfig = join(base, 'pass-config');
+    writeSyntheticRunTree(passInConfig, { 'node-agent/config.env': 'DEPLOYMENT_ENV=lab\nLAB_PG_PASSWORD=secret-value\n' });
+    assert.ok(scanPublicRunFiles(passInConfig).reasons.some((r) => r.startsWith('secret:')));
+
+    const placeholderInConfig = join(base, 'placeholder-config');
+    writeSyntheticRunTree(placeholderInConfig, { 'node-agent/config.env': 'DEPLOYMENT_ENV=lab\nNODE_ID=__LAB_NODE_ID__\n' });
+    assert.ok(scanPublicRunFiles(placeholderInConfig).reasons.some((r) => r.startsWith('placeholder:')));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+
+  // D) Repeated real material generation + scanPublicRunFiles stays stable across 20 runs.
+  if (opensslAvailable()) {
+    for (let i = 0; i < 20; i += 1) {
+      const runDir = `/tmp/eaagp-wave2-20261228-repeat${process.pid}-${i}`;
+      try {
+        const mat = generateLabMaterials(runDir, { nodeId: 'node.lab.182', resourceId: 'dshres.lab182.node.lab.182', tenantId: 'tenant-a' });
+        assert.equal(mat.ok, true, `mat iter ${i}`);
+        mkdirSync(join(runDir, 'node-agent'), { recursive: true });
+        writeFileSync(join(runDir, 'node-agent', 'config.env'), 'DEPLOYMENT_ENV=lab\nNODE_ID=node.lab.182\n', 'utf8');
+        writeFileSync(join(runDir, 'node-agent', 'node-agent.mjs'), 'export const ok = true;\n', 'utf8');
+        writeFileSync(join(runDir, 'auth', 'context.json'), JSON.stringify({ sessionId: 's', taskId: 't', resourceId: 'dshres.lab182.node.lab.182', ritTokenFile: mat.paths.ritTokenFile }), 'utf8');
+        const scanned = scanPublicRunFiles(runDir);
+        assert.equal(scanned.ok, true, `real iter ${i}: ${scanned.reasons.join(',')}`);
+      } finally {
+        rmSync(runDir, { recursive: true, force: true });
+      }
+    }
+  }
 });
