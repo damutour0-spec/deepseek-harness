@@ -3,16 +3,19 @@ import test from 'node:test';
 import {
   createItem220CliAdapters,
   diffWritePermitSnapshots,
+  executeTenantCleanup,
   extractWritePermitIds,
   judgeRetainedObservation,
   missingHookConfig,
   observationFromEntry,
   parseRetainedLabEvidence,
+  resolveWriteGateCleanupFixture,
   runItem220Hook,
   syncPostN6FixturesAndRit,
   withTemporaryWriteGateToolAllow,
   writePermitSelect,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
+import { loadWindowConfig } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   assertMtlsFileMode,
   assertMtlsFilePath,
@@ -42,6 +45,7 @@ import {
   residueStatements,
   seedStatements,
   syncFixtureEpochStatements,
+  windowFixtureConfig,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
@@ -1171,4 +1175,254 @@ test('N7 measurement and post-cleanup recount enforce zero new write-action PERM
   assert.equal(malformedBase.res.exitCode, 1);
   assert.equal(malformedBase.writeCalled, false);
   assert.ok(malformedBase.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').reasons.includes('n7-measurement'));
+});
+
+test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order with zero residue, and fails closed on mismatch', async () => {
+  // 1) windowFixtureConfig and loadWindowConfig provide & pass through exact WRITE_GATE_FIXTURE IDs.
+  const cfg = windowFixtureConfig();
+  assert.equal(cfg.writeGateLeaseId, 'wave2-b3-write-lease');
+  assert.equal(cfg.writeGateManifestId, 'wave2-b3-write-manifest');
+  assert.equal(cfg.writeGateAssignmentId, 'wave2-b3-write-assignment');
+  assert.equal(cfg.writeGatePolicyResource, 'erp.update_work_order_status.wave2-b3-write');
+
+  const envLoaded = loadWindowConfig([
+    `WRITE_GATE_LEASE_ID=${WRITE_GATE_FIXTURE.leaseId}`,
+    `WRITE_GATE_MANIFEST_ID=${WRITE_GATE_FIXTURE.manifestId}`,
+    `WRITE_GATE_ASSIGNMENT_ID=${WRITE_GATE_FIXTURE.assignmentId}`,
+    `WRITE_GATE_POLICY_RESOURCE=${WRITE_GATE_FIXTURE.policyResource}`,
+  ].join('\n'));
+  assert.equal(envLoaded.config.writeGateLeaseId, WRITE_GATE_FIXTURE.leaseId);
+  assert.equal(envLoaded.config.writeGateManifestId, WRITE_GATE_FIXTURE.manifestId);
+  assert.equal(envLoaded.config.writeGateAssignmentId, WRITE_GATE_FIXTURE.assignmentId);
+  assert.equal(envLoaded.config.writeGatePolicyResource, WRITE_GATE_FIXTURE.policyResource);
+
+  // 2) resolveWriteGateCleanupFixture resolves exact WRITE_GATE_FIXTURE IDs even when optional fields are omitted.
+  const resolvedOmitted = resolveWriteGateCleanupFixture(fullHookInput());
+  assert.equal(resolvedOmitted.leaseId, 'wave2-b3-write-lease');
+  assert.equal(resolvedOmitted.manifestId, 'wave2-b3-write-manifest');
+  assert.equal(resolvedOmitted.assignmentId, 'wave2-b3-write-assignment');
+  assert.equal(resolvedOmitted.policyResource, 'erp.update_work_order_status.wave2-b3-write');
+  assert.deepEqual(fixtureDeleteStatements(resolvedOmitted), fixtureDeleteStatements(WRITE_GATE_FIXTURE));
+
+  const resolvedExplicit = resolveWriteGateCleanupFixture(fullHookInput({
+    writeGateLeaseId: WRITE_GATE_FIXTURE.leaseId,
+    writeGateManifestId: WRITE_GATE_FIXTURE.manifestId,
+    writeGateAssignmentId: WRITE_GATE_FIXTURE.assignmentId,
+    writeGatePolicyResource: WRITE_GATE_FIXTURE.policyResource,
+  }));
+  assert.deepEqual(resolvedExplicit, resolvedOmitted);
+
+  // 3) Negative fail-closed: synthetic/conflicting/placeholder/partial mismatch must be rejected before runner or cleanup.
+  for (const [label, override] of [
+    ['wrong synthetic leaseId', { writeGateLeaseId: 'lease.wave2-b3-write-session' }],
+    ['wrong manifestId', { writeGateManifestId: 'manifest.wave2-b3-write-session' }],
+    ['wrong assignmentId', { writeGateAssignmentId: 'assignment.wave2-b3-write-session' }],
+    ['wrong policyResource', { writeGatePolicyResource: 'erp.update_work_order_status.wave2-b3-write-session' }],
+    ['placeholder leaseId', { writeGateLeaseId: '__WRITE_GATE_LEASE__' }],
+    ['empty leaseId', { writeGateLeaseId: '' }],
+    ['partial seeded task mismatch', { writeGateTaskId: 'other-write-task' }],
+  ]) {
+    const badInput = fullHookInput(override);
+    assert.throws(() => resolveWriteGateCleanupFixture(badInput), /write-fixture-mismatch/, label);
+    assert.ok(missingHookConfig(badInput).length > 0, `missingHookConfig should reject ${label}`);
+    let runnerCalled = false;
+    const refused = await runItem220Hook(badInput, {
+      async execute() { runnerCalled = true; return { status: 0, stdout: '' }; },
+    });
+    assert.equal(refused.exitCode, 2, label);
+    assert.equal(refused.ok, false, label);
+    assert.equal(runnerCalled, false, `runner must not execute on ${label}`);
+  }
+
+  // 4) Simulated FK-enforcing DB execution of executeTenantCleanup & runItem220Hook with real WRITE_GATE_FIXTURE rows + QMS neighbor rows.
+  const db = {
+    authorization_decisions: [
+      { tenant_id: 'tenant-a', sessionId: WRITE_GATE_FIXTURE.sessionId, taskRunId: WRITE_GATE_FIXTURE.taskId, grantId: WRITE_GATE_FIXTURE.grantId },
+      { tenant_id: 'tenant-a', sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId },
+    ],
+    runtime_audit_event: [{ tenant_id: 'tenant-a', session_id: WRITE_GATE_FIXTURE.sessionId, task_id: WRITE_GATE_FIXTURE.taskId, grant_id: WRITE_GATE_FIXTURE.grantId }],
+    erp_audit_event: [{ tenant_id: 'tenant-a', session_id: WRITE_GATE_FIXTURE.sessionId, task_id: WRITE_GATE_FIXTURE.taskId, grant_id: WRITE_GATE_FIXTURE.grantId }],
+    audit_event: [{ tenant_id: 'tenant-a', request_id: WRITE_GATE_FIXTURE.callId, resource_id: WRITE_GATE_FIXTURE.taskId }],
+    task_run_lease_binding: [
+      { task_run_id: WRITE_GATE_FIXTURE.taskId, session_id: WRITE_GATE_FIXTURE.sessionId, tenant_id: 'tenant-a', lease_id: WRITE_GATE_FIXTURE.leaseId },
+      { task_run_id: QMS_FIXTURE.taskId, session_id: QMS_FIXTURE.sessionId, tenant_id: 'tenant-a', lease_id: QMS_FIXTURE.leaseId },
+    ],
+    task_run: [
+      { id: WRITE_GATE_FIXTURE.taskId, session_id: WRITE_GATE_FIXTURE.sessionId },
+      { id: QMS_FIXTURE.taskId, session_id: QMS_FIXTURE.sessionId },
+    ],
+    market_lease: [
+      { lease_id: WRITE_GATE_FIXTURE.leaseId, session_id: WRITE_GATE_FIXTURE.sessionId, tenant_id: 'tenant-a' },
+      { lease_id: QMS_FIXTURE.leaseId, session_id: QMS_FIXTURE.sessionId, tenant_id: 'tenant-a' },
+    ],
+    market_session_manifest: [
+      { session_manifest_id: WRITE_GATE_FIXTURE.manifestId, session_id: WRITE_GATE_FIXTURE.sessionId, tenant_id: 'tenant-a' },
+      { session_manifest_id: QMS_FIXTURE.manifestId, session_id: QMS_FIXTURE.sessionId, tenant_id: 'tenant-a' },
+    ],
+    market_session: [
+      { session_id: WRITE_GATE_FIXTURE.sessionId, tenant_id: 'tenant-a', grant_id: WRITE_GATE_FIXTURE.grantId },
+      { session_id: QMS_FIXTURE.sessionId, tenant_id: 'tenant-a', grant_id: QMS_FIXTURE.grantId },
+    ],
+    runtime_assignments: [
+      { id: WRITE_GATE_FIXTURE.assignmentId, grant_id: WRITE_GATE_FIXTURE.grantId, tenant_id: 'tenant-a' },
+      { id: QMS_FIXTURE.assignmentId, grant_id: QMS_FIXTURE.grantId, tenant_id: 'tenant-a' },
+    ],
+    authz_log: [{ resource: `market_session:${WRITE_GATE_FIXTURE.sessionId}` }],
+    outbox_events: [{ aggregate_type: 'market_session', aggregate_id: WRITE_GATE_FIXTURE.sessionId }],
+    market_grant: [
+      { grant_id: WRITE_GATE_FIXTURE.grantId, tenant_id: 'tenant-a' },
+      { grant_id: QMS_FIXTURE.grantId, tenant_id: 'tenant-a' },
+    ],
+    policy: [
+      { subject: WRITE_GATE_FIXTURE.policySubject, resource: WRITE_GATE_FIXTURE.policyResource, data_scope: WRITE_GATE_FIXTURE.sessionId },
+      { subject: QMS_FIXTURE.policySubject, resource: QMS_FIXTURE.policyResource, data_scope: QMS_FIXTURE.sessionId },
+    ],
+  };
+
+  function applyFkDelete(sql) {
+    const matchEq = (key) => {
+      const m = new RegExp(`${key}\\s*=\\s*'([^']+)'`).exec(sql);
+      return m ? m[1] : null;
+    };
+    if (sql.startsWith('DELETE FROM authorization_decisions')) {
+      const t = matchEq('tenant_id');
+      const s = /environment->>'sessionId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const r = /environment->>'taskRunId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const g = /environment->>'grantId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      db.authorization_decisions = db.authorization_decisions.filter((x) => !(x.tenant_id === t && x.sessionId === s && x.taskRunId === r && x.grantId === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM runtime_audit_event')) {
+      const t = matchEq('tenant_id'); const s = matchEq('session_id'); const k = matchEq('task_id'); const g = matchEq('grant_id');
+      db.runtime_audit_event = db.runtime_audit_event.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_id === k && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM erp_audit_event')) {
+      const t = matchEq('tenant_id'); const s = matchEq('session_id'); const k = matchEq('task_id'); const g = matchEq('grant_id');
+      db.erp_audit_event = db.erp_audit_event.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_id === k && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM audit_event')) {
+      const t = matchEq('tenant_id'); const r = matchEq('request_id'); const res = matchEq('resource_id');
+      db.audit_event = db.audit_event.filter((x) => !(x.tenant_id === t && x.request_id === r && x.resource_id === res));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM task_run_lease_binding')) {
+      const r = matchEq('task_run_id'); const s = matchEq('session_id'); const t = matchEq('tenant_id'); const l = matchEq('lease_id');
+      db.task_run_lease_binding = db.task_run_lease_binding.filter((x) => !(x.task_run_id === r && x.session_id === s && x.tenant_id === t && x.lease_id === l));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM task_run ')) {
+      const id = matchEq('id'); const s = matchEq('session_id');
+      if (db.task_run_lease_binding.some((b) => b.task_run_id === id)) {
+        return { status: 1, stderr: 'ERROR: update or delete on table "task_run" violates foreign key constraint "task_run_lease_binding_task_run_id_fkey"' };
+      }
+      db.task_run = db.task_run.filter((x) => !(x.id === id && x.session_id === s));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_lease')) {
+      const l = matchEq('lease_id'); const s = matchEq('session_id'); const t = matchEq('tenant_id');
+      if (db.task_run_lease_binding.some((b) => b.lease_id === l)) {
+        return { status: 1, stderr: 'ERROR: violates foreign key constraint "task_run_lease_binding_lease_id_fkey"' };
+      }
+      db.market_lease = db.market_lease.filter((x) => !(x.lease_id === l && x.session_id === s && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_session_manifest')) {
+      const m = matchEq('session_manifest_id'); const s = matchEq('session_id'); const t = matchEq('tenant_id');
+      db.market_session_manifest = db.market_session_manifest.filter((x) => !(x.session_manifest_id === m && x.session_id === s && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_session ')) {
+      const s = matchEq('session_id'); const t = matchEq('tenant_id'); const g = matchEq('grant_id');
+      if (db.task_run.some((x) => x.session_id === s) || db.market_lease.some((x) => x.session_id === s) || db.market_session_manifest.some((x) => x.session_id === s)) {
+        return { status: 1, stderr: 'ERROR: violates foreign key constraint on market_session' };
+      }
+      db.market_session = db.market_session.filter((x) => !(x.session_id === s && x.tenant_id === t && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM runtime_assignments')) {
+      const id = matchEq('id'); const g = matchEq('grant_id'); const t = matchEq('tenant_id');
+      db.runtime_assignments = db.runtime_assignments.filter((x) => !(x.id === id && x.grant_id === g && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM authz_log')) {
+      const r = matchEq('resource');
+      db.authz_log = db.authz_log.filter((x) => x.resource !== r);
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM outbox_events')) {
+      const a = matchEq('aggregate_id');
+      db.outbox_events = db.outbox_events.filter((x) => x.aggregate_id !== a);
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_grant')) {
+      const g = matchEq('grant_id'); const t = matchEq('tenant_id');
+      if (db.market_session.some((x) => x.grant_id === g) || db.runtime_assignments.some((x) => x.grant_id === g)) {
+        return { status: 1, stderr: 'ERROR: violates foreign key constraint on market_grant' };
+      }
+      db.market_grant = db.market_grant.filter((x) => !(x.grant_id === g && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM policy')) {
+      const subj = matchEq('subject'); const res = matchEq('resource'); const scope = matchEq('data_scope');
+      db.policy = db.policy.filter((x) => !(x.subject === subj && x.resource === res && x.data_scope === scope));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    return { status: 1, stderr: `unexpected SQL: ${sql}` };
+  }
+
+  const executedDeleteSqls = [];
+  const cleanupResult = await executeTenantCleanup({
+    dbPassword: 'lab-only-password',
+    fixture: resolvedOmitted,
+    n7TenantId: 'tenant-a',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    foreignIds: [QMS_FIXTURE.sessionId],
+    execute(cmd) {
+      const sql = String(cmd.args.at(-1) ?? '');
+      executedDeleteSqls.push(sql);
+      return applyFkDelete(sql);
+    },
+  });
+  assert.equal(cleanupResult.touchedN7, false);
+  assert.equal(executedDeleteSqls.length, 14);
+  const idxBinding = executedDeleteSqls.findIndex((s) => s.startsWith('DELETE FROM task_run_lease_binding'));
+  const idxTaskRun = executedDeleteSqls.findIndex((s) => s.startsWith('DELETE FROM task_run '));
+  assert.ok(idxBinding >= 0 && idxTaskRun > idxBinding);
+  assert.ok(executedDeleteSqls[idxBinding].includes("lease_id = 'wave2-b3-write-lease'"));
+  assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM market_lease') && s.includes("lease_id = 'wave2-b3-write-lease'")));
+  assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM market_session_manifest') && s.includes("session_manifest_id = 'wave2-b3-write-manifest'")));
+  assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM runtime_assignments') && s.includes("id = 'wave2-b3-write-assignment'")));
+  assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM policy') && s.includes("resource = 'erp.update_work_order_status.wave2-b3-write'")));
+  assert.equal(executedDeleteSqls.some((s) => s.includes('lease.wave2-b3-write-session') || s.includes('manifest.wave2-b3-write-session') || s.includes('assignment.wave2-b3-write-session')), false);
+
+  // Zero write-gate residue across all 14 tables, and neighbor QMS rows stay completely intact.
+  assert.equal(db.task_run_lease_binding.filter((x) => x.task_run_id === WRITE_GATE_FIXTURE.taskId).length, 0);
+  assert.equal(db.task_run.filter((x) => x.id === WRITE_GATE_FIXTURE.taskId).length, 0);
+  assert.equal(db.market_lease.filter((x) => x.lease_id === WRITE_GATE_FIXTURE.leaseId).length, 0);
+  assert.equal(db.market_session_manifest.filter((x) => x.session_manifest_id === WRITE_GATE_FIXTURE.manifestId).length, 0);
+  assert.equal(db.market_session.filter((x) => x.session_id === WRITE_GATE_FIXTURE.sessionId).length, 0);
+  assert.equal(db.runtime_assignments.filter((x) => x.id === WRITE_GATE_FIXTURE.assignmentId).length, 0);
+  assert.equal(db.market_grant.filter((x) => x.grant_id === WRITE_GATE_FIXTURE.grantId).length, 0);
+  assert.equal(db.policy.filter((x) => x.data_scope === WRITE_GATE_FIXTURE.sessionId).length, 0);
+  assert.equal(db.authorization_decisions.filter((x) => x.sessionId === WRITE_GATE_FIXTURE.sessionId).length, 0);
+  assert.equal(db.runtime_audit_event.length, 0);
+  assert.equal(db.erp_audit_event.length, 0);
+  assert.equal(db.audit_event.length, 0);
+  assert.equal(db.authz_log.length, 0);
+  assert.equal(db.outbox_events.length, 0);
+
+  // Neighbor QMS rows preserved.
+  assert.equal(db.task_run_lease_binding.length, 1);
+  assert.equal(db.task_run.length, 1);
+  assert.equal(db.market_lease.length, 1);
+  assert.equal(db.market_session_manifest.length, 1);
+  assert.equal(db.market_session.length, 1);
+  assert.equal(db.runtime_assignments.length, 1);
+  assert.equal(db.market_grant.length, 1);
+  assert.equal(db.policy.length, 1);
+  assert.equal(db.authorization_decisions.length, 1);
 });

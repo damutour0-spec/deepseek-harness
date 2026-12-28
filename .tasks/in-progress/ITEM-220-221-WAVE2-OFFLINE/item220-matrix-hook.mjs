@@ -425,11 +425,85 @@ export const CLEANUP_TABLES = Object.freeze([
   'authorization_decisions', 'policy', 'market_session', 'task_run_lease_binding', 'task_run', 'audit_event', 'erp_audit_event',
 ]);
 
+export function resolveWriteGateCleanupFixture(input = {}) {
+  const writeTenant = labId(input.writeGateTenantId, 'write-tenant');
+  const sessionId = labId(input.writeGateSessionId, 'write-session');
+  const taskId = labId(input.writeGateTaskId, 'write-task');
+  const grantId = labId(input.writeGateGrantId, 'write-grant');
+  const callId = labId(input.writeGateCallId, 'write-call');
+  const policySubject = labId(input.writeGatePolicySubject, 'write-policy-subject');
+  const optionalKeys = ['writeGateLeaseId', 'writeGateManifestId', 'writeGateAssignmentId', 'writeGatePolicyResource'];
+  for (const key of optionalKeys) {
+    if (Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined && input[key] !== null) {
+      if (typeof input[key] !== 'string' || input[key] === '' || input[key].includes('__')) {
+        throw Object.assign(new Error(`write-fixture-mismatch:${key}`), { code: 'write-fixture-mismatch' });
+      }
+      labId(input[key], 'write-fixture-mismatch');
+    }
+  }
+  const isSeededWriteFixture = sessionId === WRITE_GATE_FIXTURE.sessionId
+    || taskId === WRITE_GATE_FIXTURE.taskId
+    || grantId === WRITE_GATE_FIXTURE.grantId
+    || callId === WRITE_GATE_FIXTURE.callId;
+  if (isSeededWriteFixture) {
+    if (
+      writeTenant !== WRITE_GATE_FIXTURE.tenantId
+      || sessionId !== WRITE_GATE_FIXTURE.sessionId
+      || taskId !== WRITE_GATE_FIXTURE.taskId
+      || grantId !== WRITE_GATE_FIXTURE.grantId
+      || callId !== WRITE_GATE_FIXTURE.callId
+    ) {
+      throw Object.assign(new Error('write-fixture-mismatch'), { code: 'write-fixture-mismatch' });
+    }
+    const seededPairs = [
+      ['writeGateLeaseId', WRITE_GATE_FIXTURE.leaseId],
+      ['writeGateManifestId', WRITE_GATE_FIXTURE.manifestId],
+      ['writeGateAssignmentId', WRITE_GATE_FIXTURE.assignmentId],
+      ['writeGatePolicyResource', WRITE_GATE_FIXTURE.policyResource],
+    ];
+    for (const [key, expected] of seededPairs) {
+      if (input[key] !== undefined && input[key] !== null && input[key] !== expected) {
+        throw Object.assign(new Error(`write-fixture-mismatch:${key}`), { code: 'write-fixture-mismatch' });
+      }
+    }
+    return {
+      tenantId: WRITE_GATE_FIXTURE.tenantId,
+      sessionId: WRITE_GATE_FIXTURE.sessionId,
+      taskId: WRITE_GATE_FIXTURE.taskId,
+      grantId: WRITE_GATE_FIXTURE.grantId,
+      callId: WRITE_GATE_FIXTURE.callId,
+      leaseId: WRITE_GATE_FIXTURE.leaseId,
+      manifestId: WRITE_GATE_FIXTURE.manifestId,
+      assignmentId: WRITE_GATE_FIXTURE.assignmentId,
+      policySubject: WRITE_GATE_FIXTURE.policySubject,
+      policyResource: WRITE_GATE_FIXTURE.policyResource,
+    };
+  }
+  return {
+    tenantId: writeTenant,
+    sessionId,
+    taskId,
+    grantId,
+    callId,
+    leaseId: labId(input.writeGateLeaseId ?? `lease.${sessionId}`, 'write-lease'),
+    manifestId: labId(input.writeGateManifestId ?? `manifest.${sessionId}`, 'write-manifest'),
+    assignmentId: labId(input.writeGateAssignmentId ?? `assignment.${sessionId}`, 'write-assignment'),
+    policySubject,
+    policyResource: labId(input.writeGatePolicyResource ?? `erp.update_work_order_status.${sessionId}`, 'write-policy-resource'),
+  };
+}
+
 export function missingHookConfig(input = {}) {
   const reasons = [];
   for (const key of ['caFile', 'nodeCertFile', 'nodeKeyFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject', 'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject', 'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript']) {
     const value = input[key];
     if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`missing:${key}`);
+  }
+  for (const key of ['writeGateLeaseId', 'writeGateManifestId', 'writeGateAssignmentId', 'writeGatePolicyResource']) {
+    if (Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined && input[key] !== null) {
+      const value = input[key];
+      if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`invalid:${key}`);
+    }
   }
   for (const [key, kind] of [['caFile', 'ca'], ['nodeCertFile', 'cert'], ['nodeKeyFile', 'key']]) {
     const value = input[key];
@@ -444,6 +518,13 @@ export function missingHookConfig(input = {}) {
   if (!input.expectedQmsActor || typeof input.expectedQmsActor !== 'object') reasons.push('missing:expectedQmsActor');
   if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
   if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
+  if (reasons.length === 0) {
+    try {
+      resolveWriteGateCleanupFixture(input);
+    } catch {
+      reasons.push('invalid:writeFixture');
+    }
+  }
   return reasons;
 }
 
@@ -740,6 +821,12 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (input.n7SessionId === input.writeGateSessionId || input.n7TaskId === input.writeGateTaskId || input.n7GrantId === input.writeGateGrantId) {
     return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['fixture-not-separate'], results: [] };
   }
+  let resolvedWriteFixture;
+  try {
+    resolvedWriteFixture = resolveWriteGateCleanupFixture(input);
+  } catch (error) {
+    return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: [error.code || 'write-fixture-mismatch'], results: [] };
+  }
   const writePermitQuery = writePermitSelect(n7Tenant);
   let baselinePermitIds = null;
   let baselinePermitError = null;
@@ -900,18 +987,7 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         tenantId: row?.tenant_id ?? row?.tenantId ?? writeTenant,
         reasonCode: row?.environment?.reasonCode ?? row?.reason ?? input.writeGate?.decision?.reasonCode,
       };
-      const writeFixture = {
-        tenantId: writeTenant,
-        sessionId: input.writeGateSessionId,
-        taskId: input.writeGateTaskId,
-        grantId: input.writeGateGrantId,
-        callId: input.writeGateCallId,
-        leaseId: input.writeGateLeaseId ?? `lease.${input.writeGateSessionId}`,
-        manifestId: input.writeGateManifestId ?? `manifest.${input.writeGateSessionId}`,
-        assignmentId: input.writeGateAssignmentId ?? `assignment.${input.writeGateSessionId}`,
-        policySubject: input.writeGatePolicySubject,
-        policyResource: input.writeGatePolicyResource ?? `erp.update_work_order_status.${input.writeGateSessionId}`,
-      };
+      const writeFixture = resolvedWriteFixture;
       const statements = fixtureDeleteStatements(writeFixture);
       const cleanupSql = statements.join('; ');
       const touches = (id) => statements.some((sql) => sql.includes(`'${id}'`));
