@@ -46,7 +46,9 @@ chmod 0700 "$OUTER_LOG_DIR"
 CONSOLE_LOG="$OUTER_LOG_DIR/operator-console.log"
 
 RUN_RC=0
-bash "$SCRIPT_DIR/w4b-run.sh" \
+# Pass ERP connect string via command-scoped environment rather than CLI argv (never visible in ps/cmdline)
+W4B_ERP_DB_CONNECT_STRING="$W4B_ERP_DB_CONNECT_STRING" \
+  bash "$SCRIPT_DIR/w4b-run.sh" \
   --root "$W4B_ROOT" \
   --evidence-tar "$W4B_EVIDENCE_TAR" \
   --auth-ref "$W4B_AUTH_REF" \
@@ -55,7 +57,6 @@ bash "$SCRIPT_DIR/w4b-run.sh" \
   --dsh-prefix "$W4B_DSH_PREFIX_TAR" \
   --qms-secret-file "$W4B_QMS_MYSQL_SECRET_FILE" \
   --erp-secret-file "$W4B_ERP_ORACLE_SECRET_FILE" \
-  --erp-connect-string "$W4B_ERP_DB_CONNECT_STRING" \
   --erp-user "$W4B_ERP_DB_USER" \
   --qms-product-no "$W4B_SAMPLE_QMS_PRODUCT_NO" \
   --erp-work-order-no "$W4B_SAMPLE_ERP_WORK_ORDER_NO" \

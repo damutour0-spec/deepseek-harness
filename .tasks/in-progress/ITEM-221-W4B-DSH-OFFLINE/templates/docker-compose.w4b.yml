@@ -26,6 +26,8 @@ services:
   postgres:
     image: postgres:16
     restart: "no"
+    # Explicitly disable SQL statement logging so stdin ALTER ROLE PASSWORD never enters PG logs
+    command: ["postgres", "-c", "log_statement=none", "-c", "log_min_duration_statement=-1"]
     labels:
       com.eaagp.w4bformal: "true"
     environment:

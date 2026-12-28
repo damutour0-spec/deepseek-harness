@@ -166,7 +166,12 @@
 1. **三扫描 0（含 `actualSecretPatternsLoaded > 0` 强守卫）**：`scripts/w4b-redaction-scan.mjs` 增加 `--require-actual-patterns true`，宿主机扫描未加载真实秘密模式时即失败关闭；并同时支持加载隔离运行时临时口令与受控通道 QMS/ERP 只读口令（仅内存态，绝不回显）；再配本地 `w4b-local-redaction-scan.sh` 与 A/C 独立扫描形成三扫描 0。
 2. **`operator-witness.json` 保持 `PENDING` 不覆写**：新窗口沿用 `evidence-schema/operator-witness.template.json` 与 pre-teardown witness checkpoint，绝不自签；Stage 1 原封存 `operator-witness.json` 永不覆写。
 3. **Prestart Wrapper 日志与内层 SHA 解耦**：`w4b-run.sh` 在生成内层 `FILELIST.txt` / `SHA256SUMS.txt` 时显式排除 `operator-console.log` 与 `operator-session.typescript`；`w4b-prestart-wrapper.sh` 在执行收尾后将 `operator-console.log` 写入独立外层目录并生成 `wrapper-final.sha256`，彻底消除 W3-A 曾出现的外层 wrapper 日志导致内层 SHA 漂移的问题。
-4. **Pinned Prestart Env 防止手工输入错误**：新增 `templates/prestart.w4b.env.template` 与 `w4b-prestart-wrapper.sh --prestart-env <file>`，在窗口启动前计算并记录 `W4B_PRESTART_ENV_SHA256`，拒绝未授权占位符（`PENDING_OWNER_F6_APPROVAL`）执行。
+4. **Pinned Prestart Env 防止手工输入错误**：新增 `templates/prestart.w4b.env.template` 与 `w4b-prestart-wrapper.sh --prestart-env <file>`，在窗口启动前计算并记录 `W4B_PRESTART_ENV_SHA256`，拒绝未授权占位符（`PENDING_OWNER_F6_APPROVAL`）执行；`W4B_ERP_DB_CONNECT_STRING` 通过命令作用域环境变量传入 `w4b-run.sh`，不进入 CLI argv。
+5. **零秘密入 argv / `ps` / PG 日志（AC-2 复核补项收口）**：
+   - `w4b-run.sh` 中涉及 `GEN_PG_PASS`、`GEN_APP_PASS`、`GEN_JWT_SECRET`、`GEN_NODE_TOKEN`、`QMS_RO_PASS_MEM`、`ERP_RO_PASS_MEM`、`DELIV_SESSION_*_ESC`、`DATABASE_URL`、`W4B_PG_ADMIN_URL`、`W4B_ERP_DB_CONNECT_STRING` 的全部 4 处 Docker 调用（host redaction scan、`governance-w4b.env` 渲染、migration pass 1/2、DSH harness）统一改为在 `0700` 隔离临时目录写入 `0600` 临时 env 文件并通过 `docker run --env-file <0600>` 传递，严禁任何秘密值出现在 `docker run -e KEY=value` 或进程 argv 中；
+   - 每个临时 `0600` env 文件在容器退出后立即 `rm -f` / `rm -rf` 销毁，`DELIV_SESSION_*` 在渲染后立即 `unset`，其余内存秘密变量在最终 host redaction scan 后立即 `unset`；`teardown_w4b_docker()` 与 `10-teardown-boundary.json` 记录脱敏销毁证据（`ephemeralEnvFilesResidual: 0`、`secretsPassedViaArgv: false`，绝不打印文件内容）；
+   - `ALTER ROLE eaagp_app WITH LOGIN PASSWORD` 仅经 bash 内建 `printf` 管道至 `psql` stdin，且 `templates/docker-compose.w4b.yml` 对隔离 PostgreSQL 16 显式配置 `-c log_statement=none -c log_min_duration_statement=-1`；
+   - `w4b-contracts.mjs`、`verify-w4b-offline.mjs` 与 `governance/test/item221-w4b-offline-scaffold.test.mjs` 新增静态守卫测试（含正例与全部禁例负例），阻断任何秘密值重新进入 argv。
 
 ---
 

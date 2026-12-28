@@ -20,10 +20,13 @@
 #   - F4 = Option B: Node v22.23.5 + Landlock=false + bwrap=false + DSH 0.2.2-rc.1
 #     (ad21968a...) + 3 Linux native optional addons locked; NODE_EXTRA_CA_CERTS
 #     strict TLS verification; mandatory non-production-support disclosure.
-#   - AC-1 Hardening: Triple old RUN/PREP anchor check (metadata + NUL-safe +
+#   - AC-1 & AC-2 Hardening: Triple old RUN/PREP anchor check (metadata + NUL-safe +
 #     legacy compat); host actual-secret scan requires actualSecretPatternsLoaded>0;
 #     wrapper logs excluded from inner FILELIST.txt / SHA256SUMS.txt; pre-teardown
-#     witness checkpoint preserves operator-witness.json PENDING for A/C.
+#     witness checkpoint preserves operator-witness.json PENDING for A/C; ZERO
+#     secrets in docker/subprocess argv (all secret/conn env passed via 0600
+#     ephemeral --env-file inside 0700 isolated dirs, immediately unlinked &
+#     destroyed on teardown); isolated PG16 runs with log_statement=none.
 # ============================================================================
 
 set -Eeuo pipefail
@@ -208,11 +211,20 @@ teardown_w4b_docker() {
     [[ -z "$vols" ]] || docker volume rm -f $vols 2>&1 || true
   } >> "$EVIDENCE_DIR/10-teardown.log" 2>&1
 
+  if [[ -d "${EPHEMERAL_ENV_DIR:-}" ]]; then
+    rm -rf -- "$EPHEMERAL_ENV_DIR"
+    echo "EPHEMERAL_ENV_DIR_DESTROYED=true" >> "$EVIDENCE_DIR/10-teardown.log"
+  fi
+  if [[ -n "${RP_ROOT:-}" && -d "${RP_ROOT:-}" ]]; then
+    find "$RP_ROOT" -maxdepth 1 -type d -name '.w4b-scan-env.*' -exec rm -rf -- {} + 2>/dev/null || true
+    echo "EPHEMERAL_SCAN_ENV_DESTROYED=true" >> "$EVIDENCE_DIR/10-teardown.log"
+  fi
   if [[ -d "${WORK_DIR:-}" ]]; then
     local rp_work
     rp_work="$(realpath -m "$WORK_DIR")"
     if [[ "$rp_work" == /tmp/eaagp-w4b-formal-*/work ]]; then
       rm -rf -- "$rp_work"
+      echo "WORK_DIR_SECRETS_AND_ENV_DESTROYED=true" >> "$EVIDENCE_DIR/10-teardown.log"
     fi
   fi
   rm -f "${LOCK_FILE:-}"
@@ -220,22 +232,33 @@ teardown_w4b_docker() {
 
 run_host_redaction_scan() {
   [[ -d "${EVIDENCE_DIR:-}" ]] || return 0
-  local scan_rc=0
+  local scan_rc=0 scan_env_dir="" scan_env_file=""
+  scan_env_dir="$(mktemp -d "${RP_ROOT}/.w4b-scan-env.XXXXXX")"
+  chmod 0700 "$scan_env_dir"
+  scan_env_file="$scan_env_dir/scan.env"
+  (
+    umask 077
+    {
+      printf 'W4B_SCAN_SECRET_1=%s\n' "$GEN_PG_PASS"
+      printf 'W4B_SCAN_SECRET_2=%s\n' "$GEN_APP_PASS"
+      printf 'W4B_SCAN_SECRET_3=%s\n' "$GEN_JWT_SECRET"
+      printf 'W4B_SCAN_SECRET_4=%s\n' "$GEN_NODE_TOKEN"
+      printf 'W4B_SCAN_SECRET_5=%s\n' "$QMS_RO_PASS_MEM"
+      printf 'W4B_SCAN_SECRET_6=%s\n' "$ERP_RO_PASS_MEM"
+    } > "$scan_env_file"
+    chmod 0600 "$scan_env_file"
+  )
   w4b_node_none \
+    --env-file "$scan_env_file" \
     -v "$SCRIPT_DIR/scripts:/w4b-scripts:ro" \
     -v "$EVIDENCE_DIR:/w4b-ev:rw" \
-    -e "W4B_SCAN_SECRET_1=${GEN_PG_PASS}" \
-    -e "W4B_SCAN_SECRET_2=${GEN_APP_PASS}" \
-    -e "W4B_SCAN_SECRET_3=${GEN_JWT_SECRET}" \
-    -e "W4B_SCAN_SECRET_4=${GEN_NODE_TOKEN}" \
-    -e "W4B_SCAN_SECRET_5=${QMS_RO_PASS_MEM}" \
-    -e "W4B_SCAN_SECRET_6=${ERP_RO_PASS_MEM}" \
     -- /w4b-scripts/w4b-redaction-scan.mjs \
       --dir /w4b-ev \
       --scope host-actual-secret \
       --require-actual-patterns true \
       --out-json /w4b-ev/redaction-scan.json \
       --out-txt /w4b-ev/redaction-scan.txt || scan_rc=$?
+  rm -rf -- "$scan_env_dir"
   return "$scan_rc"
 }
 
@@ -258,14 +281,15 @@ write_boundary_and_seal() {
   after_prep_labs="$(dir_content_legacy_abs_sha256 "$OLD_PREP_DIR")"
   after_final_glob="$(find /tmp -maxdepth 1 -name 'final-*' | wc -l | tr -d ' ')"
 
-  local w4b_c w4b_n w4b_v prod_unchanged="false" old_run_unchanged="false" old_prep_unchanged="false" td_status="FAIL"
+  local w4b_c w4b_n w4b_v ephem_env_residual prod_unchanged="false" old_run_unchanged="false" old_prep_unchanged="false" td_status="FAIL"
   w4b_c="$(docker ps -aq --filter "label=com.docker.compose.project=${W4B_PROJECT}" | wc -l | tr -d ' ')"
   w4b_n="$(docker network ls -q --filter "label=com.docker.compose.project=${W4B_PROJECT}" | wc -l | tr -d ' ')"
   w4b_v="$(docker volume ls -q --filter "label=com.docker.compose.project=${W4B_PROJECT}" | wc -l | tr -d ' ')"
+  ephem_env_residual="$(find "$RP_ROOT" -maxdepth 2 \( -name 'ephemeral-env' -o -name '.w4b-scan-env.*' \) 2>/dev/null | wc -l | tr -d ' ')"
   [[ -n "$BEFORE_PROD_ANCHORS" && "$after_anchors" == "$BEFORE_PROD_ANCHORS" ]] && prod_unchanged="true"
   [[ "$after_run_meta" == "$BEFORE_OLD_RUN_META" && "$after_run_nul" == "$BEFORE_OLD_RUN_NUL" && "$after_run_lrel" == "$BEFORE_OLD_RUN_LEGACY_REL" && "$after_run_labs" == "$BEFORE_OLD_RUN_LEGACY_ABS" ]] && old_run_unchanged="true"
   [[ "$after_prep_meta" == "$BEFORE_OLD_PREP_META" && "$after_prep_nul" == "$BEFORE_OLD_PREP_NUL" && "$after_prep_lrel" == "$BEFORE_OLD_PREP_LEGACY_REL" && "$after_prep_labs" == "$BEFORE_OLD_PREP_LEGACY_ABS" ]] && old_prep_unchanged="true"
-  if [[ "$w4b_c" == "0" && "$w4b_n" == "0" && "$w4b_v" == "0" && "$prod_unchanged" == "true" && "$after_healthz" == "200" && "$old_run_unchanged" == "true" && "$old_prep_unchanged" == "true" && "$after_final_glob" == "$BEFORE_FINAL_GLOB_COUNT" ]]; then
+  if [[ "$w4b_c" == "0" && "$w4b_n" == "0" && "$w4b_v" == "0" && "$ephem_env_residual" == "0" && "$prod_unchanged" == "true" && "$after_healthz" == "200" && "$old_run_unchanged" == "true" && "$old_prep_unchanged" == "true" && "$after_final_glob" == "$BEFORE_FINAL_GLOB_COUNT" ]]; then
     td_status="PASS"
   fi
 
@@ -277,6 +301,8 @@ write_boundary_and_seal() {
   "w4bContainersResidual": ${w4b_c},
   "w4bNetworksResidual": ${w4b_n},
   "w4bVolumesResidual": ${w4b_v},
+  "ephemeralEnvFilesResidual": ${ephem_env_residual},
+  "secretsPassedViaArgv": false,
   "prodAnchorsUnchanged": ${prod_unchanged},
   "prodHealthzCode": "${after_healthz}",
   "oldRunUnchanged": ${old_run_unchanged},
@@ -309,6 +335,10 @@ EOF
   run_host_redaction_scan || scan_rc=$?
   w4b_node_none -v "$SCRIPT_DIR/scripts:/w4b-scripts:ro" -v "$EVIDENCE_DIR:/w4b-ev:rw" -- /w4b-scripts/w4b-build-summary.mjs /w4b-ev || true
   run_host_redaction_scan || scan_rc=$?
+
+  # Minimize in-memory secret lifetime immediately after final host actual-secret scan
+  unset GEN_PG_PASS GEN_APP_PASS GEN_JWT_SECRET GEN_NODE_TOKEN QMS_RO_PASS_MEM ERP_RO_PASS_MEM
+  find "$RP_ROOT" -maxdepth 1 -type d -name '.w4b-scan-env.*' -exec rm -rf -- {} + 2>/dev/null || true
 
   # AC-1 hardening: explicitly exclude outer wrapper logs from inner FILELIST.txt / SHA256SUMS.txt
   (
@@ -364,6 +394,7 @@ EVIDENCE_DIR="$RP_ROOT/evidence"
 DEPLOY_DIR="$WORK_DIR/deploy"
 REPO_DIR="$WORK_DIR/repo"
 SECRETS_DIR="$WORK_DIR/secrets"
+EPHEMERAL_ENV_DIR="$WORK_DIR/ephemeral-env"
 CERTS_DIR="$WORK_DIR/certs"
 RUNTIME_DIR="$WORK_DIR/runtime"
 DSH_DIR="$WORK_DIR/dsh-prefix"
@@ -427,8 +458,8 @@ verify_local_image "$IMG_PROD_GOV_TAG" "$IMG_PROD_GOV_ID"
 verify_local_image "$IMG_PG16_TAG" "$IMG_PG16_ID"
 verify_local_image "$IMG_NATS_TAG" "$IMG_NATS_ID"
 
-mkdir -p "$RP_ROOT" "$WORK_DIR" "$DEPLOY_DIR" "$REPO_DIR" "$SECRETS_DIR" "$CERTS_DIR" "$RUNTIME_DIR" "$DSH_DIR" "$EVIDENCE_MNT_DIR" "$EVIDENCE_DIR"
-chmod 0700 "$RP_ROOT" "$WORK_DIR" "$DEPLOY_DIR" "$SECRETS_DIR" "$CERTS_DIR" "$RUNTIME_DIR" "$EVIDENCE_MNT_DIR" "$EVIDENCE_DIR"
+mkdir -p "$RP_ROOT" "$WORK_DIR" "$DEPLOY_DIR" "$REPO_DIR" "$SECRETS_DIR" "$EPHEMERAL_ENV_DIR" "$CERTS_DIR" "$RUNTIME_DIR" "$DSH_DIR" "$EVIDENCE_MNT_DIR" "$EVIDENCE_DIR"
+chmod 0700 "$RP_ROOT" "$WORK_DIR" "$DEPLOY_DIR" "$SECRETS_DIR" "$EPHEMERAL_ENV_DIR" "$CERTS_DIR" "$RUNTIME_DIR" "$EVIDENCE_MNT_DIR" "$EVIDENCE_DIR"
 printf '%s\n' "$$" > "$LOCK_FILE"
 
 # Stage read-only SecretRef copies (0600, wiped on teardown) & load password values ONLY into memory for redaction scan
@@ -524,18 +555,26 @@ chmod 0600 "$DEPLOY_DIR/.env.compose"
 
 # shellcheck source=/dev/null
 source "$SECRETS_DIR/deliv-keys.env"
+RENDER_ENV_FILE="$EPHEMERAL_ENV_DIR/render-governance.env"
+(
+  umask 077
+  {
+    printf 'W4B_APP_PASS=%s\n' "$GEN_APP_PASS"
+    printf 'W4B_JWT=%s\n' "$GEN_JWT_SECRET"
+    printf 'W4B_NODE_TOK=%s\n' "$GEN_NODE_TOKEN"
+    printf 'W4B_SM_PRIV=%s\n' "$DELIV_SESSION_MANIFEST_PRIVATE_KEY_ESC"
+    printf 'W4B_SM_PUB=%s\n' "$DELIV_SESSION_MANIFEST_PUBLIC_KEY_ESC"
+    printf 'W4B_SL_PRIV=%s\n' "$DELIV_SESSION_LEASE_PRIVATE_KEY_ESC"
+    printf 'W4B_SL_PUB=%s\n' "$DELIV_SESSION_LEASE_PUBLIC_KEY_ESC"
+    printf 'W4B_ERP_CONN=%s\n' "$W4B_ERP_DB_CONNECT_STRING"
+    printf 'W4B_ERP_USER=%s\n' "$W4B_ERP_DB_USER"
+  } > "$RENDER_ENV_FILE"
+  chmod 0600 "$RENDER_ENV_FILE"
+)
 w4b_node_none \
+  --env-file "$RENDER_ENV_FILE" \
   -v "$SCRIPT_DIR/templates:/w4b-tmpl:ro" \
   -v "$DEPLOY_DIR:/w4b-deploy:rw" \
-  -e "W4B_APP_PASS=${GEN_APP_PASS}" \
-  -e "W4B_JWT=${GEN_JWT_SECRET}" \
-  -e "W4B_NODE_TOK=${GEN_NODE_TOKEN}" \
-  -e "W4B_SM_PRIV=${DELIV_SESSION_MANIFEST_PRIVATE_KEY_ESC}" \
-  -e "W4B_SM_PUB=${DELIV_SESSION_MANIFEST_PUBLIC_KEY_ESC}" \
-  -e "W4B_SL_PRIV=${DELIV_SESSION_LEASE_PRIVATE_KEY_ESC}" \
-  -e "W4B_SL_PUB=${DELIV_SESSION_LEASE_PUBLIC_KEY_ESC}" \
-  -e "W4B_ERP_CONN=${W4B_ERP_DB_CONNECT_STRING}" \
-  -e "W4B_ERP_USER=${W4B_ERP_DB_USER}" \
   -- --input-type=module -e '
     import fs from "node:fs";
     let t = fs.readFileSync("/w4b-tmpl/env.w4b.placeholder.template", "utf8");
@@ -556,6 +595,8 @@ w4b_node_none \
     for (const [k, v] of Object.entries(rep)) t = t.split(k).join(v);
     fs.writeFileSync("/w4b-deploy/governance-w4b.env", t, { mode: 0o600 });
   '
+rm -f -- "$RENDER_ENV_FILE"
+unset DELIV_SESSION_MANIFEST_PRIVATE_KEY_ESC DELIV_SESSION_MANIFEST_PUBLIC_KEY_ESC DELIV_SESSION_LEASE_PRIVATE_KEY_ESC DELIV_SESSION_LEASE_PUBLIC_KEY_ESC
 chmod 0600 "$DEPLOY_DIR/governance-w4b.env"
 
 w4b_compose --env-file .env.compose up -d --pull never --no-build postgres nats
@@ -564,15 +605,23 @@ assert_not_prod_target "$PG_CID"
 for _ in $(seq 1 60); do docker exec "$PG_CID" pg_isready -U mfg -d mfg_governance_w4b >/dev/null 2>&1 && break; sleep 1; done
 docker exec "$PG_CID" pg_isready -U mfg -d mfg_governance_w4b >/dev/null 2>&1 || die "Isolated PG16 not ready"
 
+MIGRATE_ENV_FILE="$EPHEMERAL_ENV_DIR/migrate.env"
+(
+  umask 077
+  printf 'DATABASE_URL=postgres://mfg:%s@postgres:5432/mfg_governance_w4b\n' "$GEN_PG_PASS" > "$MIGRATE_ENV_FILE"
+  chmod 0600 "$MIGRATE_ENV_FILE"
+)
 for pass in 1 2; do
   docker run --rm --pull=never --network "${W4B_PROJECT}_default" --label com.eaagp.w4bformal=true \
+    --env-file "$MIGRATE_ENV_FILE" \
     -v "$REPO_DIR/governance/db:/app/db:ro" -v "$REPO_DIR/governance/scripts/migrate-up.mjs:/app/scripts/migrate-up.mjs:ro" \
-    -e "DATABASE_URL=postgres://mfg:${GEN_PG_PASS}@postgres:5432/mfg_governance_w4b" \
     --entrypoint node "$IMG_LAB_GOV_TAG" /app/scripts/migrate-up.mjs > "$EVIDENCE_DIR/03-migrate-pass${pass}.log" 2>&1
 done
+rm -f -- "$MIGRATE_ENV_FILE"
 grep -q "applied=88 skipped=0 total=88" "$EVIDENCE_DIR/03-migrate-pass1.log" || die "Migration pass1 failed"
 grep -q "applied=0 skipped=88 total=88" "$EVIDENCE_DIR/03-migrate-pass2.log" || die "Migration pass2 not idempotent"
 
+# Bash builtin printf pipes password over stdin only (never in argv); isolated PG16 runs with log_statement=none
 printf "ALTER ROLE eaagp_app WITH LOGIN PASSWORD '%s';\n" "$GEN_APP_PASS" | docker exec -i "$PG_CID" psql -U mfg -d mfg_governance_w4b -X -v ON_ERROR_STOP=1 >/dev/null
 
 w4b_compose --env-file .env.compose up -d --pull never --no-build governance
@@ -628,16 +677,25 @@ docker run --rm --pull=never --network "${W4B_PROJECT}_default" --label com.eaag
 
 CURRENT_STEP="dsh_harness"
 HARNESS_RC=0
+HARNESS_ENV_FILE="$EPHEMERAL_ENV_DIR/harness.env"
+(
+  umask 077
+  {
+    printf 'W4B_PG_ADMIN_URL=postgres://mfg:%s@postgres:5432/mfg_governance_w4b\n' "$GEN_PG_PASS"
+    printf 'W4B_JWT_SECRET=%s\n' "$GEN_JWT_SECRET"
+    printf 'NODE_EXTRA_CA_CERTS=/w4b-certs/ca.pem\n'
+  } > "$HARNESS_ENV_FILE"
+  chmod 0600 "$HARNESS_ENV_FILE"
+)
 docker run --rm --pull=never --network "${W4B_PROJECT}_default" --label com.eaagp.w4bformal=true "${RUNNER_MOUNTS[@]}" \
-  -e "W4B_PG_ADMIN_URL=postgres://mfg:${GEN_PG_PASS}@postgres:5432/mfg_governance_w4b" \
-  -e "W4B_JWT_SECRET=${GEN_JWT_SECRET}" \
-  -e "NODE_EXTRA_CA_CERTS=/w4b-certs/ca.pem" \
+  --env-file "$HARNESS_ENV_FILE" \
   --entrypoint node "$IMG_LAB_GOV_TAG" /w4b-root/scripts/w4b-dsh-harness.mjs \
     --gov-url https://governance:3000 --repo-dir /w4b-repo --secrets-dir /w4b-secrets --certs-dir /w4b-certs \
     --runtime-dir /w4b-runtime --evidence-dir /w4b-ev --dsh-cli "/w4b-dsh/${DSH_CLI_REL}" \
     --auth-ref "$W4B_AUTH_REF" --qms-adapter-mode mysql --erp-adapter-mode real --erp-backend oracle-db \
     --qms-product-no "$W4B_SAMPLE_QMS_PRODUCT_NO" --erp-work-order-no "$W4B_SAMPLE_ERP_WORK_ORDER_NO" \
   > "$EVIDENCE_DIR/09-harness.stdout.log" 2>&1 || HARNESS_RC=$?
+rm -f -- "$HARNESS_ENV_FILE"
 docker logs "$GOV_CID" > "$EVIDENCE_DIR/03-governance-runtime.log" 2>&1 || true
 
 # Pre-teardown witness checkpoint (AC-4): pause before teardown if requested

@@ -24,6 +24,8 @@ import {
   evaluateF1BackendConfig,
   evaluateF2ImagePin,
   evaluateF4RuntimeProvenance,
+  evaluateNoSecretArgvInScripts,
+  evaluateNoSecretArgvInText,
   evaluateOldRunPrepTripleAnchors,
   evaluateRedLinesAndNotRun,
   evaluateStrictSixFieldRuntimeActor,
@@ -65,7 +67,7 @@ test('verify-w4b-offline CLI succeeds with NOT_RUN and refuses execution/freeze/
   assert.equal(parsed.ok, true);
   assert.deepEqual(parsed.findings, []);
 
-  for (const forbidden of ['--run', '--execute', '--build', '--freeze', '--merge', '--ssh']) {
+  for (const forbidden of ['--run', '--execute', '--host', '--ssh', '--build', '--pull', '--push', '--freeze', '--merge']) {
     const refused = spawnSync(process.execPath, [verifier, forbidden], { encoding: 'utf8' });
     assert.equal(refused.status, 2, `expected exit 2 for ${forbidden}`);
     assert.match(refused.stderr, /W4B_OFFLINE_SCAFFOLD_REFUSED/);
@@ -422,9 +424,10 @@ test('w4b-openai-stub binds loopback 127.0.0.1 only and emits configured QMS + E
   }
 });
 
-test('templates and scripts contain zero real secrets, zero erp-ssh.json references as allowed, and pin 43d4638d', () => {
+test('templates and scripts contain zero real secrets, zero erp-ssh.json references as allowed, pin 43d4638d, and set PG log_statement=none', () => {
   const compose = readFileSync(resolve(taskRoot, 'templates/docker-compose.w4b.yml'), 'utf8');
   assert.match(compose, /deploy-governance:wave2-lab-ad240d5-20261227/);
+  assert.match(compose, /log_statement=none/);
   assert.doesNotMatch(compose, /POSTGRES_PASSWORD:\s*\$\{POSTGRES_PASSWORD/);
 
   const envTmpl = readFileSync(resolve(taskRoot, 'templates/env.w4b.placeholder.template'), 'utf8');
@@ -435,4 +438,38 @@ test('templates and scripts contain zero real secrets, zero erp-ssh.json referen
   assert.doesNotMatch(envTmpl, /^AUTHZ_PEP_MODE=/m);
   assert.doesNotMatch(envTmpl, /^QMS_MYSQL_PASSWORD=/m);
   assert.doesNotMatch(envTmpl, /^ERP_DB_PASSWORD=/m);
+});
+
+test('AC-2 static guard forbids secret/key/URL/conn interpolation in docker/CLI argv and requires 0600 --env-file cleanup', () => {
+  const repoGuard = evaluateNoSecretArgvInScripts(taskRoot);
+  assert.deepEqual(repoGuard.reasons, []);
+  assert.equal(repoGuard.ok, true);
+
+  const forbiddenSamples = [
+    ['-e "W4B_SCAN_SECRET_1=${GEN_PG_PASS}"', 'argv-scan-secret'],
+    ['-e "DATABASE_URL=postgres://mfg:${GEN_PG_PASS}@postgres:5432/mfg_governance_w4b"', 'argv-database-url-interp'],
+    ['-e "W4B_PG_ADMIN_URL=postgres://mfg:${GEN_PG_PASS}@postgres:5432/mfg_governance_w4b"', 'argv-pg-admin-url'],
+    ['-e "W4B_JWT_SECRET=${GEN_JWT_SECRET}"', 'argv-jwt-secret'],
+    ['-e "W4B_APP_PASS=${GEN_APP_PASS}"', 'argv-app-pass'],
+    ['-e "W4B_NODE_TOK=${GEN_NODE_TOKEN}"', 'argv-node-tok'],
+    ['-e "W4B_SM_PRIV=${DELIV_SESSION_MANIFEST_PRIVATE_KEY_ESC}"', 'argv-session-key'],
+    ['-e "W4B_ERP_CONN=${W4B_ERP_DB_CONNECT_STRING}"', 'argv-erp-conn'],
+  ];
+
+  for (const [snippet, expectedRule] of forbiddenSamples) {
+    const res = evaluateNoSecretArgvInText(`docker run --rm \\\n  ${snippet} \\\n  img`, 'synthetic.sh');
+    assert.equal(res.ok, false, `expected static guard to reject: ${snippet}`);
+    assert.ok(
+      res.reasons.some((r) => r.includes(expectedRule)),
+      `expected rule ${expectedRule} in ${JSON.stringify(res.reasons)}`,
+    );
+  }
+
+  // Non-secret static path env var (no secret key / no variable interpolation) remains allowed
+  const safeRes = evaluateNoSecretArgvInText(
+    'docker exec -e NODE_EXTRA_CA_CERTS=/run/certs/ca.pem "$GOV_CID" node -e "1"\n',
+    'safe.sh',
+  );
+  assert.deepEqual(safeRes.reasons, []);
+  assert.equal(safeRes.ok, true);
 });

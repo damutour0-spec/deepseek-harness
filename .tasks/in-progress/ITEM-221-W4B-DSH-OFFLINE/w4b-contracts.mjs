@@ -444,6 +444,97 @@ export function sha256Text(text) {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+const FORBIDDEN_SECRET_ARGV_PATTERNS = Object.freeze([
+  { id: 'argv-scan-secret', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_SCAN_SECRET_/ },
+  { id: 'argv-database-url-interp', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?DATABASE_URL=postgres(?:ql)?:\/\/[^\n"']*\$/ },
+  { id: 'argv-pg-admin-url', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_PG_ADMIN_URL=/ },
+  { id: 'argv-jwt-secret', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_JWT(?:_SECRET)?=/ },
+  { id: 'argv-app-pass', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_APP_PASS=/ },
+  { id: 'argv-node-tok', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_NODE_TOK=/ },
+  { id: 'argv-session-key', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_S[ML]_(?:PRIV|PUB)=/ },
+  { id: 'argv-erp-conn', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?W4B_ERP_CONN=/ },
+  { id: 'argv-generic-secret-interp', re: /(?:^|\s)(?:-e|--env)(?:\s+|=)["']?[A-Z0-9_]*(?:SECRET|PASS|PASSWORD|TOKEN|TOK|PRIV|KEY|URL|CONN)[A-Z0-9_]*=[^\n"']*\$/ },
+]);
+
+/**
+ * Static guard ensuring shell runner scripts never interpolate secrets, keys,
+ * tokens, password-bearing DB URLs, or ERP connect strings into docker/CLI argv.
+ */
+export function evaluateNoSecretArgvInText(scriptText, label = 'w4b-run.sh') {
+  const reasons = [];
+  if (typeof scriptText !== 'string' || scriptText.length === 0) {
+    return { ok: false, reasons: [`empty-script:${label}`] };
+  }
+  const lines = scriptText.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    for (const rule of FORBIDDEN_SECRET_ARGV_PATTERNS) {
+      if (rule.re.test(lines[i])) {
+        reasons.push(`${label}:L${i + 1}:${rule.id}`);
+      }
+    }
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
+ * Validates that W4-B runner & wrapper scripts enforce zero-argv secret handling,
+ * 0700/0600 ephemeral --env-file teardown cleanup, and isolated PG log_statement=none.
+ */
+export function evaluateNoSecretArgvInScripts(taskDir) {
+  const reasons = [];
+  const runPath = resolve(taskDir, 'w4b-run.sh');
+  const wrapperPath = resolve(taskDir, 'w4b-prestart-wrapper.sh');
+  const composePath = resolve(taskDir, 'templates/docker-compose.w4b.yml');
+
+  if (!existsSync(runPath)) {
+    reasons.push('missing:w4b-run.sh');
+  } else {
+    const runText = readFileSync(runPath, 'utf8');
+    const argvCheck = evaluateNoSecretArgvInText(runText, 'w4b-run.sh');
+    reasons.push(...argvCheck.reasons);
+    for (const req of [
+      '--env-file "$scan_env_file"',
+      '--env-file "$RENDER_ENV_FILE"',
+      '--env-file "$MIGRATE_ENV_FILE"',
+      '--env-file "$HARNESS_ENV_FILE"',
+      'chmod 0600 "$scan_env_file"',
+      'chmod 0600 "$RENDER_ENV_FILE"',
+      'chmod 0600 "$MIGRATE_ENV_FILE"',
+      'chmod 0600 "$HARNESS_ENV_FILE"',
+      'unset GEN_PG_PASS GEN_APP_PASS GEN_JWT_SECRET GEN_NODE_TOKEN QMS_RO_PASS_MEM ERP_RO_PASS_MEM',
+      '"secretsPassedViaArgv": false',
+    ]) {
+      if (!runText.includes(req)) {
+        reasons.push(`w4b-run.sh:missing-hardening:${req}`);
+      }
+    }
+  }
+
+  if (!existsSync(wrapperPath)) {
+    reasons.push('missing:w4b-prestart-wrapper.sh');
+  } else {
+    const wrapperText = readFileSync(wrapperPath, 'utf8');
+    const wrapperArgvCheck = evaluateNoSecretArgvInText(wrapperText, 'w4b-prestart-wrapper.sh');
+    reasons.push(...wrapperArgvCheck.reasons);
+    if (/--erp-connect-string\s+/.test(wrapperText)) {
+      reasons.push('w4b-prestart-wrapper.sh:erp-connect-string-passed-in-argv');
+    }
+  }
+
+  if (!existsSync(composePath)) {
+    reasons.push('missing:templates/docker-compose.w4b.yml');
+  } else {
+    const composeText = readFileSync(composePath, 'utf8');
+    if (!composeText.includes('log_statement=none')) {
+      reasons.push('docker-compose.w4b.yml:missing-pg-log-statement-none');
+    }
+  }
+
+  return { ok: reasons.length === 0, reasons };
+}
+
 /**
  * Pure offline verification of this repository's W4-B scaffold & ops documentation.
  */
@@ -452,6 +543,9 @@ export function validateW4bRepositoryScaffold(repoRoot) {
   const taskDir = resolve(repoRoot, '.tasks/in-progress/ITEM-221-W4B-DSH-OFFLINE');
   const lockPath = resolve(taskDir, 'w4b-provenance-lock.json');
   const docPath = resolve(repoRoot, 'docs/ops/item221-w4b-offline-test-scaffold-and-ac1-closeout-20261229.md');
+
+  const scriptSecretGuard = evaluateNoSecretArgvInScripts(taskDir);
+  reasons.push(...scriptSecretGuard.reasons);
 
   if (!existsSync(lockPath)) {
     reasons.push('missing:w4b-provenance-lock.json');
