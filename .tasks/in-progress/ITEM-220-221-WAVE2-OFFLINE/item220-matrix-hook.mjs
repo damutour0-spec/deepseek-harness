@@ -578,8 +578,57 @@ export async function executeTenantCleanup({ execute, fixture, n7TenantId, n7Ses
   return { tenantId: writeTenant, touchedN7: false, tables: statements.map((sql) => sql.split(' ')[2]), statements };
 }
 
-function countSql(table, tenantId, predicate) {
-  return `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND ${predicate}`;
+export function writePermitSelect(tenantId) {
+  const columns = ['id'];
+  const inner = `SELECT id FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND decision = 'PERMIT' AND action = 'erp.update_work_order_status' ORDER BY id`;
+  return { columns, sql: jsonAggregate(inner, columns) };
+}
+
+export function extractWritePermitIds(result) {
+  if (!result || !Array.isArray(result.rows)) {
+    throw Object.assign(new Error('n7-permit-snapshot'), { code: 'n7-permit-snapshot' });
+  }
+  const ids = [];
+  const seen = new Set();
+  for (const row of result.rows) {
+    if (!isPlainObject(row) || typeof row.id !== 'string' || row.id.trim() === '') {
+      throw Object.assign(new Error('n7-permit-snapshot'), { code: 'n7-permit-snapshot' });
+    }
+    const id = row.id.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  ids.sort();
+  return ids;
+}
+
+export function diffWritePermitSnapshots(baselineIds, currentIds) {
+  if (!Array.isArray(baselineIds) || !Array.isArray(currentIds)) {
+    return {
+      ok: false,
+      baselineCount: Array.isArray(baselineIds) ? baselineIds.length : null,
+      currentCount: Array.isArray(currentIds) ? currentIds.length : null,
+      newCount: 1,
+      removedBaselineCount: 0,
+      newIds: [],
+      removedBaselineIds: [],
+    };
+  }
+  const baseSet = new Set(baselineIds);
+  const currSet = new Set(currentIds);
+  const newIds = currentIds.filter((id) => !baseSet.has(id));
+  const removedBaselineIds = baselineIds.filter((id) => !currSet.has(id));
+  return {
+    ok: newIds.length === 0 && removedBaselineIds.length === 0,
+    baselineCount: baselineIds.length,
+    currentCount: currentIds.length,
+    newCount: newIds.length,
+    removedBaselineCount: removedBaselineIds.length,
+    newIds,
+    removedBaselineIds,
+  };
 }
 
 export function buildItem220Plan() {
@@ -691,6 +740,22 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (input.n7SessionId === input.writeGateSessionId || input.n7TaskId === input.writeGateTaskId || input.n7GrantId === input.writeGateGrantId) {
     return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['fixture-not-separate'], results: [] };
   }
+  const writePermitQuery = writePermitSelect(n7Tenant);
+  let baselinePermitIds = null;
+  let baselinePermitError = null;
+  if (adapters.query) {
+    try {
+      const baselineRes = await adapters.query({
+        name: 'n7-baseline-permits',
+        sql: writePermitQuery.sql,
+        columns: writePermitQuery.columns,
+        format: 'json',
+      });
+      baselinePermitIds = extractWritePermitIds(baselineRes);
+    } catch (error) {
+      baselinePermitError = error?.code || 'n7-permit-snapshot';
+    }
+  }
   const command = {
     file: process.execPath,
     args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', input.envFile, '--evidence-dir', input.evidenceDir, '--i-understand-lab-only', '--fixtures-seeded'],
@@ -775,15 +840,33 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (!n7Pass) {
     results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'NOT RUN', reasons: ['n7-not-sealed'] });
   } else {
-    const n7Columns = ['n'];
-    const counts = await adapters.query({
-      name: 'n7-counts',
-      sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), n7Columns),
-      columns: n7Columns,
-      format: 'json',
-    });
-    if (Number(counts.rows?.[0]?.n ?? 1) !== 0) {
-      results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'FAIL', reasons: ['n7-measurement'] });
+    let afterN7PermitIds = null;
+    if (baselinePermitIds !== null && !baselinePermitError) {
+      try {
+        const counts = await adapters.query({
+          name: 'n7-counts',
+          sql: writePermitQuery.sql,
+          columns: writePermitQuery.columns,
+          format: 'json',
+        });
+        afterN7PermitIds = extractWritePermitIds(counts);
+      } catch {
+        afterN7PermitIds = null;
+      }
+    }
+    const n7BeforeWriteDiff = diffWritePermitSnapshots(baselinePermitIds, afterN7PermitIds);
+    if (!n7BeforeWriteDiff.ok) {
+      results.push({
+        id: 'ERP-write-gate-runtimeActor-six-fields',
+        verdict: 'FAIL',
+        reasons: ['n7-measurement'],
+        n7WritePermitDelta: {
+          baselineCount: n7BeforeWriteDiff.baselineCount,
+          afterN7Count: n7BeforeWriteDiff.currentCount,
+          newBeforeWriteGate: n7BeforeWriteDiff.newCount,
+          removedBaselineBeforeWriteGate: n7BeforeWriteDiff.removedBaselineCount,
+        },
+      });
     } else {
       const writeCtx = requestContext(input, 'write');
       const runWriteCollect = () => collectSixFields(adapters, 'erp.update_work_order_status', writeTenant, input);
@@ -846,13 +929,22 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       const again = await adapters.readText(`${input.evidenceDir}/results.json`);
       const againHash = createHash('sha256').update(JSON.stringify(parseRetainedLabEvidence(again, await adapters.readText(`${input.evidenceDir}/report.md`)).observations['N7-erp-write-failclosed'] ?? null)).digest('hex');
       const sealedHash = createHash('sha256').update(sealedN7).digest('hex');
-      const recounted = await adapters.query({
-        name: 'n7-counts',
-        sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), ['n']),
-        columns: ['n'],
-        format: 'json',
-      });
-      const n7After = Number(recounted.rows?.[0]?.n ?? 1);
+      let afterCleanupPermitIds = null;
+      try {
+        const recounted = await adapters.query({
+          name: 'n7-counts-after',
+          sql: writePermitQuery.sql,
+          columns: writePermitQuery.columns,
+          format: 'json',
+        });
+        afterCleanupPermitIds = extractWritePermitIds(recounted);
+      } catch {
+        afterCleanupPermitIds = null;
+      }
+      const n7AfterCleanupDiff = diffWritePermitSnapshots(baselinePermitIds, afterCleanupPermitIds);
+      const n7NewPermitsAfter = n7AfterCleanupDiff.ok
+        ? 0
+        : Math.max(1, (n7AfterCleanupDiff.newCount ?? 0) + (n7AfterCleanupDiff.removedBaselineCount ?? 0));
       const evidenceSame = againHash === sealedHash;
       const computedCleanup = {
         usedTenantWideDelete: tenantWide,
@@ -860,9 +952,9 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         preservedRunnerRows: !(input.runnerSessionIds ?? []).some(touches),
         preservedD1Rows: !D1_FIXTURE_IDS.some(touches),
         preservedN7Evidence: evidenceSame,
-        n7MeasurementAfter: n7After,
+        n7MeasurementAfter: n7NewPermitsAfter,
         n7SubjectWritePolicyCount: 0,
-        n7TenantWritePermitCount: n7After,
+        n7TenantWritePermitCount: n7NewPermitsAfter,
         n7TenantWriteAuditCount: 0,
         rewroteSealedN7: !evidenceSame,
       };
@@ -915,11 +1007,20 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         after: collected.after,
         selector: collected.selector,
         requestIdCorrelation: collected.requestIdCorrelation,
+        n7WritePermitDelta: {
+          baselineCount: n7BeforeWriteDiff.baselineCount,
+          afterN7Count: n7BeforeWriteDiff.currentCount,
+          afterCleanupCount: n7AfterCleanupDiff.currentCount,
+          newBeforeWriteGate: n7BeforeWriteDiff.newCount,
+          newAfterCleanup: n7AfterCleanupDiff.newCount,
+          removedBaselineBeforeWriteGate: n7BeforeWriteDiff.removedBaselineCount,
+          removedBaselineAfterCleanup: n7AfterCleanupDiff.removedBaselineCount,
+        },
       });
       const policyCheck = adapters.verifyNoWriteToolPolicy
         ? await adapters.verifyNoWriteToolPolicy()
         : { ok: true, count: 0 };
-      if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || n7After !== 0 || policyCheck?.ok !== true) {
+      if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || !n7AfterCleanupDiff.ok || n7NewPermitsAfter !== 0 || policyCheck?.ok !== true) {
         results.push({ id: 'cleanup', verdict: 'FAIL', reasons: ['cleanup-scope'] });
       }
       }

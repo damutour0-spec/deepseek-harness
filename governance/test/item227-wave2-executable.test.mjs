@@ -636,7 +636,7 @@ function hookAdapters(observations, extras = {}) {
     async http(request) { calls.push(request.body.params.name); return { status: 200 }; },
     async query(spec) {
       calls.push(spec.name);
-      if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
+      if (spec.name === 'n7-baseline-permits' || spec.name === 'n7-counts' || spec.name === 'n7-counts-after') return { rows: [] };
       if (spec.name === 'qms-decisions-before' || spec.name === 'write-decisions-before') return { rows: [] };
       if (spec.name === 'qms-decisions-after') {
         const qmsActor = extras.qmsActor ?? actor;

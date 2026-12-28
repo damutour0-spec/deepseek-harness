@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createItem220CliAdapters,
+  diffWritePermitSnapshots,
+  extractWritePermitIds,
   judgeRetainedObservation,
   missingHookConfig,
   observationFromEntry,
@@ -9,6 +11,7 @@ import {
   runItem220Hook,
   syncPostN6FixturesAndRit,
   withTemporaryWriteGateToolAllow,
+  writePermitSelect,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import {
   assertMtlsFileMode,
@@ -549,7 +552,7 @@ test('real runner results.json negative cases fail on runner FAIL, missing/wrong
     async readText(file) { return String(file).endsWith('report.md') ? runnerFailReport : JSON.stringify(runnerFailSummary); },
     async http() { return { status: 200, body: {} }; },
     async query(spec) {
-      if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
+      if (spec.name === 'n7-baseline-permits' || spec.name === 'n7-counts' || spec.name === 'n7-counts-after') return { rows: [] };
       if (spec.name.endsWith('-before')) return { rows: [] };
       if (spec.name === 'qms-decisions-after') {
         return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'srv-qms', environment: { runtimeActor: QMS_FIXTURE.expectedActor, sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId } }] };
@@ -852,7 +855,7 @@ test('end-to-end runItem220Hook with real runner shape, mTLS CLI adapters, post-
         return { status: 0, stdout: tempToolAllowActive ? '1\n' : '0\n' };
       }
       if (sql.includes("decision = 'PERMIT' AND action = 'erp.update_work_order_status'")) {
-        return { status: 0, stdout: '[{"n":0}]\n' };
+        return { status: 0, stdout: '[]\n' };
       }
       if (sql.includes("action = 'qms.tool.invoke'")) {
         const rows = qmsCalled
@@ -909,6 +912,16 @@ test('end-to-end runItem220Hook with real runner shape, mTLS CLI adapters, post-
   assert.equal(out.exitCode, 0, JSON.stringify(out));
   assert.equal(out.ok, true);
   assert.equal(out.results.filter((item) => item.verdict === 'PASS').length, RETAINED_EXECUTABLE_CASES.length + 2);
+  const wgRow = out.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.deepEqual(wgRow.n7WritePermitDelta, {
+    baselineCount: 0,
+    afterN7Count: 0,
+    afterCleanupCount: 0,
+    newBeforeWriteGate: 0,
+    newAfterCleanup: 0,
+    removedBaselineBeforeWriteGate: 0,
+    removedBaselineAfterCleanup: 0,
+  });
   assert.equal(tempToolAllowActive, false);
   assert.equal(out.epochSync.nodeEpoch, 2);
   assert.equal(out.epochSync.d1N6Excluded, true);
@@ -932,7 +945,9 @@ test('end-to-end runItem220Hook with real runner shape, mTLS CLI adapters, post-
     statFile: okStat,
     enablePostN6Sync: true,
     execute(cmd) {
-      if (String(cmd.args.at(-1) ?? '').includes('SELECT revocation_epoch FROM node')) return { status: 0, stdout: '2\n' };
+      const sql = String(cmd.args.at(-1) ?? '');
+      if (sql.includes("decision = 'PERMIT' AND action = 'erp.update_work_order_status'")) return { status: 0, stdout: '[]\n' };
+      if (sql.includes('SELECT revocation_epoch FROM node')) return { status: 0, stdout: '2\n' };
       return { status: 0, stdout: '' };
     },
     async requestHttps(opts) {
@@ -949,4 +964,211 @@ test('end-to-end runItem220Hook with real runner shape, mTLS CLI adapters, post-
   assert.equal(mintFailed.ok, false);
   assert.ok(mintFailed.reasons.includes('rit-mint-failed'));
   assert.equal(calledWithStale, false);
+});
+
+test('N7 measurement and post-cleanup recount enforce zero new write-action PERMIT against pre-run baseline', async () => {
+  const { summary, report } = realRunnerSummaryFixture();
+  const freshToken = makeFakeRit(2);
+  const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+  const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+  const HISTORICAL_FIVE = [
+    'ad_hist_erp_write_01',
+    'ad_hist_erp_write_02',
+    'ad_hist_erp_write_03',
+    'ad_hist_erp_write_04',
+    'ad_hist_erp_write_05',
+  ];
+
+  // Unit checks on snapshot helpers.
+  const sel = writePermitSelect('tenant-a');
+  assert.deepEqual(sel.columns, ['id']);
+  assert.ok(sel.sql.includes("decision = 'PERMIT' AND action = 'erp.update_work_order_status'"));
+  assert.deepEqual(extractWritePermitIds({ rows: [{ id: 'b' }, { id: 'a' }] }), ['a', 'b']);
+  assert.throws(() => extractWritePermitIds({ rows: [{ n: 0 }] }), /n7-permit-snapshot/);
+  assert.throws(() => extractWritePermitIds(null), /n7-permit-snapshot/);
+  assert.equal(diffWritePermitSnapshots(HISTORICAL_FIVE, [...HISTORICAL_FIVE]).ok, true);
+  const withNew = diffWritePermitSnapshots(HISTORICAL_FIVE, [...HISTORICAL_FIVE, 'ad_new_permit']);
+  assert.equal(withNew.ok, false);
+  assert.equal(withNew.newCount, 1);
+  assert.deepEqual(withNew.newIds, ['ad_new_permit']);
+  const swapped = diffWritePermitSnapshots(HISTORICAL_FIVE, [...HISTORICAL_FIVE.slice(1), 'ad_swapped_permit']);
+  assert.equal(swapped.ok, false);
+  assert.equal(swapped.baselineCount, 5);
+  assert.equal(swapped.currentCount, 5);
+  assert.equal(swapped.newCount, 1);
+  assert.equal(swapped.removedBaselineCount, 1);
+  assert.equal(diffWritePermitSnapshots(null, []).ok, false);
+
+  function buildScenarioRunner({ baselineIds, afterN7Ids, afterCleanupIds, baselineMalformed = false }) {
+    let permitQueryCalls = 0;
+    let qmsCalled = false;
+    let writeCalled = false;
+    let tempToolAllowActive = false;
+    let tempToolAllowInserted = false;
+    let tempToolAllowDeleted = false;
+    const adapters = createItem220CliAdapters({
+      dbPassword: 'lab-only-password',
+      ritToken: makeFakeRit(1),
+      caFile: CA_FILE,
+      nodeCertFile: NODE_CERT_FILE,
+      nodeKeyFile: NODE_KEY_FILE,
+      runDir: RUN_DIR,
+      readFile: readPem,
+      statFile: okStat,
+      enforceRootUid: true,
+      enablePostN6Sync: true,
+      enableWriteGateToolAllow: true,
+      writeTokenFile: () => {},
+      execute(cmd) {
+        if (String(cmd.args[0] ?? '').endsWith('run-item182-external-lab.mjs')) return { status: 0, stdout: '' };
+        const sql = String(cmd.args.at(-1) ?? '');
+        if (sql.includes('SELECT revocation_epoch FROM node')) return { status: 0, stdout: '2\n' };
+        if (sql.startsWith('UPDATE market_session') || sql.startsWith('UPDATE market_lease')) return { status: 0, stdout: 'UPDATE 1\n' };
+        if (sql === WRITE_GATE_TOOL_ALLOW_SQL) {
+          tempToolAllowActive = true;
+          tempToolAllowInserted = true;
+          return { status: 0, stdout: 'INSERT 0 1\n' };
+        }
+        if (sql === WRITE_GATE_TOOL_ALLOW_DELETE_SQL) {
+          tempToolAllowActive = false;
+          tempToolAllowDeleted = true;
+          return { status: 0, stdout: 'DELETE 1\n' };
+        }
+        if (sql.includes("WHERE resource = 'erp-tool:erp.update_work_order_status' OR action = 'erp.update_work_order_status'")) {
+          return { status: 0, stdout: tempToolAllowActive ? '1\n' : '0\n' };
+        }
+        if (sql.includes("decision = 'PERMIT' AND action = 'erp.update_work_order_status'")) {
+          permitQueryCalls += 1;
+          if (permitQueryCalls === 1 && baselineMalformed) return { status: 1, stdout: '', stderr: 'db err' };
+          const ids = permitQueryCalls === 1 ? baselineIds : permitQueryCalls === 2 ? afterN7Ids : afterCleanupIds;
+          return { status: 0, stdout: `${JSON.stringify(ids.map((id) => ({ id })))}\n` };
+        }
+        if (sql.includes("action = 'qms.tool.invoke'")) {
+          const rows = qmsCalled
+            ? [{ action: 'qms.tool.invoke', decision: 'PERMIT', tenant_id: 'tenant-a', request_id: 'srv-qms-uuid', environment: { runtimeActor: QMS_FIXTURE.expectedActor, sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId } }]
+            : [];
+          return { status: 0, stdout: `${JSON.stringify(rows)}\n` };
+        }
+        if (sql.includes("action = 'erp.update_work_order_status'")) {
+          const rows = writeCalled
+            ? [{ action: 'erp.update_work_order_status', decision: 'DENY', tenant_id: 'tenant-a', request_id: 'srv-write-uuid', environment: { reasonCode: 'NO_MATCHING_POLICY', runtimeActor: WRITE_GATE_FIXTURE.expectedActor, sessionId: WRITE_GATE_FIXTURE.sessionId, taskRunId: WRITE_GATE_FIXTURE.taskId, grantId: WRITE_GATE_FIXTURE.grantId } }]
+            : [];
+          return { status: 0, stdout: `${JSON.stringify(rows)}\n` };
+        }
+        if (sql.startsWith('DELETE FROM ')) return { status: 0, stdout: 'DELETE 1\n' };
+        return { status: 0, stdout: '[]\n' };
+      },
+      async requestHttps(opts) {
+        if (opts.url.endsWith('/api/v1/runtime/identity/token')) {
+          return { status: 200, body: JSON.stringify({ token: freshToken }) };
+        }
+        const parsed = JSON.parse(opts.body);
+        if (parsed.params.name === 'qms.search_quality_records') {
+          qmsCalled = true;
+          return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":false}}' };
+        }
+        if (parsed.params.name === 'erp.update_work_order_status') {
+          writeCalled = true;
+          return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":true,"structuredContent":{"error":{"code":"ERP_WRITE_DENIED"}}}}' };
+        }
+        throw new Error(`unexpected URL ${opts.url}`);
+      },
+    });
+    return {
+      async run() {
+        const res = await runItem220Hook(fullHookInput(), {
+          ...adapters,
+          async readText(file) { return String(file).endsWith('report.md') ? report : JSON.stringify(summary); },
+        });
+        return { res, writeCalled, tempToolAllowActive, tempToolAllowInserted, tempToolAllowDeleted, permitQueryCalls };
+      },
+    };
+  }
+
+  // 1) Baseline has 5 historical ERP write PERMIT rows; 0 new during run -> PASS and temp tool-gate allow cleaned up.
+  const histPass = await buildScenarioRunner({
+    baselineIds: HISTORICAL_FIVE,
+    afterN7Ids: HISTORICAL_FIVE,
+    afterCleanupIds: HISTORICAL_FIVE,
+  }).run();
+  assert.equal(histPass.res.exitCode, 0, JSON.stringify(histPass.res));
+  assert.equal(histPass.res.ok, true);
+  assert.equal(histPass.writeCalled, true);
+  assert.equal(histPass.tempToolAllowInserted, true);
+  assert.equal(histPass.tempToolAllowDeleted, true);
+  assert.equal(histPass.tempToolAllowActive, false);
+  assert.equal(histPass.permitQueryCalls, 3);
+  const histWg = histPass.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(histWg.verdict, 'PASS');
+  assert.deepEqual(histWg.n7WritePermitDelta, {
+    baselineCount: 5,
+    afterN7Count: 5,
+    afterCleanupCount: 5,
+    newBeforeWriteGate: 0,
+    newAfterCleanup: 0,
+    removedBaselineBeforeWriteGate: 0,
+    removedBaselineAfterCleanup: 0,
+  });
+  assert.equal(histPass.res.results.some((item) => item.id === 'cleanup'), false);
+
+  // 2) Baseline has 5 historical rows, +1 new PERMIT added before write-gate -> MUST FAIL with n7-measurement & skip write-gate.
+  const newBeforeWg = await buildScenarioRunner({
+    baselineIds: HISTORICAL_FIVE,
+    afterN7Ids: [...HISTORICAL_FIVE, 'ad_new_write_permit_1'],
+    afterCleanupIds: [...HISTORICAL_FIVE, 'ad_new_write_permit_1'],
+  }).run();
+  assert.equal(newBeforeWg.res.exitCode, 1);
+  assert.equal(newBeforeWg.res.ok, false);
+  assert.equal(newBeforeWg.writeCalled, false);
+  assert.equal(newBeforeWg.tempToolAllowInserted, false);
+  const newBeforeRow = newBeforeWg.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(newBeforeRow.verdict, 'FAIL');
+  assert.ok(newBeforeRow.reasons.includes('n7-measurement'));
+  assert.equal(newBeforeRow.n7WritePermitDelta.newBeforeWriteGate, 1);
+
+  // 3) Baseline has 5 historical rows, 0 new before write-gate, +1 new PERMIT appears by post-cleanup recount -> MUST FAIL.
+  const newAfterCleanup = await buildScenarioRunner({
+    baselineIds: HISTORICAL_FIVE,
+    afterN7Ids: HISTORICAL_FIVE,
+    afterCleanupIds: [...HISTORICAL_FIVE, 'ad_new_write_permit_during_wg'],
+  }).run();
+  assert.equal(newAfterCleanup.res.exitCode, 1);
+  assert.equal(newAfterCleanup.res.ok, false);
+  const newAfterRow = newAfterCleanup.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(newAfterRow.verdict, 'FAIL');
+  assert.ok(newAfterRow.reasons.includes('cleanup-n7-permit'));
+  assert.equal(newAfterRow.n7WritePermitDelta.newAfterCleanup, 1);
+  const cleanupFail = newAfterCleanup.res.results.find((item) => item.id === 'cleanup');
+  assert.equal(cleanupFail?.verdict, 'FAIL');
+
+  // 4) Tamper/swap attack: 1 historical row removed & 1 new PERMIT added (total count still 5) -> MUST FAIL.
+  const swappedBefore = await buildScenarioRunner({
+    baselineIds: HISTORICAL_FIVE,
+    afterN7Ids: [...HISTORICAL_FIVE.slice(1), 'ad_swapped_new_permit'],
+    afterCleanupIds: [...HISTORICAL_FIVE.slice(1), 'ad_swapped_new_permit'],
+  }).run();
+  assert.equal(swappedBefore.res.exitCode, 1);
+  assert.equal(swappedBefore.writeCalled, false);
+  assert.ok(swappedBefore.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').reasons.includes('n7-measurement'));
+
+  // 5) Clean DB (0 historical rows) + 1 new PERMIT -> MUST FAIL.
+  const zeroBaseNewPermit = await buildScenarioRunner({
+    baselineIds: [],
+    afterN7Ids: ['ad_new_on_clean_db'],
+    afterCleanupIds: ['ad_new_on_clean_db'],
+  }).run();
+  assert.equal(zeroBaseNewPermit.res.exitCode, 1);
+  assert.equal(zeroBaseNewPermit.writeCalled, false);
+  assert.ok(zeroBaseNewPermit.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').reasons.includes('n7-measurement'));
+
+  // 6) Baseline snapshot query fails -> fail closed (never silently assumes 0).
+  const malformedBase = await buildScenarioRunner({
+    baselineIds: [],
+    afterN7Ids: [],
+    afterCleanupIds: [],
+    baselineMalformed: true,
+  }).run();
+  assert.equal(malformedBase.res.exitCode, 1);
+  assert.equal(malformedBase.writeCalled, false);
+  assert.ok(malformedBase.res.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').reasons.includes('n7-measurement'));
 });
