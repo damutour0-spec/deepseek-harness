@@ -1304,7 +1304,7 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
   assert.equal(evaluateFixtureExecutionMode(['--apply', '--cleanup-all', '--i-understand-lab-only'], {}).wants, false);
   assert.equal(evaluateFixtureExecutionMode(['--apply', '--verify-residue', '--i-understand-lab-only'], {}).wants, false);
 
-  // Offline mock-adapter check: cleanup runs all 98 scoped DELETEs and residue checks all 49 SELECTs to 0
+  // Offline mock-adapter check: cleanup runs all 105 scoped DELETEs (15 x 7 incl. tool_invocations) and residue checks all 56 SELECTs (8 x 7) to 0
   const cleanupExecuted = [];
   const cleaned = await applyFixtureStatements(fixtureCleanupStatements(), {
     dbPassword: 'offline-mock-password',
@@ -1314,8 +1314,8 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
     },
   });
   assert.equal(cleaned.ok, true);
-  assert.equal(cleaned.statementCount, 98);
-  assert.equal(cleanupExecuted.length, 98);
+  assert.equal(cleaned.statementCount, 105);
+  assert.equal(cleanupExecuted.length, 105);
 
   const residueExecuted = [];
   const verified = await verifyFixtureResidue({
@@ -1327,8 +1327,8 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
   });
   assert.equal(verified.ok, true);
   assert.equal(verified.residue.ok, true);
-  assert.equal(verified.residue.rows, 49);
-  assert.equal(residueExecuted.length, 49);
+  assert.equal(verified.residue.rows, 56);
+  assert.equal(residueExecuted.length, 56);
 });
 
 test('G2-preflight runs before fixtures-seed in raw mode while Step5 hook forwards explicit seeded context to retained runner', async () => {

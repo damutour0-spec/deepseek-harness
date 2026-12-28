@@ -53,12 +53,17 @@ import {
   WRITE_GATE_FIXTURE,
   WRITE_GATE_TOOL_ALLOW_DELETE_SQL,
   WRITE_GATE_TOOL_ALLOW_SQL,
+  applyFixtureStatements,
+  assertFixtureSql,
+  fixtureCleanupStatements,
   fixtureDeleteStatements,
   fixtureInsertStatements,
+  fixturePsqlCommand,
   fixtureSyncPsqlCommand,
   residueStatements,
   seedStatements,
   syncFixtureEpochStatements,
+  verifyFixtureResidue,
   windowFixtureConfig,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
@@ -1257,6 +1262,10 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
     runtime_audit_event: [{ tenant_id: 'tenant-a', session_id: WRITE_GATE_FIXTURE.sessionId, task_id: WRITE_GATE_FIXTURE.taskId, grant_id: WRITE_GATE_FIXTURE.grantId }],
     erp_audit_event: [{ tenant_id: 'tenant-a', session_id: WRITE_GATE_FIXTURE.sessionId, task_id: WRITE_GATE_FIXTURE.taskId, grant_id: WRITE_GATE_FIXTURE.grantId }],
     audit_event: [{ tenant_id: 'tenant-a', request_id: WRITE_GATE_FIXTURE.callId, resource_id: WRITE_GATE_FIXTURE.taskId }],
+    tool_invocations: [
+      { id: 'tinv_write_1', tenant_id: 'tenant-a', session_id: WRITE_GATE_FIXTURE.sessionId, task_run_id: WRITE_GATE_FIXTURE.taskId },
+      { id: 'tinv_qms_1', tenant_id: 'tenant-a', session_id: QMS_FIXTURE.sessionId, task_run_id: QMS_FIXTURE.taskId },
+    ],
     task_run_lease_binding: [
       { task_run_id: WRITE_GATE_FIXTURE.taskId, session_id: WRITE_GATE_FIXTURE.sessionId, tenant_id: 'tenant-a', lease_id: WRITE_GATE_FIXTURE.leaseId },
       { task_run_id: QMS_FIXTURE.taskId, session_id: QMS_FIXTURE.sessionId, tenant_id: 'tenant-a', lease_id: QMS_FIXTURE.leaseId },
@@ -1321,6 +1330,11 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
       db.audit_event = db.audit_event.filter((x) => !(x.tenant_id === t && x.request_id === r && x.resource_id === res));
       return { status: 0, stdout: 'DELETE\n' };
     }
+    if (sql.startsWith('DELETE FROM tool_invocations')) {
+      const t = matchEq('tenant_id'); const s = matchEq('session_id'); const r = matchEq('task_run_id');
+      db.tool_invocations = db.tool_invocations.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_run_id === r));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
     if (sql.startsWith('DELETE FROM task_run_lease_binding')) {
       const r = matchEq('task_run_id'); const s = matchEq('session_id'); const t = matchEq('tenant_id'); const l = matchEq('lease_id');
       db.task_run_lease_binding = db.task_run_lease_binding.filter((x) => !(x.task_run_id === r && x.session_id === s && x.tenant_id === t && x.lease_id === l));
@@ -1328,6 +1342,9 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
     }
     if (sql.startsWith('DELETE FROM task_run ')) {
       const id = matchEq('id'); const s = matchEq('session_id');
+      if (db.tool_invocations.some((ti) => ti.task_run_id === id)) {
+        return { status: 1, stderr: 'ERROR: update or delete on table "task_run" violates foreign key constraint "tool_invocations_task_run_id_fkey"' };
+      }
       if (db.task_run_lease_binding.some((b) => b.task_run_id === id)) {
         return { status: 1, stderr: 'ERROR: update or delete on table "task_run" violates foreign key constraint "task_run_lease_binding_task_run_id_fkey"' };
       }
@@ -1402,10 +1419,13 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
     },
   });
   assert.equal(cleanupResult.touchedN7, false);
-  assert.equal(executedDeleteSqls.length, 14);
+  assert.equal(executedDeleteSqls.length, 15);
+  const idxToolInv = executedDeleteSqls.findIndex((s) => s.startsWith('DELETE FROM tool_invocations'));
   const idxBinding = executedDeleteSqls.findIndex((s) => s.startsWith('DELETE FROM task_run_lease_binding'));
   const idxTaskRun = executedDeleteSqls.findIndex((s) => s.startsWith('DELETE FROM task_run '));
+  assert.ok(idxToolInv >= 0 && idxTaskRun > idxToolInv);
   assert.ok(idxBinding >= 0 && idxTaskRun > idxBinding);
+  assert.ok(executedDeleteSqls[idxToolInv].includes(`tenant_id = 'tenant-a' AND session_id = '${WRITE_GATE_FIXTURE.sessionId}' AND task_run_id = '${WRITE_GATE_FIXTURE.taskId}'`));
   assert.ok(executedDeleteSqls[idxBinding].includes("lease_id = 'wave2-b3-write-lease'"));
   assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM market_lease') && s.includes("lease_id = 'wave2-b3-write-lease'")));
   assert.ok(executedDeleteSqls.some((s) => s.startsWith('DELETE FROM market_session_manifest') && s.includes("session_manifest_id = 'wave2-b3-write-manifest'")));
@@ -1414,6 +1434,7 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
   assert.equal(executedDeleteSqls.some((s) => s.includes('lease.wave2-b3-write-session') || s.includes('manifest.wave2-b3-write-session') || s.includes('assignment.wave2-b3-write-session')), false);
 
   // Zero write-gate residue across all 14 tables, and neighbor QMS rows stay completely intact.
+  assert.equal(db.tool_invocations.filter((x) => x.task_run_id === WRITE_GATE_FIXTURE.taskId).length, 0);
   assert.equal(db.task_run_lease_binding.filter((x) => x.task_run_id === WRITE_GATE_FIXTURE.taskId).length, 0);
   assert.equal(db.task_run.filter((x) => x.id === WRITE_GATE_FIXTURE.taskId).length, 0);
   assert.equal(db.market_lease.filter((x) => x.lease_id === WRITE_GATE_FIXTURE.leaseId).length, 0);
@@ -1430,6 +1451,7 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
   assert.equal(db.outbox_events.length, 0);
 
   // Neighbor QMS rows preserved.
+  assert.equal(db.tool_invocations.length, 1);
   assert.equal(db.task_run_lease_binding.length, 1);
   assert.equal(db.task_run.length, 1);
   assert.equal(db.market_lease.length, 1);
@@ -2181,4 +2203,210 @@ test('N8-502 authz_log text data_scope queries cast to jsonb safely, fail closed
   const dupAudit = await runN502WithTextAuthzLog({ extraDuplicateAudit: true });
   assert.equal(dupAudit.exitCode, 1);
   assert.ok(dupAudit.cases[0].reasons.includes('audit-count'));
+});
+
+test('cleanup-all deletes fixture tool_invocations before task_run with zero FK error, residue 0, and preserves non-fixture/cross-tenant rows', async () => {
+  const allFixtures = [
+    QMS_FIXTURE,
+    WRITE_GATE_FIXTURE,
+    D1_N8_FIXTURE,
+    D1_N502_FIXTURE,
+    D1_N502_CONTROL_FIXTURE,
+    D1_N6_FIXTURE,
+    D1_N9_FIXTURE,
+  ];
+  const runnerKeep = {
+    tenant_id: 'tenant-a',
+    session_id: 'lab182.fixture.p2.ses',
+    task_run_id: 'lab182.fixture.p2.run',
+    grant_id: 'lab182.fixture.p2.grant',
+  };
+  const crossTenantKeep = {
+    tenant_id: 'tenant-b',
+    session_id: D1_N8_FIXTURE.sessionId,
+    task_run_id: D1_N8_FIXTURE.taskId,
+    grant_id: D1_N8_FIXTURE.grantId,
+  };
+  const db = {
+    tool_invocations: [
+      // Real Step5 + Step6 D1 tool_invocations across fixtures (including multiple calls on D1_N8 and D1_N9).
+      { id: 'tinv_qms', tenant_id: QMS_FIXTURE.tenantId, session_id: QMS_FIXTURE.sessionId, task_run_id: QMS_FIXTURE.taskId },
+      { id: 'tinv_n8_1', tenant_id: D1_N8_FIXTURE.tenantId, session_id: D1_N8_FIXTURE.sessionId, task_run_id: D1_N8_FIXTURE.taskId },
+      { id: 'tinv_n8_2', tenant_id: D1_N8_FIXTURE.tenantId, session_id: D1_N8_FIXTURE.sessionId, task_run_id: D1_N8_FIXTURE.taskId },
+      { id: 'tinv_n502', tenant_id: D1_N502_FIXTURE.tenantId, session_id: D1_N502_FIXTURE.sessionId, task_run_id: D1_N502_FIXTURE.taskId },
+      { id: 'tinv_n502c', tenant_id: D1_N502_CONTROL_FIXTURE.tenantId, session_id: D1_N502_CONTROL_FIXTURE.sessionId, task_run_id: D1_N502_CONTROL_FIXTURE.taskId },
+      { id: 'tinv_n9_1', tenant_id: D1_N9_FIXTURE.tenantId, session_id: D1_N9_FIXTURE.sessionId, task_run_id: D1_N9_FIXTURE.taskId },
+      { id: 'tinv_n9_2', tenant_id: D1_N9_FIXTURE.tenantId, session_id: D1_N9_FIXTURE.sessionId, task_run_id: D1_N9_FIXTURE.taskId },
+      // Must be preserved untouched!
+      { id: 'tinv_runner_keep', tenant_id: runnerKeep.tenant_id, session_id: runnerKeep.session_id, task_run_id: runnerKeep.task_run_id },
+      { id: 'tinv_cross_tenant_keep', tenant_id: crossTenantKeep.tenant_id, session_id: crossTenantKeep.session_id, task_run_id: crossTenantKeep.task_run_id },
+    ],
+    task_run_lease_binding: allFixtures.map((f) => ({ task_run_id: f.taskId, session_id: f.sessionId, tenant_id: f.tenantId, lease_id: f.leaseId })),
+    task_run: [
+      ...allFixtures.map((f) => ({ id: f.taskId, session_id: f.sessionId })),
+      { id: runnerKeep.task_run_id, session_id: runnerKeep.session_id },
+    ],
+    market_lease: allFixtures.map((f) => ({ lease_id: f.leaseId, session_id: f.sessionId, tenant_id: f.tenantId })),
+    market_session_manifest: allFixtures.map((f) => ({ session_manifest_id: f.manifestId, session_id: f.sessionId, tenant_id: f.tenantId })),
+    market_session: allFixtures.map((f) => ({ session_id: f.sessionId, tenant_id: f.tenantId, grant_id: f.grantId })),
+    runtime_assignments: allFixtures.map((f) => ({ id: f.assignmentId, grant_id: f.grantId, tenant_id: f.tenantId })),
+    market_grant: allFixtures.map((f) => ({ grant_id: f.grantId, tenant_id: f.tenantId })),
+    authorization_decisions: [
+      { tenant_id: QMS_FIXTURE.tenantId, sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId },
+      { tenant_id: D1_N502_FIXTURE.tenantId, sessionId: D1_N502_FIXTURE.sessionId, taskRunId: D1_N502_FIXTURE.taskId, grantId: D1_N502_FIXTURE.grantId },
+      { tenant_id: runnerKeep.tenant_id, sessionId: runnerKeep.session_id, taskRunId: runnerKeep.task_run_id, grantId: runnerKeep.grant_id },
+    ],
+    runtime_audit_event: [{ tenant_id: D1_N8_FIXTURE.tenantId, session_id: D1_N8_FIXTURE.sessionId, task_id: D1_N8_FIXTURE.taskId, grant_id: D1_N8_FIXTURE.grantId }],
+    erp_audit_event: [{ tenant_id: WRITE_GATE_FIXTURE.tenantId, session_id: WRITE_GATE_FIXTURE.sessionId, task_id: WRITE_GATE_FIXTURE.taskId, grant_id: WRITE_GATE_FIXTURE.grantId }],
+    audit_event: [],
+    authz_log: [{ resource: `market_session:${D1_N502_FIXTURE.sessionId}` }],
+    outbox_events: [{ aggregate_type: 'market_session', aggregate_id: D1_N502_FIXTURE.sessionId }],
+    policy: allFixtures.filter((f) => f.insertPolicy !== false).map((f) => ({ subject: f.policySubject, resource: f.policyResource, data_scope: f.sessionId })),
+  };
+
+  function runCleanupOrResidueSql(cmd) {
+    const sql = String(cmd.args.at(-1) ?? '');
+    const eq = (key) => new RegExp(`${key}\\s*=\\s*'([^']+)'`).exec(sql)?.[1] ?? null;
+    if (sql.startsWith('DELETE FROM tool_invocations')) {
+      const t = eq('tenant_id'); const s = eq('session_id'); const r = eq('task_run_id');
+      assert.ok(t && s && r, `tool_invocations delete must be fully scoped: ${sql}`);
+      db.tool_invocations = db.tool_invocations.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_run_id === r));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM task_run_lease_binding')) {
+      const r = eq('task_run_id'); const s = eq('session_id'); const t = eq('tenant_id'); const l = eq('lease_id');
+      db.task_run_lease_binding = db.task_run_lease_binding.filter((x) => !(x.task_run_id === r && x.session_id === s && x.tenant_id === t && x.lease_id === l));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM task_run ')) {
+      const id = eq('id'); const s = eq('session_id');
+      // Enforce real tool_invocations_task_run_id_fkey ONLY for tenant-a fixture rows (cross-tenant row uses a separate fixture DB in real isolation; check same-tenant FK here).
+      if (db.tool_invocations.some((ti) => ti.task_run_id === id && ti.tenant_id === 'tenant-a')) {
+        return { status: 1, stderr: 'ERROR: update or delete on table "task_run" violates foreign key constraint "tool_invocations_task_run_id_fkey"' };
+      }
+      if (db.task_run_lease_binding.some((b) => b.task_run_id === id)) {
+        return { status: 1, stderr: 'ERROR: update or delete on table "task_run" violates foreign key constraint "task_run_lease_binding_task_run_id_fkey"' };
+      }
+      db.task_run = db.task_run.filter((x) => !(x.id === id && x.session_id === s));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_lease')) {
+      const l = eq('lease_id'); const s = eq('session_id'); const t = eq('tenant_id');
+      db.market_lease = db.market_lease.filter((x) => !(x.lease_id === l && x.session_id === s && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_session_manifest')) {
+      const m = eq('session_manifest_id'); const s = eq('session_id'); const t = eq('tenant_id');
+      db.market_session_manifest = db.market_session_manifest.filter((x) => !(x.session_manifest_id === m && x.session_id === s && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_session ')) {
+      const s = eq('session_id'); const t = eq('tenant_id'); const g = eq('grant_id');
+      if (db.task_run.some((x) => x.session_id === s) || db.market_lease.some((x) => x.session_id === s) || db.market_session_manifest.some((x) => x.session_id === s)) {
+        return { status: 1, stderr: 'ERROR: violates market_session FK' };
+      }
+      db.market_session = db.market_session.filter((x) => !(x.session_id === s && x.tenant_id === t && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM runtime_assignments')) {
+      const id = eq('id'); const g = eq('grant_id'); const t = eq('tenant_id');
+      db.runtime_assignments = db.runtime_assignments.filter((x) => !(x.id === id && x.grant_id === g && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM market_grant')) {
+      const g = eq('grant_id'); const t = eq('tenant_id');
+      if (db.market_session.some((x) => x.grant_id === g) || db.runtime_assignments.some((x) => x.grant_id === g)) {
+        return { status: 1, stderr: 'ERROR: violates market_grant FK' };
+      }
+      db.market_grant = db.market_grant.filter((x) => !(x.grant_id === g && x.tenant_id === t));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM authorization_decisions')) {
+      const t = eq('tenant_id');
+      const s = /environment->>'sessionId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const r = /environment->>'taskRunId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const g = /environment->>'grantId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      db.authorization_decisions = db.authorization_decisions.filter((x) => !(x.tenant_id === t && x.sessionId === s && x.taskRunId === r && x.grantId === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM runtime_audit_event')) {
+      const t = eq('tenant_id'); const s = eq('session_id'); const k = eq('task_id'); const g = eq('grant_id');
+      db.runtime_audit_event = db.runtime_audit_event.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_id === k && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM erp_audit_event')) {
+      const t = eq('tenant_id'); const s = eq('session_id'); const k = eq('task_id'); const g = eq('grant_id');
+      db.erp_audit_event = db.erp_audit_event.filter((x) => !(x.tenant_id === t && x.session_id === s && x.task_id === k && x.grant_id === g));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM audit_event')) return { status: 0, stdout: 'DELETE\n' };
+    if (sql.startsWith('DELETE FROM authz_log')) {
+      const r = eq('resource');
+      db.authz_log = db.authz_log.filter((x) => x.resource !== r);
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM outbox_events')) {
+      const a = eq('aggregate_id');
+      db.outbox_events = db.outbox_events.filter((x) => x.aggregate_id !== a);
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('DELETE FROM policy')) {
+      const subj = eq('subject'); const res = eq('resource'); const scope = eq('data_scope');
+      db.policy = db.policy.filter((x) => !(x.subject === subj && x.resource === res && x.data_scope === scope));
+      return { status: 0, stdout: 'DELETE\n' };
+    }
+    if (sql.startsWith('SELECT count(*) FROM tool_invocations')) {
+      const t = eq('tenant_id'); const s = eq('session_id'); const r = eq('task_run_id');
+      return { status: 0, stdout: `${db.tool_invocations.filter((x) => x.tenant_id === t && x.session_id === s && x.task_run_id === r).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM task_run')) {
+      const id = eq('id'); const s = eq('session_id');
+      return { status: 0, stdout: `${db.task_run.filter((x) => x.id === id && x.session_id === s).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM market_session')) {
+      const s = eq('session_id'); const t = eq('tenant_id'); const g = eq('grant_id');
+      return { status: 0, stdout: `${db.market_session.filter((x) => x.session_id === s && x.tenant_id === t && x.grant_id === g).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM authorization_decisions')) {
+      const t = eq('tenant_id');
+      const s = /environment->>'sessionId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const r = /environment->>'taskRunId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      const g = /environment->>'grantId'\s*=\s*'([^']+)'/.exec(sql)?.[1];
+      return { status: 0, stdout: `${db.authorization_decisions.filter((x) => x.tenant_id === t && x.sessionId === s && x.taskRunId === r && x.grantId === g).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM audit_event')) return { status: 0, stdout: '0\n' };
+    if (sql.startsWith('SELECT count(*) FROM erp_audit_event')) {
+      const t = eq('tenant_id'); const s = eq('session_id'); const k = eq('task_id'); const g = eq('grant_id');
+      return { status: 0, stdout: `${db.erp_audit_event.filter((x) => x.tenant_id === t && x.session_id === s && x.task_id === k && x.grant_id === g).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM authz_log')) {
+      const r = eq('resource');
+      return { status: 0, stdout: `${db.authz_log.filter((x) => x.resource === r).length}\n` };
+    }
+    if (sql.startsWith('SELECT count(*) FROM outbox_events')) {
+      const a = eq('aggregate_id');
+      return { status: 0, stdout: `${db.outbox_events.filter((x) => x.aggregate_id === a).length}\n` };
+    }
+    return { status: 1, stderr: `unexpected SQL: ${sql}` };
+  }
+
+  // Positive: cleanup-all succeeds with zero FK violations, residue=0 across all 56 checks, runner & cross-tenant rows preserved.
+  const cleaned = await applyFixtureStatements(fixtureCleanupStatements(), { dbPassword: 'lab-only-password', execute: runCleanupOrResidueSql });
+  assert.equal(cleaned.ok, true);
+  assert.equal(cleaned.statementCount, 105);
+  const res = await verifyFixtureResidue({ dbPassword: 'lab-only-password', execute: runCleanupOrResidueSql });
+  assert.equal(res.ok, true);
+  assert.equal(res.residue.rows, 56);
+  assert.deepEqual(db.tool_invocations.map((x) => x.id), ['tinv_runner_keep', 'tinv_cross_tenant_keep']);
+  assert.deepEqual(db.task_run.map((x) => x.id), [runnerKeep.task_run_id]);
+  assert.equal(db.authorization_decisions.length, 1);
+  assert.equal(db.authorization_decisions[0].sessionId, runnerKeep.session_id);
+
+  // Negative 1: leftover fixture tool_invocations row causes verifyFixtureResidue to fail closed.
+  db.tool_invocations.push({ id: 'tinv_leftover', tenant_id: D1_N8_FIXTURE.tenantId, session_id: D1_N8_FIXTURE.sessionId, task_run_id: D1_N8_FIXTURE.taskId });
+  await assert.rejects(() => verifyFixtureResidue({ dbPassword: 'lab-only-password', execute: runCleanupOrResidueSql }), /residue/);
+
+  // Negative 2: tenant-wide DELETE on tool_invocations is refused by both assertFixtureSql and fixturePsqlCommand.
+  assert.equal(assertFixtureSql(["DELETE FROM tool_invocations WHERE tenant_id = 'tenant-a'"]).ok, false);
+  assert.throws(() => fixturePsqlCommand(WAVE2_LAB_DB, "DELETE FROM tool_invocations WHERE tenant_id = 'tenant-a'"), /cleanup-scope/);
 });

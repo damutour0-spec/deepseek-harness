@@ -210,6 +210,7 @@ export function fixtureDeleteStatements(fixture) {
     `DELETE FROM runtime_audit_event WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_id = ${task} AND grant_id = ${grant}`,
     `DELETE FROM erp_audit_event WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_id = ${task} AND grant_id = ${grant}`,
     `DELETE FROM audit_event WHERE tenant_id = ${tenant} AND request_id = ${call} AND resource_id = ${task}`,
+    `DELETE FROM tool_invocations WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_run_id = ${task}`,
     `DELETE FROM task_run_lease_binding WHERE task_run_id = ${task} AND session_id = ${session} AND tenant_id = ${tenant} AND lease_id = ${q(fixture.leaseId)}`,
     `DELETE FROM task_run WHERE id = ${task} AND session_id = ${session}`,
     `DELETE FROM market_lease WHERE lease_id = ${q(fixture.leaseId)} AND session_id = ${session} AND tenant_id = ${tenant}`,
@@ -237,6 +238,7 @@ export function fixtureCleanupStatements() {
 
 export function residueStatements() {
   return [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N8_FIXTURE, D1_N502_FIXTURE, D1_N502_CONTROL_FIXTURE, D1_N6_FIXTURE, D1_N9_FIXTURE].flatMap((fixture) => [
+    `SELECT count(*) FROM tool_invocations WHERE tenant_id = ${q(fixture.tenantId)} AND session_id = ${q(fixture.sessionId)} AND task_run_id = ${q(fixture.taskId)}`,
     `SELECT count(*) FROM task_run WHERE id = ${q(fixture.taskId)} AND session_id = ${q(fixture.sessionId)}`,
     `SELECT count(*) FROM market_session WHERE session_id = ${q(fixture.sessionId)} AND tenant_id = ${q(fixture.tenantId)} AND grant_id = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM authorization_decisions WHERE tenant_id = ${q(fixture.tenantId)} AND environment->>'sessionId' = ${q(fixture.sessionId)} AND environment->>'taskRunId' = ${q(fixture.taskId)} AND environment->>'grantId' = ${q(fixture.grantId)}`,
