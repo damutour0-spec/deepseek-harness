@@ -155,7 +155,7 @@ export function fixtureInsertStatements(fixture) {
     rows.push(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES (${q(fixture.policySubject)},${q(fixture.policyResource)},${q(fixture.policyAction)},${q(fixture.sessionId)},'allow')`);
   }
   rows.push(
-    `INSERT INTO market_grant (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest, role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest, environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash, effective_at, expires_at, revoked_at, revoked_by, revoke_reason, revocation_epoch, revision) VALUES (${q(fixture.grantId)},${q(fixture.tenantId)},'ACTIVE','ORG_POSITION',${jsonLiteral({ orgPositionIds: ['wave2-b3-position'] })},${q(DIGEST.subject)},${q(`${fixture.id}.listing`)},'1',${q(DIGEST.revision)},${q(WORLD.rolePackageId)},${q(DIGEST.package)},${q(WORLD.releaseId)},${q(DIGEST.content)},${jsonLiteral({ skills: [], tools: [], contexts: [], dataScopes: ['qms.quality.read'], knowledge: [] })},${q(DIGEST.capability)},'{}'::jsonb,'{}'::jsonb,${q(fixture.delegatedBy)},'wave2-b3 isolated fixture',${q(`${fixture.id}.idem`)},${q(DIGEST.request)},${q(`${fixture.id}.approval`)},${q(DIGEST.approval)},now() - interval '1 hour',now() + interval '3 hours',NULL,NULL,NULL,1,1)`,
+    `INSERT INTO market_grant (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest, role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest, environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash, effective_at, expires_at, revoked_at, revoked_by, revoke_reason, revocation_epoch, revision) VALUES (${q(fixture.grantId)},${q(fixture.tenantId)},'ACTIVE','ORG_POSITION',${jsonLiteral({ orgPositionIds: ['wave2-b3-position'] })},${q(DIGEST.subject)},${q(`${fixture.id}.listing`)},'1',${q(DIGEST.revision)},${q(WORLD.rolePackageId)},${q(DIGEST.package)},${q(WORLD.releaseId)},${q(DIGEST.content)},${jsonLiteral({ skills: [], tools: [], contexts: [], dataScopes: ['qms.quality.read'], knowledge: [] })},${q(DIGEST.capability)},'{}'::jsonb,${jsonLiteral({ userId: fixture.delegatedBy })},'wave2-b3 isolated fixture',${q(`${fixture.id}.idem`)},${q(DIGEST.request)},${q(`${fixture.id}.approval`)},${q(DIGEST.approval)},now() - interval '1 hour',now() + interval '3 hours',NULL,NULL,NULL,1,1)`,
     `INSERT INTO runtime_assignments (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks, grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest, tenant_id, subject_type, subject_id, subject_digest, scope_digest, observed_grant_status, observed_grant_epoch) VALUES (${q(fixture.assignmentId)},${q(LAB_INSTANCE_ID)},${q(WORLD.roleId)},${q(WORLD.releaseId)},${q(WORLD.artifactId)},${q(DIGEST.content)},'ready',true,true,${q(fixture.grantId)},1,1,${q(WORLD.releaseId)},${q(DIGEST.content)},${q(fixture.tenantId)},'ORG_POSITION',${q('wave2-b3-position')},${q(DIGEST.subject)},${q(DIGEST.scope)},'ACTIVE',1)`,
     `INSERT INTO market_session (session_id,tenant_id,status,principal_user_id,org_position_id,listing_id,grant_id,release_id,release_manifest_id,release_manifest_digest,resolved_version,runtime_requirements,resource_id,resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,session_manifest_id,manifest_digest,lease_id,revocation_epoch) VALUES (${q(fixture.sessionId)},${q(fixture.tenantId)},'READY',${q(fixture.delegatedBy)},${q('wave2-b3-position')},NULL,${q(fixture.grantId)},${q(WORLD.releaseId)},'rm.wave2-b3',${q(DIGEST.release)},'{}'::jsonb,'{}'::jsonb,${q(fixture.resourceId)},${q(fixture.tenantId)},${q(DIGEST.attest)},'wave2-b3 isolated fixture',${q(`idem.${fixture.sessionId}`)},${q(DIGEST.request)},${q(fixture.manifestId)},${q(DIGEST.content)},${q(fixture.leaseId)},1)`,
     `INSERT INTO market_session_manifest (session_manifest_id,tenant_id,session_id,digest,schema_version,status,manifest,signing_key_id,issued_at,created_at) VALUES (${q(fixture.manifestId)},${q(fixture.tenantId)},${q(fixture.sessionId)},${q(DIGEST.content)},'eaagp.session-manifest/v1','ACTIVE',${jsonLiteral(manifest)},'key.lab',now(),now())`,
@@ -422,10 +422,20 @@ export async function verifyFixtureResidue({ execute, dbPassword } = {}) {
   return { ok: true, residue, ids: redactedFixtureIds(), role: WAVE2_LAB_RUNTIME_ROLE };
 }
 
+export function evaluateFixtureExecutionMode(argv, env = {}) {
+  const args = parseArgs(argv);
+  const mode = args.verify ? 'verify-residue' : args.cleanup ? `cleanup-${args.cleanup}` : 'seed';
+  const wants = args.apply === true
+    && args.understand === true
+    && env?.WAVE2_WINDOW_CONFIRM === 'WAVE2-ISOLATED-LAB-WINDOW';
+  const evidence = args.evidence || (args.verify ? '09b-fixtures-residue.json' : args.cleanup ? '09a-fixtures-cleanup.json' : '07a-fixtures-seed.json');
+  const id = args.verify ? 'fixtures-residue' : args.cleanup ? 'fixtures-cleanup' : 'fixtures-seed';
+  return { args, mode, wants, evidence, id };
+}
+
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  const { args, wants, evidence, id } = evaluateFixtureExecutionMode(process.argv.slice(2), process.env);
   const plan = buildFixturePlan();
-  const wants = args.apply && args.understand && process.env.WAVE2_WINDOW_CONFIRM === 'WAVE2-ISOLATED-LAB-WINDOW';
   if (!wants) {
     console.log(JSON.stringify(plan));
     console.log('WAVE2_B3_FIXTURE_NOT_RUN');
@@ -438,7 +448,6 @@ async function main() {
     statements = [...fixtureDeleteStatements(D1_N8_FIXTURE), ...fixtureDeleteStatements(D1_N502_FIXTURE), ...fixtureDeleteStatements(D1_N502_CONTROL_FIXTURE), ...fixtureDeleteStatements(D1_N6_FIXTURE), ...fixtureDeleteStatements(D1_N9_FIXTURE)];
   }
   if (args.cleanup === 'all') statements = fixtureCleanupStatements();
-  const evidence = args.evidence || (args.verify ? '09b-fixtures-residue.json' : args.cleanup ? '09a-fixtures-cleanup.json' : '07a-fixtures-seed.json');
   const { spawnSync } = await import('node:child_process');
   const execute = (command) => {
     const ran = spawnSync(command.file, command.args, { env: { ...process.env, ...command.env }, encoding: 'utf8' });
@@ -448,7 +457,7 @@ async function main() {
     ? await verifyFixtureResidue({ dbPassword: password, execute })
     : await applyFixtureStatements(statements, { dbPassword: password, execute });
   console.log(buildExecutedProof(evidence, {
-    id: args.verify ? 'fixtures-residue' : args.cleanup ? 'fixtures-cleanup' : 'fixtures-seed',
+    id,
     ok: applied.ok === true,
     role: WAVE2_LAB_RUNTIME_ROLE,
     ids: applied.ids,
