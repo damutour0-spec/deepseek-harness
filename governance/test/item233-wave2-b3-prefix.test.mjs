@@ -40,7 +40,7 @@ import {
   judgeOwnerNotRunCase,
   ownerNotRunStamp,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
-import { REQUEST_ID_CORRELATION, collectSixFields, decisionSelect } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
+import { REQUEST_ID_CORRELATION, buildItem220Plan, collectSixFields, decisionSelect, runItem220Hook } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -1307,4 +1307,90 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
   assert.equal(verified.residue.ok, true);
   assert.equal(verified.residue.rows, 49);
   assert.equal(residueExecuted.length, 49);
+});
+
+test('G2-preflight runs before fixtures-seed in raw mode while Step5 hook forwards explicit seeded context to retained runner', async () => {
+  const plan = buildWindowPlan({ confirm: WAVE2_CONFIRM_VALUE });
+  const ids = plan.steps.map((step) => step.id);
+  assert.ok(ids.indexOf('G2-preflight') < ids.indexOf('fixtures-seed'));
+  assert.ok(ids.indexOf('fixtures-seed') < ids.indexOf('Step5-matrix'));
+
+  // G2-preflight must stay strictly in raw baseline mode (no LAB_FIXTURES_SEEDED, no --fixtures-seeded).
+  const g2Preflight = plan.steps.find((step) => step.id === 'G2-preflight');
+  assert.equal(g2Preflight.command.args.includes('--fixtures-seeded'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(g2Preflight.command.env ?? {}, 'LAB_FIXTURES_SEEDED'), false);
+
+  // Step5 hook plan and runtime invocation pass explicit seeded context to retained runner.
+  const hookPlan = buildItem220Plan();
+  const retainedPlanCmd = hookPlan.commands[0];
+  assert.ok(retainedPlanCmd.args.includes('--fixtures-seeded'));
+  assert.equal(retainedPlanCmd.env?.LAB_FIXTURES_SEEDED, '1');
+
+  let capturedCmd = null;
+  const hookRes = await runItem220Hook({
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization: {
+      schema: 'wave2-window-authorization-20261227',
+      e00Id: 'E-00-WAVE2-ITEM220-D1',
+      status: 'AUTHORIZED_WINDOW',
+      labHost: '10.0.6.185',
+      zeroProductionWrite: true,
+      executionAuthorized: true,
+      replacesProductionImage830ec81c: false,
+    },
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    envFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/.env.lab182',
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    caFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/certs/ca.pem',
+    sessionResourceId: LAB_RESOURCE_ID,
+    n7TenantId: 'tenant-a',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    n7PolicySubject: 'runtime:node:node.lab.182',
+    qmsTenantId: 'tenant-a',
+    qmsSessionId: QMS_FIXTURE.sessionId,
+    qmsTaskId: QMS_FIXTURE.taskId,
+    qmsGrantId: QMS_FIXTURE.grantId,
+    qmsDelegatedBy: QMS_FIXTURE.delegatedBy,
+    qmsCallId: QMS_FIXTURE.callId,
+    writeGateTenantId: 'tenant-a',
+    writeGateSessionId: WRITE_GATE_FIXTURE.sessionId,
+    writeGateTaskId: WRITE_GATE_FIXTURE.taskId,
+    writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
+    writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
+    writeGateCallId: WRITE_GATE_FIXTURE.callId,
+    writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    expectedQmsActor: QMS_FIXTURE.expectedActor,
+    writeGate: { expectedActor: WRITE_GATE_FIXTURE.expectedActor, evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true } },
+  }, {
+    async execute(command) {
+      capturedCmd = command;
+      return { status: 0, stdout: '' };
+    },
+  });
+  assert.ok(capturedCmd, 'retained runner command should be captured');
+  assert.ok(capturedCmd.args[0].endsWith('run-item182-external-lab.mjs'));
+  assert.ok(capturedCmd.args.includes('--fixtures-seeded'));
+  assert.equal(capturedCmd.env?.LAB_FIXTURES_SEEDED, '1');
+  assert.equal(capturedCmd.env?.LAB182_CONFIRM, 'LAB-ONLY-182');
+  assert.equal(hookRes.reasons.includes('missing-retained-evidence'), true);
+
+  // Offline CLI dry-run & help checks stay safe with zero host/DB access.
+  const env = cleanOfflineEnv();
+  for (const script of [
+    '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs',
+    '.tasks/in-progress/ITEM-182-EXTERNAL-LAB/run-item182-external-lab.mjs',
+  ]) {
+    const help = spawnSync(process.execPath, [script, '--help'], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(help.status, 0, `${script} --help stderr: ${help.stderr}`);
+    assert.match(help.stdout, /--fixtures-seeded/);
+  }
+  const hookDry = spawnSync(process.execPath, ['.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs', '--dry-run'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(hookDry.status, 0, hookDry.stderr);
+  assert.match(hookDry.stdout, /^ITEM220_NOT_RUN$/m);
+  assert.match(hookDry.stdout, /--fixtures-seeded/);
 });

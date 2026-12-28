@@ -81,8 +81,223 @@ const LABEL = Object.freeze({
   notItem182Verified: true,
 });
 
-const SECRET_FILE_NAMES = Object.freeze(['erp-oracle.json', 'qms-mysql.json', 'rit-private.pem']);
-const CERT_FILE_NAMES = Object.freeze(['ca.pem', 'node.lab.182.key', 'node.lab.182.pem', 'server.key', 'server.pem']);
+export const SECRET_FILE_NAMES = Object.freeze(['erp-oracle.json', 'qms-mysql.json', 'rit-private.pem']);
+export const CERT_FILE_NAMES = Object.freeze(['ca.pem', 'node.lab.182.key', 'node.lab.182.pem', 'server.key', 'server.pem']);
+
+export const RAW_RESTORE_BASELINE_COUNTS = Object.freeze({
+  market_listing: 19,
+  market_grant: 22,
+  market_session: 80,
+  market_lease: 80,
+  market_session_manifest: 80,
+  task_run: 50,
+  policy: 5,
+});
+
+export const SEEDED_RESTORE_BASELINE_COUNTS = Object.freeze({
+  market_listing: 19,
+  market_grant: 29,
+  market_session: 87,
+  market_lease: 87,
+  market_session_manifest: 87,
+  task_run: 57,
+  policy: 12,
+});
+
+export const SEEDED_FIXTURE_SPECS = Object.freeze([
+  Object.freeze({ id: 'wave2-b3-qms', grantId: 'wave2-b3-qms-grant', sessionId: 'wave2-b3-qms-session', leaseId: 'wave2-b3-qms-lease', manifestId: 'wave2-b3-qms-manifest', taskId: 'wave2-b3-qms-task', policyResource: 'qms.tool.invoke.wave2-b3-qms', hasPolicy: true }),
+  Object.freeze({ id: 'wave2-b3-write', grantId: 'wave2-b3-write-grant', sessionId: 'wave2-b3-write-session', leaseId: 'wave2-b3-write-lease', manifestId: 'wave2-b3-write-manifest', taskId: 'wave2-b3-write-task', policyResource: 'erp.update_work_order_status.wave2-b3-write', hasPolicy: false }),
+  Object.freeze({ id: 'wave2-b3-d1-n8', grantId: 'wave2-b3-d1-n8-grant', sessionId: 'wave2-b3-d1-n8-session', leaseId: 'wave2-b3-d1-n8-lease', manifestId: 'wave2-b3-d1-n8-manifest', taskId: 'wave2-b3-d1-n8-task', policyResource: 'mkt.session.read.wave2-b3-d1-n8', hasPolicy: true }),
+  Object.freeze({ id: 'wave2-b3-d1-n502', grantId: 'wave2-b3-d1-n502-grant', sessionId: 'wave2-b3-d1-n502-session', leaseId: 'wave2-b3-d1-n502-lease', manifestId: 'wave2-b3-d1-n502-manifest', taskId: 'wave2-b3-d1-n502-task', policyResource: 'qms.tool.invoke.wave2-b3-d1-n502', hasPolicy: true }),
+  Object.freeze({ id: 'wave2-b3-d1-n502c', grantId: 'wave2-b3-d1-n502c-grant', sessionId: 'wave2-b3-d1-n502c-session', leaseId: 'wave2-b3-d1-n502c-lease', manifestId: 'wave2-b3-d1-n502c-manifest', taskId: 'wave2-b3-d1-n502c-task', policyResource: 'qms.tool.invoke.wave2-b3-d1-n502c', hasPolicy: true }),
+  Object.freeze({ id: 'wave2-b3-d1-n6', grantId: 'wave2-b3-d1-n6-grant', sessionId: 'wave2-b3-d1-n6-session', leaseId: 'wave2-b3-d1-n6-lease', manifestId: 'wave2-b3-d1-n6-manifest', taskId: 'wave2-b3-d1-n6-task', policyResource: 'mkt.session.read.wave2-b3-d1-n6', hasPolicy: true }),
+  Object.freeze({ id: 'wave2-b3-d1-n9', grantId: 'wave2-b3-d1-n9-grant', sessionId: 'wave2-b3-d1-n9-session', leaseId: 'wave2-b3-d1-n9-lease', manifestId: 'wave2-b3-d1-n9-manifest', taskId: 'wave2-b3-d1-n9-task', policyResource: 'mkt.session.read.wave2-b3-d1-n9', hasPolicy: true }),
+]);
+
+export const SEEDED_QMS_TOOL_POLICY = Object.freeze({
+  subject: 'runtime:node:node.lab.182',
+  resource: 'qms-tool:qms.search_quality_records',
+  action: 'qms.tool.invoke',
+  dataScope: 'tenant-a',
+  effect: 'allow',
+});
+
+export function resolveBaselineCountMode({ fixturesSeeded = undefined, processEnv = {}, env = {} } = {}) {
+  if (Object.prototype.hasOwnProperty.call(env ?? {}, 'LAB_FIXTURES_SEEDED')) {
+    return {
+      ok: false,
+      mode: 'invalid',
+      seeded: false,
+      source: 'envFile-forbidden',
+      reasons: ['fixtures-seeded-in-env-file'],
+    };
+  }
+  if (fixturesSeeded === true) {
+    return { ok: true, mode: 'seeded', seeded: true, source: 'explicit-flag', reasons: [] };
+  }
+  if (fixturesSeeded === false) {
+    return { ok: true, mode: 'raw', seeded: false, source: 'explicit-raw', reasons: [] };
+  }
+  const rawFlag = String(processEnv?.LAB_FIXTURES_SEEDED ?? '').trim();
+  if (rawFlag === '') {
+    return { ok: true, mode: 'raw', seeded: false, source: 'default-raw', reasons: [] };
+  }
+  if (rawFlag === '1') {
+    return { ok: true, mode: 'seeded', seeded: true, source: 'processEnv:LAB_FIXTURES_SEEDED=1', reasons: [] };
+  }
+  return {
+    ok: false,
+    mode: 'invalid',
+    seeded: false,
+    source: 'processEnv:LAB_FIXTURES_SEEDED',
+    reasons: ['invalid-fixtures-seeded-flag'],
+  };
+}
+
+function evaluateExactIdSet(actualIds, expectedIds) {
+  const actual = Array.isArray(actualIds) ? actualIds.map((item) => String(item)) : [];
+  const actualSet = new Set(actual);
+  const expectedSet = new Set(expectedIds);
+  const missing = expectedIds.filter((id) => !actualSet.has(id));
+  const unexpected = actual.filter((id) => !expectedSet.has(id));
+  const duplicateCount = actual.length - actualSet.size;
+  return {
+    ok: missing.length === 0 && unexpected.length === 0 && duplicateCount === 0 && actual.length === expectedIds.length,
+    expectedCount: expectedIds.length,
+    actualCount: actual.length,
+    matchedCount: expectedIds.length - missing.length,
+    missingCount: missing.length,
+    unexpectedCount: unexpected.length,
+    duplicateCount,
+  };
+}
+
+export function evaluateRestoreBaselineCounts({ modeInfo, counts, seededFixtures = null } = {}) {
+  if (!modeInfo || modeInfo.ok !== true) {
+    return {
+      ok: false,
+      mode: modeInfo?.mode ?? 'invalid',
+      expected: RAW_RESTORE_BASELINE_COUNTS,
+      counts: counts ?? {},
+      seededSummary: null,
+      reasons: [...(modeInfo?.reasons ?? ['invalid-baseline-mode'])],
+    };
+  }
+  if (modeInfo.mode === 'raw') {
+    const reasons = [];
+    for (const [table, expected] of Object.entries(RAW_RESTORE_BASELINE_COUNTS)) {
+      if (counts?.[table] !== expected) reasons.push(`count-mismatch:${table}`);
+    }
+    return {
+      ok: reasons.length === 0,
+      mode: 'raw',
+      expected: RAW_RESTORE_BASELINE_COUNTS,
+      counts: counts ?? {},
+      seededSummary: null,
+      reasons,
+    };
+  }
+  const reasons = [];
+  for (const [table, expected] of Object.entries(SEEDED_RESTORE_BASELINE_COUNTS)) {
+    if (counts?.[table] !== expected) reasons.push(`count-mismatch:${table}`);
+  }
+  if (!seededFixtures || typeof seededFixtures !== 'object') {
+    reasons.push('seeded-fixtures-missing');
+    return {
+      ok: false,
+      mode: 'seeded',
+      expected: SEEDED_RESTORE_BASELINE_COUNTS,
+      counts: counts ?? {},
+      seededSummary: null,
+      reasons,
+    };
+  }
+  const expectedGrantIds = SEEDED_FIXTURE_SPECS.map((s) => s.grantId);
+  const expectedSessionIds = SEEDED_FIXTURE_SPECS.map((s) => s.sessionId);
+  const expectedLeaseIds = SEEDED_FIXTURE_SPECS.map((s) => s.leaseId);
+  const expectedManifestIds = SEEDED_FIXTURE_SPECS.map((s) => s.manifestId);
+  const expectedTaskIds = SEEDED_FIXTURE_SPECS.map((s) => s.taskId);
+  const expectedPolicyResources = SEEDED_FIXTURE_SPECS.filter((s) => s.hasPolicy).map((s) => s.policyResource);
+  const sets = {
+    market_grant: evaluateExactIdSet(seededFixtures.grants, expectedGrantIds),
+    market_session: evaluateExactIdSet(seededFixtures.sessions, expectedSessionIds),
+    market_lease: evaluateExactIdSet(seededFixtures.leases, expectedLeaseIds),
+    market_session_manifest: evaluateExactIdSet(seededFixtures.manifests, expectedManifestIds),
+    task_run: evaluateExactIdSet(seededFixtures.tasks, expectedTaskIds),
+    fixture_policy: evaluateExactIdSet(seededFixtures.fixturePolicies, expectedPolicyResources),
+  };
+  for (const [name, result] of Object.entries(sets)) {
+    if (!result.ok) reasons.push(`seeded-set-mismatch:${name}`);
+  }
+  const qmsToolPolicyCount = Number(seededFixtures.qmsToolPolicyCount ?? -1);
+  const allLabNodePolicyCount = Number(seededFixtures.allLabNodePolicyCount ?? -1);
+  const writeGatePolicyCount = Number(seededFixtures.writeGatePolicyCount ?? -1);
+  if (qmsToolPolicyCount !== 1) reasons.push('seeded-qms-tool-policy-count');
+  if (allLabNodePolicyCount !== expectedPolicyResources.length + 1) reasons.push('seeded-lab-policy-unexpected-rows');
+  if (writeGatePolicyCount !== 0) reasons.push('seeded-write-gate-policy-present');
+  if ((counts?.market_grant ?? -1) - sets.market_grant.actualCount !== RAW_RESTORE_BASELINE_COUNTS.market_grant) reasons.push('non-fixture-count:market_grant');
+  if ((counts?.market_session ?? -1) - sets.market_session.actualCount !== RAW_RESTORE_BASELINE_COUNTS.market_session) reasons.push('non-fixture-count:market_session');
+  if ((counts?.market_lease ?? -1) - sets.market_lease.actualCount !== RAW_RESTORE_BASELINE_COUNTS.market_lease) reasons.push('non-fixture-count:market_lease');
+  if ((counts?.market_session_manifest ?? -1) - sets.market_session_manifest.actualCount !== RAW_RESTORE_BASELINE_COUNTS.market_session_manifest) reasons.push('non-fixture-count:market_session_manifest');
+  if ((counts?.task_run ?? -1) - sets.task_run.actualCount !== RAW_RESTORE_BASELINE_COUNTS.task_run) reasons.push('non-fixture-count:task_run');
+  if ((counts?.policy ?? -1) - allLabNodePolicyCount !== RAW_RESTORE_BASELINE_COUNTS.policy) reasons.push('non-fixture-count:policy');
+  const seededSummary = {
+    expectedFixtureCount: SEEDED_FIXTURE_SPECS.length,
+    tables: sets,
+    qmsToolPolicyCount,
+    allLabNodePolicyCount,
+    writeGatePolicyCount,
+  };
+  return {
+    ok: reasons.length === 0,
+    mode: 'seeded',
+    expected: SEEDED_RESTORE_BASELINE_COUNTS,
+    counts: counts ?? {},
+    seededSummary,
+    reasons,
+  };
+}
+
+async function querySeededFixtureInventory(client) {
+  const expectedGrantIds = SEEDED_FIXTURE_SPECS.map((s) => s.grantId);
+  const expectedSessionIds = SEEDED_FIXTURE_SPECS.map((s) => s.sessionId);
+  const expectedLeaseIds = SEEDED_FIXTURE_SPECS.map((s) => s.leaseId);
+  const expectedManifestIds = SEEDED_FIXTURE_SPECS.map((s) => s.manifestId);
+  const expectedTaskIds = SEEDED_FIXTURE_SPECS.map((s) => s.taskId);
+  const expectedPolicyResources = SEEDED_FIXTURE_SPECS.filter((s) => s.hasPolicy).map((s) => s.policyResource);
+  const qIds = async (sql, params) => (await client.query(sql, params)).rows.map((row) => String(row.id));
+  const grants = await qIds("SELECT grant_id AS id FROM market_grant WHERE grant_id = ANY($1::text[]) OR grant_id LIKE 'wave2-b3-%' ORDER BY grant_id", [expectedGrantIds]);
+  const sessions = await qIds("SELECT session_id AS id FROM market_session WHERE session_id = ANY($1::text[]) OR session_id LIKE 'wave2-b3-%' ORDER BY session_id", [expectedSessionIds]);
+  const leases = await qIds("SELECT lease_id AS id FROM market_lease WHERE lease_id = ANY($1::text[]) OR lease_id LIKE 'wave2-b3-%' ORDER BY lease_id", [expectedLeaseIds]);
+  const manifests = await qIds("SELECT session_manifest_id AS id FROM market_session_manifest WHERE session_manifest_id = ANY($1::text[]) OR session_manifest_id LIKE 'wave2-b3-%' ORDER BY session_manifest_id", [expectedManifestIds]);
+  const tasks = await qIds("SELECT id FROM task_run WHERE id = ANY($1::text[]) OR id LIKE 'wave2-b3-%' ORDER BY id", [expectedTaskIds]);
+  const fixturePolicies = await qIds(
+    "SELECT resource AS id FROM policy WHERE subject = $1 AND effect = 'allow' AND (resource = ANY($2::text[]) OR resource LIKE '%wave2-b3%' OR data_scope LIKE 'wave2-b3-%') ORDER BY resource",
+    [SEEDED_QMS_TOOL_POLICY.subject, expectedPolicyResources],
+  );
+  const qmsToolPolicyCount = Number((await client.query(
+    'SELECT count(*)::int AS n FROM policy WHERE subject = $1 AND resource = $2 AND action = $3 AND data_scope = $4 AND effect = $5',
+    [SEEDED_QMS_TOOL_POLICY.subject, SEEDED_QMS_TOOL_POLICY.resource, SEEDED_QMS_TOOL_POLICY.action, SEEDED_QMS_TOOL_POLICY.dataScope, SEEDED_QMS_TOOL_POLICY.effect],
+  )).rows[0]?.n ?? -1);
+  const allLabNodePolicyCount = Number((await client.query(
+    "SELECT count(*)::int AS n FROM policy WHERE subject = $1 OR resource LIKE '%wave2-b3%' OR data_scope LIKE 'wave2-b3-%'",
+    [SEEDED_QMS_TOOL_POLICY.subject],
+  )).rows[0]?.n ?? -1);
+  const writeGatePolicyCount = Number((await client.query(
+    "SELECT count(*)::int AS n FROM policy WHERE action = 'erp.update_work_order_status'",
+  )).rows[0]?.n ?? -1);
+  return {
+    grants,
+    sessions,
+    leases,
+    manifests,
+    tasks,
+    fixturePolicies,
+    qmsToolPolicyCount,
+    allLabNodePolicyCount,
+    writeGatePolicyCount,
+  };
+}
 
 const FORBIDDEN_ENV_NAMES = Object.freeze([
   'AUTHZ_PEP_MODE',
@@ -255,9 +470,16 @@ function parseCert(path) {
 }
 
 function opensslText(args) {
-  const probe = spawnSync('openssl', args, { encoding: 'utf8' });
-  if (probe.status !== 0) return null;
-  return `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`;
+  const candidates = process.platform === 'win32'
+    ? ['openssl', 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe']
+    : ['openssl'];
+  for (const bin of candidates) {
+    const probe = spawnSync(bin, args, { encoding: 'utf8', windowsHide: true });
+    if (probe.error?.code === 'ENOENT') continue;
+    if (probe.status !== 0) return null;
+    return `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`;
+  }
+  return null;
 }
 
 function keyMatchesCert(privateKeyPath, cert) {
@@ -1115,18 +1337,28 @@ export async function runPreflight(options = {}) {
     database: dbName || null,
     refusedProductionDbName: dbName === 'mfg_governance',
   });
+  const baselineModeInfo = resolveBaselineCountMode({
+    fixturesSeeded: options.fixturesSeeded,
+    processEnv,
+    env,
+  });
   if (envFileOk && dbIsolationStatic && !isPlaceholder(envString('LAB_PG_PASSWORD'))) {
     try {
-      const require = createRequire(join(REPO_ROOT, 'governance', 'package.json'));
-      const { Client } = require('pg');
-      const client = new Client({
+      const dbConfig = {
         host: '127.0.0.1',
         port: dbPort,
         user: dbUser,
         password: envString('LAB_PG_PASSWORD'),
         database: dbName,
         connectionTimeoutMillis: 5000,
-      });
+      };
+      const client = options.dbClientFactory
+        ? options.dbClientFactory(dbConfig)
+        : (() => {
+          const require = createRequire(join(REPO_ROOT, 'governance', 'package.json'));
+          const { Client } = require('pg');
+          return new Client(dbConfig);
+        })();
       await client.connect();
       try {
         const versionRes = await client.query('SELECT version() AS v');
@@ -1153,23 +1385,30 @@ export async function runPreflight(options = {}) {
           });
         // Restored baseline counts/orphans (current-20261225.dump; cross-checked with
         // docs/ops/r4-current-restore-20261225.md and docs/ops/evidence/p0-06-window-20261225/window-restore-verify.txt).
-        const expectedRestoreCounts = {
-          market_listing: 19,
-          market_grant: 22,
-          market_session: 80,
-          market_lease: 80,
-          market_session_manifest: 80,
-          task_run: 50,
-          policy: 5,
-        };
+        // Default mode is strict raw dump baseline; seeded mode requires explicit
+        // LAB_FIXTURES_SEEDED=1 / --fixtures-seeded context and verifies exact seeded counts
+        // plus the exact 7 deterministic wave2-b3 fixtures and policies with zero extra rows.
         const restoreCounts = {};
-        for (const table of Object.keys(expectedRestoreCounts)) {
+        for (const table of Object.keys(RAW_RESTORE_BASELINE_COUNTS)) {
           const countRes = await client.query(`SELECT count(*)::int AS n FROM ${table}`);
           restoreCounts[table] = Number(countRes.rows[0]?.n ?? -1);
         }
-        const countsMatch = Object.entries(expectedRestoreCounts)
-          .every(([table, expected]) => restoreCounts[table] === expected);
-        add('db-restore-baseline-counts', countsMatch, { counts: restoreCounts, expected: expectedRestoreCounts });
+        const seededFixtures = baselineModeInfo.ok && baselineModeInfo.mode === 'seeded'
+          ? await querySeededFixtureInventory(client)
+          : null;
+        const baselineEval = evaluateRestoreBaselineCounts({
+          modeInfo: baselineModeInfo,
+          counts: restoreCounts,
+          seededFixtures,
+        });
+        add('db-restore-baseline-counts', baselineEval.ok, {
+          mode: baselineEval.mode,
+          modeSource: baselineModeInfo.source,
+          counts: restoreCounts,
+          expected: baselineEval.expected,
+          ...(baselineEval.seededSummary ? { seededFixtureSummary: baselineEval.seededSummary } : {}),
+          ...(baselineEval.reasons.length ? { reasons: baselineEval.reasons } : {}),
+        });
         const orphanQueries = {
           'release_manifest->build_artifact':
             'SELECT count(*)::int AS n FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM build_artifact ba WHERE ba.id = rm.artifact_id)',
@@ -1243,8 +1482,12 @@ export async function runPreflight(options = {}) {
           dumpSha256Prefix: `${REQUIRED_DUMP_SHA256.slice(0, 12)}…`,
           productionHostRefused: true,
           productionDbRefused: true,
+          baselineMode: baselineEval.mode,
+          baselineModeSource: baselineModeInfo.source,
           restoreCounts,
-          expectedRestoreCounts,
+          expectedRestoreCounts: baselineEval.expected,
+          seededFixturesVerified: baselineEval.mode === 'seeded' ? baselineEval.ok : null,
+          seededFixtureSummary: baselineEval.seededSummary,
           orphans: orphanCounts,
           labWritable: transactionReadOnly === 'off',
           runtimeRole,
@@ -1293,7 +1536,7 @@ export async function runPreflight(options = {}) {
 }
 
 function parseArgs(argv) {
-  const args = { envFile: null, evidenceDir: null, composeFile: null, caddyFile: null, expectedImageTag: null, expectedImageId: null };
+  const args = { envFile: null, evidenceDir: null, composeFile: null, caddyFile: null, expectedImageTag: null, expectedImageId: null, fixturesSeeded: undefined };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     const next = argv[i + 1];
@@ -1303,6 +1546,7 @@ function parseArgs(argv) {
     else if (token === '--caddy-file' && next) { args.caddyFile = next; i += 1; }
     else if (token === '--expected-image-tag' && next) { args.expectedImageTag = next; i += 1; }
     else if (token === '--expected-image-id' && next) { args.expectedImageId = next; i += 1; }
+    else if (token === '--fixtures-seeded') { args.fixturesSeeded = true; }
     else if (token === '--help' || token === '-h') { args.help = true; }
     else if (token.startsWith('--')) { throw new Error(`unknown option ${token}`); }
   }
@@ -1318,7 +1562,7 @@ async function main() {
     process.exit(2);
   }
   if (args.help) {
-    console.log('usage: node preflight-item182.mjs [--env-file <path>] [--evidence-dir <dir>]');
+    console.log('usage: node preflight-item182.mjs [--env-file <path>] [--evidence-dir <dir>] [--fixtures-seeded]');
     process.exit(0);
   }
   const result = await runPreflight({
@@ -1328,6 +1572,7 @@ async function main() {
     caddyFile: args.caddyFile ?? undefined,
     expectedImageTag: args.expectedImageTag ?? undefined,
     expectedImageId: args.expectedImageId ?? undefined,
+    fixturesSeeded: args.fixturesSeeded,
   });
   const summary = {
     label: LABEL,
@@ -1338,8 +1583,11 @@ async function main() {
     evidenceFingerprint: result.evidencePath ? basename(result.evidencePath) : null,
     envPresence: result.fingerprint.envPresence ?? null,
     dbRestoreBaseline: {
+      mode: result.fingerprint.database?.baselineMode ?? null,
+      modeSource: result.fingerprint.database?.baselineModeSource ?? null,
       counts: result.fingerprint.database?.restoreCounts ?? null,
       expectedCounts: result.fingerprint.database?.expectedRestoreCounts ?? null,
+      seededFixturesVerified: result.fingerprint.database?.seededFixturesVerified ?? null,
       orphans: result.fingerprint.database?.orphans ?? null,
       eaagpAppRole: result.fingerprint.database?.eaagpAppRole ?? null,
     },

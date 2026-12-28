@@ -5,8 +5,15 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  CERT_FILE_NAMES,
+  RAW_RESTORE_BASELINE_COUNTS,
   REQUIRED_IMAGE_ID,
   REQUIRED_IMAGE_TAG,
+  SEEDED_FIXTURE_SPECS,
+  SEEDED_QMS_TOOL_POLICY,
+  SEEDED_RESTORE_BASELINE_COUNTS,
+  evaluateRestoreBaselineCounts,
+  resolveBaselineCountMode,
   resolveExpectedGovernanceImage,
   runPreflight,
 } from '../../.tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs';
@@ -133,4 +140,188 @@ test('preflight accepts the wave2 image and keeps the legacy image when the pair
   assert.equal(check(rejected, 'image-id-inspected').ok, false);
   assert.equal(rejected.fingerprint.wave2NewImage, false);
   assert.equal(rejected.fingerprint.knownImageLimitations.imageId, REQUIRED_IMAGE_ID);
+});
+
+function exactSeededInventory() {
+  return {
+    grants: SEEDED_FIXTURE_SPECS.map((s) => s.grantId),
+    sessions: SEEDED_FIXTURE_SPECS.map((s) => s.sessionId),
+    leases: SEEDED_FIXTURE_SPECS.map((s) => s.leaseId),
+    manifests: SEEDED_FIXTURE_SPECS.map((s) => s.manifestId),
+    tasks: SEEDED_FIXTURE_SPECS.map((s) => s.taskId),
+    fixturePolicies: SEEDED_FIXTURE_SPECS.filter((s) => s.hasPolicy).map((s) => s.policyResource),
+    qmsToolPolicyCount: 1,
+    allLabNodePolicyCount: 7,
+    writeGatePolicyCount: 0,
+  };
+}
+
+function fakeBaselinePgClient({ counts, seededInventory = null, orphans = {} }) {
+  return {
+    async connect() {},
+    async end() {},
+    async query(sql) {
+      const text = String(sql).trim();
+      if (text === 'SELECT version() AS v') return { rows: [{ v: 'PostgreSQL 16.4 on x86_64-pc-linux-gnu' }] };
+      if (text === 'SELECT current_database() AS db') return { rows: [{ db: 'mfg_governance_lab' }] };
+      if (text === 'SELECT count(*)::int AS n FROM schema_migrations') return { rows: [{ n: 88 }] };
+      if (text.startsWith('SELECT filename FROM schema_migrations')) return { rows: [{ filename: 'migration-v82-runtime-assignment-grant-unique.sql' }] };
+      if (text.includes("FROM policy WHERE id::text IN ('20','21','22')")) return { rows: [{ n: 3 }] };
+      const countMatch = /^SELECT count\(\*\)::int AS n FROM ([a-z_]+)$/.exec(text);
+      if (countMatch) return { rows: [{ n: counts[countMatch[1]] ?? 0 }] };
+      if (seededInventory) {
+        if (text.includes('SELECT grant_id AS id FROM market_grant')) return { rows: seededInventory.grants.map((id) => ({ id })) };
+        if (text.includes('SELECT session_id AS id FROM market_session')) return { rows: seededInventory.sessions.map((id) => ({ id })) };
+        if (text.includes('SELECT lease_id AS id FROM market_lease')) return { rows: seededInventory.leases.map((id) => ({ id })) };
+        if (text.includes('SELECT session_manifest_id AS id FROM market_session_manifest')) return { rows: seededInventory.manifests.map((id) => ({ id })) };
+        if (text.includes('SELECT id FROM task_run')) return { rows: seededInventory.tasks.map((id) => ({ id })) };
+        if (text.includes('SELECT resource AS id FROM policy')) return { rows: seededInventory.fixturePolicies.map((id) => ({ id })) };
+        if (text.includes('WHERE subject = $1 AND resource = $2 AND action = $3')) return { rows: [{ n: seededInventory.qmsToolPolicyCount }] };
+        if (text.includes("WHERE subject = $1 OR resource LIKE '%wave2-b3%'")) return { rows: [{ n: seededInventory.allLabNodePolicyCount }] };
+        if (text.includes("WHERE action = 'erp.update_work_order_status'")) return { rows: [{ n: seededInventory.writeGatePolicyCount }] };
+      }
+      if (text.includes('FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM build_artifact')) return { rows: [{ n: orphans['release_manifest->build_artifact'] ?? 0 }] };
+      if (text.includes('FROM package_release pr WHERE NOT EXISTS (SELECT 1 FROM build_artifact')) return { rows: [{ n: orphans['package_release->build_artifact'] ?? 0 }] };
+      if (text.includes('FROM market_session_manifest msm WHERE NOT EXISTS (SELECT 1 FROM market_session')) return { rows: [{ n: orphans['market_session_manifest->market_session'] ?? 0 }] };
+      if (text.includes('FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM package_release')) return { rows: [{ n: orphans['release_manifest->package_release'] ?? 0 }] };
+      if (text.includes("current_setting('transaction_read_only')")) return { rows: [{ ro: 'off' }] };
+      if (text === 'SELECT current_user AS u') return { rows: [{ u: 'mfg' }] };
+      if (text.includes('has_table_privilege')) return { rows: [{ can_select: true }] };
+      if (text.includes("FROM pg_roles WHERE rolname='eaagp_app'")) return { rows: [] };
+      throw new Error(`unexpected fake pg query: ${text}`);
+    },
+  };
+}
+
+test('db-restore-baseline-counts enforces exact raw baseline by default and exact seeded baseline only under explicit seeded mode', async () => {
+  // 1) Mode resolution fail-closed checks
+  assert.deepEqual(resolveBaselineCountMode({}), { ok: true, mode: 'raw', seeded: false, source: 'default-raw', reasons: [] });
+  assert.deepEqual(resolveBaselineCountMode({ processEnv: { LAB_FIXTURES_SEEDED: '1' } }), { ok: true, mode: 'seeded', seeded: true, source: 'processEnv:LAB_FIXTURES_SEEDED=1', reasons: [] });
+  assert.deepEqual(resolveBaselineCountMode({ fixturesSeeded: true }), { ok: true, mode: 'seeded', seeded: true, source: 'explicit-flag', reasons: [] });
+  assert.deepEqual(resolveBaselineCountMode({ fixturesSeeded: false, processEnv: { LAB_FIXTURES_SEEDED: '1' } }), { ok: true, mode: 'raw', seeded: false, source: 'explicit-raw', reasons: [] });
+  const inEnvFile = resolveBaselineCountMode({ env: { LAB_FIXTURES_SEEDED: '1' } });
+  assert.equal(inEnvFile.ok, false);
+  assert.ok(inEnvFile.reasons.includes('fixtures-seeded-in-env-file'));
+  for (const bad of ['0', 'true', 'yes', '2', 'seeded']) {
+    const invalid = resolveBaselineCountMode({ processEnv: { LAB_FIXTURES_SEEDED: bad } });
+    assert.equal(invalid.ok, false, bad);
+    assert.ok(invalid.reasons.includes('invalid-fixtures-seeded-flag'), bad);
+  }
+
+  // 2) Pure evaluator checks: exact raw, exact seeded, and every negative drift/tamper case
+  const rawMode = resolveBaselineCountMode({});
+  const seededMode = resolveBaselineCountMode({ processEnv: { LAB_FIXTURES_SEEDED: '1' } });
+  assert.equal(evaluateRestoreBaselineCounts({ modeInfo: rawMode, counts: RAW_RESTORE_BASELINE_COUNTS }).ok, true);
+  assert.equal(evaluateRestoreBaselineCounts({ modeInfo: rawMode, counts: SEEDED_RESTORE_BASELINE_COUNTS }).ok, false);
+  for (const table of Object.keys(RAW_RESTORE_BASELINE_COUNTS)) {
+    const plusOne = { ...RAW_RESTORE_BASELINE_COUNTS, [table]: RAW_RESTORE_BASELINE_COUNTS[table] + 1 };
+    assert.equal(evaluateRestoreBaselineCounts({ modeInfo: rawMode, counts: plusOne }).ok, false, `raw +1 ${table}`);
+    const minusOne = { ...RAW_RESTORE_BASELINE_COUNTS, [table]: RAW_RESTORE_BASELINE_COUNTS[table] - 1 };
+    assert.equal(evaluateRestoreBaselineCounts({ modeInfo: rawMode, counts: minusOne }).ok, false, `raw -1 ${table}`);
+  }
+
+  const goodInv = exactSeededInventory();
+  assert.equal(evaluateRestoreBaselineCounts({ modeInfo: seededMode, counts: SEEDED_RESTORE_BASELINE_COUNTS, seededFixtures: goodInv }).ok, true);
+  assert.equal(evaluateRestoreBaselineCounts({ modeInfo: seededMode, counts: RAW_RESTORE_BASELINE_COUNTS, seededFixtures: goodInv }).ok, false);
+  for (const table of Object.keys(SEEDED_RESTORE_BASELINE_COUNTS)) {
+    const plusOne = { ...SEEDED_RESTORE_BASELINE_COUNTS, [table]: SEEDED_RESTORE_BASELINE_COUNTS[table] + 1 };
+    assert.equal(evaluateRestoreBaselineCounts({ modeInfo: seededMode, counts: plusOne, seededFixtures: goodInv }).ok, false, `seeded +1 ${table}`);
+    const minusOne = { ...SEEDED_RESTORE_BASELINE_COUNTS, [table]: SEEDED_RESTORE_BASELINE_COUNTS[table] - 1 };
+    assert.equal(evaluateRestoreBaselineCounts({ modeInfo: seededMode, counts: minusOne, seededFixtures: goodInv }).ok, false, `seeded -1 ${table}`);
+  }
+  // Missing 1 deterministic fixture row (even with total count padded to 29) MUST fail
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, grants: goodInv.grants.slice(0, 6) },
+  }).ok, false);
+  // Wrong fixture ID substituting for a real deterministic ID (total still 29) MUST fail
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, sessions: ['wave2-b3-forged-session', ...goodInv.sessions.slice(1)] },
+  }).ok, false);
+  // Extra unexpected wave2-b3-* fixture row (8 fixture rows + 21 raw = 29) MUST fail
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, tasks: [...goodInv.tasks, 'wave2-b3-extra-task'] },
+  }).ok, false);
+  // Policy integrity in seeded mode: missing QMS allow, extra lab policy, or any write-gate policy MUST fail
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, qmsToolPolicyCount: 0 },
+  }).ok, false);
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, allLabNodePolicyCount: 8 },
+  }).ok, false);
+  assert.equal(evaluateRestoreBaselineCounts({
+    modeInfo: seededMode,
+    counts: SEEDED_RESTORE_BASELINE_COUNTS,
+    seededFixtures: { ...goodInv, writeGatePolicyCount: 1 },
+  }).ok, false);
+  assert.equal(SEEDED_QMS_TOOL_POLICY.resource, 'qms-tool:qms.search_quality_records');
+  assert.equal(CERT_FILE_NAMES.length, 5);
+
+  // 3) End-to-end runPreflight DB check wiring (offline fake pg client; zero real host/DB access)
+  const baseEnvLines = [
+    'COMPOSE_PROJECT_NAME=eaagp-lab182',
+    'LAB_PG_PORT=15432',
+    'LAB_PG_USER=mfg',
+    'LAB_PG_DB_NAME=mfg_governance_lab',
+    `LAB_PG_PASSWORD=${'a'.repeat(64)}`,
+  ];
+  const runDbPreflight = (envLines, { processEnv = {}, fixturesSeeded, db }) => preflight(envLines, {
+    processEnv,
+    fixturesSeeded,
+    spawnImpl: dockerStub({}).spawnImpl,
+    dbClientFactory: () => fakeBaselinePgClient(db),
+  });
+
+  const rawPass = await runDbPreflight(baseEnvLines, { db: { counts: RAW_RESTORE_BASELINE_COUNTS } });
+  assert.equal(check(rawPass, 'db-restore-baseline-counts').ok, true);
+  assert.equal(check(rawPass, 'db-restore-zero-orphans').ok, true);
+  assert.equal(rawPass.fingerprint.database.baselineMode, 'raw');
+  assert.equal(rawPass.fingerprint.database.seededFixturesVerified, null);
+
+  const rawWithSeededDbFails = await runDbPreflight(baseEnvLines, { db: { counts: SEEDED_RESTORE_BASELINE_COUNTS } });
+  assert.equal(check(rawWithSeededDbFails, 'db-restore-baseline-counts').ok, false);
+  assert.equal(rawWithSeededDbFails.fingerprint.database.baselineMode, 'raw');
+
+  const seededPassEnv = await runDbPreflight(baseEnvLines, {
+    processEnv: { LAB_FIXTURES_SEEDED: '1' },
+    db: { counts: SEEDED_RESTORE_BASELINE_COUNTS, seededInventory: exactSeededInventory() },
+  });
+  assert.equal(check(seededPassEnv, 'db-restore-baseline-counts').ok, true, JSON.stringify(check(seededPassEnv, 'db-restore-baseline-counts')));
+  assert.equal(check(seededPassEnv, 'db-restore-zero-orphans').ok, true);
+  assert.equal(seededPassEnv.fingerprint.database.baselineMode, 'seeded');
+  assert.equal(seededPassEnv.fingerprint.database.baselineModeSource, 'processEnv:LAB_FIXTURES_SEEDED=1');
+  assert.equal(seededPassEnv.fingerprint.database.seededFixturesVerified, true);
+
+  const seededPassFlag = await runDbPreflight(baseEnvLines, {
+    fixturesSeeded: true,
+    db: { counts: SEEDED_RESTORE_BASELINE_COUNTS, seededInventory: exactSeededInventory() },
+  });
+  assert.equal(check(seededPassFlag, 'db-restore-baseline-counts').ok, true);
+  assert.equal(seededPassFlag.fingerprint.database.baselineModeSource, 'explicit-flag');
+
+  const seededEnvFileForbidden = await runDbPreflight([...baseEnvLines, 'LAB_FIXTURES_SEEDED=1'], {
+    db: { counts: SEEDED_RESTORE_BASELINE_COUNTS, seededInventory: exactSeededInventory() },
+  });
+  assert.equal(check(seededEnvFileForbidden, 'db-restore-baseline-counts').ok, false);
+  assert.ok(check(seededEnvFileForbidden, 'db-restore-baseline-counts').detail.reasons.includes('fixtures-seeded-in-env-file'));
+
+  const seededOrphanFails = await runDbPreflight(baseEnvLines, {
+    processEnv: { LAB_FIXTURES_SEEDED: '1' },
+    db: {
+      counts: SEEDED_RESTORE_BASELINE_COUNTS,
+      seededInventory: exactSeededInventory(),
+      orphans: { 'market_session_manifest->market_session': 1 },
+    },
+  });
+  assert.equal(check(seededOrphanFails, 'db-restore-baseline-counts').ok, true);
+  assert.equal(check(seededOrphanFails, 'db-restore-zero-orphans').ok, false);
 });

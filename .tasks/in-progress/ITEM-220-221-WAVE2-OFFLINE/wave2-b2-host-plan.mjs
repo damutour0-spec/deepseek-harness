@@ -24,11 +24,16 @@ const REQUIRED_ENV = Object.freeze([
   'COMPOSE_PROJECT_NAME',
   'LAB_CERTS_DIR',
   'LAB_SECRETS_DIR',
+  'LAB_EVIDENCE_DIR',
+  'LAB_NODE_AGENT_DIR',
   'LAB_DUMP_PATH',
+  'LAB_DUMP_SHA256',
   'LAB_PGDATA',
   'LAB_PG_PASSWORD',
   'LAB_PG_DB_NAME',
   'LAB_JWT_SECRET',
+  'LAB_RIT_KEY_KID',
+  'LAB_RIT_KEY_FINGERPRINT',
   'LAB_ERP_DB_CONNECT_STRING',
   'LAB_ERP_DB_USER',
   'LAB_ORACLE_INSTANTCLIENT_DIR',
@@ -91,7 +96,7 @@ export function buildB2HostPlan() {
     },
     hostPreflight: B2_HOST_PREFLIGHT.map((item) => ({ ...item })),
     steps: [
-      { id: 'materials', status: 'NOT_RUN', action: 'generate CA, server.pem/server.key, node client cert, governance cert, trusted public keys, Ed25519 rit-private.pem, a signed RIT, and isolated qms/erp secret files under RUN_DIR with mode 0600' },
+      { id: 'materials', status: 'NOT_RUN', action: 'generate LAB CA (CN=EAAGP LAB 182 CA, O=EAAGP-LAB-182), server.pem/server.key, node.lab.182.pem/node.lab.182.key (exact 5 files in certs/), secrets/ mode 0700, trusted public keys, Ed25519 rit-private.pem, a signed RIT, and isolated qms/erp secret files under a lab182 RUN_DIR with mode 0600' },
       { id: 'run-tree', status: 'NOT_RUN', action: 'copy the node-agent runtime except tests, install scripts, and examples; write config.env, lab.env, and .env.lab182 with no placeholders' },
       { id: 'compose-config', status: 'NOT_RUN', action: 'check compose variables and Caddy cert paths offline, then on the host run docker compose config with a clean env and record exit 0; do not up or build' },
       { id: 'runtime-prep', status: 'NOT_RUN', authorized: true, authorizedAt: OWNER_NOT_RUN_DECISION.priorB2Decision.decidedAt, action: 'after this PR A/C PASS and merge, read-only copy exactly /opt/eaagp/.runtime/security/qms-mysql.json and /opt/eaagp/.runtime/security/erp-oracle.json over the lab placeholders as root:root mode 0600, check shape, do not print values, and do not rewrite the read-only copy. qms-mysql.json host 10.0.6.179 port 3306 database lcmysql user eaagp_ro is allowed only in that secret file. erp-oracle.json is JSON {user,password} with user LCCS and no connectString. Set LAB_ERP_DB_CONNECT_STRING to the non-secret readonly basis 192.168.1.246:1521/topprod and LAB_ERP_DB_USER to LCCS. Do not mount /opt/eaagp/.runtime/security into LAB or compose. Forbid erp-ssh.json, ragflow.json, rit-private.pem, release-signing private keys, any other file, production private keys, and .env.prod. Prewindow must reject any remaining .invalid placeholder. Also read-only copy current-20261225.dump and check Node, node-rt, tsx, pg, and Instant Client. Do not start that work from this offline script. The frozen HEAD is the merge commit of this change, not 5b3f443.' },
@@ -211,15 +216,22 @@ export function validateLab182EnvText(text, runDir) {
     ? maskEnvAssignmentOnce(text, 'LAB_ERP_DB_CONNECT_STRING', OFFLINE_PLACEHOLDER_ERP_CONNECT)
     : text;
   if (/\.invalid\b/i.test(invalidScan)) reasons.push('invalid-placeholder');
+  if (!/lab182/i.test(root)) reasons.push('run-dir-lab182');
   for (const key of REQUIRED_ENV) {
     if (!values[key]) reasons.push(`missing:${key}`);
   }
   if (values.LAB_CADDY_HOST !== 'localhost') reasons.push('caddy-host');
   if (values.LAB_CADDY_PORT !== '14433') reasons.push('caddy-port');
   if (values.COMPOSE_PROJECT_NAME !== 'eaagp-lab182') reasons.push('project');
+  if (values.LAB_DUMP_SHA256 && values.LAB_DUMP_SHA256.toLowerCase() !== EXPECTED_DUMP_SHA256) reasons.push('dump-sha256');
+  const ritFp = values.LAB_RIT_KEY_FINGERPRINT ?? '';
+  if (ritFp && !/^[0-9a-f]{64}$/.test(ritFp)) reasons.push('rit-fingerprint');
+  if (ritFp && values.LAB_RIT_KEY_KID && values.LAB_RIT_KEY_KID !== `rit_${ritFp.slice(0, 16)}`) reasons.push('rit-kid-mismatch');
   const expect = {
     LAB_CERTS_DIR: `${root}/certs`,
     LAB_SECRETS_DIR: `${root}/secrets`,
+    LAB_EVIDENCE_DIR: `${root}/evidence`,
+    LAB_NODE_AGENT_DIR: `${root}/node-agent`,
     LAB_PGDATA: `${root}/pgdata`,
     LAB_DUMP_PATH: `${root}/current-20261225.dump`,
     LAB_ORACLE_INSTANTCLIENT_DIR: `${root}/instantclient`,
@@ -239,8 +251,11 @@ export function validateLab182EnvText(text, runDir) {
   if (values.LAB_QMS_SAMPLE_PRODUCT_NO !== '3000042352') reasons.push('qms-sample');
   if (values.LAB_ERP_SAMPLE_WORK_ORDER !== 'AEMF-21120001') reasons.push('erp-work-order');
   if (values.LAB_ERP_SAMPLE_MATERIAL_CODE !== '01-3-001-1157001') reasons.push('erp-material');
-  for (const key of ['MARKET_LISTING_ENABLED', 'MARKET_GRANT_ENABLED', 'MARKET_APPLICATION_ENABLED', 'MARKET_SUBSCRIPTION_ENABLED', 'MARKET_SUBSCRIPTION_REQUIRED']) {
-    if (values[key] !== 'false') reasons.push(`market:${key}`);
+  const allowedMarketFlags = new Set(String(values.LAB_ALLOWED_MARKET_FLAGS ?? '').split(',').map((item) => item.trim()).filter(Boolean));
+  for (const [key, val] of Object.entries(values)) {
+    if (!key.startsWith('MARKET_')) continue;
+    if (/^(?:true|1|on|yes)$/i.test(String(val ?? '').trim())) reasons.push(`market-enabled:${key}`);
+    if (!allowedMarketFlags.has(key)) reasons.push(`market-unallowlisted:${key}`);
   }
   if (text.includes('erp-ssh.json')) reasons.push('erp-ssh');
   const dumpPresent = existsSync(values.LAB_DUMP_PATH ?? '');

@@ -179,8 +179,20 @@ export function assertCommandAllowed(command) {
 export function assertCleanupPath(target) {
   if (target == null || target === '') return { ok: false, reasons: ['cleanup-path'] };
   const text = String(target).replace(/\\/g, '/');
-  if (text.includes('*') || text.includes('eaagp-lab182')) return { ok: false, reasons: ['cleanup-glob'] };
-  if (!/^\/tmp\/eaagp-wave2-\d{8}-[A-Za-z0-9._-]+$/.test(text)) return { ok: false, reasons: ['cleanup-path'] };
+  if (text.includes('*') || text.includes('eaagp-lab182') || text.split('/').some((seg) => seg === '.' || seg === '..')) {
+    return { ok: false, reasons: ['cleanup-glob'] };
+  }
+  if (!/^\/tmp\/eaagp-wave2-\d{8}-[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)?$/.test(text)) {
+    return { ok: false, reasons: ['cleanup-path'] };
+  }
+  return { ok: true, reasons: [] };
+}
+
+export function assertLab182RunPath(target) {
+  const checked = assertCleanupPath(target);
+  if (!checked.ok) return checked;
+  const text = String(target).replace(/\\/g, '/');
+  if (!/lab182/i.test(text)) return { ok: false, reasons: ['run-dir-lab182'] };
   return { ok: true, reasons: [] };
 }
 

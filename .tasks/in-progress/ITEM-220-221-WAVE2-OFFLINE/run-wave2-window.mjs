@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import https from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCaPem, buildExecutedProof, defaultExecute, defaultProbeTcp, loadWindowConfig, localInterfacesIncludeLab, nodeAgentLogPath, parseEnvAssignments, redactEvidence, resolveWindowGovernanceImage, runWave2Window, writeControlledConfig } from './wave2-executable-gate.mjs';
+import { assertCaPem, assertCleanupPath, buildExecutedProof, defaultExecute, defaultProbeTcp, loadWindowConfig, localInterfacesIncludeLab, nodeAgentLogPath, parseEnvAssignments, redactEvidence, resolveWindowGovernanceImage, runWave2Window, writeControlledConfig } from './wave2-executable-gate.mjs';
 import { WAVE2_CONFIRM_ENV } from './wave2-reuse-manifest.mjs';
 
 function parseArgs(argv) {
@@ -73,7 +73,7 @@ function labHttps(request) {
 export function resolveAgentLogPath(command) {
   const runDir = String(command?.runDir ?? '').replace(/\\/g, '/');
   const logPath = String(command?.logPath ?? '').replace(/\\/g, '/');
-  if (!/^\/tmp\/eaagp-wave2-\d{8}-[A-Za-z0-9._-]+$/.test(runDir)) {
+  if (!assertCleanupPath(runDir).ok) {
     throw Object.assign(new Error('log-path'), { code: 'log-path' });
   }
   if (logPath !== nodeAgentLogPath(runDir)) throw Object.assign(new Error('log-path'), { code: 'log-path' });

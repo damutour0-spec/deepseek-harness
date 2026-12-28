@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  assertCleanupPath,
+  assertLab182RunPath,
   cleanupRunDir,
   configValuesFromInput,
   materializeNodeConfig,
@@ -13,6 +13,7 @@ import {
   nodeAgentLogPath,
   writeControlledConfig,
 } from './wave2-executable-gate.mjs';
+import { EXPECTED_DUMP_SHA256 } from './wave2-b2-freeze.mjs';
 import { generateLabMaterials, labEnvTemplate } from './wave2-b2-materials.mjs';
 import { validateLab182EnvText } from './wave2-b2-host-plan.mjs';
 
@@ -175,8 +176,11 @@ function composeEnvText(root, materials, password, jwt, identity) {
     'LAB_NETWORK=eaagp-lab182-net',
     `LAB_CERTS_DIR=${root}/certs`,
     `LAB_SECRETS_DIR=${root}/secrets`,
+    `LAB_EVIDENCE_DIR=${root}/evidence`,
+    `LAB_NODE_AGENT_DIR=${root}/node-agent`,
     `LAB_PGDATA=${root}/pgdata`,
     `LAB_DUMP_PATH=${root}/current-20261225.dump`,
+    `LAB_DUMP_SHA256=${EXPECTED_DUMP_SHA256}`,
     `LAB_ORACLE_INSTANTCLIENT_DIR=${root}/instantclient`,
     'LAB_PG_USER=mfg',
     'LAB_PG_DB_NAME=mfg_governance_lab',
@@ -191,6 +195,7 @@ function composeEnvText(root, materials, password, jwt, identity) {
     'RUNTIME_IDENTITY_PRIVATE_KEY_FILE=/run/secrets/rit-private.pem',
     'RUNTIME_IDENTITY_KEY_PURPOSE=runtime-identity',
     `LAB_RIT_KEY_KID=${materials.publicKeyIds.rit}`,
+    `LAB_RIT_KEY_FINGERPRINT=${materials.rit.fingerprint}`,
     'QMS_DB_MODE=mysql',
     'QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json',
     'QMS_DB_POOL_MAX=2',
@@ -206,12 +211,7 @@ function composeEnvText(root, materials, password, jwt, identity) {
     'LAB_QMS_SAMPLE_PRODUCT_NO=3000042352',
     'LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001',
     'LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001',
-    'MARKET_LISTING_ENABLED=false',
-    'MARKET_GRANT_ENABLED=false',
-    'MARKET_APPLICATION_ENABLED=false',
-    'MARKET_SUBSCRIPTION_ENABLED=false',
-    'MARKET_SUBSCRIPTION_REQUIRED=false',
-    'MARKET_SUBSCRIPTION_REQUIRED_TENANTS=',
+    '# MARKET_* stay unset (compose.lab182.yml defaults all MARKET_* to false/empty so MARKET remains closed).',
     `LAB_NODE_ID=${identity.nodeId}`,
     `LAB_NODE_INSTANCE_ID=${identity.instanceId}`,
     `LAB_NODE_RESOURCE_ID=${identity.resourceId}`,
@@ -241,7 +241,7 @@ export function provisionRunTree({
   taskId = 'task.lab',
   principal = 'service.wave2-lab',
 } = {}) {
-  const checked = assertCleanupPath(runDir);
+  const checked = assertLab182RunPath(runDir);
   if (!checked.ok) return { ok: false, reasons: checked.reasons };
   const root = String(runDir).replace(/\\/g, '/');
   const repo = String(repoRoot ?? '').replace(/\\/g, '/');
@@ -281,6 +281,8 @@ export function provisionRunTree({
   const written = writeControlledConfig(nodeAgentConfigPath(root), configText, root);
   const password = readFileSync(materials.paths.dbPasswordFile, 'utf8').trim();
   const jwt = readFileSync(materials.paths.jwtSecretFile, 'utf8').trim();
+  const evidenceDir = join(root, 'evidence');
+  mkdirSync(evidenceDir, { recursive: true });
   const labText = materializeNodeConfig(labEnvTemplate(), {
     LAB_PG_PASSWORD: password,
     LAB_JWT_SECRET: jwt,
@@ -289,15 +291,16 @@ export function provisionRunTree({
     LAB_SERVER_KEY_FILE: materials.paths.serverKeyFile,
     LAB_NODE_CERT_FILE: materials.paths.nodeCertFile,
     LAB_NODE_KEY_FILE: materials.paths.nodeKeyFile,
-    LAB_GOVERNANCE_CERT_FILE: materials.paths.governanceCertFile,
-    LAB_GOVERNANCE_KEY_FILE: materials.paths.governanceKeyFile,
     LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE: materials.paths.sessionKeysFile,
     LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE: materials.paths.releaseKeysFile,
     LAB_SESSION_RESOURCE_ID: resourceId,
     LAB_RIT_TOKEN_FILE: materials.paths.ritTokenFile,
     LAB_RIT_KEY_KID: materials.publicKeyIds.rit,
+    LAB_RIT_KEY_FINGERPRINT: materials.rit.fingerprint,
     LAB_CERTS_DIR: materials.paths.certsDir,
     LAB_SECRETS_DIR: materials.paths.secretsDir,
+    LAB_EVIDENCE_DIR: evidenceDir.replace(/\\/g, '/'),
+    LAB_NODE_AGENT_DIR: agentDir.replace(/\\/g, '/'),
   });
   const labPath = join(root, 'lab.env');
   writeFileSync(labPath, labText, { encoding: 'utf8', mode: 0o600 });

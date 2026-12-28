@@ -103,7 +103,7 @@ export function labCaddyOrigin(env) {
 /* ==================== generic helpers ==================== */
 
 function parseArgs(argv) {
-  const args = { envFile: null, evidenceDir: null, execute: false, help: false };
+  const args = { envFile: null, evidenceDir: null, execute: false, fixturesSeeded: undefined, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     const next = argv[i + 1];
@@ -111,6 +111,7 @@ function parseArgs(argv) {
     else if (token === '--evidence-dir' && next) { args.evidenceDir = next; i += 1; }
     else if (token === '--i-understand-lab-only') args.execute = true;
     else if (token === '--preflight-only') args.execute = false;
+    else if (token === '--fixtures-seeded') args.fixturesSeeded = true;
     else if (token === '--help' || token === '-h') args.help = true;
     else if (token.startsWith('--')) throw new Error(`unknown option ${token}`);
   }
@@ -1650,7 +1651,7 @@ async function main() {
     process.exit(2);
   }
   if (args.help) {
-    console.log('usage: node run-item182-external-lab.mjs [--env-file <path>] [--evidence-dir <dir>] [--i-understand-lab-only]');
+    console.log('usage: node run-item182-external-lab.mjs [--env-file <path>] [--evidence-dir <dir>] [--i-understand-lab-only] [--fixtures-seeded]');
     console.log('default mode is preflight-only (NOT RUN); execution needs --i-understand-lab-only AND LAB182_CONFIRM=LAB-ONLY-182');
     process.exit(0);
   }
@@ -1664,6 +1665,7 @@ async function main() {
   const preflight = await runPreflight({
     envFile,
     evidenceDir: evidenceDirArg ?? join(tmpdir(), `eaagp-lab182-preflight-${Date.now()}`),
+    fixturesSeeded: args.fixturesSeeded,
   });
 
   const executeRequested = args.execute === true;

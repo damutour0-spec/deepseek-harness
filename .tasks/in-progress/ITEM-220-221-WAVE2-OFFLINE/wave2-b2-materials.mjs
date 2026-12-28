@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify, X509Certificate } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { assertCleanupPath } from './wave2-executable-gate.mjs';
+import { assertCleanupPath, assertLab182RunPath } from './wave2-executable-gate.mjs';
 
 const PRIVATE_MARK = `-----BEGIN ${'PRIVATE KEY'}-----`;
 const RIT_PREFIX = 'EAAGP/eaagp.runtime-identity/v1\n';
@@ -383,8 +383,11 @@ function runOpenssl(bin, args, cwd) {
   return result.stdout ?? '';
 }
 
+const LAB_CA_CN = 'EAAGP LAB 182 CA';
+const LAB_CA_ORG = 'EAAGP-LAB-182';
+
 function writeReqConfig(path, cn) {
-  writeRestricted(path, `[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=${cn}\n`);
+  writeRestricted(path, `[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=${cn}\nO=${LAB_CA_ORG}\n`);
 }
 
 function writeCaConfig(path) {
@@ -394,7 +397,8 @@ function writeCaConfig(path) {
     'x509_extensions=v3_ca',
     'prompt=no',
     '[dn]',
-    'CN=wave2-lab-ca',
+    `CN=${LAB_CA_CN}`,
+    `O=${LAB_CA_ORG}`,
     '[v3_ca]',
     'basicConstraints=critical,CA:TRUE',
     'keyUsage=critical,keyCertSign,cRLSign',
@@ -684,25 +688,23 @@ function generateTls(dir, bin, nodeId) {
   writeCaConfig(join(certs, 'ca.cnf'));
   writeReqConfig(join(certs, 'server.cnf'), 'localhost');
   writeReqConfig(join(certs, 'node.cnf'), nodeId);
-  writeReqConfig(join(certs, 'governance.cnf'), 'localhost');
   writeRestricted(join(certs, 'server.ext'), 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:lab-caddy\n');
   const san = [...new Set([nodeId, 'node.lab.182', 'node.lab.wave2'])].map((name) => `DNS:${name}`).join(',');
   writeRestricted(join(certs, 'node.ext'), `basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=${san}\n`);
   runOpenssl(bin, ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '30', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-config', 'ca.cnf', '-extensions', 'v3_ca'], certs);
   runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-config', 'server.cnf'], certs);
-  runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'node.key', '-out', 'node.csr', '-config', 'node.cnf'], certs);
-  runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'governance.key', '-out', 'governance.csr', '-config', 'governance.cnf'], certs);
+  runOpenssl(bin, ['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'node.lab.182.key', '-out', 'node.csr', '-config', 'node.cnf'], certs);
   runOpenssl(bin, ['x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'server.pem', '-days', '30', '-sha256', '-extfile', 'server.ext'], certs);
-  runOpenssl(bin, ['x509', '-req', '-in', 'node.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'node.pem', '-days', '30', '-sha256', '-extfile', 'node.ext'], certs);
-  runOpenssl(bin, ['x509', '-req', '-in', 'governance.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'governance.pem', '-days', '30', '-sha256', '-extfile', 'server.ext'], certs);
-  copyFileSync(join(certs, 'node.pem'), join(certs, 'node.lab.182.pem'));
-  copyFileSync(join(certs, 'node.key'), join(certs, 'node.lab.182.key'));
+  runOpenssl(bin, ['x509', '-req', '-in', 'node.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'node.lab.182.pem', '-days', '30', '-sha256', '-extfile', 'node.ext'], certs);
   copyFileSync(join(certs, 'ca.key'), join(keys, 'ca.key'));
-  for (const leftover of ['server.csr', 'node.csr', 'governance.csr', 'ca.cnf', 'server.cnf', 'node.cnf', 'governance.cnf', 'server.ext', 'node.ext', 'ca.srl', 'ca.key']) {
+  for (const leftover of ['server.csr', 'node.csr', 'ca.cnf', 'server.cnf', 'node.cnf', 'server.ext', 'node.ext', 'ca.srl', 'ca.key']) {
     rmSync(join(certs, leftover), { force: true });
   }
-  for (const key of ['server.key', 'node.key', 'node.lab.182.key', 'governance.key']) {
+  for (const key of ['server.key', 'node.lab.182.key']) {
     try { chmodSync(join(certs, key), 0o600); } catch { /* host ACL */ }
+  }
+  for (const pub of ['ca.pem', 'server.pem', 'node.lab.182.pem']) {
+    try { chmodSync(join(certs, pub), 0o644); } catch { /* host ACL */ }
   }
   try { chmodSync(join(keys, 'ca.key'), 0o600); } catch { /* host ACL */ }
   const rel = (name) => join(certs, name).replace(/\\/g, '/');
@@ -713,10 +715,6 @@ function generateTls(dir, bin, nodeId) {
     serverKeyFile: rel('server.key'),
     nodeCertFile: rel('node.lab.182.pem'),
     nodeKeyFile: rel('node.lab.182.key'),
-    nodePemFile: rel('node.pem'),
-    nodeKeyAliasFile: rel('node.key'),
-    governanceCertFile: rel('governance.pem'),
-    governanceKeyFile: rel('governance.key'),
   };
 }
 
@@ -738,7 +736,7 @@ export function describeCertificate(pemText, caText = null) {
 }
 
 export function generateLabMaterials(runDir, options = {}) {
-  const checked = assertCleanupPath(runDir);
+  const checked = assertLab182RunPath(runDir);
   if (!checked.ok) return { ok: false, reasons: checked.reasons, tls: 'NOT_GENERATED' };
   // node.lab.wave2 stays only as an extra certificate SAN, or when a caller passes it explicitly.
   const nodeId = options.nodeId ?? 'node.lab.182';
@@ -747,7 +745,9 @@ export function generateLabMaterials(runDir, options = {}) {
   const root = String(runDir).replace(/\\/g, '/');
   mkdirSync(join(root, 'keys'), { recursive: true });
   mkdirSync(join(root, 'auth'), { recursive: true });
-  mkdirSync(join(root, 'secrets'), { recursive: true });
+  const secretsDir = join(root, 'secrets');
+  mkdirSync(secretsDir, { recursive: true, mode: 0o700 });
+  try { chmodSync(secretsDir, 0o700); } catch { /* Windows ACLs stay with the host. */ }
   const sessionPath = join(root, 'keys', 'session-trusted-public-keys.json');
   const releasePath = join(root, 'keys', 'release-trusted-public-keys.json');
   const session = trustedKeyFile(sessionPath);
@@ -832,15 +832,16 @@ export function labEnvTemplate() {
     'LAB_SERVER_KEY_FILE=__LAB_SERVER_KEY_FILE__',
     'LAB_NODE_CERT_FILE=__LAB_NODE_CERT_FILE__',
     'LAB_NODE_KEY_FILE=__LAB_NODE_KEY_FILE__',
-    'LAB_GOVERNANCE_CERT_FILE=__LAB_GOVERNANCE_CERT_FILE__',
-    'LAB_GOVERNANCE_KEY_FILE=__LAB_GOVERNANCE_KEY_FILE__',
     'LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE=__LAB_SESSION_TRUSTED_PUBLIC_KEYS_FILE__',
     'LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE=__LAB_RELEASE_TRUSTED_PUBLIC_KEYS_FILE__',
     'LAB_SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__',
     'LAB_RIT_TOKEN_FILE=__LAB_RIT_TOKEN_FILE__',
     'LAB_RIT_KEY_KID=__LAB_RIT_KEY_KID__',
+    'LAB_RIT_KEY_FINGERPRINT=__LAB_RIT_KEY_FINGERPRINT__',
     'LAB_CERTS_DIR=__LAB_CERTS_DIR__',
     'LAB_SECRETS_DIR=__LAB_SECRETS_DIR__',
+    'LAB_EVIDENCE_DIR=__LAB_EVIDENCE_DIR__',
+    'LAB_NODE_AGENT_DIR=__LAB_NODE_AGENT_DIR__',
     'LAB_CADDY_HOST=localhost',
     '',
   ].join('\n');
