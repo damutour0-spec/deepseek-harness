@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "eaagp.wave4.w4b-summary/v1",
+  "title": "Wave 4 W4-B Formal Isolated LAB Window Summary (00-w4b-summary.json)",
+  "type": "object",
+  "required": [
+    "schema",
+    "generatedAtUtc",
+    "authorizationRef",
+    "overallStatus",
+    "labels",
+    "exactThreeOwnerNotRunStatus",
+    "oldRunPrepTripleAnchors",
+    "checks",
+    "redaction",
+    "teardownBoundary",
+    "witnessStatus"
+  ],
+  "properties": {
+    "schema": { "const": "eaagp.wave4.w4b-summary/v1" },
+    "generatedAtUtc": { "type": "string" },
+    "authorizationRef": { "type": "string" },
+    "overallStatus": {
+      "enum": [
+        "PASS_LAB_L2_REAL_RO_STUB",
+        "BLOCKED_PRODUCT_GAP_ERP_RUNTIME_ACTOR",
+        "BLOCKED_TIMEBOX_STOP_LOSS",
+        "FAIL"
+      ]
+    },
+    "labels": {
+      "type": "object",
+      "required": [
+        "labOnly",
+        "productionTouched",
+        "llmDriver",
+        "realLlmAcceptance",
+        "productionAcceptance",
+        "m4Pass",
+        "admissionGranted",
+        "fullVerificationClaimed",
+        "marketFlagsOpened"
+      ],
+      "properties": {
+        "labOnly": { "const": true },
+        "productionTouched": { "const": false },
+        "llmDriver": { "const": "isolated-deterministic-openai-stub" },
+        "realLlmAcceptance": { "const": false },
+        "productionAcceptance": { "const": false },
+        "m4Pass": { "const": false },
+        "admissionGranted": { "const": false },
+        "fullVerificationClaimed": { "const": false },
+        "marketFlagsOpened": { "const": false }
+      }
+    },
+    "exactThreeOwnerNotRunStatus": { "type": "object" },
+    "oldRunPrepTripleAnchors": { "type": "object" },
+    "checks": { "type": "object" },
+    "redaction": { "type": "object" },
+    "teardownBoundary": { "type": "object" },
+    "witnessStatus": { "enum": ["PENDING", "PASS", "FAIL"] }
+  }
+}

@@ -1,0 +1,72 @@
+# ============================================================================
+# Wave 4 W4-B Formal Isolated /tmp LAB Compose Stack (OFFLINE PREP / NOT RUN)
+# ============================================================================
+# Approval Ref: Owner-2026-12-29T01:03CST-DA-item257-e4005-W4B-F5-F7 (F5 test PR ONLY)
+#               3h LAB window (F6), W4B-R1 freeze, and new E-00 remain UNAUTHORIZED!
+#
+# STRICT IMAGE & ISOLATION CONTRACT (F2 = Option A):
+#   - ONLY 3 pinned local images (--pull=never, NO build, NO push, NO prod tag mutation):
+#       1) postgres:16                                       (sha256:dd2bf3ce...)
+#       2) nats:2.10                                         (sha256:5498ba57...)
+#       3) deploy-governance:wave2-lab-ad240d5-20261227      (sha256:43d4638d...)
+#   - Production image deploy-governance:window1-407bc56-20261225 (sha256:830ec81c...)
+#     and all 4 production containers remain 100% UNTOUCHED (rollback anchor preserved).
+#   - ZERO host ports published (isolated bridge network only).
+#   - Native HTTPS/mTLS inside governance (TLS_CERT_FILE/TLS_KEY_FILE/MTLS_CA_FILE);
+#     NODE_EXTRA_CA_CERTS required; NODE_TLS_REJECT_UNAUTHORIZED=0 FORBIDDEN.
+#   - Option B least-privilege runtime role (eaagp_app), POSTGRES_PASSWORD absent.
+#   - AUTHZ_PEP_MODE intentionally absent/unset; MARKET_* strictly closed.
+#   - F1 = Option A: controlled read-only QMS MySQL & ERP Oracle SecretRefs mounted :ro
+#     into /run/secrets/; erp-ssh.json STRICTLY FORBIDDEN.
+# ============================================================================
+
+name: eaagp-w4b-formal
+
+services:
+  postgres:
+    image: postgres:16
+    restart: "no"
+    labels:
+      com.eaagp.w4bformal: "true"
+    environment:
+      POSTGRES_USER: mfg
+      POSTGRES_PASSWORD: ${W4B_PG_ADMIN_PASSWORD:?W4B_PG_ADMIN_PASSWORD required}
+      POSTGRES_DB: mfg_governance_w4b
+    volumes:
+      - w4b-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mfg -d mfg_governance_w4b"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  nats:
+    image: nats:2.10
+    restart: "no"
+    labels:
+      com.eaagp.w4bformal: "true"
+    command: ["-js"]
+
+  governance:
+    image: deploy-governance:wave2-lab-ad240d5-20261227
+    restart: "no"
+    labels:
+      com.eaagp.w4bformal: "true"
+    # Option B: skip migrate-and-start.mjs; migrations 1..88 applied beforehand as mfg
+    command: ["node", "dist/index.js"]
+    env_file:
+      - ./governance-w4b.env
+    # Explicit defense-in-depth: POSTGRES_PASSWORD is NEVER present in governance env;
+    # AUTHZ_PEP_MODE is intentionally absent/unset; MARKET_* remain closed (false/empty).
+    volumes:
+      - ${W4B_SECRETS_DIR:?W4B_SECRETS_DIR required}:/run/secrets:ro
+      - ${W4B_CERTS_DIR:?W4B_CERTS_DIR required}:/run/certs:ro
+      - ${W4B_EVIDENCE_MNT_DIR:?W4B_EVIDENCE_MNT_DIR required}:/data/node-task-evidence
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+volumes:
+  w4b-pgdata:
