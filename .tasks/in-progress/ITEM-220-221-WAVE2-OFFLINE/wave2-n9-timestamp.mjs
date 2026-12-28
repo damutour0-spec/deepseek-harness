@@ -65,14 +65,19 @@ export function quoteGeneration(value) {
   return String(generation);
 }
 
-export function n9SelectSql(mode, taskRunId) {
+export function n9SelectSql(mode, taskRunId, sessionId = null) {
   const id = String(taskRunId ?? '');
   if (!/^[A-Za-z0-9._:-]{1,80}$/.test(id)) throw Object.assign(new Error('task-run'), { code: 'task-run' });
+  const session = sessionId == null ? '' : ` AND session_id = '${String(sessionId)}'`;
+  if (sessionId != null && !/^[A-Za-z0-9._:-]{1,80}$/.test(String(sessionId))) {
+    throw Object.assign(new Error('session'), { code: 'session' });
+  }
+  const lease = `lease_id = (SELECT lease_id FROM task_run_lease_binding WHERE task_run_id = '${id}'${session} AND status = 'ACTIVE')`;
   if (mode === 'expiry') {
-    return `SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM task_run_lease_binding WHERE task_run_id = '${id}' AND status = 'ACTIVE'`;
+    return `SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM market_lease WHERE ${lease} AND status = 'ACTIVE'`;
   }
   if (mode === 'stale-generation') {
-    return `SELECT generation FROM task_run_lease_binding WHERE task_run_id = '${id}' AND status = 'ACTIVE'`;
+    return `SELECT lease_generation FROM market_lease WHERE ${lease} AND status = 'ACTIVE'`;
   }
   throw Object.assign(new Error('mode'), { code: 'mode' });
 }
@@ -97,7 +102,7 @@ export function preflightN9TimestampSamples(samples = PSQL_TIMESTAMP_SAMPLES) {
       reasons.push(`parse:${sample.raw}`);
       continue;
     }
-    const sql = `UPDATE task_run_lease_binding SET expires_at = ${literal} WHERE task_run_id = 'task.lab' AND status = 'ACTIVE'`;
+    const sql = `UPDATE market_lease SET expires_at = ${literal} WHERE lease_id = (SELECT lease_id FROM task_run_lease_binding WHERE task_run_id = 'task.lab' AND status = 'ACTIVE') AND status = 'ACTIVE'`;
     if (!sql.includes(`'${sample.iso}'`) || sql.includes(';')) reasons.push(`restore:${sample.raw}`);
   }
   const select = n9SelectSql('expiry', 'task.lab');

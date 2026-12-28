@@ -8,7 +8,8 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { EVIDENCE_MANIFEST, PRODUCTION_IMAGE_ID, WAVE2_GATES, evaluateWave2WindowArchive } from './wave2-lab-contracts.mjs';
-import { E00_ID, E00_STATUS, FROZEN_SOURCE_COMMIT } from './wave2-e00-draft.mjs';
+import { assertWindowD1Fields, d1WindowFields } from './wave2-b3-fixtures.mjs';
+import { E00_ID, E00_STATUS, evaluateBoundWindowE00, resolveBoundE00 } from './wave2-e00-draft.mjs';
 import { assessDshTemplate, judgeOwnerNotRunCase } from './wave2-offline-contracts.mjs';
 import {
   LAB182_DIR,
@@ -281,7 +282,7 @@ function caseVerdictProblem(item) {
     return 'case-verdict';
   }
   const judged = judgeOwnerNotRunCase(item);
-  if (judged.whitelisted && notRun && item?.ownerAccepted === true && item?.ownerAcceptedNotRun === true && item?.passForbidden === true && judged.ok) return null;
+  if (judged.whitelisted && notRun && item?.ok !== true && item?.ownerAccepted === true && item?.ownerAcceptedNotRun === true && item?.passForbidden === true && judged.ok) return null;
   if (judged.whitelisted && verdict === 'PASS') return 'whitelist-pass';
   if (!judged.ok) return judged.reasons[0];
   if (verdict !== 'PASS') return 'case-verdict';
@@ -373,7 +374,34 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   N7_SESSION_ID: 'n7SessionId',
   N7_POLICY_SUBJECT: 'n7PolicySubject',
   WRITE_GATE_SESSION_ID: 'writeGateSessionId',
+  WRITE_GATE_TASK_ID: 'writeGateTaskId',
+  WRITE_GATE_GRANT_ID: 'writeGateGrantId',
+  WRITE_GATE_DELEGATED_BY: 'writeGateDelegatedBy',
+  WRITE_GATE_CALL_ID: 'writeGateCallId',
   WRITE_GATE_POLICY_SUBJECT: 'writeGatePolicySubject',
+  N7_TASK_ID: 'n7TaskId',
+  N7_GRANT_ID: 'n7GrantId',
+  QMS_SESSION_ID: 'qmsSessionId',
+  QMS_TASK_ID: 'qmsTaskId',
+  QMS_GRANT_ID: 'qmsGrantId',
+  QMS_DELEGATED_BY: 'qmsDelegatedBy',
+  QMS_CALL_ID: 'qmsCallId',
+  FIXTURE_SEED_SCRIPT: 'fixtureSeedScript',
+  D1_N8_SESSION_ID: 'd1N8SessionId',
+  D1_N8_TASK_ID: 'd1N8TaskId',
+  D1_N8_GRANT_ID: 'd1N8GrantId',
+  D1_N8_CALL_ID: 'd1N8CallId',
+  D1_N8_DELEGATED_BY: 'd1N8DelegatedBy',
+  D1_N6_SESSION_ID: 'd1N6SessionId',
+  D1_N6_TASK_ID: 'd1N6TaskId',
+  D1_N6_GRANT_ID: 'd1N6GrantId',
+  D1_N6_CALL_ID: 'd1N6CallId',
+  D1_N6_DELEGATED_BY: 'd1N6DelegatedBy',
+  D1_N9_SESSION_ID: 'd1N9SessionId',
+  D1_N9_TASK_ID: 'd1N9TaskId',
+  D1_N9_GRANT_ID: 'd1N9GrantId',
+  D1_N9_CALL_ID: 'd1N9CallId',
+  D1_N9_DELEGATED_BY: 'd1N9DelegatedBy',
   LAB_RIT_TOKEN_FILE: 'ritTokenFile',
   LAB_PG_PASSWORD: 'dbPassword',
 });
@@ -382,8 +410,10 @@ const AUTHORIZED_STRINGS = Object.freeze([
   'authorizationPath', 'markerPath', 'runDir', 'caFile', 'sessionResourceId',
   'nodeId', 'instanceId',
   'nodeCertFile', 'nodeKeyFile', 'sessionKeysFile', 'releaseKeysFile', 'caddyPort',
-  'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject',
-  'writeGateSessionId', 'writeGatePolicySubject',
+  'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject',
+  'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject',
+  'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript',
+  ...Object.keys(d1WindowFields()),
 ]);
 
 export function parseEnvAssignments(text) {
@@ -444,6 +474,7 @@ export function assessAuthorizedConfig(input = {}) {
   if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
   if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
   if (!assertCleanupPath(input.runDir).ok) reasons.push('run-dir');
+  reasons.push(...assertWindowD1Fields(input).reasons);
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -695,8 +726,11 @@ export function buildWindowPlan(input = {}) {
       ],
     },
     nodeStep('G2-preflight', `${LAB182_DIR}/preflight-item182.mjs`, ['--env-file', envFile, '--evidence-dir', evidenceDir], {}, '05-g2-preflight.json'),
+    nodeStep('fixtures-seed', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--apply', '--i-understand-lab-only', '--evidence', '07a-fixtures-seed.json'], childEnv, '07a-fixtures-seed.json'),
     nodeStep('Step5-matrix', `${WAVE2_DIR}/item220-matrix-hook.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '08-step5-matrix.json'),
     nodeStep('Step6-dsh', `${WAVE2_DIR}/d1-injection.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '09-step6-dsh.json'),
+    nodeStep('fixtures-cleanup', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--cleanup-all', '--i-understand-lab-only', '--evidence', '09a-fixtures-cleanup.json'], childEnv, '09a-fixtures-cleanup.json', { cleanup: true }),
+    nodeStep('fixtures-residue', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--verify-residue', '--i-understand-lab-only', '--evidence', '09b-fixtures-residue.json'], childEnv, '09b-fixtures-residue.json', { cleanup: true }),
     {
       id: 'teardown',
       kind: 'checks',
@@ -713,12 +747,14 @@ export function buildWindowPlan(input = {}) {
     },
     nodeStep('G3-baseline-post', `${LAB182_DIR}/baseline-prod-readonly.mjs`, ['--capture', '--phase', 'post', '--baseline', `${evidenceDir}/01-g1-baseline-pre.json`, '--env-file', envFile, '--evidence-dir', evidenceDir], baselineEnv, '11-g3-baseline-post.json', { cleanup: true }),
   ];
+  const bound = resolveBoundE00(input);
   return {
+    ...bound,
     schema: 'wave2-window-plan-20261227',
-    sourceCommit: FROZEN_SOURCE_COMMIT,
+    sourceCommit: bound.sourceCommit,
     e00: E00_STATUS,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
+    imageBuild: bound.imageBuild,
+    imageId: bound.imageId,
     productionImageId: PRODUCTION_IMAGE_ID,
     replacesProductionImage830ec81c: false,
     evidenceDir,
@@ -745,7 +781,20 @@ export function buildWindowPlan(input = {}) {
       n7SessionId: input.n7SessionId ?? null,
       n7PolicySubject: input.n7PolicySubject ?? null,
       writeGateSessionId: input.writeGateSessionId ?? null,
+      writeGateTaskId: input.writeGateTaskId ?? null,
+      writeGateGrantId: input.writeGateGrantId ?? null,
+      writeGateDelegatedBy: input.writeGateDelegatedBy ?? null,
+      writeGateCallId: input.writeGateCallId ?? null,
       writeGatePolicySubject: input.writeGatePolicySubject ?? null,
+      qmsSessionId: input.qmsSessionId ?? null,
+      qmsTaskId: input.qmsTaskId ?? null,
+      qmsGrantId: input.qmsGrantId ?? null,
+      qmsDelegatedBy: input.qmsDelegatedBy ?? null,
+      qmsCallId: input.qmsCallId ?? null,
+      n7TaskId: input.n7TaskId ?? null,
+      n7GrantId: input.n7GrantId ?? null,
+      fixtureSeedScript: input.fixtureSeedScript ?? null,
+      ...Object.fromEntries(Object.keys(d1WindowFields()).map((key) => [key, input[key] ?? null])),
       markerPath: input.markerPath ?? '',
     },
     steps,
@@ -936,18 +985,29 @@ export async function runWave2Window(input = {}, deps = {}) {
       results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
     };
   }
+  const bound = resolveBoundE00(input);
+  const boundGate = evaluateBoundWindowE00(bound);
+  if (!boundGate.ok) {
+    return {
+      ok: false,
+      exitCode: 2,
+      code: 'WAVE2_WINDOW_REFUSED',
+      runStatus: 'NOT RUN',
+      execution: 'NOT_RUN',
+      executionAuthorized: false,
+      reasons: boundGate.reasons,
+      plan: redactEvidence(plan),
+      results: plan.steps.map((step) => ({ id: step.id, execution: 'NOT_RUN', verdict: 'NOT RUN' })),
+    };
+  }
   let archive = null;
   if (input.persistEvidence === true) archive = openEvidenceArchive(input.evidenceDir);
   const runtime = { ...deps, input, store: createEvidenceStore(archive), background: [] };
   const results = [];
   let failed = false;
   await rememberEvidence(runtime, '00-e00.json', canonicalJson({
-    e00: E00_STATUS,
-    sourceCommit: FROZEN_SOURCE_COMMIT,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
-    replacesProductionImage830ec81c: false,
-    execution: 'EXECUTED',
+    ...bound,
+    evidence: '00-e00.json',
   }));
   for (const step of plan.steps) {
     if (failed && step.cleanup !== true) {

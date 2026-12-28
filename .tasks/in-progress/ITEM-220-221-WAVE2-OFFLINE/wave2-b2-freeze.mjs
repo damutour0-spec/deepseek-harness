@@ -10,11 +10,7 @@ export const B2_SCHEMA = 'wave2-b2-freeze-manifest-20261227';
 export const B2_E00_ID = 'E-00-WAVE2-ITEM220-D1';
 export const EXPECTED_DUMP_SHA256 = 'ab3c16b95d68c322867166f47ddcedfc2f8f3ea6f4813bbd76c34c634ebaed10';
 
-export const OWNER_DECISION_CASES = Object.freeze([
-  'N6-node-cached-old-allow-replay',
-  'N8-502-b-run-helper',
-  'DSH-full-task',
-]);
+export const OWNER_DECISION_CASES = OWNER_ACCEPTED_NOT_RUN_CASES;
 
 export const B2_FREEZE_ANCHORS = Object.freeze([
   '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs',
@@ -195,7 +191,9 @@ function ownerDecisionProblems(record) {
   const reasons = [];
   const decisionCases = record?.ownerDecision?.cases ?? [];
   if (record?.ownerDecision?.item !== OWNER_NOT_RUN_DECISION.item) reasons.push('owner-decision-item');
+  if (record?.ownerDecision?.event !== OWNER_NOT_RUN_DECISION.event) reasons.push('owner-decision-event');
   if (record?.ownerDecision?.decidedAt !== OWNER_NOT_RUN_DECISION.decidedAt) reasons.push('owner-decision-time');
+  if (record?.ownerDecision?.option !== OWNER_NOT_RUN_DECISION.option) reasons.push('owner-decision-option');
   if (decisionCases.length !== OWNER_ACCEPTED_NOT_RUN_CASES.length) reasons.push('owner-decision-count');
   for (const id of OWNER_ACCEPTED_NOT_RUN_CASES) {
     const row = decisionCases.find((item) => item.caseId === id);

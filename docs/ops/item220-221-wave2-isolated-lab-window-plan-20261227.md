@@ -28,21 +28,21 @@ N7 仍要求写允许策略为 0、写 PERMIT 为 0、写审计成功为 0、无
 
 ### N8 503 / 502
 
-未做故障注入时裁决是 NOT RUN，源码映射不能当 PASS。注入后 TaskRun 不得被改写。
+未做故障注入时裁决是 NOT RUN，源码映射不能当 PASS。注入后 TaskRun 不得被改写。Owner 2026-12-28 07:48 CST（item 234 event e3456，选项 A；并参照 item 229 e3362）确认本轮 B-3 实测范围为 **13 项可执行矩阵 + item 220（P2 QMS / ERP write-gate runtimeActor 六字段）+ D1 真实接入 N8-503、N8-502、N9**：
 
 | Case | 期望 |
 |---|---|
-| `N8-503-run-grant-store` | HTTP 503 `AUTHORIZATION_DECISION_UNAVAILABLE`，detail `reason=GRANT_STORE_UNAVAILABLE` |
-| `N8-503-b-grant-store` | HTTP 503 `AUTHORIZATION_DECISION_GRANT_UNAVAILABLE` |
-| `N8-503-b-decision-store` | HTTP 503 `AUTHORIZATION_DECISION_UNAVAILABLE` |
-| `N8-502-b-run-helper` | HTTP 502 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，`retryable=true`，审计 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED` |
+| `N8-503-run-grant-store` | HTTP 503 `AUTHORIZATION_DECISION_UNAVAILABLE`，detail `reason=GRANT_STORE_UNAVAILABLE`；隔离 LAB `mfg` owner-safe 可逆表重命名（`market_grant__wave2_n8_fault`），finally 必恢复并校验前后快照/目录/ACL，非 proxy/mock |
+| `N8-503-b-grant-store` | HTTP 503 `AUTHORIZATION_DECISION_GRANT_UNAVAILABLE`，detail `reason=GRANT_STORE_UNAVAILABLE`；隔离 LAB `mfg` owner-safe 可逆表重命名（`market_grant__wave2_n8_fault`），finally 必恢复并校验前后快照/目录/ACL，非 proxy/mock |
+| `N8-503-b-decision-store` | HTTP 503 `AUTHORIZATION_DECISION_UNAVAILABLE`，detail `reason=DECISION_STORE_UNAVAILABLE`；隔离 LAB `mfg` owner-safe 可逆表重命名（`authorization_decisions__wave2_n8_fault`），finally 必恢复并校验前后快照/目录/ACL，非 proxy/mock |
+| `N8-502-b-run-helper` | 已按 item 229 e3362 与 item 234 e3456 移出 NOT RUN 白名单；真实治理 502 `AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED`，`retryable=true`。故障是隔离 LAB 可逆 `task_run` CHECK `wave2_n8502_block_termination`（捕获阶段临时改名 `market_lease` 并立即恢复以防同调用消费），对照夹具 `wave2-b3-d1-n502c` 无故障时不返回 502，审计 `SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED` 恰好一条；不能真实触发则立即停止上报，绝不用 proxy/mock 冒充 |
 
 ### N6
 
-`N6-old-rit-epoch-replay` 保持原断言。新增两项，未注入即 NOT RUN。
+`N6-old-rit-epoch-replay` 保持原断言。以下两项连同 `DSH-full-task` 共精确 3 项，经 Owner 2026-12-28 07:48 CST（item 234 event e3456，选项 A）书面定案为本轮 B-3 的 Owner-accepted NOT RUN 白名单项（均 `verdict=NOT RUN`、`ownerAccepted=true`、`passForbidden=true`，绝不计 PASS、留 item 221、不称 D1 全部完成）：
 
-- `N6-node-cached-old-allow-replay`：节点持有缓存旧 ALLOW，且没有新 Decision。重放不得执行，成功计数不增加，不新建 Decision。
-- `N6-old-epoch-decision-409`：旧 epoch Decision 返回 HTTP 409，码为 `AUTHORIZATION_DECISION_EPOCH_STALE` 或 `AUTHORIZATION_DECISION_EPOCH_MISMATCH`。旧 PERMIT 保留，TaskRun 不变。
+- `N6-node-cached-old-allow-replay`：Owner-accepted NOT RUN（`nodeAgentCache=false`，留 item 221）。目标验收：节点持有缓存旧 ALLOW 且没有新 Decision 时，重放不得执行，成功计数不增加，不新建 Decision。
+- `N6-old-epoch-decision-409`：Owner 2026-12-28 07:48 CST（item 234 event e3456，选项 A）追加为 Owner-accepted NOT RUN（`injected=false`、`execution=NOT_RUN`、`blockedByFrozenProduct=true`，留 item 221；冻结源码 `fleet-v1.ts:1419-1440`、`task-run-revocation.ts:360-395`、`qms-mcp-server.ts:479-492`、`grant.ts:1329-1331` 无法合法复现 409，禁止直插决策或伪造 409）。目标契约（留 item 221）：旧 epoch Decision 返回 HTTP 409，码为 `AUTHORIZATION_DECISION_EPOCH_STALE` 或 `AUTHORIZATION_DECISION_EPOCH_MISMATCH`，旧 PERMIT 保留，TaskRun 不变。
 
 ### N9
 

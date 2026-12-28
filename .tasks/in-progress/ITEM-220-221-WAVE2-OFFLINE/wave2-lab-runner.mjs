@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FROZEN_SOURCE_COMMIT, E00_STATUS, validateE00Document } from './wave2-e00-draft.mjs';
+import { BOUND_IMAGE_ID, FROZEN_SOURCE_COMMIT, E00_STATUS, validateE00Document } from './wave2-e00-draft.mjs';
 import {
   EVIDENCE_MANIFEST,
   PRODUCTION_IMAGE_ID,
@@ -21,9 +21,11 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 // G1-baseline-pre, Step1-run-base, Step2-pg16-restore, Step3a-d6-localhost,
 // G2-baseline-mid, Step4a-preregister, Step4b-node-agent, G2-preflight,
 // Step5-matrix, Step6-dsh, teardown, G3-baseline-post.
-// Bound source commit b96c18b36b073eb22d7cdac7721e7cb776e0384b.
-// E-00 stays PENDING_OWNER_AUTHORIZATION. Image build is NOT RUN and must not
-// replace sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917.
+// Bound source commit PENDING_THIS_PR_MERGE. Pr base is ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1.
+// E-00 stays PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO.
+// Bound image sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5.
+// b96c18b36b073eb22d7cdac7721e7cb776e0384b is a historical B-1 commit, not this frozen head.
+// The bound image must not replace sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917.
 // Deny hosts include 10.0.6.185 and node.win.1. Do not touch RBK-ITEM117-NODE-20261227-121738.
 
 export const EXECUTION_AUTHORIZED = false;
@@ -40,8 +42,8 @@ export function planOfflineRun() {
     windowStarted: false,
     executionAuthorized: EXECUTION_AUTHORIZED,
     sourceCommit: FROZEN_SOURCE_COMMIT,
-    imageBuild: 'NOT_RUN',
-    imageId: null,
+    imageBuild: 'BOUND',
+    imageId: BOUND_IMAGE_ID,
     replacesProductionImage830ec81c: false,
     productionImageId: PRODUCTION_IMAGE_ID,
     gates: WAVE2_GATES.map((id) => ({ id, execution: 'NOT_RUN' })),

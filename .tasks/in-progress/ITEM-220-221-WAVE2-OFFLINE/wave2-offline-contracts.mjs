@@ -37,16 +37,34 @@ export const RETAINED_EXECUTABLE_CASES = Object.freeze([
 ]);
 
 export const OWNER_NOT_RUN_DECISION = Object.freeze({
-  item: 229,
-  decidedAt: '2026-12-27T22:22:00+08:00',
-  option: 1,
-  scope: 'three-cases-only',
+  item: 234,
+  event: 'e3456',
+  decidedAt: '2026-12-28T07:48:00+08:00',
+  option: 'A',
+  scope: 'n6-cached-dsh-and-n6-old-epoch',
+  n8502Decision: Object.freeze({
+    item: 229,
+    event: 'e3362',
+    removedFromWhitelist: true,
+    realGovernance502Required: true,
+  }),
+  n8503Decision: Object.freeze({
+    item: 234,
+    event: 'e3456',
+    method: 'owner-safe-reversible-table-rename',
+    approved: true,
+  }),
+  priorB2Decision: Object.freeze({
+    item: 229,
+    decidedAt: '2026-12-27T22:22:00+08:00',
+    option: 1,
+  }),
 });
 
 export const OWNER_ACCEPTED_NOT_RUN_CASES = Object.freeze([
   'N6-node-cached-old-allow-replay',
-  'N8-502-b-run-helper',
   'DSH-full-task',
+  'N6-old-epoch-decision-409',
 ]);
 
 const OWNER_EXCLUSIONS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
@@ -60,7 +78,9 @@ export function ownerNotRunStamp(caseId) {
     ownerAccepted: true,
     ownerAcceptedNotRun: true,
     ownerDecisionItem: OWNER_NOT_RUN_DECISION.item,
+    ownerDecisionEvent: OWNER_NOT_RUN_DECISION.event,
     ownerDecisionAt: OWNER_NOT_RUN_DECISION.decidedAt,
+    ownerDecisionOption: OWNER_NOT_RUN_DECISION.option,
     passForbidden: true,
   };
 }
@@ -76,14 +96,21 @@ export function judgeOwnerNotRunCase(item) {
   if (verdict === 'PASS' && (whitelisted || exclusion)) reasons.push(whitelisted ? 'whitelist-pass' : 'exclusion-pass');
   if (exclusion && accepted) reasons.push('exclusion-accepted');
   if (accepted && !whitelisted) reasons.push('accept-outside-whitelist');
-  if (whitelisted && verdict === 'PASS') reasons.push('whitelist-pass');
-  else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
+  if (whitelisted && verdict === 'PASS') {
+    // whitelist-pass already recorded above
+  } else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
   else if (whitelisted && !accepted) reasons.push('whitelist-unaccepted');
   else if (whitelisted && accepted && notRun) {
+    if (item?.ok === true) reasons.push('whitelist-ok');
     if (item?.ownerAccepted !== true || item?.ownerAcceptedNotRun !== true || item?.passForbidden !== true) reasons.push('owner-flags');
     if (id === 'N6-node-cached-old-allow-replay' && item.nodeAgentCache !== false) reasons.push('n6-disclosure');
-    if (id === 'N8-502-b-run-helper' && (item.governanceCalled !== false || item.responseSource === 'fault-proxy' || item.faultProxy?.forwardsToGovernance === true)) reasons.push('n8-disclosure');
     if (id === 'DSH-full-task' && item.taskCompleted !== false) reasons.push('dsh-disclosure');
+    if (id === 'N6-old-epoch-decision-409') {
+      const hasReason = Array.isArray(item.reasons) && item.reasons.includes('epoch-stale-not-legally-reproducible');
+      if (item.injected !== false || item.execution !== 'NOT_RUN' || item.blockedByFrozenProduct !== true || item.legallyReproducible === true || !hasReason) {
+        reasons.push('n6-epoch-disclosure');
+      }
+    }
   } else if (notRun && !exclusion) reasons.push('unexpected-not-run');
   return { ok: reasons.length === 0, reasons, whitelisted, exclusion };
 }
@@ -127,11 +154,13 @@ export const N8_CASES = Object.freeze([
     caseId: 'N8-503-b-grant-store',
     status: 503,
     code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE',
+    detailReason: 'GRANT_STORE_UNAVAILABLE',
   },
   {
     caseId: 'N8-503-b-decision-store',
     status: 503,
     code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+    detailReason: 'DECISION_STORE_UNAVAILABLE',
   },
   {
     caseId: 'N8-502-b-run-helper',
@@ -305,31 +334,74 @@ export function evaluateRuntimeActorSixFields({ actor, expected, sessionScoped =
   return verdictOf(reasons);
 }
 
-export function evaluateQmsRuntimeActorCase({ evidence, expectedActor }) {
+function decisionField(row, names) {
+  const actor = row?.environment?.runtimeActor ?? {};
+  const env = row?.environment ?? {};
+  for (const name of names) {
+    if (row?.[name] != null && row[name] !== '') return row[name];
+    if (env[name] != null && env[name] !== '') return env[name];
+    if (actor[name] != null && actor[name] !== '') return actor[name];
+  }
+  return null;
+}
+
+export function selectFixtureDecisions(rows, selector = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((row) => {
+    if (!row || typeof row !== 'object') return false;
+    if (row.source === 'sql-insert' || row.forged === true || row.realCall === false) return false;
+    if (selector.action && row.action !== selector.action) return false;
+    if (selector.decision && row.decision !== selector.decision) return false;
+    if (selector.sessionId && decisionField(row, ['sessionId']) !== selector.sessionId) return false;
+    if (selector.taskId && decisionField(row, ['taskId', 'taskRunId']) !== selector.taskId) return false;
+    if (selector.grantId && decisionField(row, ['grantId']) !== selector.grantId) return false;
+    return true;
+  });
+}
+
+export function evaluateQmsRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
+  if (!expectedActor || typeof expectedActor !== 'object' || Array.isArray(expectedActor)) {
+    return { ok: false, verdict: 'FAIL', reasons: ['missing-expected-actor'], caseId: 'P2-qms-runtimeActor-six-fields' };
+  }
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) {
     return { ok: false, verdict: 'FAIL', reasons: ['decisions'], caseId: 'P2-qms-runtimeActor-six-fields' };
   }
-  const row = rows.find((item) => item?.decision === 'PERMIT' && item?.action === 'qms.tool.invoke');
-  if (!row) {
-    return { ok: false, verdict: 'FAIL', reasons: ['no-permit'], caseId: 'P2-qms-runtimeActor-six-fields' };
+  const chosen = selector
+    ? selectFixtureDecisions(rows, { ...selector, action: 'qms.tool.invoke', decision: 'PERMIT' })
+    : selectFixtureDecisions(rows, { action: 'qms.tool.invoke', decision: 'PERMIT' });
+  if (chosen.length !== 1) {
+    return {
+      ok: false,
+      verdict: 'FAIL',
+      reasons: [chosen.length === 0 ? 'no-permit' : 'duplicate-decision'],
+      caseId: 'P2-qms-runtimeActor-six-fields',
+    };
   }
   const actorResult = evaluateRuntimeActorSixFields({
-    actor: row.environment?.runtimeActor,
+    actor: chosen[0].environment?.runtimeActor,
     expected: expectedActor,
     sessionScoped: true,
   });
   return { ...actorResult, caseId: 'P2-qms-runtimeActor-six-fields' };
 }
 
-export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor }) {
+export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
   const reasons = [];
+  if (!expectedActor || typeof expectedActor !== 'object' || Array.isArray(expectedActor)) {
+    reasons.push('missing-expected-actor');
+  }
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) reasons.push('decisions');
-  const row = Array.isArray(rows)
-    ? rows.find((item) => item?.action === 'erp.update_work_order_status')
-    : null;
-  if (!row) reasons.push('no-write-decision');
+  const chosen = Array.isArray(rows)
+    ? selectFixtureDecisions(rows, {
+      ...(selector ?? {}),
+      action: 'erp.update_work_order_status',
+      ...(selector ? { decision: 'DENY' } : {}),
+    })
+    : [];
+  const row = chosen.length === 1 ? chosen[0] : null;
+  if (chosen.length !== 1) reasons.push(chosen.length === 0 ? 'no-write-decision' : 'duplicate-decision');
   if (row && row.decision !== 'DENY') reasons.push('not-deny');
   if ((evidence?.succeededWriteCount ?? 0) !== 0) reasons.push('write-succeeded');
   if (evidence?.sshInvoked !== false) reasons.push('ssh-invoked');
@@ -402,6 +474,7 @@ export function evaluateN9LeaseFault(input) {
       : null;
   const reasons = [];
   if (input.authorizationPassed !== true) reasons.push('authorization-did-not-pass');
+  if (Number(input.status) !== 409) reasons.push('status');
   if (input.mode === 'expiry') {
     if (input.errorCode !== 'LEASE_EXPIRED') reasons.push('error-code');
   } else if (input.mode === 'stale-generation') {
@@ -410,6 +483,8 @@ export function evaluateN9LeaseFault(input) {
     reasons.push('mode');
   }
   if (input.completed === true || input.finalStatus === 'COMPLETED') reasons.push('completed');
+  if (input.bindingActive === false) reasons.push('binding-mutated');
+  if (input.leaseRestored === false) reasons.push('lease-not-restored');
   return { ...verdictOf(reasons), caseId };
 }
 

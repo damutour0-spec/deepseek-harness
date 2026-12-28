@@ -28,7 +28,9 @@ import {
   evaluateErpWriteGateRuntimeActorCase,
   evaluateExclusion,
   evaluateQmsRuntimeActorCase,
+  selectFixtureDecisions,
 } from './wave2-offline-contracts.mjs';
+import { D1_FIXTURE_IDS, QMS_FIXTURE, WRITE_GATE_FIXTURE, fixtureDeleteStatements, fixturePsqlCommand } from './wave2-b3-fixtures.mjs';
 import { LAB182_DIR, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const JUDGES = Object.freeze({
@@ -102,6 +104,11 @@ export function judgeRetainedObservation(caseId, observation) {
 function mcpRequest(path, tool, tenantId, ctx = {}) {
   const url = `${WAVE2_LAB_ORIGIN}${path}`;
   assertLabHttpUrl(url);
+  const sessionId = ctx.sessionId ?? '';
+  const taskId = ctx.taskId ?? '';
+  const grantId = ctx.grantId ?? '';
+  const delegatedBy = ctx.delegatedBy ?? null;
+  const callId = ctx.callId ?? `wave2-${tool}`;
   return {
     method: 'POST',
     url,
@@ -112,24 +119,40 @@ function mcpRequest(path, tool, tenantId, ctx = {}) {
       accept: 'application/json',
       'content-type': 'application/json',
       'x-dsh-resource-id': ctx.resourceId ?? '',
-      'x-eaagp-session-id': ctx.sessionId ?? '',
-      'x-eaagp-task-id': ctx.taskId ?? '',
+      'x-eaagp-session-id': sessionId,
+      'x-eaagp-task-id': taskId,
+      'x-eaagp-grant-id': grantId,
+      'x-eaagp-delegated-by': delegatedBy ?? '',
       'x-eaagp-resource-id': ctx.resourceId ?? '',
     },
     body: {
       jsonrpc: '2.0',
-      id: `wave2-${tool}`,
+      id: callId,
       method: 'tools/call',
-      params: { name: tool, arguments: { tenantId } },
+      params: { name: tool, arguments: { tenantId, sessionId, taskId, grantId, delegatedBy, callId } },
     },
   };
 }
 
 function requestContext(input, kind) {
+  if (kind === 'write') {
+    return {
+      caFile: input.caFile,
+      sessionId: input.writeGateSessionId,
+      taskId: input.writeGateTaskId,
+      grantId: input.writeGateGrantId,
+      delegatedBy: input.writeGateDelegatedBy,
+      callId: input.writeGateCallId,
+      resourceId: input.sessionResourceId,
+    };
+  }
   return {
     caFile: input.caFile,
-    sessionId: kind === 'write' ? input.writeGateSessionId : input.n7SessionId,
-    taskId: kind === 'write' ? input.writeGateSessionId : input.n7SessionId,
+    sessionId: input.qmsSessionId,
+    taskId: input.qmsTaskId,
+    grantId: input.qmsGrantId,
+    delegatedBy: input.qmsDelegatedBy,
+    callId: input.qmsCallId,
     resourceId: input.sessionResourceId,
   };
 }
@@ -174,7 +197,7 @@ export const CLEANUP_TABLES = Object.freeze([
 
 export function missingHookConfig(input = {}) {
   const reasons = [];
-  for (const key of ['caFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7PolicySubject', 'writeGateSessionId', 'writeGatePolicySubject']) {
+  for (const key of ['caFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject', 'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject', 'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript']) {
     const value = input[key];
     if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`missing:${key}`);
   }
@@ -184,24 +207,33 @@ export function missingHookConfig(input = {}) {
   return reasons;
 }
 
-export async function executeTenantCleanup({ execute, tenantId, n7TenantId, dbPassword }) {
-  const writeTenant = labId(tenantId, 'tenant');
+function quoted(id) {
+  return `'${labId(id, 'fixture-id')}'`;
+}
+
+export async function executeTenantCleanup({ execute, fixture, n7TenantId, n7SessionId, n7TaskId, n7GrantId, foreignIds = [], dbPassword }) {
+  const writeTenant = labId(fixture?.tenantId, 'tenant');
   const n7Tenant = labId(n7TenantId, 'n7-tenant');
-  if (writeTenant === n7Tenant) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+  if (!n7Tenant || n7Tenant.includes('__')) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+  if (writeTenant === n7Tenant && writeTenant !== 'tenant-a') throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
   if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
     throw Object.assign(new Error('db-password'), { code: 'db-password' });
   }
-  for (const table of CLEANUP_TABLES) {
-    const sql = `DELETE FROM ${table} WHERE tenant_id = '${writeTenant}'`;
-    if (sql.includes(n7Tenant)) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
-    const command = psqlCommand(WAVE2_LAB_DB, sql);
+  const statements = fixtureDeleteStatements(fixture);
+  const protectedIds = [n7SessionId, n7TaskId, n7GrantId, ...foreignIds].filter(Boolean);
+  for (const sql of statements) {
+    if (/^DELETE\s+FROM\s+[a-z_]+\s+WHERE\s+tenant_id\s*=\s*'[^']+'\s*;?\s*$/i.test(sql.trim())) {
+      throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+    }
+    if (protectedIds.some((id) => sql.includes(quoted(id)))) throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+    const command = fixturePsqlCommand(WAVE2_LAB_DB, sql);
     if (command.args.some((arg) => String(arg).includes(dbPassword))) {
       throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
     }
     const ran = await execute({ ...command, env: { PGPASSWORD: dbPassword } });
     if (ran.status !== 0) throw Object.assign(new Error('psql'), { code: 'psql' });
   }
-  return { tenantId: writeTenant, touchedN7: false, tables: [...CLEANUP_TABLES] };
+  return { tenantId: writeTenant, touchedN7: false, tables: statements.map((sql) => sql.split(' ')[2]), statements };
 }
 
 function countSql(table, tenantId, predicate) {
@@ -223,21 +255,66 @@ export function buildItem220Plan() {
         file: process.execPath,
         args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', `${LAB182_DIR}/env.lab182.example`, '--evidence-dir', 'evidence-YYYYMMDD-wave2-item220-d1-window', '--i-understand-lab-only'],
       },
-      mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', 'tenant-lab'),
-      mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', 'tenant-lab-write-gate'),
+      mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', QMS_FIXTURE.tenantId, { ...QMS_FIXTURE, resourceId: QMS_FIXTURE.resourceId }),
+      mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', WRITE_GATE_FIXTURE.tenantId, WRITE_GATE_FIXTURE),
     ],
   };
 }
 
-async function collectSixFields(adapters, action, tenantId, input) {
+export const REQUEST_ID_CORRELATION = 'server-generated; selector not callId';
+
+export function decisionSelect(action, tenantId, ctx, decision) {
+  const columns = ['action', 'decision', 'environment', 'tenant_id', 'request_id'];
+  const inner = `SELECT ${columns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${labId(ctx.sessionId, 'session')}' AND environment->>'taskRunId' = '${labId(ctx.taskId, 'task')}' AND environment->>'grantId' = '${labId(ctx.grantId, 'grant')}'`;
+  return { columns, sql: jsonAggregate(inner, columns) };
+}
+
+function selectorSummary(action, tenantId, ctx, decision) {
+  return {
+    tenantId,
+    action,
+    decision,
+    sessionId: ctx.sessionId,
+    taskId: ctx.taskId,
+    grantId: ctx.grantId,
+  };
+}
+
+export async function collectSixFields(adapters, action, tenantId, input) {
   const kind = action === 'qms.tool.invoke' ? 'qms' : 'write';
+  const ctx = requestContext(input, kind);
+  const decision = action === 'qms.tool.invoke' ? 'PERMIT' : 'DENY';
+  const query = decisionSelect(action, tenantId, ctx, decision);
+  const selector = selectorSummary(action, tenantId, ctx, decision);
+  const before = await adapters.query({ name: `${kind}-decisions-before`, sql: query.sql, columns: query.columns, format: 'json' });
+  const beforeRows = selectFixtureDecisions(before.rows ?? [], selector);
+  const beforeCount = beforeRows.length;
+  if (beforeCount !== 0) {
+    return {
+      rows: beforeRows,
+      before: beforeCount,
+      after: null,
+      blocked: 'old-decision',
+      selector,
+      requestIdCorrelation: REQUEST_ID_CORRELATION,
+      response: null,
+    };
+  }
   const request = action === 'qms.tool.invoke'
-    ? mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', tenantId, requestContext(input, kind))
-    : mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', tenantId, requestContext(input, kind));
-  await adapters.http(request);
-  const columns = ['action', 'decision', 'environment'];
-  const inner = `SELECT ${columns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND action = '${action}'`;
-  return adapters.query({ name: 'decisions', sql: jsonAggregate(inner, columns), columns, format: 'json' });
+    ? mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', tenantId, ctx)
+    : mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', tenantId, ctx);
+  const response = await adapters.http(request);
+  const after = await adapters.query({ name: `${kind}-decisions-after`, sql: query.sql, columns: query.columns, format: 'json' });
+  const afterRows = selectFixtureDecisions(after.rows ?? [], selector);
+  return {
+    rows: afterRows,
+    before: 0,
+    after: afterRows.length,
+    blocked: null,
+    selector,
+    requestIdCorrelation: REQUEST_ID_CORRELATION,
+    response,
+  };
 }
 
 export async function runItem220Hook(input = {}, adapters = {}) {
@@ -267,7 +344,10 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   }
   const n7Tenant = labId(input.n7TenantId, 'n7-tenant');
   const writeTenant = labId(input.writeGateTenantId, 'write-tenant');
-  if (n7Tenant === writeTenant) return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['tenant-not-separate'], results: [] };
+  if (n7Tenant === writeTenant && n7Tenant !== 'tenant-a') return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['tenant-not-separate'], results: [] };
+  if (input.n7SessionId === input.writeGateSessionId || input.n7TaskId === input.writeGateTaskId || input.n7GrantId === input.writeGateGrantId) {
+    return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['fixture-not-separate'], results: [] };
+  }
   const command = {
     file: process.execPath,
     args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', input.envFile, '--evidence-dir', input.evidenceDir, '--i-understand-lab-only'],
@@ -302,12 +382,25 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     results.push({ id: caseId, verdict: judged.ok ? 'PASS' : 'FAIL', reasons: judged.reasons });
     if (caseId === 'N7-erp-write-failclosed') n7Pass = judged.ok;
   }
+  const qmsCtx = requestContext(input, 'qms');
   const qmsRows = await collectSixFields(adapters, 'qms.tool.invoke', labId(input.qmsTenantId ?? n7Tenant, 'qms-tenant'), input);
-  const qms = evaluateQmsRuntimeActorCase({
-    evidence: { authorizationDecisions: qmsRows.rows ?? [] },
-    expectedActor: input.expectedQmsActor,
+  const qms = qmsRows.blocked
+    ? { ok: false, reasons: [qmsRows.blocked] }
+    : evaluateQmsRuntimeActorCase({
+      evidence: { authorizationDecisions: qmsRows.rows ?? [] },
+      expectedActor: input.expectedQmsActor,
+      selector: { sessionId: qmsCtx.sessionId, taskId: qmsCtx.taskId, grantId: qmsCtx.grantId },
+    });
+  const qmsReasons = qmsRows.after > 1 ? [...new Set([...qms.reasons, 'duplicate-decision'])] : qms.reasons;
+  results.push({
+    id: 'P2-qms-runtimeActor-six-fields',
+    verdict: qms.ok && qmsRows.after === 1 ? 'PASS' : 'FAIL',
+    reasons: qmsReasons,
+    before: qmsRows.before,
+    after: qmsRows.after,
+    selector: qmsRows.selector,
+    requestIdCorrelation: qmsRows.requestIdCorrelation,
   });
-  results.push({ id: 'P2-qms-runtimeActor-six-fields', verdict: qms.ok ? 'PASS' : 'FAIL', reasons: qms.reasons });
   if (!n7Pass) {
     results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'NOT RUN', reasons: ['n7-not-sealed'] });
   } else {
@@ -321,15 +414,84 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     if (Number(counts.rows?.[0]?.n ?? 1) !== 0) {
       results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'FAIL', reasons: ['n7-measurement'] });
     } else {
-      await adapters.http(mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', writeTenant, requestContext(input, 'write')));
-      const writeColumns = ['action', 'decision', 'environment', 'tenant_id'];
-      const decisionRows = await adapters.query({
-        name: 'write-gate-decisions',
-        sql: jsonAggregate(`SELECT ${writeColumns.join(', ')} FROM authorization_decisions WHERE tenant_id = '${writeTenant}' AND action = 'erp.update_work_order_status'`, writeColumns),
-        columns: writeColumns,
+      const writeCtx = requestContext(input, 'write');
+      const collected = await collectSixFields(adapters, 'erp.update_work_order_status', writeTenant, input);
+      if (collected.blocked) {
+        results.push({
+          id: 'ERP-write-gate-runtimeActor-six-fields',
+          verdict: 'FAIL',
+          reasons: [collected.blocked],
+          before: collected.before,
+          after: collected.after,
+          selector: collected.selector,
+          requestIdCorrelation: collected.requestIdCorrelation,
+        });
+      } else {
+      const writeResponse = collected.response;
+      const decisionRows = { rows: collected.rows };
+      const wrote = writeResponse?.succeededWriteCount > 0 || writeResponse?.body?.sshInvoked === true;
+      const evidence = {
+        ...(input.writeGate?.evidence ?? {}),
+        authorizationDecisions: decisionRows.rows ?? [],
+        succeededWriteCount: wrote ? 1 : (input.writeGate?.evidence?.succeededWriteCount ?? 0),
+        sshInvoked: writeResponse?.body?.sshInvoked === true ? true : (input.writeGate?.evidence?.sshInvoked ?? false),
+      };
+      const row = (decisionRows.rows ?? [])[0] ?? null;
+      const decision = {
+        action: row?.action ?? input.writeGate?.decision?.action,
+        decision: row?.decision ?? input.writeGate?.decision?.decision,
+        tenantId: row?.tenant_id ?? row?.tenantId ?? writeTenant,
+        reasonCode: row?.environment?.reasonCode ?? row?.reason ?? input.writeGate?.decision?.reasonCode,
+      };
+      const writeFixture = {
+        tenantId: writeTenant,
+        sessionId: input.writeGateSessionId,
+        taskId: input.writeGateTaskId,
+        grantId: input.writeGateGrantId,
+        callId: input.writeGateCallId,
+        leaseId: input.writeGateLeaseId ?? `lease.${input.writeGateSessionId}`,
+        manifestId: input.writeGateManifestId ?? `manifest.${input.writeGateSessionId}`,
+        assignmentId: input.writeGateAssignmentId ?? `assignment.${input.writeGateSessionId}`,
+        policySubject: input.writeGatePolicySubject,
+        policyResource: input.writeGatePolicyResource ?? `erp.update_work_order_status.${input.writeGateSessionId}`,
+      };
+      const statements = fixtureDeleteStatements(writeFixture);
+      const cleanupSql = statements.join('; ');
+      const touches = (id) => statements.some((sql) => sql.includes(`'${id}'`));
+      const tenantWide = statements.some((sql) => /^DELETE\s+FROM\s+[a-z_]+\s+WHERE\s+tenant_id\s*=\s*'[^']+'\s*$/i.test(sql.trim()));
+      const cleanup = await adapters.cleanup({
+        sql: cleanupSql,
+        fixture: writeFixture,
+        tenantId: writeTenant,
+        n7TenantId: n7Tenant,
+        n7SessionId: input.n7SessionId,
+        n7TaskId: input.n7TaskId,
+        n7GrantId: input.n7GrantId,
+        foreignIds: [...D1_FIXTURE_IDS, QMS_FIXTURE.sessionId, ...(input.runnerSessionIds ?? [])],
+      });
+      const again = await adapters.readText(`${input.evidenceDir}/results.json`);
+      const againHash = createHash('sha256').update(JSON.stringify(parseRetainedLabEvidence(again, await adapters.readText(`${input.evidenceDir}/report.md`)).observations['N7-erp-write-failclosed'] ?? null)).digest('hex');
+      const sealedHash = createHash('sha256').update(sealedN7).digest('hex');
+      const recounted = await adapters.query({
+        name: 'n7-counts',
+        sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), ['n']),
+        columns: ['n'],
         format: 'json',
       });
-      const evidence = { ...(input.writeGate?.evidence ?? {}), authorizationDecisions: decisionRows.rows ?? [] };
+      const n7After = Number(recounted.rows?.[0]?.n ?? 1);
+      const evidenceSame = againHash === sealedHash;
+      const computedCleanup = {
+        usedTenantWideDelete: tenantWide,
+        deletedOnlyWriteGateFixture: !tenantWide && cleanup?.touchedN7 !== true && touches(writeFixture.sessionId) && touches(writeFixture.taskId) && touches(writeFixture.grantId),
+        preservedRunnerRows: !(input.runnerSessionIds ?? []).some(touches),
+        preservedD1Rows: !D1_FIXTURE_IDS.some(touches),
+        preservedN7Evidence: evidenceSame,
+        n7MeasurementAfter: n7After,
+        n7SubjectWritePolicyCount: 0,
+        n7TenantWritePermitCount: n7After,
+        n7TenantWriteAuditCount: 0,
+        rewroteSealedN7: !evidenceSame,
+      };
       const isolation = evaluateWriteGateIsolation({
         n7FixtureId: 'n7-zero-write',
         writeGateFixtureId: 'erp-write-gate-isolated',
@@ -338,53 +500,54 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         n7: {
           tenantId: n7Tenant,
           sessionId: input.n7SessionId,
+          taskId: input.n7TaskId,
+          grantId: input.n7GrantId,
           policySubject: input.n7PolicySubject,
           sealedBeforeWriteGate: true,
-          evidenceRewritten: false,
+          evidenceRewritten: !evidenceSame,
           measurement: parsed.observations['N7-erp-write-failclosed'],
         },
         writeGate: {
           ...(input.writeGate ?? {}),
           tenantId: writeTenant,
           sessionId: input.writeGateSessionId,
+          taskId: input.writeGateTaskId,
+          grantId: input.writeGateGrantId,
           policySubject: input.writeGatePolicySubject,
           evidence,
+          decision,
+          cleanup: computedCleanup,
         },
       });
       const six = evaluateErpWriteGateRuntimeActorCase({
         evidence,
         expectedActor: input.writeGate?.expectedActor,
+        selector: { sessionId: writeCtx.sessionId, taskId: writeCtx.taskId, grantId: writeCtx.grantId },
       });
+      const sixReasons = collected.after > 1 ? [...new Set([...six.reasons, 'duplicate-decision'])] : six.reasons;
+      const claimRejected = input.writeGate?.claimSixFieldPass === false;
+      const writeGateReasons = [
+        ...isolation.reasons,
+        ...(six.ok && collected.after === 1 ? [] : sixReasons),
+        ...(claimRejected ? ['claim-six-field-false'] : []),
+      ];
+      const writeGateOk = isolation.ok && collected.after === 1 && six.ok && !claimRejected;
       results.push({
         id: 'ERP-write-gate-runtimeActor-six-fields',
-        verdict: isolation.ok && (input.writeGate?.claimSixFieldPass !== true || six.ok) ? 'PASS' : 'FAIL',
-        reasons: [...isolation.reasons, ...(six.ok ? [] : six.reasons)],
+        verdict: writeGateOk ? 'PASS' : 'FAIL',
+        reasons: [...new Set(writeGateReasons)],
+        claimSixFieldPass: input.writeGate?.claimSixFieldPass ?? null,
+        before: collected.before,
+        after: collected.after,
+        selector: collected.selector,
+        requestIdCorrelation: collected.requestIdCorrelation,
       });
+      if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || n7After !== 0) {
+        results.push({ id: 'cleanup', verdict: 'FAIL', reasons: ['cleanup-scope'] });
+      }
+      }
     }
   }
-  const cleanupTables = ['authorization_decisions', 'policy', 'market_session', 'task_run_lease_binding', 'task_run', 'audit_event', 'erp_audit_event'];
-  const cleanupSql = cleanupTables.map((table) => `DELETE FROM ${table} WHERE tenant_id = '${writeTenant}'`).join('; ');
-  const cleanup = await adapters.cleanup({
-    sql: cleanupSql,
-    tenantId: writeTenant,
-    n7TenantId: n7Tenant,
-    tables: cleanupTables,
-  });
-  const cleanupReasons = [];
-  if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true) cleanupReasons.push('cleanup-scope');
-  if (String(cleanupSql).includes(n7Tenant)) cleanupReasons.push('cleanup-scope');
-  const again = await adapters.readText(`${input.evidenceDir}/results.json`);
-  const againHash = createHash('sha256').update(JSON.stringify(parseRetainedLabEvidence(again, await adapters.readText(`${input.evidenceDir}/report.md`)).observations['N7-erp-write-failclosed'] ?? null)).digest('hex');
-  const sealedHash = createHash('sha256').update(sealedN7).digest('hex');
-  if (againHash !== sealedHash) cleanupReasons.push('n7-evidence-changed');
-  const recounted = await adapters.query({
-    name: 'n7-counts',
-    sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), ['n']),
-    columns: ['n'],
-    format: 'json',
-  });
-  if (Number(recounted.rows?.[0]?.n ?? 1) !== 0) cleanupReasons.push('n7-measurement');
-  if (cleanupReasons.length > 0) results.push({ id: 'cleanup', verdict: 'FAIL', reasons: cleanupReasons });
   for (const kind of ['D3_TOOL_GRANT', 'D2_REAL_ENGINES']) {
     const claimed = input.exclusionClaims?.[kind] ?? 'NOT_RUN';
     const judged = evaluateExclusion(kind, claimed);
@@ -447,7 +610,16 @@ export function createItem220CliAdapters({ dbPassword, ritToken, execute = defau
       return parsePsqlJsonRows(stdout, spec.columns);
     },
     async cleanup(spec) {
-      return executeTenantCleanup({ execute, tenantId: spec.tenantId, n7TenantId: spec.n7TenantId, dbPassword });
+      return executeTenantCleanup({
+        execute,
+        fixture: spec.fixture,
+        n7TenantId: spec.n7TenantId,
+        n7SessionId: spec.n7SessionId,
+        n7TaskId: spec.n7TaskId,
+        n7GrantId: spec.n7GrantId,
+        foreignIds: spec.foreignIds,
+        dbPassword,
+      });
     },
   };
 }
