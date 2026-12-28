@@ -406,14 +406,22 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   LAB_PG_PASSWORD: 'dbPassword',
 });
 
-const AUTHORIZED_STRINGS = Object.freeze([
+export const D1_WINDOW_FIELD_NAMES = Object.freeze([
+  'd1N8SessionId', 'd1N8TaskId', 'd1N8GrantId', 'd1N8CallId', 'd1N8DelegatedBy',
+  'd1N502SessionId', 'd1N502TaskId', 'd1N502GrantId', 'd1N502CallId', 'd1N502DelegatedBy',
+  'd1N502ControlSessionId', 'd1N502ControlTaskId', 'd1N502ControlGrantId', 'd1N502ControlCallId', 'd1N502ControlDelegatedBy',
+  'd1N6SessionId', 'd1N6TaskId', 'd1N6GrantId', 'd1N6CallId', 'd1N6DelegatedBy',
+  'd1N9SessionId', 'd1N9TaskId', 'd1N9GrantId', 'd1N9CallId', 'd1N9DelegatedBy',
+]);
+
+export const AUTHORIZED_STRINGS = Object.freeze([
   'authorizationPath', 'markerPath', 'runDir', 'caFile', 'sessionResourceId',
   'nodeId', 'instanceId',
   'nodeCertFile', 'nodeKeyFile', 'sessionKeysFile', 'releaseKeysFile', 'caddyPort',
   'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject',
   'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject',
   'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript',
-  ...Object.keys(d1WindowFields()),
+  ...D1_WINDOW_FIELD_NAMES,
 ]);
 
 export function parseEnvAssignments(text) {
