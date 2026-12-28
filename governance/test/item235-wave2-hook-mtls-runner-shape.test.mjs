@@ -15,12 +15,16 @@ import {
   withTemporaryWriteGateToolAllow,
   writePermitSelect,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   captureToolDecision,
   createD1CliAdapters,
   deleteCapturedDecisionSql,
+  n502AuditQuerySql,
   n502ConstraintAdd,
   parsePsqlJsonRows as parseD1PsqlJsonRows,
+  psqlCommand,
   runD1Cases,
   stopConsumeDeferAdd,
   stopConsumeDeferDrop,
@@ -1926,4 +1930,255 @@ test('full stateful runD1Cases runs all 3 N8-503, N8-502 (with pre-existing TERM
   assert.equal(deferStopSession, null);
   assert.equal(blockN502TaskConstraint, false);
   assert.equal(renamedTables.size, 0);
+});
+
+test('N8-502 authz_log text data_scope queries cast to jsonb safely, fail closed on malformed JSON, and reject bad audit counts', async () => {
+  // 1) Static & SQL contract checks: zero bare data_scope->> anywhere in d1-injection.mjs.
+  const d1Source = readFileSync(
+    fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs', import.meta.url)),
+    'utf8',
+  );
+  assert.equal(/\bdata_scope\s*->>/.test(d1Source), false, 'd1-injection.mjs must never use bare text data_scope->>');
+
+  const sqlBefore = n502AuditQuerySql(D1_N502_FIXTURE.sessionId, 'ad_tool_1234', { groupByEvent: false });
+  const sqlAfter = n502AuditQuerySql(D1_N502_FIXTURE.sessionId, 'ad_tool_1234', { groupByEvent: true });
+  for (const sql of [sqlBefore, sqlAfter]) {
+    assert.equal(/\bdata_scope\s*->>/.test(sql), false);
+    assert.ok(sql.includes("(data_scope::jsonb)->>'event'"));
+    assert.ok(sql.includes("(data_scope::jsonb)->>'decisionId'"));
+    assert.ok(sql.includes(`WHERE resource = 'market_session:${D1_N502_FIXTURE.sessionId}' OFFSET 0`));
+    const cmd = psqlCommand(WAVE2_LAB_DB, sql);
+    assert.equal(cmd.file, 'psql');
+  }
+  assert.ok(sqlAfter.includes("GROUP BY (data_scope::jsonb)->>'event'"));
+
+  // 2) Simulated PostgreSQL text authz_log.data_scope evaluator: enforces strict JSON parsing ONLY inside the resource-scoped subquery.
+  function evalTextAuthzLogQuery(rows, sql) {
+    assert.equal(/\bdata_scope\s*->>/.test(sql), false, `unsafe text ->> operator: ${sql}`);
+    assert.ok(sql.includes('OFFSET 0'), 'resource filter must fence jsonb cast from unrelated non-JSON rows');
+    const res = /WHERE resource = '([^']+)' OFFSET 0/.exec(sql)?.[1];
+    const event = /\(data_scope::jsonb\)->>'event' = '([^']+)'/.exec(sql)?.[1];
+    const decisionId = /\(data_scope::jsonb\)->>'decisionId' = '([^']+)'/.exec(sql)?.[1];
+    assert.ok(res && event && decisionId);
+    const scoped = rows.filter((row) => row.resource === res);
+    let matches = 0;
+    for (const row of scoped) {
+      if (typeof row.data_scope !== 'string') {
+        throw new Error('invalid input syntax for type json');
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(row.data_scope);
+      } catch {
+        // Real PostgreSQL fails the entire query on malformed JSON text when casting data_scope::jsonb.
+        return { status: 1, stdout: '', stderr: 'ERROR: invalid input syntax for type json' };
+      }
+      if (!parsed || typeof parsed !== 'object') {
+        return { status: 1, stdout: '', stderr: 'ERROR: invalid input syntax for type json' };
+      }
+      if (parsed.event === event && parsed.decisionId === decisionId) matches += 1;
+    }
+    if (sql.includes("GROUP BY (data_scope::jsonb)->>'event'")) {
+      return { status: 0, stdout: matches > 0 ? `${matches}|${event}\n` : '' };
+    }
+    return { status: 0, stdout: `${matches}|\n` };
+  }
+
+  async function runN502WithTextAuthzLog({ malformedRow = false, extraDuplicateAudit = false, omitAudit = false } = {}) {
+    const authzRows = [
+      // Unrelated row with plain text data_scope (like task.cancel 'MANUAL') — MUST NOT break jsonb cast on target session!
+      { resource: 'task_run:other.cancelled.run', data_scope: 'MANUAL' },
+      ...(malformedRow ? [{ resource: `market_session:${D1_N502_FIXTURE.sessionId}`, data_scope: 'NOT-VALID-JSON' }] : []),
+    ];
+    let n502Posts = 0;
+    let deferArmed = false;
+    let blockArmed = false;
+    const decisions = [];
+    const outbox = [];
+    const sessions = new Map([
+      [D1_N502_CONTROL_FIXTURE.sessionId, 'READY'],
+      [D1_N502_FIXTURE.sessionId, 'READY'],
+    ]);
+    const leases = new Map([
+      [D1_N502_CONTROL_FIXTURE.sessionId, 'ACTIVE'],
+      [D1_N502_FIXTURE.sessionId, 'ACTIVE'],
+    ]);
+    const tasks = new Map([
+      [D1_N502_CONTROL_FIXTURE.taskId, 'RUNNING'],
+      [D1_N502_FIXTURE.taskId, 'RUNNING'],
+    ]);
+    let seq = 0;
+    const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+    const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+    const cli = createD1CliAdapters({
+      dbPassword: 'lab-only-password',
+      auth: { ritToken: makeFakeRit(2) },
+      caFile: CA_FILE,
+      nodeCertFile: NODE_CERT_FILE,
+      nodeKeyFile: NODE_KEY_FILE,
+      runDir: RUN_DIR,
+      readFile: readPem,
+      statFile: okStat,
+      execute(cmd) {
+        const sql = String(cmd.args.at(-1) ?? '');
+        if (sql.includes('FROM (SELECT data_scope FROM authz_log')) {
+          return evalTextAuthzLogQuery(authzRows, sql);
+        }
+        if (sql.includes('wave2_defer_stop_consume') && sql.startsWith('ALTER TABLE market_session ADD')) {
+          deferArmed = true;
+          return { status: 0, stdout: '' };
+        }
+        if (sql.includes('wave2_defer_stop_consume') && sql.startsWith('ALTER TABLE market_session DROP')) {
+          deferArmed = false;
+          return { status: 0, stdout: '' };
+        }
+        if (sql.includes("WHERE c.relname = 'market_session'")) {
+          const cons = deferArmed ? 'market_session_pkey,wave2_defer_stop_consume' : 'market_session_pkey';
+          return { status: 0, stdout: `market_session|mfg|24|2|${cons}\n` };
+        }
+        if (sql.includes('wave2_n8502_block_termination') && sql.startsWith('ALTER TABLE task_run ADD')) {
+          blockArmed = true;
+          return { status: 0, stdout: '' };
+        }
+        if (sql.includes('wave2_n8502_block_termination') && sql.startsWith('ALTER TABLE task_run DROP')) {
+          blockArmed = false;
+          return { status: 0, stdout: '' };
+        }
+        if (sql.includes("c.relname IN ('authz_log'")) {
+          const tc = blockArmed ? 'task_run_pkey,wave2_n8502_block_termination' : 'task_run_pkey';
+          return { status: 0, stdout: `task_run|mfg|20|${tc}|task_run_pkey|eaagp_app:SELECT\n` };
+        }
+        if (sql.includes("SELECT 'task_run' AS rel")) {
+          return { status: 0, stdout: 'task_run|6|stable\n' };
+        }
+        if (sql.startsWith('UPDATE market_grant')) return { status: 0, stdout: '' };
+        if (sql.includes('json_agg(json_build_object(')) {
+          const sid = /environment->>'sessionId' = '([^']+)'/.exec(sql)?.[1];
+          const matched = decisions.filter((d) => d.environment.sessionId === sid);
+          return { status: 0, stdout: `${JSON.stringify(matched)}\n` };
+        }
+        if (sql.includes('FROM outbox_events')) {
+          const sid = /aggregate_id = '([^']+)'/.exec(sql)?.[1];
+          const count = outbox.filter((o) => o === sid).length;
+          if (sql.includes('GROUP BY event_type')) {
+            return { status: 0, stdout: count > 0 ? `${count}|market.session.terminated.v1\n` : '' };
+          }
+          return { status: 0, stdout: `${count}|\n` };
+        }
+        if (sql.startsWith('SELECT status FROM task_run')) {
+          const id = /id = '([^']+)'/.exec(sql)?.[1];
+          return { status: 0, stdout: `${tasks.get(id)}\n` };
+        }
+        if (sql.startsWith('SELECT status FROM market_session')) {
+          const sid = /session_id = '([^']+)'/.exec(sql)?.[1];
+          return { status: 0, stdout: `${sessions.get(sid)}\n` };
+        }
+        if (sql.startsWith('SELECT status FROM market_lease')) {
+          const sid = /session_id = '([^']+)'/.exec(sql)?.[1];
+          return { status: 0, stdout: `${leases.get(sid)}\n` };
+        }
+        if (sql.startsWith('SELECT status FROM market_grant')) return { status: 0, stdout: 'REVOKED\n' };
+        if (sql.startsWith('SELECT id FROM authorization_decisions')) {
+          const id = /id = '([^']+)'/.exec(sql)?.[1];
+          return { status: 0, stdout: decisions.some((d) => d.id === id) ? `${id}\n` : '' };
+        }
+        return { status: 1, stdout: '', stderr: `unexpected sql: ${sql}` };
+      },
+      async requestHttps(opts) {
+        if (opts.url.endsWith('/api/v1/integrations/qms/mcp')) {
+          const body = JSON.parse(opts.body);
+          const args = body.params.arguments;
+          const fix = args.sessionId === D1_N502_CONTROL_FIXTURE.sessionId ? D1_N502_CONTROL_FIXTURE : D1_N502_FIXTURE;
+          seq += 1;
+          decisions.push({
+            id: `ad_tool_${String(seq).padStart(32, '0')}`,
+            action: 'qms.tool.invoke',
+            decision: 'DENY',
+            reason: 'GRANT_REVOKED',
+            request_id: `srv-uuid-${seq}`,
+            environment: {
+              policyId: 'pol.grant.revoked.stop',
+              reasonCode: 'GRANT_REVOKED',
+              sessionId: fix.sessionId,
+              taskRunId: fix.taskId,
+              grantId: fix.grantId,
+              runtimeActor: fix.expectedActor,
+            },
+          });
+          return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":true}}' };
+        }
+        const reqBody = JSON.parse(opts.body);
+        if (opts.url.includes(D1_N502_CONTROL_FIXTURE.sessionId)) {
+          sessions.set(D1_N502_CONTROL_FIXTURE.sessionId, 'TERMINATED');
+          leases.set(D1_N502_CONTROL_FIXTURE.sessionId, 'REVOKED');
+          tasks.set(D1_N502_CONTROL_FIXTURE.taskId, 'TERMINATION_REQUESTED');
+          return { status: 200, body: JSON.stringify({ ok: true, session: { afterStatus: 'TERMINATED', changed: true }, leases: [{ afterStatus: 'REVOKED', changed: true }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] } }) };
+        }
+        n502Posts += 1;
+        sessions.set(D1_N502_FIXTURE.sessionId, 'TERMINATED');
+        leases.set(D1_N502_FIXTURE.sessionId, 'REVOKED');
+        if (n502Posts === 1) {
+          outbox.push(D1_N502_FIXTURE.sessionId);
+          const payload = JSON.stringify({ event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED', decisionId: reqBody.decisionId, sessionId: D1_N502_FIXTURE.sessionId });
+          if (!omitAudit) authzRows.push({ resource: `market_session:${D1_N502_FIXTURE.sessionId}`, data_scope: payload });
+          if (extraDuplicateAudit) authzRows.push({ resource: `market_session:${D1_N502_FIXTURE.sessionId}`, data_scope: payload });
+          return {
+            status: 502,
+            body: JSON.stringify({
+              code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+              details: {
+                decisionId: reqBody.decisionId,
+                sessionId: D1_N502_FIXTURE.sessionId,
+                retryable: true,
+                sessionTerminated: true,
+                leaseRevoked: true,
+                runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'new row violates check constraint "wave2_n8502_block_termination"' }] },
+              },
+            }),
+          };
+        }
+        tasks.set(D1_N502_FIXTURE.taskId, 'TERMINATION_REQUESTED');
+        authzRows.push({ resource: `market_session:${D1_N502_FIXTURE.sessionId}`, data_scope: JSON.stringify({ event: 'SESSION_GRANT_DECISION_RUN_SUBMITTED', decisionId: reqBody.decisionId }) });
+        return { status: 200, body: JSON.stringify({ ok: true, session: { afterStatus: 'TERMINATED', changed: false }, leases: [{ afterStatus: 'REVOKED', changed: false }], runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] } }) };
+      },
+    });
+    return runD1Cases({
+      understand: true,
+      confirm: WAVE2_CONFIRM_VALUE,
+      authorization,
+      labMarker: WAVE2_LAB_MARKER,
+      onIsolatedLab: true,
+      evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+      db: WAVE2_LAB_DB,
+      sessionResourceId: LAB_RESOURCE_ID,
+      caFile: CA_FILE,
+      nodeCertFile: NODE_CERT_FILE,
+      nodeKeyFile: NODE_KEY_FILE,
+      runDir: RUN_DIR,
+      only: ['N8-502-b-run-helper'],
+    }, cli);
+  }
+
+  // Positive: text data_scope JSON parsed accurately via ::jsonb while unrelated plain-text authz_log row stays fenced.
+  const pass = await runN502WithTextAuthzLog();
+  assert.equal(pass.exitCode, 0, JSON.stringify(pass.cases));
+  assert.equal(pass.cases[0].ok, true);
+  assert.equal(pass.cases[0].verdict, 'PASS');
+  assert.equal(pass.cases[0].auditCount, '1');
+  assert.equal(pass.cases[0].retryStatus, 200);
+  assert.equal(pass.cases[0].retryTaskStatus, 'TERMINATION_REQUESTED');
+
+  // Negative 1: malformed non-JSON text on target session fails closed (psql error, never silently 0/PASS).
+  const malformed = await runN502WithTextAuthzLog({ malformedRow: true });
+  assert.equal(malformed.exitCode, 1);
+  assert.equal(malformed.cases[0].verdict, 'FAIL');
+  assert.ok(malformed.cases[0].reasons.includes('psql'));
+
+  // Negative 2: missing or duplicate audit row fails strictly on audit-count.
+  const missingAudit = await runN502WithTextAuthzLog({ omitAudit: true });
+  assert.equal(missingAudit.exitCode, 1);
+  assert.ok(missingAudit.cases[0].reasons.includes('audit-count'));
+  const dupAudit = await runN502WithTextAuthzLog({ extraDuplicateAudit: true });
+  assert.equal(dupAudit.exitCode, 1);
+  assert.ok(dupAudit.cases[0].reasons.includes('audit-count'));
 });

@@ -741,6 +741,17 @@ const N502_CATALOG_COLUMNS = ['table_name', 'owner', 'columns', 'constraints', '
 const N502_NEIGHBOR_COLUMNS = ['rel', 'n', 'digest'];
 const N502_STOP_DEFER_REASON = 'The QMS grant-stop hook calls consumeGrantDecisionForSession in the same tool call. A temporary session-scoped CHECK constraint on market_session (session_id <> target OR status <> TERMINATED) leaves market_lease intact for real mTLS+RIT authentication and real PDP STOP DENY capture, while causing the stop-hook transaction to roll back cleanly so the session stays READY, lease stays ACTIVE, and task_run stays RUNNING until the explicit authorization-decision POST.';
 
+export function n502AuditQuerySql(sessionId, decisionId, { groupByEvent = false } = {}) {
+  const safeSessionId = labId(sessionId, 'session');
+  const safeDecisionId = labId(decisionId, 'decision-id');
+  const scoped = `(SELECT data_scope FROM authz_log WHERE resource = 'market_session:${safeSessionId}' OFFSET 0) AS scoped_authz_log`;
+  const predicate = `(data_scope::jsonb)->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND (data_scope::jsonb)->>'decisionId' = '${safeDecisionId}'`;
+  if (groupByEvent) {
+    return `SELECT count(*)::text AS n, (data_scope::jsonb)->>'event' AS event FROM ${scoped} WHERE ${predicate} GROUP BY (data_scope::jsonb)->>'event'`;
+  }
+  return `SELECT count(*)::text AS n, '' AS event FROM ${scoped} WHERE ${predicate}`;
+}
+
 function failCase(reasons, extra = {}) {
   return { ok: false, verdict: 'FAIL', caseId: 'N8-502-b-run-helper', injected: true, reasons, ...extra };
 }
@@ -836,7 +847,7 @@ async function runN8502(ctx, adapters) {
     const before = await queryChecked(adapters, target, { name: 'n502-task-before', sql: taskRunSql(bound.taskRunId, bound.sessionId), columns: ['status'] });
     const auditBefore = await queryChecked(adapters, target, {
       name: 'n502-audit-before',
-      sql: `SELECT count(*)::text AS n, '' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}'`,
+      sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: false }),
       columns: ['n', 'event'],
     });
     const outboxBefore = await queryChecked(adapters, target, {
@@ -863,7 +874,7 @@ async function runN8502(ctx, adapters) {
       });
       const audit = await queryChecked(adapters, target, {
         name: 'n502-audit-after',
-        sql: `SELECT count(*)::text AS n, data_scope->>'event' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}' GROUP BY data_scope->>'event'`,
+        sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: true }),
         columns: ['n', 'event'],
       });
       const outbox = await queryChecked(adapters, target, {
@@ -949,7 +960,7 @@ async function runN8502(ctx, adapters) {
   const leaseRetry = await queryChecked(adapters, target, { name: 'n502-lease-retry', sql: `SELECT status FROM market_lease WHERE session_id = '${bound.sessionId}' AND tenant_id = '${bound.tenantId}'`, columns: ['status'] });
   const auditRetry = await queryChecked(adapters, target, {
     name: 'n502-audit-retry',
-    sql: `SELECT count(*)::text AS n, data_scope->>'event' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}' GROUP BY data_scope->>'event'`,
+    sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: true }),
     columns: ['n', 'event'],
   });
   const outboxRetry = await queryChecked(adapters, target, {
