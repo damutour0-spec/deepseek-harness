@@ -271,7 +271,29 @@ function queryByName() {
     if (spec.name === 'decision-before') return { rows: [] };
     if (spec.name === 'decision-after') {
       const deny = spec.sql.includes("decision = 'DENY'");
-      return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
+      const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-session';
+      const taskRunId = /environment->>'taskRunId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-task';
+      const grantId = /environment->>'grantId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-grant';
+      return {
+        rows: [{
+          id: deny ? 'deny.real' : 'permit.real',
+          action: 'qms.tool.invoke',
+          decision: deny ? 'DENY' : 'PERMIT',
+          reason: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+          request_id: 'server-uuid',
+          environment: {
+            policyId: deny ? 'pol.grant.revoked.stop' : null,
+            reasonCode: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+            sessionId,
+            taskRunId,
+            grantId,
+            runtimeActor: { runtimeIdentity: 'runtime:node:node.lab.182', tenantId: 'tenant-a', sessionId, taskId: taskRunId, grantId, delegatedBy: 'wave2-b3-principal' },
+          },
+        }],
+      };
+    }
+    if (spec.name === 'stop-defer-snapshot-before' || spec.name === 'stop-defer-snapshot-after') {
+      return { rows: [{ table_name: 'market_session', owner: 'mfg', columns: '8', rowcount: '1', constraints: 'market_session_pkey' }] };
     }
     if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
       const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
@@ -481,14 +503,14 @@ test('the window seeds fixtures before Step5 and refuses an unbound frozen head'
     onIsolatedLab: true,
     evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
-    runDir: '/tmp/eaagp-wave2-20261228-run',
+    runDir: '/tmp/eaagp-wave2-20261228-lab182-run',
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
-    caFile: '/tmp/eaagp-wave2-20261228-run/certs/ca.pem',
-    nodeCertFile: '/tmp/eaagp-wave2-20261228-run/certs/node.pem',
-    nodeKeyFile: '/tmp/eaagp-wave2-20261228-run/certs/node.key',
-    sessionKeysFile: '/tmp/eaagp-wave2-20261228-run/certs/session.pub',
-    releaseKeysFile: '/tmp/eaagp-wave2-20261228-run/certs/release.pub',
+    caFile: '/tmp/eaagp-wave2-20261228-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261228-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261228-lab182-run/certs/node.lab.182.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261228-lab182-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261228-lab182-run/certs/release.pub',
     caddyPort: '14433',
     nodeId: 'node.lab.182',
     instanceId: 'dsh.lab182.node.lab.182',
@@ -587,16 +609,16 @@ test('00-e00.json persisted by runWave2Window matches bound E-00 and Owner final
     onIsolatedLab: true,
     evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
-    runDir: '/tmp/eaagp-wave2-20261228-e00check',
+    runDir: '/tmp/eaagp-wave2-20261228-lab182-e00check',
     imageRef: `deploy-governance:wave2-lab@${imageId}`,
     expectedImageDigest: imageId,
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
-    caFile: '/tmp/eaagp-wave2-20261228-e00check/certs/ca.pem',
-    nodeCertFile: '/tmp/eaagp-wave2-20261228-e00check/certs/node.pem',
-    nodeKeyFile: '/tmp/eaagp-wave2-20261228-e00check/certs/node.key',
-    sessionKeysFile: '/tmp/eaagp-wave2-20261228-e00check/certs/session.pub',
-    releaseKeysFile: '/tmp/eaagp-wave2-20261228-e00check/certs/release.pub',
+    caFile: '/tmp/eaagp-wave2-20261228-lab182-e00check/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261228-lab182-e00check/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261228-lab182-e00check/certs/node.lab.182.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261228-lab182-e00check/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261228-lab182-e00check/certs/release.pub',
     caddyPort: '14433',
     nodeId: 'node.lab.182',
     instanceId: 'dsh.lab182.node.lab.182',
@@ -1282,7 +1304,7 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
   assert.equal(evaluateFixtureExecutionMode(['--apply', '--cleanup-all', '--i-understand-lab-only'], {}).wants, false);
   assert.equal(evaluateFixtureExecutionMode(['--apply', '--verify-residue', '--i-understand-lab-only'], {}).wants, false);
 
-  // Offline mock-adapter check: cleanup runs all 98 scoped DELETEs and residue checks all 49 SELECTs to 0
+  // Offline mock-adapter check: cleanup runs all 105 scoped DELETEs (15 x 7 incl. tool_invocations) and residue checks all 56 SELECTs (8 x 7) to 0
   const cleanupExecuted = [];
   const cleaned = await applyFixtureStatements(fixtureCleanupStatements(), {
     dbPassword: 'offline-mock-password',
@@ -1292,8 +1314,8 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
     },
   });
   assert.equal(cleaned.ok, true);
-  assert.equal(cleaned.statementCount, 98);
-  assert.equal(cleanupExecuted.length, 98);
+  assert.equal(cleaned.statementCount, 105);
+  assert.equal(cleanupExecuted.length, 105);
 
   const residueExecuted = [];
   const verified = await verifyFixtureResidue({
@@ -1305,8 +1327,8 @@ test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute o
   });
   assert.equal(verified.ok, true);
   assert.equal(verified.residue.ok, true);
-  assert.equal(verified.residue.rows, 49);
-  assert.equal(residueExecuted.length, 49);
+  assert.equal(verified.residue.rows, 56);
+  assert.equal(residueExecuted.length, 56);
 });
 
 test('G2-preflight runs before fixtures-seed in raw mode while Step5 hook forwards explicit seeded context to retained runner', async () => {
@@ -1344,6 +1366,8 @@ test('G2-preflight runs before fixtures-seed in raw mode while Step5 hook forwar
     envFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/.env.lab182',
     evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
     caFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261228-b3-lab182/run/certs/node.lab.182.key',
     sessionResourceId: LAB_RESOURCE_ID,
     n7TenantId: 'tenant-a',
     n7SessionId: 'sess-n7',

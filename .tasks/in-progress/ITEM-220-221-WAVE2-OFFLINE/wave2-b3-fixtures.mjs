@@ -13,6 +13,15 @@ export const LAB_INSTANCE_ID = 'dsh.lab182.node.lab.182';
 export const LAB_RESOURCE_ID = 'dshres.lab182.node.lab.182';
 export const FIXTURE_DELEGATED_BY = 'wave2-b3-principal';
 export const FIXTURE_RUNTIME_IDENTITY = `runtime:node:${LAB_NODE_ID}`;
+export const QMS_TOOL_ASSET = Object.freeze({
+  assetId: 'tool.qms.search_quality_records',
+  version: '1.0.1',
+  assetVersionId: 'tool.qms.search_quality_records@1.0.1',
+  contentDigest: 'sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4',
+  runtimeToolName: 'qms.search_quality_records',
+});
+export const LAB_SAMPLE_QMS_PRODUCT_NO = '3000042352';
+export const LAB_SAMPLE_ERP_WORK_ORDER = 'AEMF-21120001';
 const ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const DIGEST = Object.freeze({
   subject: `sha256:${'1'.repeat(64)}`,
@@ -143,8 +152,32 @@ function manifestFor(fixture) {
     principal: { userId: fixture.delegatedBy, orgPositionIds: ['wave2-b3-position'], subjectType: 'ORG_POSITION' },
     resource: { resourceId: fixture.resourceId, attestationDigest: DIGEST.attest, runtimeVersion: '0.2.2-lab' },
     revocationEpoch: 1,
-    entries: [],
-    authorization: { grantId: fixture.grantId, allowedCapabilities: { skills: [], tools: [], contexts: [], dataScopes: ['qms.quality.read'], knowledge: [] } },
+    entries: [
+      {
+        type: 'TOOL',
+        ref: QMS_TOOL_ASSET.assetId,
+        version: QMS_TOOL_ASSET.version,
+        digest: QMS_TOOL_ASSET.contentDigest,
+        delivery: 'GATEWAY',
+        mandatory: true,
+        metadata: {
+          runtimeToolName: QMS_TOOL_ASSET.runtimeToolName,
+          namespace: 'qms',
+          executionMode: 'gateway',
+          riskClass: 'READ',
+        },
+      },
+    ],
+    authorization: {
+      grantId: fixture.grantId,
+      allowedCapabilities: {
+        skills: [],
+        tools: [QMS_TOOL_ASSET.assetVersionId],
+        contexts: [],
+        dataScopes: ['qms.quality.read'],
+        knowledge: [],
+      },
+    },
   };
 }
 
@@ -155,7 +188,7 @@ export function fixtureInsertStatements(fixture) {
     rows.push(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES (${q(fixture.policySubject)},${q(fixture.policyResource)},${q(fixture.policyAction)},${q(fixture.sessionId)},'allow')`);
   }
   rows.push(
-    `INSERT INTO market_grant (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest, role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest, environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash, effective_at, expires_at, revoked_at, revoked_by, revoke_reason, revocation_epoch, revision) VALUES (${q(fixture.grantId)},${q(fixture.tenantId)},'ACTIVE','ORG_POSITION',${jsonLiteral({ orgPositionIds: ['wave2-b3-position'] })},${q(DIGEST.subject)},${q(`${fixture.id}.listing`)},'1',${q(DIGEST.revision)},${q(WORLD.rolePackageId)},${q(DIGEST.package)},${q(WORLD.releaseId)},${q(DIGEST.content)},${jsonLiteral({ skills: [], tools: [], contexts: [], dataScopes: ['qms.quality.read'], knowledge: [] })},${q(DIGEST.capability)},'{}'::jsonb,${jsonLiteral({ userId: fixture.delegatedBy })},'wave2-b3 isolated fixture',${q(`${fixture.id}.idem`)},${q(DIGEST.request)},${q(`${fixture.id}.approval`)},${q(DIGEST.approval)},now() - interval '1 hour',now() + interval '3 hours',NULL,NULL,NULL,1,1)`,
+    `INSERT INTO market_grant (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest, role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest, environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash, effective_at, expires_at, revoked_at, revoked_by, revoke_reason, revocation_epoch, revision) VALUES (${q(fixture.grantId)},${q(fixture.tenantId)},'ACTIVE','ORG_POSITION',${jsonLiteral({ orgPositionIds: ['wave2-b3-position'] })},${q(DIGEST.subject)},${q(`${fixture.id}.listing`)},'1',${q(DIGEST.revision)},${q(WORLD.rolePackageId)},${q(DIGEST.package)},${q(WORLD.releaseId)},${q(DIGEST.content)},${jsonLiteral({ skills: [], tools: [QMS_TOOL_ASSET.assetVersionId], contexts: [], dataScopes: ['qms.quality.read'], knowledge: [] })},${q(DIGEST.capability)},'{}'::jsonb,${jsonLiteral({ userId: fixture.delegatedBy })},'wave2-b3 isolated fixture',${q(`${fixture.id}.idem`)},${q(DIGEST.request)},${q(`${fixture.id}.approval`)},${q(DIGEST.approval)},now() - interval '1 hour',now() + interval '3 hours',NULL,NULL,NULL,1,1)`,
     `INSERT INTO runtime_assignments (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks, grant_id, grant_revision_at_create, grant_epoch_at_create, release_id, release_content_digest, tenant_id, subject_type, subject_id, subject_digest, scope_digest, observed_grant_status, observed_grant_epoch) VALUES (${q(fixture.assignmentId)},${q(LAB_INSTANCE_ID)},${q(WORLD.roleId)},${q(WORLD.releaseId)},${q(WORLD.artifactId)},${q(DIGEST.content)},'ready',true,true,${q(fixture.grantId)},1,1,${q(WORLD.releaseId)},${q(DIGEST.content)},${q(fixture.tenantId)},'ORG_POSITION',${q('wave2-b3-position')},${q(DIGEST.subject)},${q(DIGEST.scope)},'ACTIVE',1)`,
     `INSERT INTO market_session (session_id,tenant_id,status,principal_user_id,org_position_id,listing_id,grant_id,release_id,release_manifest_id,release_manifest_digest,resolved_version,runtime_requirements,resource_id,resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,session_manifest_id,manifest_digest,lease_id,revocation_epoch) VALUES (${q(fixture.sessionId)},${q(fixture.tenantId)},'READY',${q(fixture.delegatedBy)},${q('wave2-b3-position')},NULL,${q(fixture.grantId)},${q(WORLD.releaseId)},'rm.wave2-b3',${q(DIGEST.release)},'{}'::jsonb,'{}'::jsonb,${q(fixture.resourceId)},${q(fixture.tenantId)},${q(DIGEST.attest)},'wave2-b3 isolated fixture',${q(`idem.${fixture.sessionId}`)},${q(DIGEST.request)},${q(fixture.manifestId)},${q(DIGEST.content)},${q(fixture.leaseId)},1)`,
     `INSERT INTO market_session_manifest (session_manifest_id,tenant_id,session_id,digest,schema_version,status,manifest,signing_key_id,issued_at,created_at) VALUES (${q(fixture.manifestId)},${q(fixture.tenantId)},${q(fixture.sessionId)},${q(DIGEST.content)},'eaagp.session-manifest/v1','ACTIVE',${jsonLiteral(manifest)},'key.lab',now(),now())`,
@@ -175,8 +208,9 @@ export function fixtureDeleteStatements(fixture) {
   return [
     `DELETE FROM authorization_decisions WHERE tenant_id = ${tenant} AND environment->>'sessionId' = ${session} AND environment->>'taskRunId' = ${task} AND environment->>'grantId' = ${grant}`,
     `DELETE FROM runtime_audit_event WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_id = ${task} AND grant_id = ${grant}`,
-    `DELETE FROM erp_audit_event WHERE tenant_id = ${tenant} AND request_id = ${call} AND session_id = ${session} AND task_id = ${task} AND grant_id = ${grant}`,
+    `DELETE FROM erp_audit_event WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_id = ${task} AND grant_id = ${grant}`,
     `DELETE FROM audit_event WHERE tenant_id = ${tenant} AND request_id = ${call} AND resource_id = ${task}`,
+    `DELETE FROM tool_invocations WHERE tenant_id = ${tenant} AND session_id = ${session} AND task_run_id = ${task}`,
     `DELETE FROM task_run_lease_binding WHERE task_run_id = ${task} AND session_id = ${session} AND tenant_id = ${tenant} AND lease_id = ${q(fixture.leaseId)}`,
     `DELETE FROM task_run WHERE id = ${task} AND session_id = ${session}`,
     `DELETE FROM market_lease WHERE lease_id = ${q(fixture.leaseId)} AND session_id = ${session} AND tenant_id = ${tenant}`,
@@ -204,11 +238,12 @@ export function fixtureCleanupStatements() {
 
 export function residueStatements() {
   return [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N8_FIXTURE, D1_N502_FIXTURE, D1_N502_CONTROL_FIXTURE, D1_N6_FIXTURE, D1_N9_FIXTURE].flatMap((fixture) => [
+    `SELECT count(*) FROM tool_invocations WHERE tenant_id = ${q(fixture.tenantId)} AND session_id = ${q(fixture.sessionId)} AND task_run_id = ${q(fixture.taskId)}`,
     `SELECT count(*) FROM task_run WHERE id = ${q(fixture.taskId)} AND session_id = ${q(fixture.sessionId)}`,
     `SELECT count(*) FROM market_session WHERE session_id = ${q(fixture.sessionId)} AND tenant_id = ${q(fixture.tenantId)} AND grant_id = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM authorization_decisions WHERE tenant_id = ${q(fixture.tenantId)} AND environment->>'sessionId' = ${q(fixture.sessionId)} AND environment->>'taskRunId' = ${q(fixture.taskId)} AND environment->>'grantId' = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND resource_id = ${q(fixture.taskId)}`,
-    `SELECT count(*) FROM erp_audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND request_id = ${q(fixture.callId)} AND session_id = ${q(fixture.sessionId)} AND task_id = ${q(fixture.taskId)} AND grant_id = ${q(fixture.grantId)}`,
+    `SELECT count(*) FROM erp_audit_event WHERE tenant_id = ${q(fixture.tenantId)} AND session_id = ${q(fixture.sessionId)} AND task_id = ${q(fixture.taskId)} AND grant_id = ${q(fixture.grantId)}`,
     `SELECT count(*) FROM authz_log WHERE resource = ${q(`market_session:${fixture.sessionId}`)}`,
     `SELECT count(*) FROM outbox_events WHERE aggregate_type = 'market_session' AND aggregate_id = ${q(fixture.sessionId)}`,
   ]);
@@ -222,6 +257,65 @@ export function assertResidueClear(stdout) {
 }
 
 export const QMS_TOOL_ALLOW_SQL = `INSERT INTO policy (subject, resource, action, data_scope, effect) SELECT 'runtime:node:node.lab.182', 'qms-tool:qms.search_quality_records', 'qms.tool.invoke', 'tenant-a', 'allow' WHERE NOT EXISTS (SELECT 1 FROM policy WHERE subject = 'runtime:node:node.lab.182' AND resource = 'qms-tool:qms.search_quality_records' AND action = 'qms.tool.invoke' AND effect = 'allow')`;
+
+// Post-N7 temporary tool-gate allow ONLY (action='erp.tool.invoke', never write action
+// 'erp.update_work_order_status'). Inserted strictly after N7 is sealed and deleted in finally.
+export const WRITE_GATE_TOOL_ALLOW_SQL = `INSERT INTO policy (subject, resource, action, data_scope, effect) SELECT 'runtime:node:node.lab.182', 'erp-tool:erp.update_work_order_status', 'erp.tool.invoke', 'tenant-a', 'allow' WHERE NOT EXISTS (SELECT 1 FROM policy WHERE subject = 'runtime:node:node.lab.182' AND resource = 'erp-tool:erp.update_work_order_status' AND action = 'erp.tool.invoke' AND data_scope = 'tenant-a' AND effect = 'allow')`;
+export const WRITE_GATE_TOOL_ALLOW_DELETE_SQL = `DELETE FROM policy WHERE subject = 'runtime:node:node.lab.182' AND resource = 'erp-tool:erp.update_work_order_status' AND action = 'erp.tool.invoke' AND data_scope = 'tenant-a'`;
+
+// Unexecuted fixtures allowed for monotonic post-N6 epoch sync (explicitly excludes D1_N6_FIXTURE).
+export const POST_N6_SYNC_FIXTURES = Object.freeze([
+  QMS_FIXTURE,
+  WRITE_GATE_FIXTURE,
+  D1_N8_FIXTURE,
+  D1_N502_FIXTURE,
+  D1_N502_CONTROL_FIXTURE,
+  D1_N9_FIXTURE,
+]);
+
+const POST_N6_SYNC_SESSION_IDS = new Set(POST_N6_SYNC_FIXTURES.map((fixture) => fixture.sessionId));
+
+export function syncFixtureEpochStatements(fixtures = POST_N6_SYNC_FIXTURES, epoch = 1) {
+  if (!Number.isInteger(epoch) || epoch < 1) {
+    throw Object.assign(new Error('epoch'), { code: 'epoch' });
+  }
+  const list = Array.isArray(fixtures) ? fixtures : [];
+  if (list.length === 0) throw Object.assign(new Error('sync-scope'), { code: 'sync-scope' });
+  const statements = [];
+  for (const fixture of list) {
+    if (!fixture || fixture.sessionId === D1_N6_FIXTURE.sessionId || !POST_N6_SYNC_SESSION_IDS.has(fixture.sessionId)) {
+      throw Object.assign(new Error('sync-scope'), { code: 'sync-scope' });
+    }
+    const tenant = q(fixture.tenantId);
+    const session = q(fixture.sessionId);
+    const grant = q(fixture.grantId);
+    const manifest = q(fixture.manifestId);
+    const lease = q(fixture.leaseId);
+    statements.push(
+      `UPDATE market_session SET revocation_epoch = ${epoch} WHERE session_id = ${session} AND tenant_id = ${tenant} AND grant_id = ${grant} AND revocation_epoch < ${epoch}`,
+      `UPDATE market_session_manifest SET manifest = jsonb_set(manifest, '{revocationEpoch}', to_jsonb(${epoch}::int), true) WHERE session_manifest_id = ${manifest} AND session_id = ${session} AND tenant_id = ${tenant} AND COALESCE((manifest->>'revocationEpoch')::int, 1) < ${epoch}`,
+      `UPDATE market_lease SET revocation_epoch = ${epoch} WHERE lease_id = ${lease} AND session_id = ${session} AND tenant_id = ${tenant} AND revocation_epoch < ${epoch}`,
+    );
+  }
+  return statements;
+}
+
+export function fixtureSyncPsqlCommand(target, sql) {
+  const role = target?.role ?? WAVE2_LAB_RUNTIME_ROLE;
+  const checked = assertLabDbTarget({ ...WAVE2_LAB_DB, ...target, role });
+  if (!checked.ok) throw Object.assign(new Error(checked.reasons[0]), { code: checked.reasons[0] });
+  if (role !== WAVE2_LAB_RUNTIME_ROLE) throw Object.assign(new Error('db-role'), { code: 'db-role' });
+  const text = String(sql ?? '').trim();
+  const validTable = /^UPDATE\s+(market_session|market_session_manifest|market_lease)\s+SET\b/i.test(text);
+  const validScope = /session_id\s*=\s*'wave2-b3-[A-Za-z0-9._-]+'/.test(text) && !text.includes(D1_N6_FIXTURE.sessionId);
+  if (!validTable || !validScope || /\bnode\b|authorization_decisions|lab182\./i.test(text)) {
+    throw Object.assign(new Error('sync-scope'), { code: 'sync-scope' });
+  }
+  return {
+    file: 'psql',
+    args: ['-h', WAVE2_LAB_DB.host, '-p', String(WAVE2_LAB_DB.port), '-d', WAVE2_LAB_DB.database, '-U', WAVE2_LAB_RUNTIME_ROLE, '--no-password', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', text],
+  };
+}
 
 export function seedStatements() {
   return [
@@ -288,6 +382,10 @@ export function windowFixtureConfig() {
     writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
     writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
     writeGateCallId: WRITE_GATE_FIXTURE.callId,
+    writeGateLeaseId: WRITE_GATE_FIXTURE.leaseId,
+    writeGateManifestId: WRITE_GATE_FIXTURE.manifestId,
+    writeGateAssignmentId: WRITE_GATE_FIXTURE.assignmentId,
+    writeGatePolicyResource: WRITE_GATE_FIXTURE.policyResource,
     writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
     fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
     ...d1WindowFields(),

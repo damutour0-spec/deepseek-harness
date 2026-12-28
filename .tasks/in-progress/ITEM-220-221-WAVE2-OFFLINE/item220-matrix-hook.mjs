@@ -21,7 +21,7 @@ import {
 } from '../ITEM-182-EXTERNAL-LAB/item182-matrix-assertions.mjs';
 import { psqlCommand } from './d1-injection.mjs';
 import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
-import { governedHttps } from './wave2-lab-https.mjs';
+import { assertMtlsFilePath, governedHttps, mintRitOverMtls } from './wave2-lab-https.mjs';
 import { completedWave2ExitCode, evaluateWriteGateIsolation } from './wave2-lab-contracts.mjs';
 import {
   RETAINED_EXECUTABLE_CASES,
@@ -30,7 +30,20 @@ import {
   evaluateQmsRuntimeActorCase,
   selectFixtureDecisions,
 } from './wave2-offline-contracts.mjs';
-import { D1_FIXTURE_IDS, QMS_FIXTURE, WRITE_GATE_FIXTURE, fixtureDeleteStatements, fixturePsqlCommand } from './wave2-b3-fixtures.mjs';
+import {
+  D1_FIXTURE_IDS,
+  LAB_SAMPLE_ERP_WORK_ORDER,
+  LAB_SAMPLE_QMS_PRODUCT_NO,
+  POST_N6_SYNC_FIXTURES,
+  QMS_FIXTURE,
+  WRITE_GATE_FIXTURE,
+  WRITE_GATE_TOOL_ALLOW_DELETE_SQL,
+  WRITE_GATE_TOOL_ALLOW_SQL,
+  fixtureDeleteStatements,
+  fixturePsqlCommand,
+  fixtureSyncPsqlCommand,
+  syncFixtureEpochStatements,
+} from './wave2-b3-fixtures.mjs';
 import { LAB182_DIR, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const JUDGES = Object.freeze({
@@ -57,10 +70,209 @@ function labId(value, code) {
 
 const META_KEYS = new Set(['id', 'title', 'verdict', 'label', 'recordedAt']);
 
-function observationFromEntry(entry) {
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function mapRealRunnerEntry(entry, summary = null) {
+  const id = entry?.id;
+  if (id === 'P0-lab-stack-isolation') {
+    if (!isPlainObject(entry.health) || !isPlainObject(entry.erpAdapterStatus) || !isPlainObject(entry.qmsAdapterStatus)) {
+      return null;
+    }
+    return {
+      healthStatus: entry.health.httpStatus,
+      erpHttpStatus: entry.erpAdapterStatus.httpStatus,
+      erpBody: entry.erpAdapterStatus,
+      qmsHttpStatus: entry.qmsAdapterStatus.httpStatus,
+      qmsBody: entry.qmsAdapterStatus,
+    };
+  }
+  if (id === 'P1-rit-mtls-node') {
+    if (!isPlainObject(entry.rit) || !isPlainObject(entry.heartbeat) || !isPlainObject(entry.runtimeAuditEvents)) {
+      return null;
+    }
+    const agentTenant = nonEmptyString(summary?.nodeAgent?.tenantId);
+    const agentNode = nonEmptyString(summary?.nodeAgent?.nodeId);
+    const hbTenant = nonEmptyString(entry.heartbeat.body?.tenant_id);
+    const hbNode = nonEmptyString(entry.heartbeat.body?.id);
+    const tenantId = agentTenant ?? hbTenant;
+    const nodeId = agentNode ?? hbNode;
+    const identityConsistent = Boolean(tenantId && nodeId)
+      && (!agentTenant || !hbTenant || agentTenant === hbTenant)
+      && (!agentNode || !hbNode || agentNode === hbNode)
+      && Boolean(hbTenant && hbNode);
+    const expectedRuntimeIdentity = nodeId ? `runtime:node:${nodeId}` : null;
+    const rawIssue = entry.runtimeAuditEvents.issue;
+    const rawHeartbeat = entry.runtimeAuditEvents.heartbeat;
+    const ritIssueAudit = isPlainObject(rawIssue)
+      && rawIssue.action === 'runtime.identity.issue'
+      && rawIssue.outcome === 'PERMIT'
+      && rawIssue.reason_code === 'RUNTIME_IDENTITY_ISSUED'
+      && rawIssue.tenant_id === tenantId
+      && rawIssue.runtime_identity === expectedRuntimeIdentity
+      ? rawIssue
+      : null;
+    const ritHeartbeatAudit = isPlainObject(rawHeartbeat)
+      && rawHeartbeat.action === 'runtime.node.heartbeat'
+      && rawHeartbeat.outcome === 'PERMIT'
+      && rawHeartbeat.reason_code === 'HEARTBEAT_ACCEPTED'
+      && rawHeartbeat.tenant_id === tenantId
+      && rawHeartbeat.runtime_identity === expectedRuntimeIdentity
+      ? rawHeartbeat
+      : null;
+    return {
+      ritOk: identityConsistent && entry.rit.issued === true,
+      claims: isPlainObject(entry.rit.claims) ? entry.rit.claims : null,
+      tenantId: identityConsistent ? tenantId : '__invalid_tenant__',
+      nodeId: identityConsistent ? nodeId : '__invalid_node__',
+      ritIssueAudit,
+      ritHeartbeatAudit,
+      heartbeatStatus: entry.heartbeat.httpStatus,
+    };
+  }
+  if (id === 'P2-qms-real-read') {
+    if (!isPlainObject(entry.toolList) || !isPlainObject(entry.toolCall) || !isPlainObject(entry.evidence)) {
+      return null;
+    }
+    return {
+      listStatus: entry.toolList.httpStatus,
+      listContainsQmsTool: entry.toolList.listContainsQmsTool,
+      summary: entry.toolCall,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'P3-erp-real-read') {
+    if (!isPlainObject(entry.responses) || !isPlainObject(entry.evidence)) return null;
+    return {
+      summaries: entry.responses,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'P4-erp-not-found') {
+    if (!isPlainObject(entry.response) || !isPlainObject(entry.evidence)) return null;
+    return {
+      summary: entry.response,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'N1-cross-tenant') {
+    if (!isPlainObject(entry.qmsResponse) || !isPlainObject(entry.erpResponse) || !isPlainObject(entry.evidence)) {
+      return null;
+    }
+    return {
+      qmsStatus: entry.qmsResponse.httpStatus,
+      qmsSummary: entry.qmsResponse,
+      erpStatus: entry.erpResponse.httpStatus,
+      erpSummary: entry.erpResponse,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'N2-no-policy') {
+    if (typeof entry.removedPolicies !== 'number' || !isPlainObject(entry.qmsResponse) || !isPlainObject(entry.erpResponse) || !isPlainObject(entry.evidence)) {
+      return null;
+    }
+    return {
+      removedCount: entry.removedPolicies,
+      qmsSummary: entry.qmsResponse,
+      erpSummary: entry.erpResponse,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'N3-non-grant-position') {
+    if (!isPlainObject(entry.response) || !isPlainObject(entry.evidence)) return null;
+    return {
+      summary: entry.response,
+      evidence: entry.evidence,
+    };
+  }
+  if (id === 'N4-grant-revoked-stop') {
+    if (!isPlainObject(entry.response) || !isPlainObject(entry.after)) return null;
+    return {
+      revoked: isPlainObject(entry.revoked) ? entry.revoked : null,
+      summary: entry.response,
+      after: entry.after,
+    };
+  }
+  if (id === 'N5-grant-expired-stop') {
+    if (!isPlainObject(entry.response) || !isPlainObject(entry.after)) return null;
+    return {
+      summary: entry.response,
+      after: entry.after,
+    };
+  }
+  if (id === 'N6-old-rit-epoch-replay') {
+    if (
+      !isPlainObject(entry.firstCall)
+      || !isPlainObject(entry.firstEvidence)
+      || !isPlainObject(entry.after)
+      || !isPlainObject(entry.evidence)
+      || !isPlainObject(entry.oldRitReplay)
+    ) {
+      return null;
+    }
+    const epochDenyAudits = Array.isArray(entry.epochDenyAuditRows)
+      ? entry.epochDenyAuditRows.filter((row) => isPlainObject(row)
+        && row.outcome === 'DENY'
+        && row.reason_code === 'RUNTIME_IDENTITY_EPOCH_STALE')
+      : [];
+    return {
+      firstSummary: entry.firstCall,
+      firstEvidence: entry.firstEvidence,
+      after: entry.after,
+      afterFresh: entry.evidence,
+      replayStatus: entry.oldRitReplay.httpStatus,
+      replaySummary: entry.oldRitReplay,
+      freshSummary: isPlainObject(entry.freshRitAfterEpoch) ? entry.freshRitAfterEpoch : null,
+      freshRespStatus: isPlainObject(entry.freshRitAfterEpoch) ? entry.freshRitAfterEpoch.httpStatus : undefined,
+      epochDenyAudits,
+    };
+  }
+  if (id === 'N7-erp-write-failclosed') {
+    if (
+      !Array.isArray(entry.writeAllowPolicies)
+      || typeof entry.writePermitDecisionsSinceRunStart !== 'number'
+      || typeof entry.erpWriteAuditRowsSinceRunStart !== 'number'
+      || typeof entry.erpSshSecretPresent !== 'boolean'
+      || typeof entry.erpSshEnvPresent !== 'boolean'
+      || !isPlainObject(entry.adapterStatus)
+    ) {
+      return null;
+    }
+    return {
+      writePolicyCount: entry.writeAllowPolicies.length,
+      writePermitCount: entry.writePermitDecisionsSinceRunStart,
+      writeAuditCount: entry.writeToolInvokedByScript === false ? entry.erpWriteAuditRowsSinceRunStart : -1,
+      erpSshSecretPresent: entry.erpSshSecretPresent,
+      sshEnvPresent: entry.erpSshEnvPresent,
+      status: entry.adapterStatus,
+    };
+  }
+  if (id === 'N9-lease-vs-decision') {
+    if (typeof entry.removedPolicyCount !== 'number' || !isPlainObject(entry.response) || !isPlainObject(entry.evidence)) {
+      return null;
+    }
+    return {
+      removedCount: entry.removedPolicyCount,
+      summary: entry.response,
+      evidence: entry.evidence,
+    };
+  }
+  return null;
+}
+
+export function observationFromEntry(entry, summary = null) {
+  if (!isPlainObject(entry)) return null;
   if (Object.prototype.hasOwnProperty.call(entry, 'observation')) return entry.observation ?? null;
   const keys = Object.keys(entry).filter((key) => !META_KEYS.has(key));
   if (keys.length === 0) return null;
+  if (Object.prototype.hasOwnProperty.call(JUDGES, entry.id)) {
+    return mapRealRunnerEntry(entry, summary);
+  }
   const observation = {};
   for (const key of keys) observation[key] = entry[key];
   return observation;
@@ -83,7 +295,7 @@ export function parseRetainedLabEvidence(resultsText, reportText) {
   for (const entry of summary.results) {
     if (!entry || typeof entry.id !== 'string') throw Object.assign(new Error('results-json'), { code: 'results-json' });
     verdicts[entry.id] = entry.verdict ?? null;
-    observations[entry.id] = observationFromEntry(entry);
+    observations[entry.id] = observationFromEntry(entry, summary);
   }
   const missing = RETAINED_EXECUTABLE_CASES.filter((id) => !Object.prototype.hasOwnProperty.call(observations, id) || !report.includes(id));
   return { observations, verdicts, missing };
@@ -109,12 +321,22 @@ function mcpRequest(path, tool, tenantId, ctx = {}) {
   const grantId = ctx.grantId ?? '';
   const delegatedBy = ctx.delegatedBy ?? null;
   const callId = ctx.callId ?? `wave2-${tool}`;
+  const toolArguments = { tenantId, sessionId, taskId, grantId, delegatedBy, callId };
+  if (tool === 'qms.search_quality_records') {
+    toolArguments.productNo = ctx.productNo ?? LAB_SAMPLE_QMS_PRODUCT_NO;
+  } else if (tool === 'erp.update_work_order_status') {
+    toolArguments.workOrderNo = ctx.workOrderNo ?? LAB_SAMPLE_ERP_WORK_ORDER;
+    toolArguments.idempotencyKey = ctx.idempotencyKey ?? callId;
+  }
   return {
     method: 'POST',
     url,
     servername: 'localhost',
     rejectUnauthorized: true,
     caFile: ctx.caFile ?? null,
+    nodeCertFile: ctx.nodeCertFile ?? null,
+    nodeKeyFile: ctx.nodeKeyFile ?? null,
+    ...(ctx.runDir ? { runDir: ctx.runDir } : {}),
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
@@ -129,7 +351,7 @@ function mcpRequest(path, tool, tenantId, ctx = {}) {
       jsonrpc: '2.0',
       id: callId,
       method: 'tools/call',
-      params: { name: tool, arguments: { tenantId, sessionId, taskId, grantId, delegatedBy, callId } },
+      params: { name: tool, arguments: toolArguments },
     },
   };
 }
@@ -138,22 +360,30 @@ function requestContext(input, kind) {
   if (kind === 'write') {
     return {
       caFile: input.caFile,
+      nodeCertFile: input.nodeCertFile,
+      nodeKeyFile: input.nodeKeyFile,
+      runDir: input.runDir ?? null,
       sessionId: input.writeGateSessionId,
       taskId: input.writeGateTaskId,
       grantId: input.writeGateGrantId,
       delegatedBy: input.writeGateDelegatedBy,
       callId: input.writeGateCallId,
       resourceId: input.sessionResourceId,
+      workOrderNo: input.erpSampleWorkOrder ?? LAB_SAMPLE_ERP_WORK_ORDER,
     };
   }
   return {
     caFile: input.caFile,
+    nodeCertFile: input.nodeCertFile,
+    nodeKeyFile: input.nodeKeyFile,
+    runDir: input.runDir ?? null,
     sessionId: input.qmsSessionId,
     taskId: input.qmsTaskId,
     grantId: input.qmsGrantId,
     delegatedBy: input.qmsDelegatedBy,
     callId: input.qmsCallId,
     resourceId: input.sessionResourceId,
+    productNo: input.qmsSampleProductNo ?? LAB_SAMPLE_QMS_PRODUCT_NO,
   };
 }
 
@@ -195,16 +425,209 @@ export const CLEANUP_TABLES = Object.freeze([
   'authorization_decisions', 'policy', 'market_session', 'task_run_lease_binding', 'task_run', 'audit_event', 'erp_audit_event',
 ]);
 
+export function resolveWriteGateCleanupFixture(input = {}) {
+  const writeTenant = labId(input.writeGateTenantId, 'write-tenant');
+  const sessionId = labId(input.writeGateSessionId, 'write-session');
+  const taskId = labId(input.writeGateTaskId, 'write-task');
+  const grantId = labId(input.writeGateGrantId, 'write-grant');
+  const callId = labId(input.writeGateCallId, 'write-call');
+  const policySubject = labId(input.writeGatePolicySubject, 'write-policy-subject');
+  const optionalKeys = ['writeGateLeaseId', 'writeGateManifestId', 'writeGateAssignmentId', 'writeGatePolicyResource'];
+  for (const key of optionalKeys) {
+    if (Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined && input[key] !== null) {
+      if (typeof input[key] !== 'string' || input[key] === '' || input[key].includes('__')) {
+        throw Object.assign(new Error(`write-fixture-mismatch:${key}`), { code: 'write-fixture-mismatch' });
+      }
+      labId(input[key], 'write-fixture-mismatch');
+    }
+  }
+  const isSeededWriteFixture = sessionId === WRITE_GATE_FIXTURE.sessionId
+    || taskId === WRITE_GATE_FIXTURE.taskId
+    || grantId === WRITE_GATE_FIXTURE.grantId
+    || callId === WRITE_GATE_FIXTURE.callId;
+  if (isSeededWriteFixture) {
+    if (
+      writeTenant !== WRITE_GATE_FIXTURE.tenantId
+      || sessionId !== WRITE_GATE_FIXTURE.sessionId
+      || taskId !== WRITE_GATE_FIXTURE.taskId
+      || grantId !== WRITE_GATE_FIXTURE.grantId
+      || callId !== WRITE_GATE_FIXTURE.callId
+    ) {
+      throw Object.assign(new Error('write-fixture-mismatch'), { code: 'write-fixture-mismatch' });
+    }
+    const seededPairs = [
+      ['writeGateLeaseId', WRITE_GATE_FIXTURE.leaseId],
+      ['writeGateManifestId', WRITE_GATE_FIXTURE.manifestId],
+      ['writeGateAssignmentId', WRITE_GATE_FIXTURE.assignmentId],
+      ['writeGatePolicyResource', WRITE_GATE_FIXTURE.policyResource],
+    ];
+    for (const [key, expected] of seededPairs) {
+      if (input[key] !== undefined && input[key] !== null && input[key] !== expected) {
+        throw Object.assign(new Error(`write-fixture-mismatch:${key}`), { code: 'write-fixture-mismatch' });
+      }
+    }
+    return {
+      tenantId: WRITE_GATE_FIXTURE.tenantId,
+      sessionId: WRITE_GATE_FIXTURE.sessionId,
+      taskId: WRITE_GATE_FIXTURE.taskId,
+      grantId: WRITE_GATE_FIXTURE.grantId,
+      callId: WRITE_GATE_FIXTURE.callId,
+      leaseId: WRITE_GATE_FIXTURE.leaseId,
+      manifestId: WRITE_GATE_FIXTURE.manifestId,
+      assignmentId: WRITE_GATE_FIXTURE.assignmentId,
+      policySubject: WRITE_GATE_FIXTURE.policySubject,
+      policyResource: WRITE_GATE_FIXTURE.policyResource,
+    };
+  }
+  return {
+    tenantId: writeTenant,
+    sessionId,
+    taskId,
+    grantId,
+    callId,
+    leaseId: labId(input.writeGateLeaseId ?? `lease.${sessionId}`, 'write-lease'),
+    manifestId: labId(input.writeGateManifestId ?? `manifest.${sessionId}`, 'write-manifest'),
+    assignmentId: labId(input.writeGateAssignmentId ?? `assignment.${sessionId}`, 'write-assignment'),
+    policySubject,
+    policyResource: labId(input.writeGatePolicyResource ?? `erp.update_work_order_status.${sessionId}`, 'write-policy-resource'),
+  };
+}
+
 export function missingHookConfig(input = {}) {
   const reasons = [];
-  for (const key of ['caFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject', 'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject', 'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript']) {
+  for (const key of ['caFile', 'nodeCertFile', 'nodeKeyFile', 'sessionResourceId', 'n7TenantId', 'writeGateTenantId', 'qmsTenantId', 'n7SessionId', 'n7TaskId', 'n7GrantId', 'n7PolicySubject', 'writeGateSessionId', 'writeGateTaskId', 'writeGateGrantId', 'writeGateDelegatedBy', 'writeGateCallId', 'writeGatePolicySubject', 'qmsSessionId', 'qmsTaskId', 'qmsGrantId', 'qmsDelegatedBy', 'qmsCallId', 'fixtureSeedScript']) {
     const value = input[key];
     if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`missing:${key}`);
+  }
+  for (const key of ['writeGateLeaseId', 'writeGateManifestId', 'writeGateAssignmentId', 'writeGatePolicyResource']) {
+    if (Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined && input[key] !== null) {
+      const value = input[key];
+      if (typeof value !== 'string' || value === '' || value.includes('__')) reasons.push(`invalid:${key}`);
+    }
+  }
+  for (const [key, kind] of [['caFile', 'ca'], ['nodeCertFile', 'cert'], ['nodeKeyFile', 'key']]) {
+    const value = input[key];
+    if (typeof value === 'string' && value !== '' && !value.includes('__')) {
+      try {
+        assertMtlsFilePath(value, kind, { runDir: input.runDir ?? null });
+      } catch {
+        reasons.push(`invalid:${key}`);
+      }
+    }
   }
   if (!input.expectedQmsActor || typeof input.expectedQmsActor !== 'object') reasons.push('missing:expectedQmsActor');
   if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
   if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
+  if (reasons.length === 0) {
+    try {
+      resolveWriteGateCleanupFixture(input);
+    } catch {
+      reasons.push('invalid:writeFixture');
+    }
+  }
   return reasons;
+}
+
+export async function syncPostN6FixturesAndRit({
+  execute,
+  dbPassword,
+  nodeId = 'node.lab.182',
+  resourceId = 'dshres.lab182.node.lab.182',
+  caFile,
+  nodeCertFile,
+  nodeKeyFile,
+  runDir = null,
+  ritTokenFile = null,
+  fixtures = POST_N6_SYNC_FIXTURES,
+  readFile,
+  statFile,
+  realpath,
+  enforceRootUid = false,
+  writeTokenFile = null,
+  requestHttps,
+} = {}) {
+  if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+    throw Object.assign(new Error('db-password'), { code: 'db-password' });
+  }
+  const safeNodeId = labId(nodeId, 'node');
+  const epochCmd = fixturePsqlCommand(WAVE2_LAB_DB, `SELECT revocation_epoch FROM node WHERE id = '${safeNodeId}'`);
+  if (epochCmd.args.some((arg) => String(arg).includes(dbPassword))) {
+    throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+  }
+  const epochRes = await execute({ ...epochCmd, env: { PGPASSWORD: dbPassword } });
+  if (epochRes.status !== 0) throw Object.assign(new Error('node-epoch-query'), { code: 'node-epoch-query' });
+  const nodeEpoch = Number(String(epochRes.stdout ?? '').trim());
+  if (!Number.isInteger(nodeEpoch) || nodeEpoch < 1) {
+    throw Object.assign(new Error('node-epoch-invalid'), { code: 'node-epoch-invalid' });
+  }
+  const minted = await mintRitOverMtls({
+    caFile,
+    nodeCertFile,
+    nodeKeyFile,
+    runDir,
+    nodeId: safeNodeId,
+    resourceId,
+    ritTokenFile,
+    readFile,
+    statFile,
+    realpath,
+    enforceRootUid,
+    writeTokenFile,
+    requestHttps,
+  });
+  if (minted.metadata.revocationEpoch !== nodeEpoch) {
+    throw Object.assign(new Error('rit-epoch-mismatch'), { code: 'rit-epoch-mismatch' });
+  }
+  const statements = syncFixtureEpochStatements(fixtures, nodeEpoch);
+  for (const sql of statements) {
+    const command = fixtureSyncPsqlCommand(WAVE2_LAB_DB, sql);
+    if (command.args.some((arg) => String(arg).includes(dbPassword))) {
+      throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+    }
+    const ran = await execute({ ...command, env: { PGPASSWORD: dbPassword } });
+    if (ran.status !== 0) throw Object.assign(new Error('fixture-epoch-sync'), { code: 'fixture-epoch-sync' });
+  }
+  return {
+    token: minted.token,
+    metadata: {
+      nodeId: safeNodeId,
+      nodeEpoch,
+      nodeEpochLowered: false,
+      syncedFixtures: fixtures.map((fixture) => fixture.sessionId),
+      d1N6Excluded: true,
+      rit: minted.metadata,
+    },
+  };
+}
+
+export async function withTemporaryWriteGateToolAllow({ execute, dbPassword } = {}, fn) {
+  if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+    throw Object.assign(new Error('db-password'), { code: 'db-password' });
+  }
+  if (/erp\.update_work_order_status\s*',\s*'[^']*'\s*,\s*'allow'/i.test(WRITE_GATE_TOOL_ALLOW_SQL)) {
+    throw Object.assign(new Error('write-action-allow-forbidden'), { code: 'write-action-allow-forbidden' });
+  }
+  const insertCmd = fixturePsqlCommand(WAVE2_LAB_DB, WRITE_GATE_TOOL_ALLOW_SQL);
+  const deleteCmd = fixturePsqlCommand(WAVE2_LAB_DB, WRITE_GATE_TOOL_ALLOW_DELETE_SQL);
+  if ([...insertCmd.args, ...deleteCmd.args].some((arg) => String(arg).includes(dbPassword))) {
+    throw Object.assign(new Error('secret-material'), { code: 'secret-material' });
+  }
+  const inserted = await execute({ ...insertCmd, env: { PGPASSWORD: dbPassword } });
+  if (inserted.status !== 0) throw Object.assign(new Error('write-tool-allow-insert'), { code: 'write-tool-allow-insert' });
+  let primaryError = null;
+  let value;
+  try {
+    value = await fn();
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    const deleted = await execute({ ...deleteCmd, env: { PGPASSWORD: dbPassword } });
+    if (deleted.status !== 0 && !primaryError) {
+      primaryError = Object.assign(new Error('write-tool-allow-delete'), { code: 'write-tool-allow-delete' });
+    }
+  }
+  if (primaryError) throw primaryError;
+  return value;
 }
 
 function quoted(id) {
@@ -236,8 +659,57 @@ export async function executeTenantCleanup({ execute, fixture, n7TenantId, n7Ses
   return { tenantId: writeTenant, touchedN7: false, tables: statements.map((sql) => sql.split(' ')[2]), statements };
 }
 
-function countSql(table, tenantId, predicate) {
-  return `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND ${predicate}`;
+export function writePermitSelect(tenantId) {
+  const columns = ['id'];
+  const inner = `SELECT id FROM authorization_decisions WHERE tenant_id = '${labId(tenantId, 'tenant')}' AND decision = 'PERMIT' AND action = 'erp.update_work_order_status' ORDER BY id`;
+  return { columns, sql: jsonAggregate(inner, columns) };
+}
+
+export function extractWritePermitIds(result) {
+  if (!result || !Array.isArray(result.rows)) {
+    throw Object.assign(new Error('n7-permit-snapshot'), { code: 'n7-permit-snapshot' });
+  }
+  const ids = [];
+  const seen = new Set();
+  for (const row of result.rows) {
+    if (!isPlainObject(row) || typeof row.id !== 'string' || row.id.trim() === '') {
+      throw Object.assign(new Error('n7-permit-snapshot'), { code: 'n7-permit-snapshot' });
+    }
+    const id = row.id.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  ids.sort();
+  return ids;
+}
+
+export function diffWritePermitSnapshots(baselineIds, currentIds) {
+  if (!Array.isArray(baselineIds) || !Array.isArray(currentIds)) {
+    return {
+      ok: false,
+      baselineCount: Array.isArray(baselineIds) ? baselineIds.length : null,
+      currentCount: Array.isArray(currentIds) ? currentIds.length : null,
+      newCount: 1,
+      removedBaselineCount: 0,
+      newIds: [],
+      removedBaselineIds: [],
+    };
+  }
+  const baseSet = new Set(baselineIds);
+  const currSet = new Set(currentIds);
+  const newIds = currentIds.filter((id) => !baseSet.has(id));
+  const removedBaselineIds = baselineIds.filter((id) => !currSet.has(id));
+  return {
+    ok: newIds.length === 0 && removedBaselineIds.length === 0,
+    baselineCount: baselineIds.length,
+    currentCount: currentIds.length,
+    newCount: newIds.length,
+    removedBaselineCount: removedBaselineIds.length,
+    newIds,
+    removedBaselineIds,
+  };
 }
 
 export function buildItem220Plan() {
@@ -349,6 +821,28 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (input.n7SessionId === input.writeGateSessionId || input.n7TaskId === input.writeGateTaskId || input.n7GrantId === input.writeGateGrantId) {
     return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: ['fixture-not-separate'], results: [] };
   }
+  let resolvedWriteFixture;
+  try {
+    resolvedWriteFixture = resolveWriteGateCleanupFixture(input);
+  } catch (error) {
+    return { ok: false, exitCode: 1, code: 'ITEM220_FAIL', runStatus: 'EXECUTED_LAB_ONLY_FAIL', reasons: [error.code || 'write-fixture-mismatch'], results: [] };
+  }
+  const writePermitQuery = writePermitSelect(n7Tenant);
+  let baselinePermitIds = null;
+  let baselinePermitError = null;
+  if (adapters.query) {
+    try {
+      const baselineRes = await adapters.query({
+        name: 'n7-baseline-permits',
+        sql: writePermitQuery.sql,
+        columns: writePermitQuery.columns,
+        format: 'json',
+      });
+      baselinePermitIds = extractWritePermitIds(baselineRes);
+    } catch (error) {
+      baselinePermitError = error?.code || 'n7-permit-snapshot';
+    }
+  }
   const command = {
     file: process.execPath,
     args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', input.envFile, '--evidence-dir', input.evidenceDir, '--i-understand-lab-only', '--fixtures-seeded'],
@@ -379,9 +873,37 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       results.push({ id: caseId, verdict: 'FAIL', reasons: ['bare-pass'] });
       continue;
     }
+    const runnerPass = parsed.verdicts[caseId] === 'PASS';
     const judged = judgeRetainedObservation(caseId, observation);
-    results.push({ id: caseId, verdict: judged.ok ? 'PASS' : 'FAIL', reasons: judged.reasons });
-    if (caseId === 'N7-erp-write-failclosed') n7Pass = judged.ok;
+    const ok = runnerPass && judged.ok;
+    const reasons = [...new Set([...(runnerPass ? [] : ['runner-verdict']), ...(judged.ok ? [] : judged.reasons)])];
+    results.push({ id: caseId, verdict: ok ? 'PASS' : 'FAIL', reasons });
+    if (caseId === 'N7-erp-write-failclosed') n7Pass = ok;
+  }
+  let epochSyncMetadata = null;
+  if (adapters.syncEpochAndMintRit) {
+    try {
+      const synced = await adapters.syncEpochAndMintRit({
+        nodeId: input.nodeId ?? 'node.lab.182',
+        resourceId: input.sessionResourceId,
+        caFile: input.caFile,
+        nodeCertFile: input.nodeCertFile,
+        nodeKeyFile: input.nodeKeyFile,
+        runDir: input.runDir ?? null,
+        ritTokenFile: input.ritTokenFile ?? null,
+      });
+      epochSyncMetadata = synced?.metadata ?? null;
+    } catch (error) {
+      return {
+        ok: false,
+        exitCode: 1,
+        code: 'ITEM220_FAIL',
+        runStatus: 'EXECUTED_LAB_ONLY_FAIL',
+        executionAuthorized: true,
+        reasons: [error.code || 'rit-sync'],
+        results: redactEvidence(results),
+      };
+    }
   }
   const qmsCtx = requestContext(input, 'qms');
   const qmsRows = await collectSixFields(adapters, 'qms.tool.invoke', labId(input.qmsTenantId ?? n7Tenant, 'qms-tenant'), input);
@@ -405,18 +927,39 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   if (!n7Pass) {
     results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'NOT RUN', reasons: ['n7-not-sealed'] });
   } else {
-    const n7Columns = ['n'];
-    const counts = await adapters.query({
-      name: 'n7-counts',
-      sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), n7Columns),
-      columns: n7Columns,
-      format: 'json',
-    });
-    if (Number(counts.rows?.[0]?.n ?? 1) !== 0) {
-      results.push({ id: 'ERP-write-gate-runtimeActor-six-fields', verdict: 'FAIL', reasons: ['n7-measurement'] });
+    let afterN7PermitIds = null;
+    if (baselinePermitIds !== null && !baselinePermitError) {
+      try {
+        const counts = await adapters.query({
+          name: 'n7-counts',
+          sql: writePermitQuery.sql,
+          columns: writePermitQuery.columns,
+          format: 'json',
+        });
+        afterN7PermitIds = extractWritePermitIds(counts);
+      } catch {
+        afterN7PermitIds = null;
+      }
+    }
+    const n7BeforeWriteDiff = diffWritePermitSnapshots(baselinePermitIds, afterN7PermitIds);
+    if (!n7BeforeWriteDiff.ok) {
+      results.push({
+        id: 'ERP-write-gate-runtimeActor-six-fields',
+        verdict: 'FAIL',
+        reasons: ['n7-measurement'],
+        n7WritePermitDelta: {
+          baselineCount: n7BeforeWriteDiff.baselineCount,
+          afterN7Count: n7BeforeWriteDiff.currentCount,
+          newBeforeWriteGate: n7BeforeWriteDiff.newCount,
+          removedBaselineBeforeWriteGate: n7BeforeWriteDiff.removedBaselineCount,
+        },
+      });
     } else {
       const writeCtx = requestContext(input, 'write');
-      const collected = await collectSixFields(adapters, 'erp.update_work_order_status', writeTenant, input);
+      const runWriteCollect = () => collectSixFields(adapters, 'erp.update_work_order_status', writeTenant, input);
+      const collected = adapters.withWriteGateToolAllow
+        ? await adapters.withWriteGateToolAllow(runWriteCollect)
+        : await runWriteCollect();
       if (collected.blocked) {
         results.push({
           id: 'ERP-write-gate-runtimeActor-six-fields',
@@ -444,18 +987,7 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         tenantId: row?.tenant_id ?? row?.tenantId ?? writeTenant,
         reasonCode: row?.environment?.reasonCode ?? row?.reason ?? input.writeGate?.decision?.reasonCode,
       };
-      const writeFixture = {
-        tenantId: writeTenant,
-        sessionId: input.writeGateSessionId,
-        taskId: input.writeGateTaskId,
-        grantId: input.writeGateGrantId,
-        callId: input.writeGateCallId,
-        leaseId: input.writeGateLeaseId ?? `lease.${input.writeGateSessionId}`,
-        manifestId: input.writeGateManifestId ?? `manifest.${input.writeGateSessionId}`,
-        assignmentId: input.writeGateAssignmentId ?? `assignment.${input.writeGateSessionId}`,
-        policySubject: input.writeGatePolicySubject,
-        policyResource: input.writeGatePolicyResource ?? `erp.update_work_order_status.${input.writeGateSessionId}`,
-      };
+      const writeFixture = resolvedWriteFixture;
       const statements = fixtureDeleteStatements(writeFixture);
       const cleanupSql = statements.join('; ');
       const touches = (id) => statements.some((sql) => sql.includes(`'${id}'`));
@@ -473,13 +1005,22 @@ export async function runItem220Hook(input = {}, adapters = {}) {
       const again = await adapters.readText(`${input.evidenceDir}/results.json`);
       const againHash = createHash('sha256').update(JSON.stringify(parseRetainedLabEvidence(again, await adapters.readText(`${input.evidenceDir}/report.md`)).observations['N7-erp-write-failclosed'] ?? null)).digest('hex');
       const sealedHash = createHash('sha256').update(sealedN7).digest('hex');
-      const recounted = await adapters.query({
-        name: 'n7-counts',
-        sql: jsonAggregate(countSql('authorization_decisions', n7Tenant, "decision = 'PERMIT' AND action = 'erp.update_work_order_status'"), ['n']),
-        columns: ['n'],
-        format: 'json',
-      });
-      const n7After = Number(recounted.rows?.[0]?.n ?? 1);
+      let afterCleanupPermitIds = null;
+      try {
+        const recounted = await adapters.query({
+          name: 'n7-counts-after',
+          sql: writePermitQuery.sql,
+          columns: writePermitQuery.columns,
+          format: 'json',
+        });
+        afterCleanupPermitIds = extractWritePermitIds(recounted);
+      } catch {
+        afterCleanupPermitIds = null;
+      }
+      const n7AfterCleanupDiff = diffWritePermitSnapshots(baselinePermitIds, afterCleanupPermitIds);
+      const n7NewPermitsAfter = n7AfterCleanupDiff.ok
+        ? 0
+        : Math.max(1, (n7AfterCleanupDiff.newCount ?? 0) + (n7AfterCleanupDiff.removedBaselineCount ?? 0));
       const evidenceSame = againHash === sealedHash;
       const computedCleanup = {
         usedTenantWideDelete: tenantWide,
@@ -487,9 +1028,9 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         preservedRunnerRows: !(input.runnerSessionIds ?? []).some(touches),
         preservedD1Rows: !D1_FIXTURE_IDS.some(touches),
         preservedN7Evidence: evidenceSame,
-        n7MeasurementAfter: n7After,
+        n7MeasurementAfter: n7NewPermitsAfter,
         n7SubjectWritePolicyCount: 0,
-        n7TenantWritePermitCount: n7After,
+        n7TenantWritePermitCount: n7NewPermitsAfter,
         n7TenantWriteAuditCount: 0,
         rewroteSealedN7: !evidenceSame,
       };
@@ -542,8 +1083,20 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         after: collected.after,
         selector: collected.selector,
         requestIdCorrelation: collected.requestIdCorrelation,
+        n7WritePermitDelta: {
+          baselineCount: n7BeforeWriteDiff.baselineCount,
+          afterN7Count: n7BeforeWriteDiff.currentCount,
+          afterCleanupCount: n7AfterCleanupDiff.currentCount,
+          newBeforeWriteGate: n7BeforeWriteDiff.newCount,
+          newAfterCleanup: n7AfterCleanupDiff.newCount,
+          removedBaselineBeforeWriteGate: n7BeforeWriteDiff.removedBaselineCount,
+          removedBaselineAfterCleanup: n7AfterCleanupDiff.removedBaselineCount,
+        },
       });
-      if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || n7After !== 0) {
+      const policyCheck = adapters.verifyNoWriteToolPolicy
+        ? await adapters.verifyNoWriteToolPolicy()
+        : { ok: true, count: 0 };
+      if (cleanup?.tenantId !== writeTenant || cleanup?.touchedN7 === true || !evidenceSame || !n7AfterCleanupDiff.ok || n7NewPermitsAfter !== 0 || policyCheck?.ok !== true) {
         results.push({ id: 'cleanup', verdict: 'FAIL', reasons: ['cleanup-scope'] });
       }
       }
@@ -564,6 +1117,7 @@ export async function runItem220Hook(input = {}, adapters = {}) {
     runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
     executionAuthorized: true,
     reasons: [],
+    ...(epochSyncMetadata ? { epochSync: redactEvidence(epochSyncMetadata) } : {}),
     results: redactEvidence(results),
   };
 }
@@ -584,7 +1138,24 @@ function parseArgs(argv) {
   return args;
 }
 
-export function createItem220CliAdapters({ dbPassword, ritToken, execute = defaultExecute, readFile, requestHttps } = {}) {
+export function createItem220CliAdapters({
+  dbPassword,
+  ritToken,
+  caFile = null,
+  nodeCertFile = null,
+  nodeKeyFile = null,
+  runDir = null,
+  execute = defaultExecute,
+  readFile,
+  statFile,
+  realpath,
+  enforceRootUid = false,
+  writeTokenFile = null,
+  requestHttps,
+  enablePostN6Sync = false,
+  enableWriteGateToolAllow = false,
+} = {}) {
+  let activeRitToken = ritToken;
   return {
     async execute(command) { return execute(command); },
     async readText(file) { return readFileSync(file, 'utf8'); },
@@ -592,8 +1163,56 @@ export function createItem220CliAdapters({ dbPassword, ritToken, execute = defau
       if (request.body?.jsonrpc !== '2.0' || request.body?.method !== 'tools/call') {
         throw Object.assign(new Error('auth-context'), { code: 'auth-context' });
       }
-      return governedHttps(request, { ritToken, readFile, requestHttps });
+      const enriched = {
+        ...request,
+        caFile: request.caFile ?? caFile,
+        nodeCertFile: request.nodeCertFile ?? nodeCertFile,
+        nodeKeyFile: request.nodeKeyFile ?? nodeKeyFile,
+        ...(request.runDir || runDir ? { runDir: request.runDir ?? runDir } : {}),
+      };
+      return governedHttps(enriched, { ritToken: activeRitToken, readFile, statFile, realpath, enforceRootUid, requestHttps });
     },
+    ...(enablePostN6Sync ? {
+      async syncEpochAndMintRit(spec) {
+        const synced = await syncPostN6FixturesAndRit({
+          execute,
+          dbPassword,
+          nodeId: spec.nodeId,
+          resourceId: spec.resourceId,
+          caFile: spec.caFile ?? caFile,
+          nodeCertFile: spec.nodeCertFile ?? nodeCertFile,
+          nodeKeyFile: spec.nodeKeyFile ?? nodeKeyFile,
+          runDir: spec.runDir ?? runDir,
+          ritTokenFile: spec.ritTokenFile ?? null,
+          readFile,
+          statFile,
+          realpath,
+          enforceRootUid,
+          writeTokenFile,
+          requestHttps,
+        });
+        activeRitToken = synced.token;
+        return { metadata: synced.metadata };
+      },
+    } : {}),
+    ...(enableWriteGateToolAllow ? {
+      async withWriteGateToolAllow(fn) {
+        return withTemporaryWriteGateToolAllow({ execute, dbPassword }, fn);
+      },
+      async verifyNoWriteToolPolicy() {
+        if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
+          throw Object.assign(new Error('db-password'), { code: 'db-password' });
+        }
+        const cmd = fixturePsqlCommand(
+          WAVE2_LAB_DB,
+          "SELECT count(*)::int FROM policy WHERE resource = 'erp-tool:erp.update_work_order_status' OR action = 'erp.update_work_order_status'",
+        );
+        const ran = await execute({ ...cmd, env: { PGPASSWORD: dbPassword } });
+        if (ran.status !== 0) return { ok: false, count: -1 };
+        const count = Number(String(ran.stdout ?? '').trim());
+        return { ok: count === 0, count };
+      },
+    } : {}),
     async query(spec) {
       if (typeof dbPassword !== 'string' || dbPassword === '' || dbPassword.includes('__')) {
         throw Object.assign(new Error('db-password'), { code: 'db-password' });
@@ -651,13 +1270,25 @@ async function main() {
   }
   const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
   const loaded = loadWindowConfig(envText, authorization);
+  const derivedRitTokenFile = loaded.config.ritTokenFile
+    ?? (loaded.config.runDir ? `${String(loaded.config.runDir).replace(/\\/g, '/').replace(/\/+$/, '')}/auth/rit.token` : null);
   let ritToken = '';
-  if (loaded.config.ritTokenFile) {
-    try { ritToken = readFileSync(loaded.config.ritTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
+  if (derivedRitTokenFile) {
+    try { ritToken = readFileSync(derivedRitTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
   }
-  const adapters = createItem220CliAdapters({ dbPassword: loaded.dbPassword, ritToken });
+  const adapters = createItem220CliAdapters({
+    dbPassword: loaded.dbPassword,
+    ritToken,
+    caFile: loaded.config.caFile ?? null,
+    nodeCertFile: loaded.config.nodeCertFile ?? null,
+    nodeKeyFile: loaded.config.nodeKeyFile ?? null,
+    runDir: loaded.config.runDir ?? null,
+    enablePostN6Sync: wants,
+    enableWriteGateToolAllow: wants,
+  });
   const result = await runItem220Hook({
     ...loaded.config,
+    ritTokenFile: derivedRitTokenFile,
     understand: args.understand && !args.dryRun,
     confirm: process.env.WAVE2_WINDOW_CONFIRM,
     authorization,
@@ -679,7 +1310,12 @@ async function main() {
       return target;
     },
   });
-  const body = { id: 'Step5-matrix', ok: result.ok === true, results: result.results };
+  const body = {
+    id: 'Step5-matrix',
+    ok: result.ok === true,
+    ...(result.epochSync ? { epochSync: result.epochSync } : {}),
+    results: result.results,
+  };
   if (result.executionAuthorized && result.runStatus?.startsWith('EXECUTED')) {
     console.log(buildExecutedProof('08-step5-matrix.json', body));
   } else {

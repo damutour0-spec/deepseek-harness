@@ -52,14 +52,14 @@ function gateInput(extra = {}) {
     onIsolatedLab: true,
     evidenceDir: 'evidence-20261227-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
-    runDir: '/tmp/eaagp-wave2-20261227-run',
+    runDir: '/tmp/eaagp-wave2-20261227-lab182-run',
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
-    nodeCertFile: '/tmp/eaagp-wave2-20261227-run/certs/node.pem',
-    nodeKeyFile: '/tmp/eaagp-wave2-20261227-run/certs/node.key',
-    sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
-    releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/release.pub',
     caddyPort: '14433',
     // Compatibility fixture. The window default is node.lab.182; these actor names stay explicit.
     nodeId: 'node.lab.wave2',
@@ -213,7 +213,7 @@ test('an authorized window runs steps in order and a failed step still cleans up
   assert.equal(step4.env.SESSION_RESOURCE_ID, 'dshres.lab');
   assert.equal(step4.env.RIT_RESOURCE_ID, 'dshres.lab');
   assert.equal(step4.env.MTLS_CA_FILE, gateInput().caFile);
-  assert.equal(step4.logPath, '/tmp/eaagp-wave2-20261227-run/node-agent/node-agent.log');
+  assert.equal(step4.logPath, '/tmp/eaagp-wave2-20261227-lab182-run/node-agent/node-agent.log');
   assert.equal(ok.plan.steps.find((step) => step.id === 'Step3a-d6-localhost').actions[1].request.caFile, gateInput().caFile);
   assert.equal(ok.plan.windowConfig.n7TenantId, 'tenant-n7');
   assert.deepEqual(ok.results.map((item) => item.verdict), ok.results.map(() => 'PASS'));
@@ -296,7 +296,29 @@ function queryByName(names) {
       if (spec.name === 'decision-after') {
         if (names.denyAuth) return { rows: [] };
         const deny = spec.sql.includes("decision = 'DENY'");
-        return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
+        const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-session';
+        const taskRunId = /environment->>'taskRunId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-task';
+        const grantId = /environment->>'grantId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-grant';
+        return {
+          rows: [{
+            id: deny ? 'deny.real' : 'permit.real',
+            action: 'qms.tool.invoke',
+            decision: deny ? 'DENY' : 'PERMIT',
+            reason: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+            request_id: 'server-uuid',
+            environment: {
+              policyId: deny ? 'pol.grant.revoked.stop' : null,
+              reasonCode: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+              sessionId,
+              taskRunId,
+              grantId,
+              runtimeActor: { runtimeIdentity: 'runtime:node:node.lab.182', tenantId: 'tenant-a', sessionId, taskId: taskRunId, grantId, delegatedBy: 'wave2-b3-principal' },
+            },
+          }],
+        };
+      }
+      if (spec.name === 'stop-defer-snapshot-before' || spec.name === 'stop-defer-snapshot-after') {
+        return { rows: [{ table_name: 'market_session', owner: 'mfg', columns: '8', rowcount: '1', constraints: 'market_session_pkey' }] };
       }
       if (spec.name === 'n502-lease-snapshot-before' || spec.name === 'n502-lease-snapshot-after') {
         return { rows: [{ table_name: 'market_lease', owner: 'mfg', columns: '8', rowcount: '1' }] };
@@ -636,7 +658,7 @@ function hookAdapters(observations, extras = {}) {
     async http(request) { calls.push(request.body.params.name); return { status: 200 }; },
     async query(spec) {
       calls.push(spec.name);
-      if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
+      if (spec.name === 'n7-baseline-permits' || spec.name === 'n7-counts' || spec.name === 'n7-counts-after') return { rows: [] };
       if (spec.name === 'qms-decisions-before' || spec.name === 'write-decisions-before') return { rows: [] };
       if (spec.name === 'qms-decisions-after') {
         const qmsActor = extras.qmsActor ?? actor;

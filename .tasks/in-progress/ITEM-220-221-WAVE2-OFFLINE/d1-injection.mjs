@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { assertReplayPath, startDecisionReplay } from './wave2-decision-replay.mjs';
 import { faultProxyUrl, startFaultProxy } from './wave2-fault-proxy.mjs';
 import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
-import { governedHttps } from './wave2-lab-https.mjs';
+import { governedHttps, mintRitOverMtls } from './wave2-lab-https.mjs';
 import { n9SelectSql, quoteGeneration, quoteTimestamp } from './wave2-n9-timestamp.mjs';
 import {
   evaluateFullDshTask,
@@ -18,7 +18,7 @@ import {
   OWNER_NOT_RUN_DECISION,
   ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
-import { D1_N502_CONTROL_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, QMS_FIXTURE, WRITE_GATE_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
+import { D1_N502_CONTROL_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, LAB_SAMPLE_QMS_PRODUCT_NO, QMS_FIXTURE, WRITE_GATE_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const RELATIONS = Object.freeze({
@@ -75,6 +75,34 @@ export function n8SnapshotSql(table) {
   return `SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts::text AS columns, (SELECT count(*)::text FROM ${table}) AS rowcount, COALESCE((SELECT string_agg(k.conname, ',' ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid = c.oid), '') AS constraints, COALESCE((SELECT string_agg(i.relname, ',' ORDER BY i.relname) FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = c.oid), '') AS indexes, COALESCE((SELECT string_agg(g.grantee || ':' || g.privilege_type, ',' ORDER BY g.grantee, g.privilege_type) FROM information_schema.role_table_grants g WHERE g.table_name = c.relname), '') AS acl FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = '${table}' AND r.rolname = 'mfg'`;
 }
 
+function deferStopSessions() {
+  return [
+    D1_N8_FIXTURE.sessionId,
+    D1_N502_CONTROL_FIXTURE.sessionId,
+    D1_N502_FIXTURE.sessionId,
+  ];
+}
+
+function scopedDecisionCleanupSessions() {
+  return new Set([
+    D1_N8_FIXTURE.sessionId,
+    D1_N9_FIXTURE.sessionId,
+  ]);
+}
+
+export function stopConsumeDeferAdd(sessionId) {
+  if (!deferStopSessions().includes(sessionId)) throw Object.assign(new Error('sql'), { code: 'sql' });
+  return `ALTER TABLE market_session ADD CONSTRAINT wave2_defer_stop_consume CHECK (session_id <> '${sessionId}' OR status <> 'TERMINATED')`;
+}
+
+export function stopConsumeDeferDrop() {
+  return 'ALTER TABLE market_session DROP CONSTRAINT wave2_defer_stop_consume';
+}
+
+export function stopConsumeSessionSnapshotSql() {
+  return "SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts::text AS columns, (SELECT count(*)::text FROM market_session) AS rowcount, COALESCE((SELECT string_agg(k.conname, ',' ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid = c.oid), '') AS constraints FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = 'market_session' AND r.rolname = 'mfg'";
+}
+
 export function n502LeaseAway() {
   return 'ALTER TABLE market_lease RENAME TO market_lease__wave2_n502_fault';
 }
@@ -88,7 +116,7 @@ export function n502LeaseSnapshotSql() {
 }
 
 export function n502ConstraintAdd() {
-  return `ALTER TABLE task_run ADD CONSTRAINT wave2_n8502_block_termination CHECK (status <> 'TERMINATION_REQUESTED')`;
+  return `ALTER TABLE task_run ADD CONSTRAINT wave2_n8502_block_termination CHECK (id <> '${D1_N502_FIXTURE.taskId}' OR status <> 'TERMINATION_REQUESTED')`;
 }
 
 export function n502ConstraintDrop() {
@@ -112,6 +140,9 @@ export function n502NeighborSnapshotSql() {
 
 function isN8OwnerSql(sql) {
   return N8_FAULT_TABLES.some((table) => sql === n8RenameAway(table) || sql === n8RenameBack(table) || sql === n8SnapshotSql(table))
+    || deferStopSessions().some((sessionId) => sql === stopConsumeDeferAdd(sessionId))
+    || sql === stopConsumeDeferDrop()
+    || sql === stopConsumeSessionSnapshotSql()
     || sql === n502LeaseAway()
     || sql === n502LeaseBack()
     || sql === n502LeaseSnapshotSql()
@@ -157,6 +188,55 @@ export function parsePsqlTuples(stdout, columns) {
   return { rows };
 }
 
+export function parsePsqlJsonRows(stdout, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  const text = String(stdout ?? '').trim();
+  if (!text || text === '[]') return { rows: [] };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+  }
+  if (!Array.isArray(parsed)) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+  return {
+    rows: parsed.map((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+      const out = {};
+      for (const column of columns) {
+        if (!Object.prototype.hasOwnProperty.call(row, column)) throw Object.assign(new Error('psql-parse'), { code: 'psql-parse' });
+        let value = row[column];
+        if (column === 'environment' && typeof value === 'string') {
+          try { value = JSON.parse(value); } catch { /* handled fail-closed by caller */ }
+        }
+        out[column] = value;
+      }
+      return out;
+    }),
+  };
+}
+
+function jsonAggregate(innerSelect, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
+  const fields = columns.map((column) => `'${column}', ${column}`).join(', ');
+  return `SELECT coalesce(json_agg(json_build_object(${fields})), '[]'::json) FROM (${innerSelect}) AS wave2_rows`;
+}
+
+export function deleteCapturedDecisionSql(ctx, decisionId, action, decision) {
+  const tenantId = labId(ctx.tenantId, 'tenant');
+  const sessionId = labId(ctx.sessionId, 'session');
+  const taskRunId = labId(ctx.taskRunId, 'task-run');
+  const grantId = labId(ctx.grantId, 'grant');
+  const id = labId(decisionId, 'decision-id');
+  if (!scopedDecisionCleanupSessions().has(sessionId)) {
+    throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+  }
+  if (action !== 'qms.tool.invoke' || (decision !== 'PERMIT' && decision !== 'DENY')) {
+    throw Object.assign(new Error('cleanup-scope'), { code: 'cleanup-scope' });
+  }
+  return `DELETE FROM authorization_decisions WHERE id = '${id}' AND tenant_id = '${tenantId}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}'`;
+}
+
 export function rowsFromPgResult(result) {
   if (!result || !Array.isArray(result.rows)) throw Object.assign(new Error('pg-rows'), { code: 'pg-rows' });
   return { rows: result.rows };
@@ -194,6 +274,9 @@ function httpRequest(path, body, ctx = null) {
     rejectUnauthorized: true,
   };
   if (ctx?.caFile) request.caFile = ctx.caFile;
+  if (ctx?.nodeCertFile) request.nodeCertFile = ctx.nodeCertFile;
+  if (ctx?.nodeKeyFile) request.nodeKeyFile = ctx.nodeKeyFile;
+  if (ctx?.runDir) request.runDir = ctx.runDir;
   return request;
 }
 
@@ -342,7 +425,7 @@ export function buildD1Plan(ctx = {}) {
         injected: false,
         execution: 'NOT_RUN',
         fixture: fixtureStamp(D1_N502_FIXTURE, null),
-        fault: { kind: 'task-run-check', apply: n502ConstraintAdd(), clear: n502ConstraintDrop(), leaseHide: n502LeaseAway(), leaseRestore: n502LeaseBack(), controlFixture: D1_N502_CONTROL_FIXTURE.sessionId },
+        fault: { kind: 'task-run-check', apply: n502ConstraintAdd(), clear: n502ConstraintDrop(), stopDeferAdd: stopConsumeDeferAdd(D1_N502_FIXTURE.sessionId), stopDeferDrop: stopConsumeDeferDrop(), controlFixture: D1_N502_CONTROL_FIXTURE.sessionId },
         request: httpRequest(`/api/v1/market/sessions/${n502ctx.sessionId}/authorization-decision`, { decisionId: 'captured-decision', taskRunId: n502ctx.taskRunId }),
         probe: taskRunSql(n502ctx.taskRunId, n502ctx.sessionId),
       },
@@ -439,7 +522,11 @@ async function queryChecked(adapters, target, spec) {
   const command = psqlCommand(target, spec.sql);
   assertCommandAllowed(command);
   const result = await adapters.query({ ...spec, command, columns: spec.columns ?? null });
-  if (isSelect(spec.sql) && result?.stdout != null && !result.rows) return parsePsqlTuples(result.stdout, spec.columns);
+  if (isSelect(spec.sql) && result?.stdout != null && !result.rows) {
+    return spec.format === 'json'
+      ? parsePsqlJsonRows(result.stdout, spec.columns)
+      : parsePsqlTuples(result.stdout, spec.columns);
+  }
   return result;
 }
 
@@ -556,7 +643,7 @@ async function runN8(spec, ctx, adapters) {
     name: 'n8-grant-prepare',
     sql: `UPDATE market_grant SET status = 'REVOKED', revoked_at = now(), revoked_by = 'wave2-b3', revoke_reason = 'wave2-b3 n8 grant stop' WHERE grant_id = '${labId(bound.grantId, 'grant')}' AND tenant_id = '${labId(bound.tenantId, 'tenant')}' AND status = 'ACTIVE'`,
   });
-  const captured = await captureToolDecision(bound, adapters, { effect: 'DENY', policyId: 'pol.grant.revoked.stop' });
+  const captured = await captureUnconsumedStopDecision(adapters, owner, bound);
   const beforeSql = taskRunSql(bound.taskRunId, bound.sessionId);
   const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql, columns: ['status'] });
   const relation = RELATIONS[spec.relation];
@@ -602,11 +689,13 @@ async function runN8(spec, ctx, adapters) {
     Object.assign(judged, fixtureStamp(D1_N8_FIXTURE, captured));
     return judged;
   } finally {
+    let restoreFailed = false;
     if (renamed) {
       try {
         await queryChecked(adapters, owner, { name: 'n8-rename-back', sql: n8RenameBack(relation) });
         const afterSnap = await queryChecked(adapters, owner, { name: 'n8-snapshot-after', sql: n8SnapshotSql(relation), columns: N8_SNAPSHOT_COLUMNS });
         if (rowHash(beforeSnap.rows) !== rowHash(afterSnap.rows)) {
+          restoreFailed = true;
           if (judged) {
             judged.ok = false;
             judged.verdict = 'FAIL';
@@ -619,6 +708,7 @@ async function runN8(spec, ctx, adapters) {
           judged.snapshotRestored = true;
         }
       } catch (error) {
+        restoreFailed = true;
         if (error.code === 'schema-not-restored' || error.code === 'cleanup' || String(error.message ?? '').includes('cleanup')) throw error;
         if (judged) {
           judged.ok = false;
@@ -630,12 +720,37 @@ async function runN8(spec, ctx, adapters) {
         }
       }
     }
+    if (!restoreFailed && captured?.id) {
+      try {
+        await queryChecked(adapters, target, {
+          name: 'n8-decision-cleanup',
+          sql: deleteCapturedDecisionSql(bound, captured.id, 'qms.tool.invoke', 'DENY'),
+        });
+      } catch {
+        if (judged) {
+          judged.ok = false;
+          judged.verdict = 'FAIL';
+          judged.reasons = [...new Set([...(judged.reasons ?? []), 'decision-cleanup'])];
+        }
+      }
+    }
   }
 }
 
 const N502_CATALOG_COLUMNS = ['table_name', 'owner', 'columns', 'constraints', 'indexes', 'acl'];
 const N502_NEIGHBOR_COLUMNS = ['rel', 'n', 'digest'];
-const N502_LEASE_HIDE_REASON = 'The QMS grant-stop hook calls consumeGrantDecisionForSession in the same tool call. Hiding market_lease makes that hook fail before its commit, so the captured STOP DENY stays unconsumed. The lease is renamed back before the session authorization-decision POST. A shared-table rename cannot be the 502 fault, because the session transaction would fail before commit and return 503.';
+const N502_STOP_DEFER_REASON = 'The QMS grant-stop hook calls consumeGrantDecisionForSession in the same tool call. A temporary session-scoped CHECK constraint on market_session (session_id <> target OR status <> TERMINATED) leaves market_lease intact for real mTLS+RIT authentication and real PDP STOP DENY capture, while causing the stop-hook transaction to roll back cleanly so the session stays READY, lease stays ACTIVE, and task_run stays RUNNING until the explicit authorization-decision POST.';
+
+export function n502AuditQuerySql(sessionId, decisionId, { groupByEvent = false } = {}) {
+  const safeSessionId = labId(sessionId, 'session');
+  const safeDecisionId = labId(decisionId, 'decision-id');
+  const scoped = `(SELECT data_scope FROM authz_log WHERE resource = 'market_session:${safeSessionId}' OFFSET 0) AS scoped_authz_log`;
+  const predicate = `(data_scope::jsonb)->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND (data_scope::jsonb)->>'decisionId' = '${safeDecisionId}'`;
+  if (groupByEvent) {
+    return `SELECT count(*)::text AS n, (data_scope::jsonb)->>'event' AS event FROM ${scoped} WHERE ${predicate} GROUP BY (data_scope::jsonb)->>'event'`;
+  }
+  return `SELECT count(*)::text AS n, '' AS event FROM ${scoped} WHERE ${predicate}`;
+}
 
 function failCase(reasons, extra = {}) {
   return { ok: false, verdict: 'FAIL', caseId: 'N8-502-b-run-helper', injected: true, reasons, ...extra };
@@ -648,18 +763,30 @@ async function revokeGrant(adapters, target, fixture, name) {
   });
 }
 
-async function captureWithLeaseHidden(adapters, owner, bound) {
-  const beforeSnap = await queryChecked(adapters, owner, { name: 'n502-lease-snapshot-before', sql: n502LeaseSnapshotSql(), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
-  if (beforeSnap.rows?.[0]?.table_name !== 'market_lease' || beforeSnap.rows?.[0]?.owner !== 'mfg') {
+async function captureUnconsumedStopDecision(adapters, owner, bound) {
+  const beforeSnap = await queryChecked(adapters, owner, {
+    name: 'stop-defer-snapshot-before',
+    sql: stopConsumeSessionSnapshotSql(),
+    columns: ['table_name', 'owner', 'columns', 'rowcount', 'constraints'],
+  });
+  if (beforeSnap.rows?.[0]?.table_name !== 'market_session' || beforeSnap.rows?.[0]?.owner !== 'mfg') {
     throw Object.assign(new Error('schema-snapshot'), { code: 'schema-snapshot' });
   }
-  await queryChecked(adapters, owner, { name: 'n502-lease-away', sql: n502LeaseAway() });
+  await queryChecked(adapters, owner, { name: 'stop-defer-add', sql: stopConsumeDeferAdd(bound.sessionId) });
   let captured;
   try {
-    captured = await captureToolDecision(bound, adapters, { effect: 'DENY', policyId: 'pol.grant.revoked.stop' });
+    captured = await captureToolDecision(bound, adapters, {
+      effect: 'DENY',
+      policyId: 'pol.grant.revoked.stop',
+      reasonCode: 'GRANT_REVOKED',
+    });
   } finally {
-    await queryChecked(adapters, owner, { name: 'n502-lease-back', sql: n502LeaseBack() });
-    const afterSnap = await queryChecked(adapters, owner, { name: 'n502-lease-snapshot-after', sql: n502LeaseSnapshotSql(), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
+    await queryChecked(adapters, owner, { name: 'stop-defer-drop', sql: stopConsumeDeferDrop() });
+    const afterSnap = await queryChecked(adapters, owner, {
+      name: 'stop-defer-snapshot-after',
+      sql: stopConsumeSessionSnapshotSql(),
+      columns: ['table_name', 'owner', 'columns', 'rowcount', 'constraints'],
+    });
     if (rowHash(beforeSnap.rows) !== rowHash(afterSnap.rows)) {
       throw Object.assign(new Error('schema-not-restored'), { code: 'schema-not-restored' });
     }
@@ -670,7 +797,7 @@ async function captureWithLeaseHidden(adapters, owner, bound) {
 async function runN8502Control(ctx, adapters, owner) {
   const bound = bindFixture(ctx, D1_N502_CONTROL_FIXTURE);
   await revokeGrant(adapters, bound.db, bound, 'n502c-grant-prepare');
-  const captured = await captureWithLeaseHidden(adapters, owner, bound);
+  const captured = await captureUnconsumedStopDecision(adapters, owner, bound);
   const request = httpRequest(`/api/v1/market/sessions/${bound.sessionId}/authorization-decision`, { decisionId: captured.id, taskRunId: bound.taskRunId }, bound);
   const response = await adapters.http(request);
   const reasons = [];
@@ -700,10 +827,10 @@ async function runN8502(ctx, adapters) {
     throw Object.assign(new Error('schema-snapshot'), { code: 'schema-snapshot' });
   }
   const control = await runN8502Control(ctx, adapters, owner);
-  if (!control.ok) return failCase(['control-path', ...control.reasons], { controlStatus: control.status, leaseHideReason: N502_LEASE_HIDE_REASON });
+  if (!control.ok) return failCase(['control-path', ...control.reasons], { controlStatus: control.status, leaseHideReason: N502_STOP_DEFER_REASON, stopDeferReason: N502_STOP_DEFER_REASON });
   const neighborsBefore = await queryChecked(adapters, owner, { name: 'n502-neighbors-before', sql: n502NeighborSnapshotSql(), columns: N502_NEIGHBOR_COLUMNS });
   await revokeGrant(adapters, target, bound, 'n502-grant-prepare');
-  const captured = await captureWithLeaseHidden(adapters, owner, bound);
+  const captured = await captureUnconsumedStopDecision(adapters, owner, bound);
   const catalogRestored = await queryChecked(adapters, owner, { name: 'n502-catalog-before', sql: n502CatalogSnapshotSql(), columns: N502_CATALOG_COLUMNS });
   if (rowHash(catalogBefore.rows) !== rowHash(catalogRestored.rows)) {
     throw Object.assign(new Error('schema-not-restored'), { code: 'schema-not-restored' });
@@ -720,7 +847,7 @@ async function runN8502(ctx, adapters) {
     const before = await queryChecked(adapters, target, { name: 'n502-task-before', sql: taskRunSql(bound.taskRunId, bound.sessionId), columns: ['status'] });
     const auditBefore = await queryChecked(adapters, target, {
       name: 'n502-audit-before',
-      sql: `SELECT count(*)::text AS n, '' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}'`,
+      sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: false }),
       columns: ['n', 'event'],
     });
     const outboxBefore = await queryChecked(adapters, target, {
@@ -747,7 +874,7 @@ async function runN8502(ctx, adapters) {
       });
       const audit = await queryChecked(adapters, target, {
         name: 'n502-audit-after',
-        sql: `SELECT count(*)::text AS n, data_scope->>'event' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}' GROUP BY data_scope->>'event'`,
+        sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: true }),
         columns: ['n', 'event'],
       });
       const outbox = await queryChecked(adapters, target, {
@@ -790,7 +917,8 @@ async function runN8502(ctx, adapters) {
       judged.responseSource = response.responseSource ?? null;
       judged.governanceCalled = true;
       judged.auditCount = audit.rows?.[0]?.n ?? null;
-      judged.leaseHideReason = N502_LEASE_HIDE_REASON;
+      judged.leaseHideReason = N502_STOP_DEFER_REASON;
+      judged.stopDeferReason = N502_STOP_DEFER_REASON;
       judged.controlStatus = control.status;
       judged.controlSessionId = control.sessionId;
       Object.assign(judged, fixtureStamp(D1_N502_FIXTURE, captured));
@@ -832,7 +960,7 @@ async function runN8502(ctx, adapters) {
   const leaseRetry = await queryChecked(adapters, target, { name: 'n502-lease-retry', sql: `SELECT status FROM market_lease WHERE session_id = '${bound.sessionId}' AND tenant_id = '${bound.tenantId}'`, columns: ['status'] });
   const auditRetry = await queryChecked(adapters, target, {
     name: 'n502-audit-retry',
-    sql: `SELECT count(*)::text AS n, data_scope->>'event' AS event FROM authz_log WHERE resource = 'market_session:${bound.sessionId}' AND data_scope->>'event' = 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' AND data_scope->>'decisionId' = '${captured.id}' GROUP BY data_scope->>'event'`,
+    sql: n502AuditQuerySql(bound.sessionId, captured.id, { groupByEvent: true }),
     columns: ['n', 'event'],
   });
   const outboxRetry = await queryChecked(adapters, target, {
@@ -866,16 +994,43 @@ async function runN6Cache() {
   });
 }
 
+const DECISION_SELECT_COLUMNS = Object.freeze(['id', 'action', 'decision', 'reason', 'request_id', 'environment']);
+
 function decisionSelectorSql(ctx, action, decision) {
   const tenantId = labId(ctx.tenantId, 'tenant');
   const sessionId = labId(ctx.sessionId, 'session');
   const taskRunId = labId(ctx.taskRunId, 'task-run');
   const grantId = labId(ctx.grantId, 'grant');
-  return `SELECT id, action, decision, request_id, environment FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}'`;
+  const inner = `SELECT ${DECISION_SELECT_COLUMNS.join(', ')} FROM authorization_decisions WHERE tenant_id = '${tenantId}' AND action = '${action}' AND decision = '${decision}' AND environment->>'sessionId' = '${sessionId}' AND environment->>'taskRunId' = '${taskRunId}' AND environment->>'grantId' = '${grantId}'`;
+  return jsonAggregate(inner, DECISION_SELECT_COLUMNS);
 }
 
 function realDecisionRows(rows) {
   return (rows ?? []).filter((row) => row && row.source !== 'sql-insert' && row.forged !== true && row.realCall !== false);
+}
+
+function parseDecisionEnvironment(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function hasValidRuntimeActor(actor, ctx) {
+  if (!actor || typeof actor !== 'object' || Array.isArray(actor)) return false;
+  if (typeof actor.runtimeIdentity !== 'string' || actor.runtimeIdentity.trim() === '') return false;
+  if (actor.tenantId !== ctx.tenantId) return false;
+  if (actor.sessionId !== ctx.sessionId) return false;
+  if (actor.taskId !== ctx.taskRunId) return false;
+  if (actor.grantId !== ctx.grantId) return false;
+  if (actor.delegatedBy !== ctx.delegatedBy) return false;
+  return true;
 }
 
 export async function captureToolDecision(ctx, adapters, expected) {
@@ -883,8 +1038,8 @@ export async function captureToolDecision(ctx, adapters, expected) {
   const action = 'qms.tool.invoke';
   const decision = expected.effect;
   const sql = decisionSelectorSql(ctx, action, decision);
-  const columns = ['id', 'action', 'decision', 'request_id', 'environment'];
-  const before = await queryChecked(adapters, ctx.db, { name: 'decision-before', sql, columns });
+  const columns = [...DECISION_SELECT_COLUMNS];
+  const before = await queryChecked(adapters, ctx.db, { name: 'decision-before', sql, columns, format: 'json' });
   if (realDecisionRows(before.rows).length !== 0) {
     throw Object.assign(new Error('old-decision'), { code: 'old-decision' });
   }
@@ -901,6 +1056,7 @@ export async function captureToolDecision(ctx, adapters, expected) {
         grantId: ctx.grantId,
         delegatedBy: ctx.delegatedBy,
         callId,
+        productNo: ctx.qmsSampleProductNo ?? LAB_SAMPLE_QMS_PRODUCT_NO,
       },
     },
   }, ctx);
@@ -908,15 +1064,27 @@ export async function captureToolDecision(ctx, adapters, expected) {
   if (response?.responseSource === 'fault-proxy' || Number(response?.status) !== 200) {
     throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
   }
-  const after = await queryChecked(adapters, ctx.db, { name: 'decision-after', sql, columns });
+  const after = await queryChecked(adapters, ctx.db, { name: 'decision-after', sql, columns, format: 'json' });
   const rows = realDecisionRows(after.rows);
   const row = rows.length === 1 ? rows[0] : null;
-  const environment = row?.environment && typeof row.environment === 'object' ? row.environment : {};
+  const environment = parseDecisionEnvironment(row?.environment);
   const serverRequestId = row?.request_id ? String(row.request_id) : '';
-  if (!row?.id || row.decision !== decision || row.action !== action || !serverRequestId || serverRequestId === callId) {
+  if (!row?.id || row.decision !== decision || row.action !== action || !serverRequestId || serverRequestId === callId || !environment) {
     throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
   }
+  if (
+    environment.sessionId !== ctx.sessionId
+    || environment.taskRunId !== ctx.taskRunId
+    || environment.grantId !== ctx.grantId
+    || !hasValidRuntimeActor(environment.runtimeActor, ctx)
+  ) {
+    throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
+  }
+  const observedReasonCode = environment.reasonCode ?? row.reason ?? null;
   if (expected.policyId && environment.policyId !== expected.policyId) {
+    throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
+  }
+  if (expected.reasonCode && observedReasonCode !== expected.reasonCode) {
     throw Object.assign(new Error('permit-capture'), { code: 'permit-capture' });
   }
   return {
@@ -926,6 +1094,8 @@ export async function captureToolDecision(ctx, adapters, expected) {
     before: 0,
     after: 1,
     policyId: environment.policyId ?? null,
+    reasonCode: observedReasonCode,
+    runtimeActor: environment.runtimeActor,
     requestIdCorrelation: 'server-generated; selector not callId',
   };
 }
@@ -1064,20 +1234,36 @@ async function runN9(mode, ctx, adapters) {
     judged.leaseRestored = false;
     Object.assign(judged, fixtureStamp(D1_N9_FIXTURE, captured));
     return judged;
-  } finally {
-    try {
-      await queryChecked(adapters, bound.db, {
-        name: 'n9-restore',
-        sql: n9RestoreSql(mode, taskRunId, bound.sessionId, literal),
-      });
-      const verified = await queryChecked(adapters, bound.db, {
-        name: 'n9-restore-verify',
-        sql: n9SelectSql(mode, taskRunId, bound.sessionId),
-        columns: [column],
-      });
-      const restoredRaw = verified.rows?.[0]?.[column];
-      const restoredLiteral = restoredRaw == null ? null : (mode === 'expiry' ? quoteTimestamp(restoredRaw) : quoteGeneration(restoredRaw));
-      if (restoredLiteral !== literal) {
+    } finally {
+      let restoreFailed = false;
+      try {
+        await queryChecked(adapters, bound.db, {
+          name: 'n9-restore',
+          sql: n9RestoreSql(mode, taskRunId, bound.sessionId, literal),
+        });
+        const verified = await queryChecked(adapters, bound.db, {
+          name: 'n9-restore-verify',
+          sql: n9SelectSql(mode, taskRunId, bound.sessionId),
+          columns: [column],
+        });
+        const restoredRaw = verified.rows?.[0]?.[column];
+        const restoredLiteral = restoredRaw == null ? null : (mode === 'expiry' ? quoteTimestamp(restoredRaw) : quoteGeneration(restoredRaw));
+        if (restoredLiteral !== literal) {
+          restoreFailed = true;
+          if (judged) {
+            judged.ok = false;
+            judged.verdict = 'FAIL';
+            judged.leaseRestored = false;
+            judged.reasons = [...new Set([...(judged.reasons ?? []), 'lease-not-restored'])];
+          } else {
+            throw Object.assign(new Error('lease-not-restored'), { code: 'lease-not-restored' });
+          }
+        } else if (judged) {
+          judged.leaseRestored = true;
+        }
+      } catch (error) {
+        restoreFailed = true;
+        if (error.code === 'lease-not-restored' || error.code === 'cleanup') throw error;
         if (judged) {
           judged.ok = false;
           judged.verdict = 'FAIL';
@@ -1086,21 +1272,22 @@ async function runN9(mode, ctx, adapters) {
         } else {
           throw Object.assign(new Error('lease-not-restored'), { code: 'lease-not-restored' });
         }
-      } else if (judged) {
-        judged.leaseRestored = true;
       }
-    } catch (error) {
-      if (error.code === 'lease-not-restored' || error.code === 'cleanup') throw error;
-      if (judged) {
-        judged.ok = false;
-        judged.verdict = 'FAIL';
-        judged.leaseRestored = false;
-        judged.reasons = [...new Set([...(judged.reasons ?? []), 'lease-not-restored'])];
-      } else {
-        throw Object.assign(new Error('lease-not-restored'), { code: 'lease-not-restored' });
+      if (!restoreFailed && captured?.id) {
+        try {
+          await queryChecked(adapters, bound.db, {
+            name: 'n9-decision-cleanup',
+            sql: deleteCapturedDecisionSql(bound, captured.id, 'qms.tool.invoke', 'PERMIT'),
+          });
+        } catch {
+          if (judged) {
+            judged.ok = false;
+            judged.verdict = 'FAIL';
+            judged.reasons = [...new Set([...(judged.reasons ?? []), 'decision-cleanup'])];
+          }
+        }
       }
     }
-  }
 }
 
 export function renderDshEnv(template, values) {
@@ -1237,7 +1424,20 @@ export async function runD1Cases(input = {}, adapters = {}) {
   }
 }
 
-export function createD1CliAdapters({ dbPassword, auth = {}, execute = defaultExecute, readFile, requestHttps } = {}) {
+export function createD1CliAdapters({
+  dbPassword,
+  auth = {},
+  caFile = null,
+  nodeCertFile = null,
+  nodeKeyFile = null,
+  runDir = null,
+  execute = defaultExecute,
+  readFile,
+  statFile,
+  realpath,
+  enforceRootUid = false,
+  requestHttps,
+} = {}) {
   const passwordOk = typeof dbPassword === 'string' && dbPassword !== '' && !dbPassword.includes('__') && !/PRIVATE KEY/.test(dbPassword);
   return {
     async query(spec) {
@@ -1253,10 +1453,18 @@ export function createD1CliAdapters({ dbPassword, auth = {}, execute = defaultEx
       if (!Array.isArray(spec.columns) || spec.columns.length === 0) throw Object.assign(new Error('psql-columns'), { code: 'psql-columns' });
       const stdout = String(ran.stdout ?? '');
       if (!stdout.trim()) return { rows: [] };
+      if (spec.format === 'json') return parsePsqlJsonRows(stdout, spec.columns);
       return parsePsqlTuples(stdout, spec.columns);
     },
     async http(request) {
-      return governedHttps(request, { ritToken: auth.ritToken, readFile, requestHttps });
+      const enriched = {
+        ...request,
+        caFile: request.caFile ?? caFile,
+        nodeCertFile: request.nodeCertFile ?? nodeCertFile,
+        nodeKeyFile: request.nodeKeyFile ?? nodeKeyFile,
+        ...(request.runDir || runDir ? { runDir: request.runDir ?? runDir } : {}),
+      };
+      return governedHttps(enriched, { ritToken: auth.ritToken, readFile, statFile, realpath, enforceRootUid, requestHttps });
     },
     async execute(command) { return execute(command); },
     async writeFile(path, text) {
@@ -1316,9 +1524,22 @@ async function main() {
   }
   const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
   const loaded = loadWindowConfig(envText, authorization);
+  const derivedRitTokenFile = loaded.config.ritTokenFile
+    ?? (loaded.config.runDir ? `${String(loaded.config.runDir).replace(/\\/g, '/').replace(/\/+$/, '')}/auth/rit.token` : null);
   let ritToken = '';
-  if (loaded.config.ritTokenFile) {
-    try { ritToken = readFileSync(loaded.config.ritTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
+  if (wants) {
+    const minted = await mintRitOverMtls({
+      caFile: loaded.config.caFile,
+      nodeCertFile: loaded.config.nodeCertFile,
+      nodeKeyFile: loaded.config.nodeKeyFile,
+      runDir: loaded.config.runDir ?? null,
+      nodeId: loaded.config.nodeId ?? 'node.lab.182',
+      resourceId: loaded.config.sessionResourceId ?? 'dshres.lab182.node.lab.182',
+      ritTokenFile: derivedRitTokenFile,
+    });
+    ritToken = minted.token;
+  } else if (derivedRitTokenFile) {
+    try { ritToken = readFileSync(derivedRitTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
   }
   const result = await runD1Cases({
     ...loaded.config,
@@ -1332,7 +1553,14 @@ async function main() {
     evidenceDir: args.evidenceDir ?? loaded.config.evidenceDir,
     envFile: args.envFile,
     argv: [],
-  }, createD1CliAdapters({ dbPassword: loaded.dbPassword, auth: { ritToken } }));
+  }, createD1CliAdapters({
+    dbPassword: loaded.dbPassword,
+    auth: { ritToken },
+    caFile: loaded.config.caFile ?? null,
+    nodeCertFile: loaded.config.nodeCertFile ?? null,
+    nodeKeyFile: loaded.config.nodeKeyFile ?? null,
+    runDir: loaded.config.runDir ?? null,
+  }));
   if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
     console.log(buildExecutedProof('09-step6-dsh.json', {
       id: 'Step6-dsh',
