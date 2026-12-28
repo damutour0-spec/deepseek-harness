@@ -15,6 +15,16 @@ import {
   withTemporaryWriteGateToolAllow,
   writePermitSelect,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
+import {
+  captureToolDecision,
+  createD1CliAdapters,
+  deleteCapturedDecisionSql,
+  n502ConstraintAdd,
+  parsePsqlJsonRows as parseD1PsqlJsonRows,
+  runD1Cases,
+  stopConsumeDeferAdd,
+  stopConsumeDeferDrop,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import { loadWindowConfig } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   assertMtlsFileMode,
@@ -1425,4 +1435,495 @@ test('write-gate cleanup uses exact WRITE_GATE_FIXTURE IDs, satisfies FK order w
   assert.equal(db.market_grant.length, 1);
   assert.equal(db.policy.length, 1);
   assert.equal(db.authorization_decisions.length, 1);
+});
+
+test('D1 captureToolDecision parses real psql JSON environment and rejects unrelated/forged/incomplete DENY', async () => {
+  const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+  const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+  const baseCtx = {
+    db: WAVE2_LAB_DB,
+    tenantId: D1_N8_FIXTURE.tenantId,
+    sessionId: D1_N8_FIXTURE.sessionId,
+    taskRunId: D1_N8_FIXTURE.taskId,
+    grantId: D1_N8_FIXTURE.grantId,
+    delegatedBy: D1_N8_FIXTURE.delegatedBy,
+    callId: D1_N8_FIXTURE.callId,
+    permitCallId: D1_N8_FIXTURE.callId,
+    sessionResourceId: LAB_RESOURCE_ID,
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+  };
+  const validEnv = {
+    source: 'tool-gate',
+    policyId: 'pol.grant.revoked.stop',
+    reasonCode: 'GRANT_REVOKED',
+    sessionId: D1_N8_FIXTURE.sessionId,
+    taskRunId: D1_N8_FIXTURE.taskId,
+    grantId: D1_N8_FIXTURE.grantId,
+    revocationEpoch: 1,
+    noteWithPipe: 'a|b|c',
+    runtimeActor: D1_N8_FIXTURE.expectedActor,
+  };
+
+  // 1) Real psql JSON aggregation via createD1CliAdapters parses environment object even with '|' inside JSON.
+  let toolCalled = false;
+  const cliAdapters = createD1CliAdapters({
+    dbPassword: 'lab-only-password',
+    auth: { ritToken: makeFakeRit(2) },
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    readFile: readPem,
+    statFile: okStat,
+    execute(cmd) {
+      const sql = String(cmd.args.at(-1) ?? '');
+      assert.ok(sql.includes('json_agg(json_build_object('));
+      if (!toolCalled) return { status: 0, stdout: '[]\n' };
+      const row = [{
+        id: 'ad_tool_0123456789abcdef0123456789abcdef',
+        action: 'qms.tool.invoke',
+        decision: 'DENY',
+        reason: 'GRANT_REVOKED',
+        request_id: '550e8400-e29b-41d4-a716-446655440000',
+        environment: validEnv,
+      }];
+      return { status: 0, stdout: `${JSON.stringify(row)}\n` };
+    },
+    async requestHttps() {
+      toolCalled = true;
+      return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":true,"structuredContent":{"reasonCode":"GRANT_REVOKED","policyId":"pol.grant.revoked.stop"}}}' };
+    },
+  });
+  const captured = await captureToolDecision(baseCtx, cliAdapters, {
+    effect: 'DENY',
+    policyId: 'pol.grant.revoked.stop',
+    reasonCode: 'GRANT_REVOKED',
+  });
+  assert.equal(captured.id, 'ad_tool_0123456789abcdef0123456789abcdef');
+  assert.equal(captured.policyId, 'pol.grant.revoked.stop');
+  assert.equal(captured.reasonCode, 'GRANT_REVOKED');
+  assert.equal(captured.requestId, '550e8400-e29b-41d4-a716-446655440000');
+  assert.equal(captured.before, 0);
+  assert.equal(captured.after, 1);
+
+  // Also handles stringified environment JSON safely via parseD1PsqlJsonRows.
+  const parsedStr = parseD1PsqlJsonRows(JSON.stringify([{
+    id: 'ad_tool_str',
+    action: 'qms.tool.invoke',
+    decision: 'DENY',
+    reason: 'GRANT_REVOKED',
+    request_id: 'srv-uuid-1',
+    environment: JSON.stringify(validEnv),
+  }]), ['id', 'action', 'decision', 'reason', 'request_id', 'environment']);
+  assert.equal(parsedStr.rows[0].environment.policyId, 'pol.grant.revoked.stop');
+
+  // 2) Negative cases: unrelated DENY, missing/wrong fields, callId as request_id, proxy, forged, pre-existing.
+  const negativeRows = [
+    ['NO_MATCHING_POLICY unrelated deny', { id: 'ad_1', action: 'qms.tool.invoke', decision: 'DENY', reason: 'NO_MATCHING_POLICY', request_id: 'srv-1', environment: { ...validEnv, policyId: null, reasonCode: 'NO_MATCHING_POLICY' } }],
+    ['GRANT_NOT_FOUND unrelated deny', { id: 'ad_2', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_NOT_FOUND', request_id: 'srv-2', environment: { ...validEnv, policyId: 'pol.grant.not_found', reasonCode: 'GRANT_NOT_FOUND' } }],
+    ['SESSION_REQUIRED unrelated deny', { id: 'ad_3', action: 'qms.tool.invoke', decision: 'DENY', reason: 'SESSION_REQUIRED', request_id: 'srv-3', environment: { ...validEnv, policyId: null, reasonCode: 'SESSION_REQUIRED' } }],
+    ['wrong reasonCode with forged policyId', { id: 'ad_4', action: 'qms.tool.invoke', decision: 'DENY', reason: 'NO_MATCHING_POLICY', request_id: 'srv-4', environment: { ...validEnv, reasonCode: 'NO_MATCHING_POLICY' } }],
+    ['missing runtimeActor', { id: 'ad_5', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-5', environment: { ...validEnv, runtimeActor: null } }],
+    ['wrong runtimeActor delegatedBy', { id: 'ad_6', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-6', environment: { ...validEnv, runtimeActor: { ...D1_N8_FIXTURE.expectedActor, delegatedBy: 'other-user' } } }],
+    ['wrong environment.sessionId', { id: 'ad_7', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-7', environment: { ...validEnv, sessionId: 'other-session' } }],
+    ['request_id equals callId', { id: 'ad_8', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: D1_N8_FIXTURE.callId, environment: validEnv }],
+    ['unparseable environment string', { id: 'ad_9', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-9', environment: '{broken-json' }],
+    ['forged sql-insert decision', { id: 'ad_10', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-10', source: 'sql-insert', environment: validEnv }],
+  ];
+  for (const [label, badRow] of negativeRows) {
+    await assert.rejects(() => captureToolDecision(baseCtx, {
+      async query(spec) {
+        if (spec.name === 'decision-before') return { rows: [] };
+        return { rows: [badRow] };
+      },
+      async http() { return { status: 200, body: { jsonrpc: '2.0' }, responseSource: 'governance' }; },
+    }, { effect: 'DENY', policyId: 'pol.grant.revoked.stop', reasonCode: 'GRANT_REVOKED' }), /permit-capture/, label);
+  }
+
+  // Proxy response or HTTP 401 rejected fail-closed.
+  await assert.rejects(() => captureToolDecision(baseCtx, {
+    async query() { return { rows: [] }; },
+    async http() { return { status: 200, body: {}, responseSource: 'fault-proxy' }; },
+  }, { effect: 'DENY', policyId: 'pol.grant.revoked.stop', reasonCode: 'GRANT_REVOKED' }), /permit-capture/);
+  await assert.rejects(() => captureToolDecision(baseCtx, {
+    async query() { return { rows: [] }; },
+    async http() { return { status: 401, body: { error: { code: -32001, message: 'runtime identity processing is unavailable' } }, responseSource: 'governance' }; },
+  }, { effect: 'DENY', policyId: 'pol.grant.revoked.stop', reasonCode: 'GRANT_REVOKED' }), /permit-capture/);
+
+  // Pre-existing decision -> old-decision (never bypassed).
+  await assert.rejects(() => captureToolDecision(baseCtx, {
+    async query(spec) {
+      if (spec.name === 'decision-before') return { rows: [{ id: 'ad_old', action: 'qms.tool.invoke', decision: 'DENY', reason: 'GRANT_REVOKED', request_id: 'srv-old', environment: validEnv }] };
+      return { rows: [] };
+    },
+    async http() { throw new Error('must-not-call-http'); },
+  }, { effect: 'DENY', policyId: 'pol.grant.revoked.stop', reasonCode: 'GRANT_REVOKED' }), /old-decision/);
+
+  // Scoped decision cleanup refuses any non-D1_N8/D1_N9 session (protects N7/QMS/WRITE_GATE/N502/N6).
+  for (const forbidden of [QMS_FIXTURE, WRITE_GATE_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE]) {
+    assert.throws(
+      () => deleteCapturedDecisionSql({ tenantId: forbidden.tenantId, sessionId: forbidden.sessionId, taskRunId: forbidden.taskId, grantId: forbidden.grantId }, 'ad_1', 'qms.tool.invoke', 'PERMIT'),
+      /cleanup-scope/,
+      forbidden.sessionId,
+    );
+  }
+  assert.throws(() => stopConsumeDeferAdd(QMS_FIXTURE.sessionId), /sql/);
+});
+
+test('full stateful runD1Cases runs all 3 N8-503, N8-502 (with pre-existing TERMINATION_REQUESTED), and both N9 sub-cases cleanly with before0/after1', async () => {
+  // Stateful simulated DB preserving rows across all 9 D1 cases.
+  const decisions = [
+    // Historical N7/runner decision that MUST NEVER be touched by D1 cleanup.
+    { id: 'ad_hist_n7_keep', tenant_id: 'tenant-a', action: 'qms.tool.invoke', decision: 'PERMIT', reason: 'EXPLICIT_ALLOW', request_id: 'hist-uuid', environment: { sessionId: 'lab182.fixture.p2.ses', taskRunId: 'lab182.fixture.p2.run', grantId: 'lab182.fixture.p2.grant' } },
+  ];
+  const taskRuns = new Map([
+    ['lab182.fixture.n4.run', { id: 'lab182.fixture.n4.run', session_id: 'lab182.fixture.n4.ses', status: 'TERMINATION_REQUESTED' }],
+    [D1_N8_FIXTURE.taskId, { id: D1_N8_FIXTURE.taskId, session_id: D1_N8_FIXTURE.sessionId, status: 'RUNNING' }],
+    [D1_N502_CONTROL_FIXTURE.taskId, { id: D1_N502_CONTROL_FIXTURE.taskId, session_id: D1_N502_CONTROL_FIXTURE.sessionId, status: 'RUNNING' }],
+    [D1_N502_FIXTURE.taskId, { id: D1_N502_FIXTURE.taskId, session_id: D1_N502_FIXTURE.sessionId, status: 'RUNNING' }],
+    [D1_N9_FIXTURE.taskId, { id: D1_N9_FIXTURE.taskId, session_id: D1_N9_FIXTURE.sessionId, status: 'RUNNING' }],
+  ]);
+  const sessions = new Map([
+    [D1_N8_FIXTURE.sessionId, { status: 'READY' }],
+    [D1_N502_CONTROL_FIXTURE.sessionId, { status: 'READY' }],
+    [D1_N502_FIXTURE.sessionId, { status: 'READY' }],
+    [D1_N9_FIXTURE.sessionId, { status: 'READY' }],
+  ]);
+  const leases = new Map([
+    [D1_N8_FIXTURE.sessionId, { status: 'ACTIVE', expires_at: '2026-12-28T10:00:00Z', lease_generation: 1 }],
+    [D1_N502_CONTROL_FIXTURE.sessionId, { status: 'ACTIVE', expires_at: '2026-12-28T10:00:00Z', lease_generation: 1 }],
+    [D1_N502_FIXTURE.sessionId, { status: 'ACTIVE', expires_at: '2026-12-28T10:00:00Z', lease_generation: 1 }],
+    [D1_N9_FIXTURE.sessionId, { status: 'ACTIVE', expires_at: '2026-12-28T10:00:00Z', lease_generation: 1 }],
+  ]);
+  const grants = new Map([
+    [D1_N8_FIXTURE.grantId, { status: 'ACTIVE' }],
+    [D1_N502_CONTROL_FIXTURE.grantId, { status: 'ACTIVE' }],
+    [D1_N502_FIXTURE.grantId, { status: 'ACTIVE' }],
+    [D1_N9_FIXTURE.grantId, { status: 'ACTIVE' }],
+  ]);
+  const authzLog = [];
+  const outbox = [];
+  let deferStopSession = null;
+  let blockN502TaskConstraint = false;
+  const renamedTables = new Set();
+  let seq = 0;
+
+  assert.equal(n502ConstraintAdd(), `ALTER TABLE task_run ADD CONSTRAINT wave2_n8502_block_termination CHECK (id <> '${D1_N502_FIXTURE.taskId}' OR status <> 'TERMINATION_REQUESTED')`);
+
+  const fixtureBySession = new Map([
+    [D1_N8_FIXTURE.sessionId, D1_N8_FIXTURE],
+    [D1_N502_CONTROL_FIXTURE.sessionId, D1_N502_CONTROL_FIXTURE],
+    [D1_N502_FIXTURE.sessionId, D1_N502_FIXTURE],
+    [D1_N9_FIXTURE.sessionId, D1_N9_FIXTURE],
+  ]);
+
+  const adapters = {
+    async query(spec) {
+      const sql = spec.sql;
+      if (spec.name === 'stop-defer-snapshot-before' || spec.name === 'stop-defer-snapshot-after') {
+        const constraints = deferStopSession ? 'market_session_pkey,wave2_defer_stop_consume' : 'market_session_pkey';
+        return { rows: [{ table_name: 'market_session', owner: 'mfg', columns: '24', rowcount: String(sessions.size), constraints }] };
+      }
+      if (spec.name === 'stop-defer-add') {
+        // Must NEVER touch market_lease!
+        assert.equal(renamedTables.has('market_lease'), false);
+        const m = /session_id <> '([^']+)'/.exec(sql);
+        assert.ok(m, sql);
+        assert.notEqual(sessions.get(m[1])?.status, 'TERMINATED');
+        deferStopSession = m[1];
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'stop-defer-drop') {
+        assert.equal(sql, stopConsumeDeferDrop());
+        deferStopSession = null;
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n502-constraint-add') {
+        // Verify scoped constraint does NOT reject pre-existing TERMINATION_REQUESTED rows (N4 and n502c).
+        assert.equal(taskRuns.get('lab182.fixture.n4.run').status, 'TERMINATION_REQUESTED');
+        assert.equal(taskRuns.get(D1_N502_CONTROL_FIXTURE.taskId).status, 'TERMINATION_REQUESTED');
+        assert.equal(taskRuns.get(D1_N502_FIXTURE.taskId).status, 'RUNNING');
+        blockN502TaskConstraint = true;
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n502-constraint-drop') {
+        blockN502TaskConstraint = false;
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n502-catalog-before' || spec.name === 'n502-catalog-fault' || spec.name === 'n502-catalog-after') {
+        const taskConstraints = blockN502TaskConstraint ? 'task_run_pkey,wave2_n8502_block_termination' : 'task_run_pkey';
+        const sessionConstraints = deferStopSession ? 'market_session_pkey,wave2_defer_stop_consume' : 'market_session_pkey';
+        return {
+          rows: [
+            { table_name: 'market_session', owner: 'mfg', columns: '24', constraints: sessionConstraints, indexes: 'market_session_pkey', acl: 'eaagp_app:SELECT' },
+            { table_name: 'task_run', owner: 'mfg', columns: '20', constraints: taskConstraints, indexes: 'task_run_pkey', acl: 'eaagp_app:SELECT' },
+          ],
+        };
+      }
+      if (spec.name === 'n502-neighbors-before' || spec.name === 'n502-neighbors-after') {
+        const digest = JSON.stringify([taskRuns.get(D1_N8_FIXTURE.taskId).status, taskRuns.get(D1_N9_FIXTURE.taskId).status, taskRuns.get(D1_N502_CONTROL_FIXTURE.taskId).status]);
+        return { rows: [{ rel: 'task_run', n: '6', digest }] };
+      }
+      if (spec.name === 'n8-grant-prepare' || spec.name === 'n502c-grant-prepare' || spec.name === 'n502-grant-prepare') {
+        const gid = /grant_id = '([^']+)'/.exec(sql)?.[1];
+        if (gid && grants.has(gid)) grants.get(gid).status = 'REVOKED';
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'decision-before' || spec.name === 'decision-after') {
+        const action = /action = '([^']+)'/.exec(sql)?.[1];
+        const decision = /decision = '([^']+)'/.exec(sql)?.[1];
+        const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(sql)?.[1];
+        const taskRunId = /environment->>'taskRunId' = '([^']+)'/.exec(sql)?.[1];
+        const grantId = /environment->>'grantId' = '([^']+)'/.exec(sql)?.[1];
+        const matched = decisions.filter((d) => d.action === action && d.decision === decision && d.environment.sessionId === sessionId && d.environment.taskRunId === taskRunId && d.environment.grantId === grantId);
+        return { rows: matched };
+      }
+      if (spec.name === 'n8-decision-cleanup' || spec.name === 'n9-decision-cleanup') {
+        const id = /id = '([^']+)'/.exec(sql)?.[1];
+        const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(sql)?.[1];
+        const idx = decisions.findIndex((d) => d.id === id && d.environment.sessionId === sessionId);
+        assert.ok(idx >= 0, `expected captured decision ${id} for ${sessionId}`);
+        decisions.splice(idx, 1);
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
+        const table = /relname = '([^']+)'/.exec(sql)?.[1];
+        return { rows: [{ table_name: table, owner: 'mfg', columns: '12', rowcount: String(decisions.length), constraints: `${table}_pkey`, indexes: `${table}_pkey`, acl: 'eaagp_app:SELECT' }] };
+      }
+      if (spec.name === 'n8-rename-away') {
+        const t = /ALTER TABLE ([a-z_]+) RENAME TO/.exec(sql)?.[1];
+        renamedTables.add(t);
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n8-rename-back') {
+        const t = /RENAME TO ([a-z_]+)$/.exec(sql)?.[1];
+        renamedTables.delete(t);
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'task-run-before' || spec.name === 'task-run-after' || spec.name === 'n502c-task' || spec.name === 'n502-task-before' || spec.name === 'n502-task-after' || spec.name === 'n502-task-retry' || spec.name === 'n9-status') {
+        const id = /id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: [{ status: taskRuns.get(id)?.status ?? 'RUNNING' }] };
+      }
+      if (spec.name === 'n502c-session' || spec.name === 'n502-session' || spec.name === 'n502-session-retry') {
+        const s = /session_id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: [{ status: sessions.get(s)?.status }] };
+      }
+      if (spec.name === 'n502c-lease' || spec.name === 'n502-lease' || spec.name === 'n502-lease-retry') {
+        const s = /session_id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: [{ status: leases.get(s)?.status }] };
+      }
+      if (spec.name === 'n502-grant') {
+        const g = /grant_id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: [{ status: grants.get(g)?.status }] };
+      }
+      if (spec.name === 'n502-decision') {
+        const id = /id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: decisions.filter((d) => d.id === id).map((d) => ({ id: d.id })) };
+      }
+      if (spec.name === 'n502-audit-before' || spec.name === 'n502-audit-after' || spec.name === 'n502-audit-retry') {
+        const res = /resource = '([^']+)'/.exec(sql)?.[1];
+        const count = authzLog.filter((a) => a.resource === res && a.event === 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED').length;
+        return { rows: [{ n: String(count), event: count ? 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' : '' }] };
+      }
+      if (spec.name === 'n502-outbox-before' || spec.name === 'n502-outbox-after' || spec.name === 'n502-outbox-retry') {
+        const agg = /aggregate_id = '([^']+)'/.exec(sql)?.[1];
+        const count = outbox.filter((o) => o.aggregate_id === agg && o.event_type === 'market.session.terminated.v1').length;
+        return { rows: [{ n: String(count), event_type: count ? 'market.session.terminated.v1' : '' }] };
+      }
+      if (spec.name === 'n9-auth') {
+        const id = /id = '([^']+)'/.exec(sql)?.[1];
+        return { rows: decisions.filter((d) => d.id === id).map((d) => ({ id: d.id, decision: d.decision })) };
+      }
+      if (spec.name === 'n9-save' || spec.name === 'n9-restore-verify') {
+        const l = leases.get(D1_N9_FIXTURE.sessionId);
+        return { rows: [spec.columns.includes('lease_generation') ? { lease_generation: l.lease_generation } : { expires_at: l.expires_at }] };
+      }
+      if (spec.name === 'n9-inject') {
+        const l = leases.get(D1_N9_FIXTURE.sessionId);
+        if (sql.includes('expires_at')) l.expires_at = '2020-01-01T00:00:00Z';
+        if (sql.includes('lease_generation = lease_generation + 1')) l.lease_generation += 1;
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n9-restore') {
+        const l = leases.get(D1_N9_FIXTURE.sessionId);
+        const ts = /expires_at = '([^']+)'/.exec(sql)?.[1];
+        const gen = /lease_generation = (\d+)/.exec(sql)?.[1];
+        if (ts) l.expires_at = ts;
+        if (gen) l.lease_generation = Number(gen);
+        return { rows: [], executed: true };
+      }
+      if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') {
+        return { rows: [{ status: 'ACTIVE', lease_generation: '1' }] };
+      }
+      if (spec.name === 'n9-audit-before' || spec.name === 'n9-audit-after') {
+        return { rows: [{ n: '0' }] };
+      }
+      throw new Error(`unhandled query ${spec.name}: ${sql}`);
+    },
+    async http(request) {
+      if (request.url.endsWith('/api/v1/integrations/qms/mcp')) {
+        // Real governance fails 401 if market_lease is missing during RIT auth.
+        assert.equal(renamedTables.has('market_lease'), false, 'market_lease must remain intact during QMS capture');
+        const args = request.body.params.arguments;
+        const fix = fixtureBySession.get(args.sessionId);
+        assert.ok(fix);
+        const revoked = grants.get(args.grantId)?.status === 'REVOKED';
+        seq += 1;
+        const id = `ad_tool_${String(seq).padStart(32, '0')}`;
+        const row = {
+          id,
+          tenant_id: args.tenantId,
+          action: 'qms.tool.invoke',
+          decision: revoked ? 'DENY' : 'PERMIT',
+          reason: revoked ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+          request_id: `server-uuid-${seq}`,
+          environment: {
+            policyId: revoked ? 'pol.grant.revoked.stop' : null,
+            reasonCode: revoked ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+            sessionId: args.sessionId,
+            taskRunId: args.taskId,
+            grantId: args.grantId,
+            runtimeActor: fix.expectedActor,
+          },
+        };
+        decisions.push(row);
+        // Simulate QMS stop-hook rolling back when session-scoped defer constraint is armed.
+        if (revoked && deferStopSession !== args.sessionId) {
+          sessions.get(args.sessionId).status = 'TERMINATED';
+          leases.get(args.sessionId).status = 'REVOKED';
+          taskRuns.get(args.taskId).status = 'TERMINATION_REQUESTED';
+        }
+        return { status: 200, body: { jsonrpc: '2.0', result: { isError: revoked } }, requestUrl: request.url, responseSource: 'governance' };
+      }
+      if (request.url.includes('/api/v1/task-runs/') && request.url.endsWith('/authorization-decision')) {
+        // Real task-run-revocation.ts skips readAuthoritativeGrant if task_run is not in-flight!
+        const tid = /\/task-runs\/([^/]+)\/authorization-decision$/.exec(request.url)?.[1];
+        assert.equal(taskRuns.get(tid)?.status, 'RUNNING', 'N8-503-run-grant-store requires task_run to still be RUNNING');
+        if (renamedTables.has('market_grant')) {
+          return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+        }
+        return { status: 200, body: { ok: true }, requestUrl: request.url, responseSource: 'governance' };
+      }
+      if (request.url.includes('/api/v1/market/sessions/') && request.url.endsWith('/authorization-decision')) {
+        const sid = /\/sessions\/([^/]+)\/authorization-decision$/.exec(request.url)?.[1];
+        if (renamedTables.has('authorization_decisions')) {
+          return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'DECISION_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+        }
+        if (renamedTables.has('market_grant')) {
+          return { status: 503, body: { code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+        }
+        const fix = fixtureBySession.get(sid);
+        const sess = sessions.get(sid);
+        const lease = leases.get(sid);
+        const task = taskRuns.get(fix.taskId);
+        const sessChanged = sess.status !== 'TERMINATED';
+        const leaseChanged = lease.status !== 'REVOKED';
+        sess.status = 'TERMINATED';
+        lease.status = 'REVOKED';
+        if (sessChanged) outbox.push({ aggregate_id: sid, event_type: 'market.session.terminated.v1' });
+        if (blockN502TaskConstraint && fix.taskId === D1_N502_FIXTURE.taskId) {
+          authzLog.push({ resource: `market_session:${sid}`, event: 'SESSION_GRANT_DECISION_RUN_SUBMIT_FAILED' });
+          return {
+            status: 502,
+            body: {
+              code: 'AUTHORIZATION_DECISION_RUN_SUBMISSION_FAILED',
+              details: {
+                decisionId: request.body.decisionId,
+                sessionId: sid,
+                retryable: true,
+                sessionTerminated: true,
+                leaseRevoked: true,
+                runSubmission: { transport: 'in_process_helper', submitted: [], failed: [{ code: '23514', message: 'new row violates check constraint "wave2_n8502_block_termination"' }] },
+              },
+            },
+            requestUrl: request.url,
+            responseSource: 'governance',
+          };
+        }
+        task.status = 'TERMINATION_REQUESTED';
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            session: { afterStatus: 'TERMINATED', changed: sessChanged },
+            leases: [{ afterStatus: 'REVOKED', changed: leaseChanged }],
+            runSubmission: { ok: true, transport: 'in_process_helper', submitted: [{ toStatus: 'TERMINATION_REQUESTED', changed: true }], failed: [] },
+          },
+          requestUrl: request.url,
+          responseSource: 'governance',
+        };
+      }
+      if (request.url.endsWith('/complete')) {
+        const l = leases.get(D1_N9_FIXTURE.sessionId);
+        if (l.expires_at === '2020-01-01T00:00:00Z') {
+          return { status: 409, body: { code: 'LEASE_EXPIRED' }, requestUrl: request.url, responseSource: 'governance' };
+        }
+        if (Number.isInteger(request.body?.leaseGeneration) && request.body.leaseGeneration !== l.lease_generation) {
+          return { status: 409, body: { code: 'LEASE_GENERATION_STALE' }, requestUrl: request.url, responseSource: 'governance' };
+        }
+        return { status: 200, body: { status: 'COMPLETED' }, requestUrl: request.url, responseSource: 'governance' };
+      }
+      throw new Error(`unexpected HTTP ${request.url}`);
+    },
+  };
+
+  const out = await runD1Cases({
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization,
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    db: WAVE2_LAB_DB,
+    sessionResourceId: LAB_RESOURCE_ID,
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    template: 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\nRIT_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n',
+    values: { LAB_SESSION_RESOURCE_ID: LAB_RESOURCE_ID },
+  }, adapters);
+
+  assert.equal(out.exitCode, 0, JSON.stringify(out.cases, null, 2));
+  assert.equal(out.ok, true);
+  assert.equal(out.d1Complete, false);
+  assert.equal(out.passedCount, 6);
+  assert.equal(out.ownerAcceptedNotRunCount, 3);
+  const byId = new Map(out.cases.map((c) => [c.caseId, c]));
+  for (const id of [
+    'N8-503-run-grant-store',
+    'N8-503-b-grant-store',
+    'N8-503-b-decision-store',
+    'N8-502-b-run-helper',
+    'N9-lease-expiry-while-authorized',
+    'N9-lease-stale-generation-while-authorized',
+  ]) {
+    assert.equal(byId.get(id)?.ok, true, `${id}: ${JSON.stringify(byId.get(id))}`);
+    assert.equal(byId.get(id)?.verdict, 'PASS', id);
+  }
+  // Distinct captured decision IDs across all 3 N8-503 cases and both N9 cases (no reused stale decision).
+  const n8Ids = new Set([
+    byId.get('N8-503-run-grant-store').capturedDecisionId,
+    byId.get('N8-503-b-grant-store').capturedDecisionId,
+    byId.get('N8-503-b-decision-store').capturedDecisionId,
+  ]);
+  assert.equal(n8Ids.size, 3);
+  assert.notEqual(
+    byId.get('N9-lease-expiry-while-authorized').capturedDecisionId,
+    byId.get('N9-lease-stale-generation-while-authorized').capturedDecisionId,
+  );
+  // Owner-accepted 3 cases stay strictly NOT RUN + passForbidden.
+  for (const id of ['N6-node-cached-old-allow-replay', 'N6-old-epoch-decision-409', 'DSH-full-task']) {
+    assert.equal(byId.get(id)?.verdict, 'NOT RUN', id);
+    assert.equal(byId.get(id)?.passForbidden, true, id);
+  }
+  // Historical N7/runner decision preserved untouched; zero leftover N8/N9 decisions; no constraints/renames left behind.
+  assert.equal(decisions.some((d) => d.id === 'ad_hist_n7_keep'), true);
+  assert.equal(decisions.some((d) => d.environment.sessionId === D1_N8_FIXTURE.sessionId || d.environment.sessionId === D1_N9_FIXTURE.sessionId), false);
+  assert.equal(deferStopSession, null);
+  assert.equal(blockN502TaskConstraint, false);
+  assert.equal(renamedTables.size, 0);
 });

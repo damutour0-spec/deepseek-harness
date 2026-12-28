@@ -271,7 +271,29 @@ function queryByName() {
     if (spec.name === 'decision-before') return { rows: [] };
     if (spec.name === 'decision-after') {
       const deny = spec.sql.includes("decision = 'DENY'");
-      return { rows: [{ id: deny ? 'deny.real' : 'permit.real', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
+      const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-session';
+      const taskRunId = /environment->>'taskRunId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-task';
+      const grantId = /environment->>'grantId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-grant';
+      return {
+        rows: [{
+          id: deny ? 'deny.real' : 'permit.real',
+          action: 'qms.tool.invoke',
+          decision: deny ? 'DENY' : 'PERMIT',
+          reason: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+          request_id: 'server-uuid',
+          environment: {
+            policyId: deny ? 'pol.grant.revoked.stop' : null,
+            reasonCode: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+            sessionId,
+            taskRunId,
+            grantId,
+            runtimeActor: { runtimeIdentity: 'runtime:node:node.lab.182', tenantId: 'tenant-a', sessionId, taskId: taskRunId, grantId, delegatedBy: 'wave2-b3-principal' },
+          },
+        }],
+      };
+    }
+    if (spec.name === 'stop-defer-snapshot-before' || spec.name === 'stop-defer-snapshot-after') {
+      return { rows: [{ table_name: 'market_session', owner: 'mfg', columns: '8', rowcount: '1', constraints: 'market_session_pkey' }] };
     }
     if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
       const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';

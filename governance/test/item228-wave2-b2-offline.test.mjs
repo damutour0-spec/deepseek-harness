@@ -71,7 +71,24 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
     async query(spec) {
       restored.push(spec.sql);
       if (spec.name === 'decision-before') return { rows: [] };
-      if (spec.name === 'decision-after') return { rows: [{ id: 'permit.n9', action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'server-uuid', environment: {} }] };
+      if (spec.name === 'decision-after') {
+        return {
+          rows: [{
+            id: 'permit.n9',
+            action: 'qms.tool.invoke',
+            decision: 'PERMIT',
+            reason: 'EXPLICIT_ALLOW',
+            request_id: 'server-uuid',
+            environment: {
+              reasonCode: 'EXPLICIT_ALLOW',
+              sessionId: 'wave2-b3-d1-n9-session',
+              taskRunId: 'wave2-b3-d1-n9-task',
+              grantId: 'wave2-b3-d1-n9-grant',
+              runtimeActor: { runtimeIdentity: 'runtime:node:node.lab.182', tenantId: 'tenant-a', sessionId: 'wave2-b3-d1-n9-session', taskId: 'wave2-b3-d1-n9-task', grantId: 'wave2-b3-d1-n9-grant', delegatedBy: 'wave2-b3-principal' },
+            },
+          }],
+        };
+      }
       if (spec.name === 'n9-auth') return { rows: [{ id: 'permit.n9', decision: 'PERMIT' }] };
       if (spec.name === 'n9-save' || spec.name === 'n9-restore-verify') return { stdout: '2026-12-27 13:48:55.123456+00\n' };
       if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') return { rows: [{ status: 'ACTIVE', lease_generation: '1' }] };
@@ -584,7 +601,29 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       if (spec.name === 'decision-before') return { rows: [] };
       if (spec.name === 'decision-after') {
         const deny = spec.sql.includes("decision = 'DENY'");
-        return { rows: [{ id: deny ? 'deny.real' : 'permit.old', action: 'qms.tool.invoke', decision: deny ? 'DENY' : 'PERMIT', request_id: 'server-uuid', environment: { policyId: deny ? 'pol.grant.revoked.stop' : null } }] };
+        const sessionId = /environment->>'sessionId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-session';
+        const taskRunId = /environment->>'taskRunId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-task';
+        const grantId = /environment->>'grantId' = '([^']+)'/.exec(spec.sql)?.[1] ?? 'wave2-b3-d1-n8-grant';
+        return {
+          rows: [{
+            id: deny ? 'deny.real' : 'permit.old',
+            action: 'qms.tool.invoke',
+            decision: deny ? 'DENY' : 'PERMIT',
+            reason: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+            request_id: 'server-uuid',
+            environment: {
+              policyId: deny ? 'pol.grant.revoked.stop' : null,
+              reasonCode: deny ? 'GRANT_REVOKED' : 'EXPLICIT_ALLOW',
+              sessionId,
+              taskRunId,
+              grantId,
+              runtimeActor: { runtimeIdentity: 'runtime:node:node.lab.182', tenantId: 'tenant-a', sessionId, taskId: taskRunId, grantId, delegatedBy: 'wave2-b3-principal' },
+            },
+          }],
+        };
+      }
+      if (spec.name === 'stop-defer-snapshot-before' || spec.name === 'stop-defer-snapshot-after') {
+        return { rows: [{ table_name: 'market_session', owner: 'mfg', columns: '8', rowcount: '1', constraints: 'market_session_pkey' }] };
       }
       if (spec.name === 'n502-lease-snapshot-before' || spec.name === 'n502-lease-snapshot-after') {
         return { rows: [{ table_name: 'market_lease', owner: 'mfg', columns: '8', rowcount: '1' }] };
