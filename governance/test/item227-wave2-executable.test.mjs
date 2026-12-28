@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { buildD1Plan, n8SnapshotSql, parsePsqlTuples, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import {
   assertCleanupPath,
   assertCommandAllowed,
@@ -16,7 +16,6 @@ import {
 import { judgeRetainedObservation, runItem220Hook } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import { WAVE2_GATES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-contracts.mjs';
 import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
-import { psqlCommand } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import { d1WindowFields } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
@@ -308,7 +307,8 @@ function queryByName(names) {
       if (spec.name === 'n502-task-before' || spec.name === 'n502-task-after') return { rows: [{ status: names.taskCompleted ? 'COMPLETED' : 'RUNNING' }] };
       if (spec.name === 'n8-snapshot-before' || spec.name === 'n8-snapshot-after') {
         const table = spec.sql.includes("relname = 'authorization_decisions'") ? 'authorization_decisions' : 'market_grant';
-        return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
+        const acl = names.n8AclDrift && spec.name === 'n8-snapshot-after' ? 'eaagp_app:DELETE' : 'eaagp_app:SELECT';
+        return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1', constraints: `${table}_pkey`, indexes: `${table}_pkey`, acl }] };
       }
       if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-auth') return { rows: names.denyAuth ? [] : [{ decision: 'PERMIT' }] };
@@ -342,8 +342,24 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.match(n8.cases[0].requestUrl, /^https:\/\/localhost:14433\/api\/v1\/task-runs\/wave2-b3-d1-n8-task\/authorization-decision$/);
   assert.equal(n8.cases[0].decisionSource, 'real-governance-call');
   assert.equal(n8.cases[0].responseSource, 'governance');
+  assert.equal(n8.cases[0].faultMethod, 'owner-safe-reversible-table-rename');
+  assert.equal(n8.cases[0].snapshotRestored, true);
   assert.ok(quiet.calls.includes('n8-rename-away'));
   assert.ok(quiet.calls.includes('n8-rename-back'));
+  const n8SnapParsed = parsePsqlTuples('market_grant|mfg|29|1|market_grant_pkey|market_grant_pkey|eaagp_app:SELECT\n', ['table_name', 'owner', 'columns', 'rowcount', 'constraints', 'indexes', 'acl']);
+  assert.equal(n8SnapParsed.rows[0].acl, 'eaagp_app:SELECT');
+  assert.match(n8SnapshotSql('market_grant'), /role_table_grants/);
+  const n8Drift = await runD1Cases(gateInput({ only: ['N8-503-run-grant-store'] }), {
+    query: queryByName({ n8AclDrift: true }).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n8Drift.cases[0].ok, false);
+  assert.equal(n8Drift.cases[0].verdict, 'FAIL');
+  assert.equal(n8Drift.cases[0].snapshotRestored, false);
+  assert.ok(n8Drift.cases[0].reasons.includes('schema-not-restored'));
   const wrong = queryByName({});
   const n8Fail = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
     query: wrong.query,
@@ -446,26 +462,32 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(n6.cases[0].nodeAgentCache, false);
   assert.equal(n6db.calls.includes('n6-before'), false);
   assert.deepEqual(removed, []);
-  let epochHttp = 0;
-  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'], currentEpoch: 3 }), {
-    async query(spec) {
-      if (spec.name === 'permit-capture') {
-        const call = /request_id = '([^']+)'/.exec(spec.sql)?.[1];
-        return { rows: [{ id: 'permit.old', decision: 'PERMIT', request_id: call }] };
-      }
-      return queryByName({}).query(spec);
-    },
-    async http() {
-      epochHttp += 1;
-      if (epochHttp === 1) return { status: 200, body: { decision: 'PERMIT' }, responseSource: 'governance' };
-      return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, responseSource: 'governance' };
-    },
+  const d1Plan = buildD1Plan();
+  assert.equal(d1Plan.d1Complete, false);
+  assert.deepEqual(d1Plan.ownerAcceptedNotRunCases, ['N6-node-cached-old-allow-replay', 'DSH-full-task', 'N6-old-epoch-decision-409']);
+  const planEpoch = d1Plan.cases.find((item) => item.caseId === 'N6-old-epoch-decision-409');
+  assert.equal(planEpoch.blockedByFrozenProduct, true);
+  assert.equal(planEpoch.ownerAccepted, true);
+  assert.equal(planEpoch.request, undefined);
+  const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'] }), {
+    async query() { throw new Error('sql-must-not-run'); },
+    async http() { throw new Error('http-must-not-run'); },
   });
+  assert.equal(epoch.ok, true);
+  assert.equal(epoch.exitCode, 0);
+  assert.equal(epoch.d1Complete, false);
   assert.equal(epoch.cases[0].ok, false, JSON.stringify(epoch.cases));
   assert.equal(epoch.cases[0].verdict, 'NOT RUN');
+  assert.equal(epoch.cases[0].injected, false);
+  assert.equal(epoch.cases[0].execution, 'NOT_RUN');
+  assert.equal(epoch.cases[0].blockedByFrozenProduct, true);
+  assert.equal(epoch.cases[0].legallyReproducible, false);
+  assert.equal(epoch.cases[0].ownerAccepted, true);
+  assert.equal(epoch.cases[0].ownerAcceptedNotRun, true);
   assert.equal(epoch.cases[0].passForbidden, true);
+  assert.equal(epoch.cases[0].ownerDecisionItem, 234);
+  assert.equal(epoch.cases[0].ownerDecisionEvent, 'e3456');
   assert.ok(epoch.cases[0].reasons.includes('epoch-stale-not-legally-reproducible'));
-  assert.equal(epochHttp, 0);
   const denied = queryByName({ denyAuth: true });
   const n9deny = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
     query: denied.query,

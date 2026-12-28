@@ -37,15 +37,34 @@ export const RETAINED_EXECUTABLE_CASES = Object.freeze([
 ]);
 
 export const OWNER_NOT_RUN_DECISION = Object.freeze({
-  item: 229,
-  decidedAt: '2026-12-27T22:22:00+08:00',
-  option: 1,
-  scope: 'n6-cached-and-dsh',
+  item: 234,
+  event: 'e3456',
+  decidedAt: '2026-12-28T07:48:00+08:00',
+  option: 'A',
+  scope: 'n6-cached-dsh-and-n6-old-epoch',
+  n8502Decision: Object.freeze({
+    item: 229,
+    event: 'e3362',
+    removedFromWhitelist: true,
+    realGovernance502Required: true,
+  }),
+  n8503Decision: Object.freeze({
+    item: 234,
+    event: 'e3456',
+    method: 'owner-safe-reversible-table-rename',
+    approved: true,
+  }),
+  priorB2Decision: Object.freeze({
+    item: 229,
+    decidedAt: '2026-12-27T22:22:00+08:00',
+    option: 1,
+  }),
 });
 
 export const OWNER_ACCEPTED_NOT_RUN_CASES = Object.freeze([
   'N6-node-cached-old-allow-replay',
   'DSH-full-task',
+  'N6-old-epoch-decision-409',
 ]);
 
 const OWNER_EXCLUSIONS = new Set(['D3_TOOL_GRANT', 'D2_REAL_ENGINES']);
@@ -59,7 +78,9 @@ export function ownerNotRunStamp(caseId) {
     ownerAccepted: true,
     ownerAcceptedNotRun: true,
     ownerDecisionItem: OWNER_NOT_RUN_DECISION.item,
+    ownerDecisionEvent: OWNER_NOT_RUN_DECISION.event,
     ownerDecisionAt: OWNER_NOT_RUN_DECISION.decidedAt,
+    ownerDecisionOption: OWNER_NOT_RUN_DECISION.option,
     passForbidden: true,
   };
 }
@@ -75,13 +96,21 @@ export function judgeOwnerNotRunCase(item) {
   if (verdict === 'PASS' && (whitelisted || exclusion)) reasons.push(whitelisted ? 'whitelist-pass' : 'exclusion-pass');
   if (exclusion && accepted) reasons.push('exclusion-accepted');
   if (accepted && !whitelisted) reasons.push('accept-outside-whitelist');
-  if (whitelisted && verdict === 'PASS') reasons.push('whitelist-pass');
-  else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
+  if (whitelisted && verdict === 'PASS') {
+    // whitelist-pass already recorded above
+  } else if (whitelisted && !notRun) reasons.push('whitelist-verdict');
   else if (whitelisted && !accepted) reasons.push('whitelist-unaccepted');
   else if (whitelisted && accepted && notRun) {
+    if (item?.ok === true) reasons.push('whitelist-ok');
     if (item?.ownerAccepted !== true || item?.ownerAcceptedNotRun !== true || item?.passForbidden !== true) reasons.push('owner-flags');
     if (id === 'N6-node-cached-old-allow-replay' && item.nodeAgentCache !== false) reasons.push('n6-disclosure');
     if (id === 'DSH-full-task' && item.taskCompleted !== false) reasons.push('dsh-disclosure');
+    if (id === 'N6-old-epoch-decision-409') {
+      const hasReason = Array.isArray(item.reasons) && item.reasons.includes('epoch-stale-not-legally-reproducible');
+      if (item.injected !== false || item.execution !== 'NOT_RUN' || item.blockedByFrozenProduct !== true || item.legallyReproducible === true || !hasReason) {
+        reasons.push('n6-epoch-disclosure');
+      }
+    }
   } else if (notRun && !exclusion) reasons.push('unexpected-not-run');
   return { ok: reasons.length === 0, reasons, whitelisted, exclusion };
 }

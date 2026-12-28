@@ -282,7 +282,7 @@ function caseVerdictProblem(item) {
     return 'case-verdict';
   }
   const judged = judgeOwnerNotRunCase(item);
-  if (judged.whitelisted && notRun && item?.ownerAccepted === true && item?.ownerAcceptedNotRun === true && item?.passForbidden === true && judged.ok) return null;
+  if (judged.whitelisted && notRun && item?.ok !== true && item?.ownerAccepted === true && item?.ownerAcceptedNotRun === true && item?.passForbidden === true && judged.ok) return null;
   if (judged.whitelisted && verdict === 'PASS') return 'whitelist-pass';
   if (!judged.ok) return judged.reasons[0];
   if (verdict !== 'PASS') return 'case-verdict';

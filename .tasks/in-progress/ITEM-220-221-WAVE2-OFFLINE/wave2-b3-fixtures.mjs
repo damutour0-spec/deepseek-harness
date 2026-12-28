@@ -100,7 +100,7 @@ export const D1_FIXTURE_IDS = Object.freeze([
 ]);
 
 export const D1_UNRESOLVED = Object.freeze([
-  'N6 cached old-ALLOW and DSH stay Owner-accepted NOT RUN. N8-502 is a real governance 502 and is not on that list. N6-old-epoch stays NOT RUN until Owner item 234.',
+  'Owner 2026-12-28 07:48 CST (item 234 e3456 Option A) finalized the exact 3 Owner-accepted NOT RUN cases (N6-node-cached-old-allow-replay, DSH-full-task, N6-old-epoch-decision-409; passForbidden, tracked in item 221, D1 not complete). N8-502 stays real governance 502 (item 229 e3362) and N8-503 uses approved owner-safe reversible table rename.',
   'flt_dsh_resource stays the existing lab resource dshres.lab182.node.lab.182. Cleanup does not delete that shared row.',
   'Shared world rows wave2-b3-role, wave2-b3-role-package, wave2-b3-artifact, and wave2-b3-release stay in place. Fixture cleanup does not delete them.',
 ]);

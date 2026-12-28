@@ -1,7 +1,7 @@
 // Offline record for the wave-2 E-00 draft. It checks a document. It does not build an image.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { extractJsonBySchema, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
+import { extractJsonBySchema, OWNER_ACCEPTED_NOT_RUN_CASES, OWNER_NOT_RUN_DECISION, PRODUCTION_IMAGE_ID } from './wave2-offline-contracts.mjs';
 
 export const PR_BASE_COMMIT = 'ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1';
 export const HISTORICAL_B1_SOURCE_COMMIT = 'b96c18b36b073eb22d7cdac7721e7cb776e0384b';
@@ -67,6 +67,23 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   '零生产写入',
   'item 229',
   '22:22',
+  'e3362',
+  'item 234',
+  'e3456',
+  '2026-12-28',
+  '07:48',
+  '选项 A',
+  'N6-node-cached-old-allow-replay',
+  'DSH-full-task',
+  'N6-old-epoch-decision-409',
+  '__wave2_n8_fault',
+  'wave2_n8502_block_termination',
+  'market_lease',
+  'wave2-b3-d1-n502c',
+  'fleet-v1.ts:1419-1440',
+  'task-run-revocation.ts:360-395',
+  'qms-mcp-server.ts:479-492',
+  'grant.ts:1329-1331',
   '不再作为 B-2 冻结前置',
   'auth/rit.token',
   '3600',
@@ -75,6 +92,18 @@ export const E00_REQUIRED_PHRASES = Object.freeze([
   '192.168.1.246:1521/topprod',
   '没有 connectString',
   '不改写只读副本',
+]);
+
+export const FORBIDDEN_STALE_PHRASES = Object.freeze([
+  '本文件不授权 B-2',
+  'B-2 在冻结前仍需交付',
+  '仍待 Owner item 234',
+  '也不把 N6-old-epoch 放进白名单',
+  '当前仍保持 Owner-accepted NOT RUN 的只剩',
+  '`N6-node-cached-old-allow-replay`、`N8-502-b-run-helper`、`DSH-full-task` 是本轮 Owner 接受的 NOT RUN',
+  '`N6-node-cached-old-allow-replay`、`N8-502-b-run-helper`、`DSH-full-task` 不再作为 B-2 冻结前置',
+  'N6 旧 epoch 先捕获真实 PERMIT',
+  'N8-503 的 ACL、N6 旧 epoch',
 ]);
 
 export function boundE00Record() {
@@ -110,6 +139,18 @@ function unboundE00Record() {
     dockerInvoked: false,
     touchesNodeWin1: false,
     executionAuthorized: false,
+    ownerNotRunDecision: {
+      item: OWNER_NOT_RUN_DECISION.item,
+      event: OWNER_NOT_RUN_DECISION.event,
+      decidedAt: OWNER_NOT_RUN_DECISION.decidedAt,
+      option: OWNER_NOT_RUN_DECISION.option,
+      n8502DecisionItem: OWNER_NOT_RUN_DECISION.n8502Decision.item,
+      n8502DecisionEvent: OWNER_NOT_RUN_DECISION.n8502Decision.event,
+      n8502RealGovernanceRequired: true,
+      n8503ReversibleTableRenameApproved: true,
+      acceptedNotRunCases: [...OWNER_ACCEPTED_NOT_RUN_CASES],
+      d1Complete: false,
+    },
     buildInputCheck: {
       sourceCommitMatchesFrozenHead: false,
       frozenHeadPendingMerge: true,
@@ -134,6 +175,7 @@ export function resolveBoundE00(input = {}) {
     contextArchiveSha256: Object.hasOwn(supplied, 'contextArchiveSha256') ? supplied.contextArchiveSha256 : base.contextArchiveSha256,
     configDigest: Object.hasOwn(supplied, 'configDigest') ? supplied.configDigest : base.configDigest,
     imageBuild: Object.hasOwn(supplied, 'imageBuild') ? supplied.imageBuild : base.imageBuild,
+    ownerNotRunDecision: Object.hasOwn(supplied, 'ownerNotRunDecision') ? supplied.ownerNotRunDecision : base.ownerNotRunDecision,
     status: E00_STATUS,
     e00Id: E00_ID,
     windowStarted: false,
@@ -143,6 +185,26 @@ export function resolveBoundE00(input = {}) {
     historicalB1SourceCommit: HISTORICAL_B1_SOURCE_COMMIT,
     historicalB1SourceTree: HISTORICAL_B1_SOURCE_TREE,
   };
+}
+
+function ownerNotRunDecisionReasons(record) {
+  const reasons = [];
+  const decision = record?.ownerNotRunDecision;
+  if (!decision || typeof decision !== 'object') return ['owner-not-run-decision'];
+  if (decision.item !== OWNER_NOT_RUN_DECISION.item) reasons.push('owner-decision-item');
+  if (decision.event !== OWNER_NOT_RUN_DECISION.event) reasons.push('owner-decision-event');
+  if (decision.decidedAt !== OWNER_NOT_RUN_DECISION.decidedAt) reasons.push('owner-decision-time');
+  if (decision.option !== OWNER_NOT_RUN_DECISION.option) reasons.push('owner-decision-option');
+  if (decision.n8502DecisionItem !== 229 || decision.n8502DecisionEvent !== 'e3362' || decision.n8502RealGovernanceRequired !== true) {
+    reasons.push('owner-n8502');
+  }
+  if (decision.n8503ReversibleTableRenameApproved !== true) reasons.push('owner-n8503');
+  if (decision.d1Complete !== false) reasons.push('d1-complete-claimed');
+  const cases = Array.isArray(decision.acceptedNotRunCases) ? decision.acceptedNotRunCases : [];
+  if (cases.length !== OWNER_ACCEPTED_NOT_RUN_CASES.length || OWNER_ACCEPTED_NOT_RUN_CASES.some((id, idx) => cases[idx] !== id)) {
+    reasons.push('owner-accepted-cases');
+  }
+  return reasons;
 }
 
 export function evaluateBoundWindowE00(record) {
@@ -162,6 +224,7 @@ export function evaluateBoundWindowE00(record) {
   if (record?.productionImageId !== PRODUCTION_IMAGE_ID) reasons.push('production-image');
   if (record?.replacesProductionImage830ec81c !== false) reasons.push('replaces-production');
   if (record?.executionAuthorized !== false) reasons.push('execution-authorized');
+  reasons.push(...ownerNotRunDecisionReasons(record));
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -195,6 +258,7 @@ export function evaluateE00DraftRecord(record) {
   if (record?.dockerInvoked !== false) reasons.push('docker');
   if (record?.touchesNodeWin1 !== false) reasons.push('node-win-1');
   if (record?.executionAuthorized !== false) reasons.push('execution-authorized');
+  reasons.push(...ownerNotRunDecisionReasons(record));
   const merges = Array.isArray(record?.includedMerges) ? record.includedMerges : [];
   for (const expected of INCLUDED_MERGES) {
     const found = merges.some((row) => row?.pr === expected.pr && row?.merge === expected.merge);
@@ -213,11 +277,60 @@ export function evaluateE00DraftRecord(record) {
 export function validateItem228OwnerAlignment(rootDir) {
   const text = readFileSync(resolve(rootDir, 'docs/ops/item228-wave2-b2-deliverables-20261227.md'), 'utf8');
   const reasons = [];
-  for (const phrase of ['2026-12-27T22:22:00+08:00', '不再作为 B-2 冻结前置', 'item 221', 'auth/rit.token', '3600', 'LAB_ERP_DB_CONNECT_STRING', 'LCCS', '.invalid', 'erp-ssh.json', '波次3', 'prewindow', '192.168.1.246:1521/topprod', '没有 connectString', '不改写只读副本']) {
+  for (const phrase of [
+    '2026-12-27T22:22:00+08:00',
+    '2026-12-28T07:48:00+08:00',
+    'item 234',
+    'e3456',
+    '选项 A',
+    'e3362',
+    'N6-node-cached-old-allow-replay',
+    'DSH-full-task',
+    'N6-old-epoch-decision-409',
+    '__wave2_n8_fault',
+    'wave2_n8502_block_termination',
+    'market_lease',
+    'wave2-b3-d1-n502c',
+    'fleet-v1.ts:1419-1440',
+    'task-run-revocation.ts:360-395',
+    'qms-mcp-server.ts:479-492',
+    'grant.ts:1329-1331',
+    '不再作为 B-2 冻结前置',
+    'item 221',
+    'auth/rit.token',
+    '3600',
+    'LAB_ERP_DB_CONNECT_STRING',
+    'LCCS',
+    '.invalid',
+    'erp-ssh.json',
+    '波次3',
+    'prewindow',
+    '192.168.1.246:1521/topprod',
+    '没有 connectString',
+    '不改写只读副本',
+  ]) {
     if (!text.includes(phrase)) reasons.push(`item228:${phrase}`);
   }
   if (!text.includes('未授权')) reasons.push('item228:wave3');
   if (text.includes('B-2 若要接通还缺什么')) reasons.push('item228:b2-prerequisite-column');
+  for (const stale of FORBIDDEN_STALE_PHRASES) {
+    if (text.includes(stale)) reasons.push(`item228-stale:${stale}`);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+
+export function validateDocsOwnerAlignment(rootDir) {
+  const readme = readFileSync(resolve(rootDir, 'docs/ops/README.md'), 'utf8');
+  const plan = readFileSync(resolve(rootDir, 'docs/ops/item220-221-wave2-isolated-lab-window-plan-20261227.md'), 'utf8');
+  const reasons = [];
+  for (const phrase of ['item 234', 'e3456', '07:48', '选项 A', 'e3362', 'N6-old-epoch-decision-409', 'wave2_n8502_block_termination', '__wave2_n8_fault']) {
+    if (!readme.includes(phrase)) reasons.push(`readme:${phrase}`);
+    if (!plan.includes(phrase)) reasons.push(`plan:${phrase}`);
+  }
+  for (const stale of FORBIDDEN_STALE_PHRASES) {
+    if (readme.includes(stale)) reasons.push(`readme-stale:${stale}`);
+    if (plan.includes(stale)) reasons.push(`plan-stale:${stale}`);
+  }
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -231,10 +344,13 @@ export function validateE00Document(rootDir) {
   }
   if (/imageBuild"\s*:\s*"PASS"/.test(text)) reasons.push('forged-image-pass');
   if (/已替换\s*`?830ec81c/.test(text)) reasons.push('claims-image-replaced');
-  if (text.includes('本文件不授权 B-2')) reasons.push('b2-denied');
-  if (text.includes('B-2 在冻结前仍需交付')) reasons.push('b2-old-prerequisite');
+  for (const stale of FORBIDDEN_STALE_PHRASES) {
+    if (text.includes(stale)) reasons.push(`stale:${stale}`);
+  }
   const item228 = validateItem228OwnerAlignment(rootDir);
   reasons.push(...item228.reasons);
+  const docs = validateDocsOwnerAlignment(rootDir);
+  reasons.push(...docs.reasons);
   return {
     ok: reasons.length === 0,
     reasons,

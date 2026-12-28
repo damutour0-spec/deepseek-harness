@@ -22,8 +22,15 @@ import {
   residueStatements,
   seedStatements,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
-import { HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
-import { evaluateQmsRuntimeActorCase, evaluateErpWriteGateRuntimeActorCase } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import { HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateDocsOwnerAlignment, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
+import {
+  OWNER_ACCEPTED_NOT_RUN_CASES,
+  OWNER_NOT_RUN_DECISION,
+  evaluateErpWriteGateRuntimeActorCase,
+  evaluateQmsRuntimeActorCase,
+  judgeOwnerNotRunCase,
+  ownerNotRunStamp,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
 import { REQUEST_ID_CORRELATION, collectSixFields, decisionSelect } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
@@ -220,16 +227,30 @@ test('step5 decision selector counts the fixture before and after the call', asy
   assert.equal(write.requestIdCorrelation, REQUEST_ID_CORRELATION);
 });
 
-test('bound E-00 and the draft document describe the same head and image', () => {
+test('bound E-00 and the draft document describe the same head, image, and Owner final decision', () => {
   const record = boundE00Record();
   const doc = validateE00Document(root);
   assert.equal(doc.ok, true, doc.reasons.join(','));
   assert.equal(doc.record.ok, true, doc.record.reasons.join(','));
+  const docs = validateDocsOwnerAlignment(root);
+  assert.equal(docs.ok, true, docs.reasons.join(','));
   const text = readFileSync(new URL('../../docs/ops/item227-wave2-e00-draft-20261227.md', import.meta.url), 'utf8');
   assert.equal(text.includes(record.sourceCommit), true);
   assert.equal(text.includes(record.imageId), true);
   assert.equal(text.includes(record.status), true);
   assert.notEqual(record.sourceCommit, record.historicalB1SourceCommit);
+  assert.equal(record.ownerNotRunDecision.item, 234);
+  assert.equal(record.ownerNotRunDecision.event, 'e3456');
+  assert.equal(record.ownerNotRunDecision.option, 'A');
+  assert.equal(record.ownerNotRunDecision.n8502DecisionEvent, 'e3362');
+  assert.equal(record.ownerNotRunDecision.n8502RealGovernanceRequired, true);
+  assert.equal(record.ownerNotRunDecision.n8503ReversibleTableRenameApproved, true);
+  assert.equal(record.ownerNotRunDecision.d1Complete, false);
+  assert.deepEqual(record.ownerNotRunDecision.acceptedNotRunCases, [
+    'N6-node-cached-old-allow-replay',
+    'DSH-full-task',
+    'N6-old-epoch-decision-409',
+  ]);
 });
 
 function queryByName() {
@@ -293,7 +314,6 @@ test('connected D1 cases fail closed without a real captured permit or when clea
     },
   });
   assert.equal(n8.cases[0].ok, true, JSON.stringify(n8.cases[0]));
-  let epochHttp = 0;
   const epoch = await runD1Cases({
     ...base,
     only: ['N6-old-epoch-decision-409'],
@@ -303,20 +323,28 @@ test('connected D1 cases fail closed without a real captured permit or when clea
     tenantId: D1_N6_FIXTURE.tenantId,
     permitCallId: D1_N6_FIXTURE.callId,
     delegatedBy: D1_N6_FIXTURE.delegatedBy,
-    currentEpoch: 3,
   }, {
-    query: queryByName(),
-    async http(request) {
-      epochHttp += 1;
-      assert.equal(String(request.url).startsWith('https://localhost:14433/'), true);
-      if (epochHttp === 1) return { status: 200, body: { decision: 'PERMIT' }, requestUrl: request.url, responseSource: 'governance' };
-      return { status: 409, body: { code: 'AUTHORIZATION_DECISION_EPOCH_STALE' }, requestUrl: request.url, responseSource: 'governance' };
-    },
+    async query() { throw new Error('sql-must-not-run'); },
+    async http() { throw new Error('http-must-not-run'); },
   });
+  assert.equal(epoch.ok, true);
+  assert.equal(epoch.exitCode, 0);
   assert.equal(epoch.cases[0].ok, false, JSON.stringify(epoch.cases[0]));
   assert.equal(epoch.cases[0].verdict, 'NOT RUN');
+  assert.equal(epoch.cases[0].injected, false);
+  assert.equal(epoch.cases[0].execution, 'NOT_RUN');
+  assert.equal(epoch.cases[0].blockedByFrozenProduct, true);
+  assert.equal(epoch.cases[0].legallyReproducible, false);
+  assert.equal(epoch.cases[0].ownerAccepted, true);
+  assert.equal(epoch.cases[0].ownerAcceptedNotRun, true);
+  assert.equal(epoch.cases[0].passForbidden, true);
+  assert.equal(epoch.cases[0].ownerDecisionItem, 234);
+  assert.equal(epoch.cases[0].ownerDecisionEvent, 'e3456');
   assert.ok(epoch.cases[0].reasons.includes('epoch-stale-not-legally-reproducible'));
-  assert.equal(epochHttp, 0);
+  assert.equal(epoch.cases[0].evidence.routePostsDecisionIdOnly, 'governance/src/fleet-v1.ts:1419-1440');
+  assert.equal(epoch.cases[0].evidence.epochCheckOnlyForInFlightTargets, 'governance/src/task-run-revocation.ts:360-395');
+  assert.equal(epoch.cases[0].evidence.qmsStopHookConsumesMatchingEpoch, 'governance/src/integrations/qms-mcp-server.ts:479-492');
+  assert.equal(epoch.cases[0].evidence.secondRevokeDoesNotBumpEpoch, 'governance/src/market/grant.ts:1329-1331');
   assert.equal(seedStatements().some((sql) => /INSERT\s+INTO\s+authorization_decisions/i.test(sql)), false);
   const forged = await runD1Cases({
     ...base,
@@ -405,6 +433,27 @@ test('the window seeds fixtures before Step5 and refuses an unbound frozen head'
   assert.equal(bound.e00Id, 'E-00-WAVE2-ITEM220-D1');
   assert.equal(bound.replacesProductionImage830ec81c, false);
   assert.equal(bound.status, 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO');
+  assert.deepEqual(bound.ownerNotRunDecision.acceptedNotRunCases, [
+    'N6-node-cached-old-allow-replay',
+    'DSH-full-task',
+    'N6-old-epoch-decision-409',
+  ]);
+  const badWhitelist = evaluateBoundWindowE00(resolveBoundE00({
+    boundE00: {
+      ...bound,
+      ownerNotRunDecision: { ...bound.ownerNotRunDecision, acceptedNotRunCases: ['N6-node-cached-old-allow-replay', 'N8-502-b-run-helper', 'DSH-full-task'] },
+    },
+  }));
+  assert.equal(badWhitelist.ok, false);
+  assert.ok(badWhitelist.reasons.includes('owner-accepted-cases'));
+  const d1CompleteClaim = evaluateBoundWindowE00(resolveBoundE00({
+    boundE00: {
+      ...bound,
+      ownerNotRunDecision: { ...bound.ownerNotRunDecision, d1Complete: true },
+    },
+  }));
+  assert.equal(d1CompleteClaim.ok, false);
+  assert.ok(d1CompleteClaim.reasons.includes('d1-complete-claimed'));
   const refused = await runWave2Window({
     understand: true,
     confirm: WAVE2_CONFIRM_VALUE,
@@ -458,4 +507,144 @@ test('the window seeds fixtures before Step5 and refuses an unbound frozen head'
   assert.equal(refused.exitCode, 2);
   assert.ok(refused.reasons.includes('frozen-head'));
   assert.equal(refused.results.every((item) => item.execution === 'NOT_RUN'), true);
+});
+
+test('ownerNotRunStamp and judgeOwnerNotRunCase enforce exact 3-item whitelist and disclosure', () => {
+  assert.deepEqual(OWNER_ACCEPTED_NOT_RUN_CASES, [
+    'N6-node-cached-old-allow-replay',
+    'DSH-full-task',
+    'N6-old-epoch-decision-409',
+  ]);
+  assert.equal(OWNER_NOT_RUN_DECISION.item, 234);
+  assert.equal(OWNER_NOT_RUN_DECISION.event, 'e3456');
+  assert.equal(OWNER_NOT_RUN_DECISION.decidedAt, '2026-12-28T07:48:00+08:00');
+  assert.equal(OWNER_NOT_RUN_DECISION.option, 'A');
+  assert.equal(OWNER_NOT_RUN_DECISION.n8502Decision.item, 229);
+  assert.equal(OWNER_NOT_RUN_DECISION.n8502Decision.event, 'e3362');
+  assert.equal(OWNER_NOT_RUN_DECISION.n8502Decision.removedFromWhitelist, true);
+  assert.throws(() => ownerNotRunStamp('N8-502-b-run-helper'), /owner-not-run/);
+  assert.throws(() => ownerNotRunStamp('N8-503-run-grant-store'), /owner-not-run/);
+  const stamp = ownerNotRunStamp('N6-old-epoch-decision-409');
+  assert.equal(stamp.verdict, 'NOT RUN');
+  assert.equal(stamp.ownerAccepted, true);
+  assert.equal(stamp.ownerAcceptedNotRun, true);
+  assert.equal(stamp.passForbidden, true);
+  assert.equal(stamp.ownerDecisionItem, 234);
+  assert.equal(stamp.ownerDecisionEvent, 'e3456');
+  const validEpoch = {
+    caseId: 'N6-old-epoch-decision-409',
+    ok: false,
+    injected: false,
+    execution: 'NOT_RUN',
+    blockedByFrozenProduct: true,
+    legallyReproducible: false,
+    reasons: ['epoch-stale-not-legally-reproducible'],
+    ...stamp,
+  };
+  assert.equal(judgeOwnerNotRunCase(validEpoch).ok, true);
+  for (const defect of [
+    { ...validEpoch, verdict: 'PASS' },
+    { ...validEpoch, ok: true },
+    { ...validEpoch, injected: true },
+    { ...validEpoch, execution: 'EXECUTED' },
+    { ...validEpoch, blockedByFrozenProduct: false },
+    { ...validEpoch, legallyReproducible: true },
+    { ...validEpoch, reasons: [] },
+    { ...validEpoch, passForbidden: false },
+  ]) {
+    assert.equal(judgeOwnerNotRunCase(defect).ok, false, JSON.stringify(defect));
+  }
+  assert.equal(judgeOwnerNotRunCase({ caseId: 'N8-502-b-run-helper', verdict: 'NOT RUN', ownerAccepted: true, ownerAcceptedNotRun: true, passForbidden: true }).ok, false);
+});
+
+test('00-e00.json persisted by runWave2Window matches bound E-00 and Owner final decision', async () => {
+  const imageId = 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5';
+  const written = new Map();
+  const result = await runWave2Window({
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization: {
+      schema: 'wave2-window-authorization-20261227',
+      e00Id: 'E-00-WAVE2-ITEM220-D1',
+      status: 'AUTHORIZED_WINDOW',
+      labHost: '10.0.6.185',
+      zeroProductionWrite: true,
+      executionAuthorized: true,
+      replacesProductionImage830ec81c: false,
+    },
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    sessionResourceId: 'dshres.lab',
+    runDir: '/tmp/eaagp-wave2-20261228-e00check',
+    imageRef: `deploy-governance:wave2-lab@${imageId}`,
+    expectedImageDigest: imageId,
+    authorizationPath: 'window-authorization.json',
+    markerPath: 'lab-marker.txt',
+    caFile: '/tmp/eaagp-wave2-20261228-e00check/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261228-e00check/certs/node.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261228-e00check/certs/node.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261228-e00check/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261228-e00check/certs/release.pub',
+    caddyPort: '14433',
+    nodeId: 'node.lab.182',
+    instanceId: 'dsh.lab182.node.lab.182',
+    n7TenantId: 'tenant-a',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    n7PolicySubject: 'runtime:node:node.lab.182',
+    qmsTenantId: 'tenant-a',
+    qmsSessionId: QMS_FIXTURE.sessionId,
+    qmsTaskId: QMS_FIXTURE.taskId,
+    qmsGrantId: QMS_FIXTURE.grantId,
+    qmsDelegatedBy: QMS_FIXTURE.delegatedBy,
+    qmsCallId: QMS_FIXTURE.callId,
+    writeGateTenantId: 'tenant-a',
+    writeGateSessionId: WRITE_GATE_FIXTURE.sessionId,
+    writeGateTaskId: WRITE_GATE_FIXTURE.taskId,
+    writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
+    writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
+    writeGateCallId: WRITE_GATE_FIXTURE.callId,
+    writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    ...d1WindowFields(),
+    boundE00: {
+      sourceCommit: 'c'.repeat(40),
+      sourceTree: 'd'.repeat(40),
+      imageRef: `deploy-governance:wave2-lab@${imageId}`,
+      imageId,
+      imageBuild: 'BOUND',
+      contextArchiveSha256: `sha256:${'e'.repeat(64)}`,
+      configDigest: `sha256:${'f'.repeat(64)}`,
+    },
+    expectedQmsActor: QMS_FIXTURE.expectedActor,
+    writeGate: { expectedActor: WRITE_GATE_FIXTURE.expectedActor, evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true } },
+  }, {
+    async execute() { return { status: 1, stdout: '' }; },
+    async probeTcp() { return { ok: true, open: false }; },
+    async http() { return { status: 200, body: '' }; },
+    async readText() { return 'SESSION_RESOURCE_ID=__LAB_SESSION_RESOURCE_ID__\n'; },
+    async readTextFiles(files) { return files.map((file) => ({ path: file, text: 'ok\n' })); },
+    async writeConfig() { return { mode: 0o600 }; },
+    async cleanupDir() { return { ok: true, removed: true, verifiedAbsent: true }; },
+    async writeEvidence(name, text) { written.set(name, text); },
+  });
+  assert.equal(result.executionAuthorized, true);
+  const e00 = JSON.parse(written.get('00-e00.json'));
+  assert.equal(evaluateBoundWindowE00(e00).ok, true, evaluateBoundWindowE00(e00).reasons.join(','));
+  assert.equal(e00.imageId, imageId);
+  assert.equal(e00.contextArchivePrefix, '7ab03c75');
+  assert.equal(e00.status, 'PENDING_AC_FREEZE_REVIEW_AND_B3_PREWINDOW_GO');
+  assert.equal(e00.windowStarted, false);
+  assert.equal(e00.ownerNotRunDecision.item, 234);
+  assert.equal(e00.ownerNotRunDecision.event, 'e3456');
+  assert.equal(e00.ownerNotRunDecision.option, 'A');
+  assert.equal(e00.ownerNotRunDecision.n8502DecisionEvent, 'e3362');
+  assert.equal(e00.ownerNotRunDecision.d1Complete, false);
+  assert.deepEqual(e00.ownerNotRunDecision.acceptedNotRunCases, [
+    'N6-node-cached-old-allow-replay',
+    'DSH-full-task',
+    'N6-old-epoch-decision-409',
+  ]);
 });

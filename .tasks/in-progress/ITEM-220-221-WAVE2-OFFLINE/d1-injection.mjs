@@ -11,11 +11,11 @@ import { governedHttps } from './wave2-lab-https.mjs';
 import { n9SelectSql, quoteGeneration, quoteTimestamp } from './wave2-n9-timestamp.mjs';
 import {
   evaluateFullDshTask,
-  evaluateN6OldEpoch409,
   evaluateN8Case,
   evaluateN9LeaseFault,
   judgeOwnerNotRunCase,
   OWNER_ACCEPTED_NOT_RUN_CASES,
+  OWNER_NOT_RUN_DECISION,
   ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
 import { D1_N502_CONTROL_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, QMS_FIXTURE, WRITE_GATE_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
@@ -68,9 +68,11 @@ export function n8RenameBack(table) {
   return `ALTER TABLE ${table}__wave2_n8_fault RENAME TO ${table}`;
 }
 
+const N8_SNAPSHOT_COLUMNS = Object.freeze(['table_name', 'owner', 'columns', 'rowcount', 'constraints', 'indexes', 'acl']);
+
 export function n8SnapshotSql(table) {
   if (!N8_FAULT_TABLES.includes(table)) throw Object.assign(new Error('sql'), { code: 'sql' });
-  return `SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts AS columns, (SELECT count(*) FROM ${table}) AS rowcount FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = '${table}' AND r.rolname = 'mfg'`;
+  return `SELECT c.relname AS table_name, r.rolname AS owner, c.relnatts::text AS columns, (SELECT count(*)::text FROM ${table}) AS rowcount, COALESCE((SELECT string_agg(k.conname, ',' ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid = c.oid), '') AS constraints, COALESCE((SELECT string_agg(i.relname, ',' ORDER BY i.relname) FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = c.oid), '') AS indexes, COALESCE((SELECT string_agg(g.grantee || ':' || g.privilege_type, ',' ORDER BY g.grantee, g.privilege_type) FROM information_schema.role_table_grants g WHERE g.table_name = c.relname), '') AS acl FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relname = '${table}' AND r.rolname = 'mfg'`;
 }
 
 export function n502LeaseAway() {
@@ -267,6 +269,13 @@ function fixtureStamp(fixture, captured) {
   };
 }
 
+export const N6_EPOCH_FROZEN_PRODUCT_EVIDENCE = Object.freeze({
+  routePostsDecisionIdOnly: 'governance/src/fleet-v1.ts:1419-1440',
+  epochCheckOnlyForInFlightTargets: 'governance/src/task-run-revocation.ts:360-395',
+  qmsStopHookConsumesMatchingEpoch: 'governance/src/integrations/qms-mcp-server.ts:479-492',
+  secondRevokeDoesNotBumpEpoch: 'governance/src/market/grant.ts:1329-1331',
+});
+
 export function buildD1Plan(ctx = {}) {
   const n8ctx = bindFixture({ db: ctx.db }, D1_N8_FIXTURE);
   const n502ctx = bindFixture({ db: ctx.db }, D1_N502_FIXTURE);
@@ -288,6 +297,9 @@ export function buildD1Plan(ctx = {}) {
     schema: 'wave2-d1-injection-plan-20261227',
     runStatus: 'NOT RUN',
     executionAuthorized: false,
+    d1Complete: false,
+    ownerNotRunDecision: OWNER_NOT_RUN_DECISION,
+    ownerAcceptedNotRunCases: [...OWNER_ACCEPTED_NOT_RUN_CASES],
     origin: WAVE2_LAB_ORIGIN,
     db: { host: db.host, port: db.port, database: db.database, role: 'mfg' },
     cases: [
@@ -305,6 +317,9 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'N6-node-cached-old-allow-replay',
         injected: false,
         execution: 'NOT_RUN',
+        nodeAgentCache: false,
+        trackedInItem: 221,
+        ...ownerNotRunStamp('N6-node-cached-old-allow-replay'),
         cache: { kind: 'isolated-decision-replay', nodeAgentCache: false, effect: 'PERMIT', measurement: 'NOT_RUN' },
         request: httpRequest('/api/v1/integrations/qms/mcp', { tool: 'qms.search_quality_records' }),
         probe: 'SELECT decision FROM authorization_decisions WHERE tenant_id = $lab',
@@ -313,8 +328,15 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'N6-old-epoch-decision-409',
         injected: false,
         execution: 'NOT_RUN',
-        request: httpRequest(`/api/v1/task-runs/${n6ctx.taskRunId}/authorization-decision`, { revocationEpoch: 'current-1' }),
-        probe: taskRunSql(n6ctx.taskRunId, n6ctx.sessionId),
+        blockedByFrozenProduct: true,
+        legallyReproducible: false,
+        forged409Forbidden: true,
+        directDecisionInsertForbidden: true,
+        trackedInItem: 221,
+        measurement: 'NOT_RUN',
+        reasons: ['epoch-stale-not-legally-reproducible'],
+        ...ownerNotRunStamp('N6-old-epoch-decision-409'),
+        evidence: N6_EPOCH_FROZEN_PRODUCT_EVIDENCE,
         fixture: fixtureStamp(D1_N6_FIXTURE, null),
       },
       {
@@ -339,6 +361,9 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'DSH-full-task',
         injected: false,
         execution: 'NOT_RUN',
+        taskCompleted: false,
+        trackedInItem: 221,
+        ...ownerNotRunStamp('DSH-full-task'),
         command: 'node node-agent/node-agent.mjs',
         controls: ['audience stays enforced', 'release signature stays required', 'epoch check stays enabled'],
         measurement: 'NOT_RUN',
@@ -402,12 +427,17 @@ export function d1CaseBlocksRun(item) {
 export function summarizeD1Cases(cases) {
   const list = Array.isArray(cases) ? cases : [];
   const blocking = list.filter((item) => d1CaseBlocksRun(item)).map((item) => String(item?.caseId ?? item?.id ?? 'unknown'));
+  const passedCount = list.filter((item) => item?.ok === true && item?.verdict === 'PASS' && item?.exclusion !== true && !D1_EXCLUSIONS.has(String(item?.caseId ?? item?.id ?? ''))).length;
+  const ownerAcceptedNotRunCount = list.filter((item) => isOwnerAcceptedNotRunCase(item)).length;
   const failed = blocking.length > 0;
   return {
     ok: !failed,
     exitCode: failed ? 1 : 0,
     code: failed ? 'WAVE2_D1_FAIL' : 'WAVE2_D1_EXECUTED',
     runStatus: failed ? 'EXECUTED_LAB_ONLY_FAIL' : 'EXECUTED_LAB_ONLY',
+    d1Complete: false,
+    passedCount,
+    ownerAcceptedNotRunCount,
     reasons: failed ? blocking.map((id) => `case:${id}`) : [],
   };
 }
@@ -419,6 +449,13 @@ export const B2_DELIVERY = Object.freeze({
     'tool invocation count readback',
     'authorization_decisions readback',
     'nodeAgentCache false',
+  ]),
+  'N6-old-epoch-decision-409': Object.freeze([
+    'tracked in item 221; Owner 2026-12-28 07:48 CST (item 234 e3456 Option A) accepted NOT RUN',
+    'blocked by frozen product: fleet-v1.ts:1419-1440 route does not pass revocationEpoch',
+    'task-run-revocation.ts:360-395 epoch check applies only to in-flight targets',
+    'qms-mcp-server.ts:479-492 matching-epoch STOP is consumed in the same tool call',
+    'grant.ts:1329-1331 second revoke does not bump revocation_epoch',
   ]),
   'N8-502-b-run-helper': Object.freeze([
     'governance fault on the authorization-decision route',
@@ -468,7 +505,7 @@ async function runN8(spec, ctx, adapters) {
   const beforeSql = taskRunSql(bound.taskRunId, bound.sessionId);
   const before = await queryChecked(adapters, target, { name: 'task-run-before', sql: beforeSql, columns: ['status'] });
   const relation = RELATIONS[spec.relation];
-  const beforeSnap = await queryChecked(adapters, owner, { name: 'n8-snapshot-before', sql: n8SnapshotSql(relation), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
+  const beforeSnap = await queryChecked(adapters, owner, { name: 'n8-snapshot-before', sql: n8SnapshotSql(relation), columns: N8_SNAPSHOT_COLUMNS });
   if (beforeSnap.rows?.[0]?.table_name !== relation || beforeSnap.rows?.[0]?.owner !== 'mfg') {
     throw Object.assign(new Error('schema-snapshot'), { code: 'schema-snapshot' });
   }
@@ -501,27 +538,34 @@ async function runN8(spec, ctx, adapters) {
     });
     judged.requestUrl = response.requestUrl ?? request.url;
     judged.responseSource = response.responseSource ?? 'governance';
+    judged.faultMethod = 'owner-safe-reversible-table-rename';
+    judged.faultTable = relation;
+    judged.snapshotRestored = false;
     Object.assign(judged, fixtureStamp(D1_N8_FIXTURE, captured));
     return judged;
   } finally {
     if (renamed) {
       try {
         await queryChecked(adapters, owner, { name: 'n8-rename-back', sql: n8RenameBack(relation) });
-        const afterSnap = await queryChecked(adapters, owner, { name: 'n8-snapshot-after', sql: n8SnapshotSql(relation), columns: ['table_name', 'owner', 'columns', 'rowcount'] });
+        const afterSnap = await queryChecked(adapters, owner, { name: 'n8-snapshot-after', sql: n8SnapshotSql(relation), columns: N8_SNAPSHOT_COLUMNS });
         if (rowHash(beforeSnap.rows) !== rowHash(afterSnap.rows)) {
           if (judged) {
             judged.ok = false;
             judged.verdict = 'FAIL';
+            judged.snapshotRestored = false;
             judged.reasons = [...(judged.reasons ?? []), 'schema-not-restored'];
           } else {
             throw Object.assign(new Error('schema-not-restored'), { code: 'schema-not-restored' });
           }
+        } else if (judged) {
+          judged.snapshotRestored = true;
         }
       } catch (error) {
         if (error.code === 'schema-not-restored' || error.code === 'cleanup' || String(error.message ?? '').includes('cleanup')) throw error;
         if (judged) {
           judged.ok = false;
           judged.verdict = 'FAIL';
+          judged.snapshotRestored = false;
           judged.reasons = [...(judged.reasons ?? []), 'rename-not-restored'];
         } else {
           throw Object.assign(new Error('rename-not-restored'), { code: 'rename-not-restored' });
@@ -833,22 +877,24 @@ async function captureRealPermit(ctx, adapters) {
 }
 
 async function runN6Epoch() {
-  return {
-    ok: false,
-    verdict: 'NOT RUN',
-    caseId: 'N6-old-epoch-decision-409',
-    injected: false,
-    execution: 'NOT_RUN',
-    passForbidden: true,
+  return notConnectedCase('N6-old-epoch-decision-409', 'epoch-stale-not-legally-reproducible', {
+    blockedByFrozenProduct: true,
     legallyReproducible: false,
-    reasons: ['epoch-stale-not-legally-reproducible'],
-    evidence: {
-      routePostsDecisionIdOnly: 'governance/src/fleet-v1.ts:1419-1440',
-      epochCheckOnlyForInFlightTargets: 'governance/src/task-run-revocation.ts:360-395',
-      qmsStopHookConsumesMatchingEpoch: 'governance/src/integrations/qms-mcp-server.ts:479-492',
-      secondRevokeDoesNotBumpEpoch: 'governance/src/market/grant.ts:1329-1331',
-    },
-  };
+    forged409Forbidden: true,
+    directDecisionInsertForbidden: true,
+    trackedInItem: 221,
+    d1CompleteClaimed: false,
+    ownerWrittenDecisionRequired: true,
+    ...ownerNotRunStamp('N6-old-epoch-decision-409'),
+    b2: B2_DELIVERY['N6-old-epoch-decision-409'],
+    evidence: N6_EPOCH_FROZEN_PRODUCT_EVIDENCE,
+    codeReasons: [
+      'governance/src/fleet-v1.ts:1419-1440 route posts decisionId only and does not pass revocationEpoch',
+      'governance/src/task-run-revocation.ts:360-395 revocationEpoch check runs only for in-flight targets',
+      'governance/src/integrations/qms-mcp-server.ts:479-492 matching-epoch STOP is consumed in the same tool call',
+      'governance/src/market/grant.ts:1329-1331 second revoke does not bump revocation_epoch',
+    ],
+  });
 }
 
 async function runN9(mode, ctx, adapters) {
@@ -1029,6 +1075,10 @@ export async function runD1Cases(input = {}, adapters = {}) {
     exitCode: summary.exitCode,
     code: summary.code,
     runStatus: summary.runStatus,
+    d1Complete: false,
+    passedCount: summary.passedCount,
+    ownerAcceptedNotRunCount: summary.ownerAcceptedNotRunCount,
+    ownerAcceptedNotRunCases: [...OWNER_ACCEPTED_NOT_RUN_CASES],
     executionAuthorized: true,
     reasons: summary.reasons,
     cases: redactEvidence(cases),
@@ -1139,7 +1189,14 @@ async function main() {
     argv: [],
   }, createD1CliAdapters({ dbPassword: loaded.dbPassword, auth: { ritToken } }));
   if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
-    console.log(buildExecutedProof('09-step6-dsh.json', { id: 'Step6-dsh', ok: result.ok === true, cases: result.cases, lifecycle: result.lifecycle }));
+    console.log(buildExecutedProof('09-step6-dsh.json', {
+      id: 'Step6-dsh',
+      ok: result.ok === true,
+      d1Complete: false,
+      ownerAcceptedNotRunCases: [...OWNER_ACCEPTED_NOT_RUN_CASES],
+      cases: result.cases,
+      lifecycle: result.lifecycle,
+    }));
   } else {
     console.log(JSON.stringify(redactEvidence(result)));
   }

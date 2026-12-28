@@ -16,8 +16,8 @@ import { assertPreregTarget, labNodeIds } from '../../.tasks/in-progress/ITEM-18
 import { governedHttps } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs';
 import { preflightN9TimestampSamples, quoteTimestamp } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-n9-timestamp.mjs';
 import { runWave2Preflight } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-preflight.mjs';
-import { validateE00Document, validateItem228OwnerAlignment } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
-import { judgeOwnerNotRunCase } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import { validateDocsOwnerAlignment, validateE00Document, validateItem228OwnerAlignment } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
+import { judgeOwnerNotRunCase, OWNER_ACCEPTED_NOT_RUN_CASES, OWNER_NOT_RUN_DECISION } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
 import { acceptChildResult, buildExecutedProof } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
@@ -203,8 +203,12 @@ test('freeze manifest and host plan stay unfilled and offline', () => {
   assert.equal(manifest.frozenHead, null);
   assert.equal(manifest.dumpPresent, false);
   assert.equal(manifest.ownerAcceptedNotRun, false);
-  assert.equal(manifest.ownerDecision.decidedAt, '2026-12-27T22:22:00+08:00');
-  assert.deepEqual(manifest.ownerDecision.cases.map((item) => item.caseId), ['N6-node-cached-old-allow-replay', 'DSH-full-task']);
+  assert.equal(manifest.ownerDecision.item, 234);
+  assert.equal(manifest.ownerDecision.event, 'e3456');
+  assert.equal(manifest.ownerDecision.option, 'A');
+  assert.equal(manifest.ownerDecision.decidedAt, '2026-12-28T07:48:00+08:00');
+  assert.deepEqual(manifest.ownerDecision.cases.map((item) => item.caseId), ['N6-node-cached-old-allow-replay', 'DSH-full-task', 'N6-old-epoch-decision-409']);
+  assert.equal(manifest.ownerDecision.cases.some((item) => item.caseId === 'N8-502-b-run-helper'), false);
   assert.equal(manifest.ownerDecision.cases.every((item) => item.verdict === 'NOT RUN' && item.ownerAccepted === true && item.passForbidden === true), true);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: '0'.repeat(40) }), /frozen-head/);
   assert.throws(() => buildB2FreezeManifest(root, null, { frozenHead: B2_CANDIDATE_BASE }), /frozen-head/);
@@ -574,13 +578,35 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
       return { status: 503, body: { code }, requestUrl: url, responseSource: 'governance' };
     },
   });
-  assert.equal(full.ok, false, JSON.stringify(full.cases.map((item) => ({ id: item.caseId, ok: item.ok, verdict: item.verdict, reasons: item.reasons }))));
-  assert.equal(full.exitCode, 1);
+  assert.equal(full.ok, true, JSON.stringify(full.cases.map((item) => ({ id: item.caseId, ok: item.ok, verdict: item.verdict, reasons: item.reasons }))));
+  assert.equal(full.exitCode, 0);
+  assert.equal(full.code, 'WAVE2_D1_EXECUTED');
+  assert.equal(full.runStatus, 'EXECUTED_LAB_ONLY');
+  assert.equal(full.d1Complete, false);
+  assert.equal(full.passedCount, 6);
+  assert.equal(full.ownerAcceptedNotRunCount, 3);
+  assert.deepEqual(OWNER_ACCEPTED_NOT_RUN_CASES, ['N6-node-cached-old-allow-replay', 'DSH-full-task', 'N6-old-epoch-decision-409']);
+  assert.equal(OWNER_NOT_RUN_DECISION.item, 234);
+  assert.equal(OWNER_NOT_RUN_DECISION.event, 'e3456');
   const epochCase = full.cases.find((row) => row.caseId === 'N6-old-epoch-decision-409');
   assert.equal(epochCase.verdict, 'NOT RUN');
+  assert.equal(epochCase.ok, false);
+  assert.equal(epochCase.injected, false);
+  assert.equal(epochCase.execution, 'NOT_RUN');
+  assert.equal(epochCase.blockedByFrozenProduct, true);
+  assert.equal(epochCase.legallyReproducible, false);
+  assert.equal(epochCase.ownerAccepted, true);
+  assert.equal(epochCase.ownerAcceptedNotRun, true);
   assert.equal(epochCase.passForbidden, true);
+  assert.equal(epochCase.ownerDecisionItem, 234);
+  assert.equal(epochCase.ownerDecisionEvent, 'e3456');
+  assert.equal(epochCase.ownerDecisionAt, '2026-12-28T07:48:00+08:00');
   assert.ok(epochCase.reasons.includes('epoch-stale-not-legally-reproducible'));
-  const acceptedIds = ['N6-node-cached-old-allow-replay', 'DSH-full-task'];
+  assert.equal(epochCase.evidence.routePostsDecisionIdOnly, 'governance/src/fleet-v1.ts:1419-1440');
+  assert.equal(epochCase.evidence.epochCheckOnlyForInFlightTargets, 'governance/src/task-run-revocation.ts:360-395');
+  assert.equal(epochCase.evidence.qmsStopHookConsumesMatchingEpoch, 'governance/src/integrations/qms-mcp-server.ts:479-492');
+  assert.equal(epochCase.evidence.secondRevokeDoesNotBumpEpoch, 'governance/src/market/grant.ts:1329-1331');
+  const acceptedIds = ['N6-node-cached-old-allow-replay', 'DSH-full-task', 'N6-old-epoch-decision-409'];
   for (const id of acceptedIds) {
     const item = full.cases.find((row) => row.caseId === id);
     assert.equal(item.verdict, 'NOT RUN');
@@ -589,6 +615,7 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
     assert.equal(item.ownerAccepted, true);
     assert.equal(item.ownerAcceptedNotRun, true);
     assert.equal(item.passForbidden, true);
+    assert.equal(judgeOwnerNotRunCase(item).ok, true, id);
   }
   assert.equal(full.cases.find((row) => row.caseId === 'N6-node-cached-old-allow-replay').nodeAgentCache, false);
   const n502Case = full.cases.find((row) => row.caseId === 'N8-502-b-run-helper');
@@ -596,25 +623,40 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
   assert.equal(n502Case.responseSource, 'governance');
   assert.equal(n502Case.ownerAccepted, undefined);
   assert.equal(full.cases.find((row) => row.caseId === 'DSH-full-task').taskCompleted, false);
-  for (const id of ['N8-503-run-grant-store', 'N8-503-b-grant-store', 'N8-503-b-decision-store', 'N9-lease-expiry-while-authorized', 'N9-lease-stale-generation-while-authorized']) {
+  for (const id of ['N8-503-run-grant-store', 'N8-503-b-grant-store', 'N8-503-b-decision-store', 'N8-502-b-run-helper', 'N9-lease-expiry-while-authorized', 'N9-lease-stale-generation-while-authorized']) {
     const item = full.cases.find((row) => row.caseId === id);
     assert.equal(item.ok, true, JSON.stringify(item));
+    assert.equal(item.verdict, 'PASS', id);
   }
-  const withoutEpoch = full.cases.filter((item) => item.caseId !== 'N6-old-epoch-decision-409');
-  const proof = buildExecutedProof('09-step6-dsh.json', { ok: summarizeD1Cases(withoutEpoch).ok, cases: withoutEpoch });
+  const proof = buildExecutedProof('09-step6-dsh.json', { ok: full.ok, d1Complete: false, cases: full.cases });
   assert.equal(acceptChildResult({ stdout: proof, status: 0, expectedEvidence: '09-step6-dsh.json' }).ok, true);
   const flipped = full.cases.map((item) => (item.caseId === 'N6-node-cached-old-allow-replay' ? { ...item, ok: true, verdict: 'PASS' } : item));
   assert.equal(summarizeD1Cases(flipped).ok, false);
   assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: flipped }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-pass'), true);
+  const flippedEpoch = full.cases.map((item) => (item.caseId === 'N6-old-epoch-decision-409' ? { ...item, ok: true, verdict: 'PASS' } : item));
+  assert.equal(summarizeD1Cases(flippedEpoch).ok, false);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: flippedEpoch }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-pass'), true);
+  const epochOkNotRun = full.cases.map((item) => (item.caseId === 'N6-old-epoch-decision-409' ? { ...item, ok: true } : item));
+  assert.equal(summarizeD1Cases(epochOkNotRun).ok, false);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: epochOkNotRun }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-ok'), true);
+  const epochNoDisclosure = full.cases.map((item) => (item.caseId === 'N6-old-epoch-decision-409' ? { ...item, blockedByFrozenProduct: false } : item));
+  assert.equal(summarizeD1Cases(epochNoDisclosure).ok, false);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: epochNoDisclosure }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('n6-epoch-disclosure'), true);
+  const n502NotRun = full.cases.map((item) => (item.caseId === 'N8-502-b-run-helper' ? { caseId: 'N8-502-b-run-helper', verdict: 'NOT RUN', ok: false, ownerAccepted: true, ownerAcceptedNotRun: true, passForbidden: true } : item));
+  assert.equal(summarizeD1Cases(n502NotRun).ok, false);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: n502NotRun }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('accept-outside-whitelist'), true);
   const undisclosed = full.cases.map((item) => (item.caseId === 'N6-node-cached-old-allow-replay' ? { ...item, nodeAgentCache: true } : item));
   assert.equal(summarizeD1Cases(undisclosed).code, 'WAVE2_D1_FAIL');
   assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: undisclosed }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('n6-disclosure'), true);
   const extra = [...full.cases, { caseId: 'N9-extra-not-run', verdict: 'NOT RUN', ok: false }];
   assert.equal(summarizeD1Cases(extra).ok, false);
   assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: extra }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('unexpected-not-run'), true);
-  const failed = full.cases.map((item) => (item.caseId === 'N6-old-epoch-decision-409' ? { ...item, ok: false, verdict: 'FAIL' } : item));
-  assert.equal(summarizeD1Cases(failed).exitCode, 1);
-  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: failed }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('case-verdict'), true);
+  const failedEpoch = full.cases.map((item) => (item.caseId === 'N6-old-epoch-decision-409' ? { ...item, ok: false, verdict: 'FAIL' } : item));
+  assert.equal(summarizeD1Cases(failedEpoch).exitCode, 1);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: failedEpoch }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('whitelist-verdict'), true);
+  const failedReal = full.cases.map((item) => (item.caseId === 'N8-503-run-grant-store' ? { ...item, ok: false, verdict: 'FAIL' } : item));
+  assert.equal(summarizeD1Cases(failedReal).exitCode, 1);
+  assert.equal(acceptChildResult({ stdout: buildExecutedProof('09-step6-dsh.json', { ok: true, cases: failedReal }), status: 0, expectedEvidence: '09-step6-dsh.json' }).reasons.includes('case-verdict'), true);
   assert.equal(summarizeD1Cases([{ caseId: 'D3_TOOL_GRANT', verdict: 'PASS', exclusion: true, ok: true }]).ok, false);
   assert.equal(summarizeD1Cases([{ caseId: 'D2_REAL_ENGINES', verdict: 'PASS', exclusion: true, ok: true }]).ok, false);
   const d2 = buildExecutedProof('08-step5-matrix.json', { ok: true, results: [{ id: 'D2_REAL_ENGINES', verdict: 'PASS', exclusion: true }] });
@@ -941,13 +983,20 @@ test('host plan env accepts only the exact readonly ERP connect string', () => {
   assert.equal(placeholder.reasons.includes('placeholder'), true);
 });
 
-test('E-00 and item 228 match the Owner 22:22 B-2 decision', () => {
+test('E-00, item 228, window plan, and README match Owner item 234 e3456 final scope', () => {
   const e00 = validateE00Document(root);
   assert.equal(e00.ok, true, e00.reasons.join(','));
   const item228 = validateItem228OwnerAlignment(root);
   assert.equal(item228.ok, true, item228.reasons.join(','));
+  const docs = validateDocsOwnerAlignment(root);
+  assert.equal(docs.ok, true, docs.reasons.join(','));
   const text = readFileSync(join(root, 'docs/ops/item227-wave2-e00-draft-20261227.md'), 'utf8');
   assert.equal(text.includes('本文件不授权 B-2'), false);
+  assert.equal(text.includes('仍待 Owner item 234'), false);
+  assert.equal(text.includes('也不把 N6-old-epoch 放进白名单'), false);
+  assert.match(text, /item 234/);
+  assert.match(text, /e3456/);
+  assert.match(text, /e3362/);
   assert.match(text, /不再作为 B-2 冻结前置/);
   assert.match(text, /波次3生产未授权/);
 });
