@@ -7,21 +7,29 @@ import { buildD1Plan, labOwnerTarget, n8RenameAway, n9InjectSql, psqlCommand, ru
 import { AUTHORIZED_STRINGS, D1_WINDOW_FIELD_NAMES, buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   D1_FIXTURE_IDS,
+  D1_N502_CONTROL_FIXTURE,
+  D1_N502_FIXTURE,
   D1_N6_FIXTURE,
   D1_N8_FIXTURE,
   D1_N9_FIXTURE,
   D1_UNRESOLVED,
+  LAB_INSTANCE_ID,
+  LAB_RESOURCE_ID,
   QMS_FIXTURE,
   WRITE_GATE_FIXTURE,
+  applyFixtureStatements,
   assertFixtureSql,
   assertResidueClear,
   buildFixturePlan,
+  evaluateFixtureExecutionMode,
   fixtureCleanupStatements,
   d1WindowFields,
   fixtureDeleteStatements,
+  fixtureInsertStatements,
   fixturePsqlCommand,
   residueStatements,
   seedStatements,
+  verifyFixtureResidue,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { FORBIDDEN_STALE_PHRASES, HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateDocsOwnerAlignment, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import {
@@ -738,6 +746,8 @@ test('wave2-b3-fixtures CLI direct entry runs offline without circular-init Refe
     ['--cleanup-all', '--i-understand-lab-only'],
     ['--verify-residue', '--i-understand-lab-only'],
     ['--apply', '--i-understand-lab-only'],
+    ['--apply', '--cleanup-all', '--i-understand-lab-only'],
+    ['--apply', '--verify-residue', '--i-understand-lab-only'],
   ];
   for (const args of cases) {
     const res = spawnSync(process.execPath, [script, ...args], { cwd: root, env, encoding: 'utf8' });
@@ -834,4 +844,467 @@ test('other wave2 CLI entrypoints stay offline safe with exit 0 and no Reference
     assert.equal(/ReferenceError/.test(`${res.stdout}\n${res.stderr}`), false);
     assert.match(res.stdout, item.marker);
   }
+});
+
+// Real recovered DB schema column inventories (from 2026-12-25 dump DDL) for offline drift protection.
+const REAL_SCHEMA_COLUMNS = Object.freeze({
+  policy: Object.freeze(['id', 'subject', 'resource', 'action', 'data_scope', 'effect']),
+  role_definition: Object.freeze([
+    'id', 'name', 'description', 'owner', 'tenant_id', 'status', 'created_at',
+    'definition_json', 'revision', 'definition_digest', 'role_key', 'created_by', 'updated_by', 'updated_at',
+  ]),
+  role_package: Object.freeze([
+    'id', 'role_id', 'version_label', 'runtime_requirements', 'assets', 'policies',
+    'evaluation', 'content_digest', 'created_at', 'dependency_manifest',
+  ]),
+  build_artifact: Object.freeze([
+    'id', 'role_package_id', 'runtime_type', 'runtime_version', 'compiler_version',
+    'profile_bundle_refs', 'dependency_manifest', 'content_digest', 'build_log_ref', 'created_at',
+  ]),
+  package_release: Object.freeze([
+    'id', 'artifact_id', 'content_digest', 'evaluation_run_id', 'approved_by', 'approved_at',
+    'signature', 'target_selector', 'rollout_policy', 'rollback_policy', 'status',
+    'previous_successful_release_id', 'created_at', 'paused_from_status', 'revision',
+    'signature_algorithm', 'signature_key_id', 'signed_at',
+  ]),
+  market_grant: Object.freeze([
+    'grant_id', 'tenant_id', 'status', 'subject_type', 'subject_json', 'subject_digest',
+    'listing_id', 'listing_status_at_grant', 'revision_no', 'revision_digest',
+    'role_package_id', 'package_digest', 'release_id', 'release_content_digest',
+    'evaluation_run_id', 'evaluation_digest', 'allowed_capabilities', 'capability_digest',
+    'environment_constraints', 'effective_at', 'expires_at', 'revoked_at', 'revoked_by',
+    'revoke_reason', 'revocation_epoch', 'superseded_by', 'approval_id', 'approval_kind',
+    'approval_payload_hash', 'requested_by', 'purpose', 'idempotency_key',
+    'create_request_digest', 'submit_idempotency_key', 'revision', 'created_at', 'updated_at',
+    'application_id', 'subscription_id',
+  ]),
+  runtime_assignments: Object.freeze([
+    'id', 'runtime_instance_id', 'role_id', 'desired_release_id', 'observed_artifact_id',
+    'observed_digest', 'state', 'accept_new_tasks', 'quota', 'revision', 'created_at',
+    'updated_at', 'observed_accept_new_tasks', 'last_heartbeat', 'last_error', 'grant_id',
+    'grant_revision_at_create', 'grant_epoch_at_create', 'release_id', 'release_content_digest',
+    'tenant_id', 'subject_type', 'subject_id', 'subject_digest', 'scope_digest',
+    'observed_grant_status', 'observed_grant_epoch',
+  ]),
+  market_session: Object.freeze([
+    'session_id', 'tenant_id', 'status', 'principal_user_id', 'org_position_id', 'listing_id',
+    'grant_id', 'release_id', 'release_manifest_id', 'release_manifest_digest',
+    'resolved_version', 'runtime_requirements', 'resource_id', 'resource_tenant_id',
+    'attestation_digest', 'purpose', 'idempotency_key', 'create_request_digest',
+    'session_manifest_id', 'manifest_digest', 'lease_id', 'revocation_epoch',
+    'evidence_summary', 'expires_at', 'created_at', 'updated_at',
+  ]),
+  market_session_manifest: Object.freeze([
+    'session_manifest_id', 'tenant_id', 'session_id', 'digest', 'schema_version',
+    'status', 'manifest', 'signing_key_id', 'issued_at', 'created_at',
+  ]),
+  market_lease: Object.freeze([
+    'lease_id', 'tenant_id', 'session_id', 'session_manifest_digest', 'resource_id',
+    'sequence', 'nonce', 'status', 'revocation_epoch', 'ttl_seconds', 'issued_at',
+    'expires_at', 'renew_after', 'signing_key_id', 'lease', 'superseded_by',
+    'created_at', 'updated_at', 'last_renewed_at', 'renewal_grace_until', 'lease_generation',
+  ]),
+  task_run: Object.freeze([
+    'id', 'runtime_instance_id', 'package_release_id', 'role_package_id', 'status',
+    'checkpoint_ref', 'session_id', 'created_at', 'updated_at', 'input', 'result',
+    'assignment_id', 'artifact_id', 'runtime_type', 'runtime_version', 'context_snapshot_id',
+    'context_delivery_required', 'output_target', 'payload_hash', 'review_state',
+    'review_task_id', 'review_hold_id', 'output_status', 'termination', 'runtime_session_ref',
+    'runtime_session_status', 'runtime_started_at', 'runtime_ended_at',
+    'task_definition_version_id', 'role_package_release_digest', 'role_package_digest',
+    'artifact_digest', 'policy_snapshot_digest', 'authorization_snapshot_digest', 'assembly_digest',
+  ]),
+  task_run_lease_binding: Object.freeze([
+    'binding_id', 'task_run_id', 'lease_id', 'tenant_id', 'session_id',
+    'lease_generation', 'bound_at', 'released_at', 'release_reason', 'status',
+  ]),
+});
+
+const REQUIRED_NOT_NULL_NO_DEFAULT = Object.freeze({
+  policy: Object.freeze(['subject', 'resource', 'action']),
+  role_definition: Object.freeze(['id', 'name']),
+  role_package: Object.freeze(['id', 'role_id', 'version_label']),
+  build_artifact: Object.freeze(['id', 'role_package_id']),
+  package_release: Object.freeze(['id', 'artifact_id']),
+  market_grant: Object.freeze([
+    'grant_id', 'tenant_id', 'subject_json', 'subject_digest', 'listing_id', 'revision_no',
+    'revision_digest', 'role_package_id', 'package_digest', 'release_id', 'release_content_digest',
+    'allowed_capabilities', 'capability_digest', 'environment_constraints', 'requested_by',
+    'purpose', 'idempotency_key', 'create_request_digest',
+  ]),
+  runtime_assignments: Object.freeze(['id', 'runtime_instance_id', 'role_id']),
+  market_session: Object.freeze([
+    'session_id', 'tenant_id', 'principal_user_id', 'org_position_id', 'grant_id', 'release_id',
+    'release_manifest_id', 'release_manifest_digest', 'resolved_version', 'resource_id',
+    'resource_tenant_id', 'attestation_digest', 'purpose', 'idempotency_key',
+    'create_request_digest', 'session_manifest_id', 'manifest_digest', 'lease_id',
+  ]),
+  market_session_manifest: Object.freeze([
+    'session_manifest_id', 'tenant_id', 'session_id', 'digest', 'schema_version', 'manifest',
+    'signing_key_id', 'issued_at',
+  ]),
+  market_lease: Object.freeze([
+    'lease_id', 'tenant_id', 'session_id', 'session_manifest_digest', 'resource_id', 'sequence',
+    'nonce', 'ttl_seconds', 'issued_at', 'expires_at', 'renew_after', 'signing_key_id', 'lease',
+  ]),
+  task_run: Object.freeze(['id', 'runtime_instance_id']),
+  task_run_lease_binding: Object.freeze([
+    'binding_id', 'task_run_id', 'lease_id', 'tenant_id', 'session_id', 'lease_generation',
+  ]),
+});
+
+function splitSqlExpressions(text) {
+  const items = [];
+  let current = '';
+  let inQuote = false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuote) {
+      current += ch;
+      if (ch === "'" && text[i + 1] === "'") {
+        current += text[i + 1];
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inQuote = false;
+    } else {
+      if (ch === "'") {
+        inQuote = true;
+        current += ch;
+      } else if (ch === '(') {
+        depth += 1;
+        current += ch;
+      } else if (ch === ')') {
+        depth -= 1;
+        current += ch;
+      } else if (ch === ',' && depth === 0) {
+        items.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+  }
+  if (current.trim()) items.push(current.trim());
+  return items;
+}
+
+function parseInsertStatement(sql) {
+  const match = /^INSERT\s+INTO\s+([a-z_]+)\s*\(([^)]+)\)\s*(VALUES\s*\(|SELECT\s+)/i.exec(sql.trim());
+  assert.ok(match, `unparseable INSERT: ${sql.slice(0, 120)}`);
+  const table = match[1];
+  const columns = match[2].split(',').map((item) => item.trim());
+  if (/^SELECT/i.test(match[3])) {
+    const rest = sql.trim().slice(match[0].length);
+    const whereIdx = rest.search(/\s+WHERE\s+/i);
+    const selectClause = whereIdx >= 0 ? rest.slice(0, whereIdx) : rest;
+    const values = splitSqlExpressions(selectClause);
+    return { table, columns, values, kind: 'select' };
+  }
+  const openAt = sql.indexOf('(', sql.indexOf('VALUES'));
+  let depth = 0;
+  let inQuote = false;
+  let closeAt = -1;
+  for (let i = openAt; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (inQuote) {
+      if (ch === "'" && sql[i + 1] === "'") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inQuote = false;
+    } else {
+      if (ch === "'") inQuote = true;
+      else if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          closeAt = i;
+          break;
+        }
+      }
+    }
+  }
+  assert.ok(closeAt > openAt, `unterminated VALUES in: ${sql.slice(0, 120)}`);
+  const values = splitSqlExpressions(sql.slice(openAt + 1, closeAt));
+  return { table, columns, values, kind: 'values' };
+}
+
+function unquoteSqlString(expr) {
+  if (/^NULL$/i.test(expr)) return null;
+  if (expr.startsWith("'") && expr.endsWith("'")) return expr.slice(1, -1).replace(/''/g, "'");
+  return expr;
+}
+
+function parseJsonbObjectExpr(expr, label) {
+  assert.ok(expr.endsWith('::jsonb'), `${label} must cast to ::jsonb, got ${expr}`);
+  const inner = unquoteSqlString(expr.slice(0, -'::jsonb'.length));
+  const parsed = JSON.parse(inner);
+  assert.equal(typeof parsed, 'object', `${label} must be JSON object`);
+  assert.notEqual(parsed, null, `${label} must not be null`);
+  assert.equal(Array.isArray(parsed), false, `${label} must not be array`);
+  return parsed;
+}
+
+test('all 7 fixture INSERTs and all 60 seedStatements align with recovered DB schema columns, counts, and constraints', () => {
+  const allFixtures = [
+    QMS_FIXTURE,
+    WRITE_GATE_FIXTURE,
+    D1_N8_FIXTURE,
+    D1_N502_FIXTURE,
+    D1_N502_CONTROL_FIXTURE,
+    D1_N6_FIXTURE,
+    D1_N9_FIXTURE,
+  ];
+  const seeds = seedStatements();
+  assert.equal(seeds.length, 60);
+
+  const marketGrantSeen = { grantIds: new Set(), idems: new Set(), approvals: new Set() };
+  let marketGrantCount = 0;
+
+  for (let i = 0; i < seeds.length; i += 1) {
+    const parsed = parseInsertStatement(seeds[i]);
+    const allowedColumns = REAL_SCHEMA_COLUMNS[parsed.table];
+    assert.ok(allowedColumns, `statement #${i} unexpected table ${parsed.table}`);
+    assert.equal(parsed.columns.length, parsed.values.length, `statement #${i} ${parsed.table}: target columns (${parsed.columns.length}) !== value expressions (${parsed.values.length})`);
+    assert.equal(new Set(parsed.columns).size, parsed.columns.length, `statement #${i} ${parsed.table}: duplicate target column`);
+    for (const col of parsed.columns) {
+      assert.ok(allowedColumns.includes(col), `statement #${i} ${parsed.table}: unknown column ${col}`);
+    }
+    const row = Object.fromEntries(parsed.columns.map((col, idx) => [col, parsed.values[idx]]));
+    for (const req of REQUIRED_NOT_NULL_NO_DEFAULT[parsed.table]) {
+      assert.ok(Object.prototype.hasOwnProperty.call(row, req), `statement #${i} ${parsed.table}: missing NOT NULL column ${req}`);
+      assert.notEqual(row[req].toUpperCase(), 'NULL', `statement #${i} ${parsed.table}: NULL for NOT NULL column ${req}`);
+    }
+
+    if (parsed.table === 'market_grant') {
+      marketGrantCount += 1;
+      assert.equal(parsed.columns.length, 29);
+      assert.equal(parsed.values.length, 29);
+      assert.equal(unquoteSqlString(row.status), 'ACTIVE');
+      assert.equal(unquoteSqlString(row.subject_type), 'ORG_POSITION');
+      parseJsonbObjectExpr(row.subject_json, `stmt#${i}.subject_json`);
+      parseJsonbObjectExpr(row.allowed_capabilities, `stmt#${i}.allowed_capabilities`);
+      parseJsonbObjectExpr(row.environment_constraints, `stmt#${i}.environment_constraints`);
+      const requestedBy = parseJsonbObjectExpr(row.requested_by, `stmt#${i}.requested_by`);
+      assert.equal(requestedBy.userId, 'wave2-b3-principal');
+      assert.equal(unquoteSqlString(row.purpose), 'wave2-b3 isolated fixture');
+      assert.notEqual(unquoteSqlString(row.approval_id), null);
+      assert.notEqual(unquoteSqlString(row.approval_payload_hash), null);
+      assert.match(row.effective_at, /now\(\)/);
+      assert.match(row.expires_at, /now\(\)/);
+      assert.equal(row.revoked_at, 'NULL');
+      assert.equal(row.revoked_by, 'NULL');
+      assert.equal(row.revoke_reason, 'NULL');
+      assert.equal(row.revocation_epoch, '1');
+      assert.equal(row.revision, '1');
+      const gid = unquoteSqlString(row.grant_id);
+      const idem = `${unquoteSqlString(row.tenant_id)}|${unquoteSqlString(row.idempotency_key)}`;
+      const appr = `${unquoteSqlString(row.tenant_id)}|${unquoteSqlString(row.approval_id)}`;
+      assert.equal(marketGrantSeen.grantIds.has(gid), false, `duplicate grant_id ${gid}`);
+      assert.equal(marketGrantSeen.idems.has(idem), false, `duplicate idempotency_key ${idem}`);
+      assert.equal(marketGrantSeen.approvals.has(appr), false, `duplicate approval_id ${appr}`);
+      marketGrantSeen.grantIds.add(gid);
+      marketGrantSeen.idems.add(idem);
+      marketGrantSeen.approvals.add(appr);
+    }
+  }
+
+  assert.equal(marketGrantCount, 7);
+  for (const fixture of allFixtures) {
+    const inserts = fixtureInsertStatements(fixture);
+    const expectedLen = fixture.insertPolicy === false ? 7 : 8;
+    assert.equal(inserts.length, expectedLen, fixture.id);
+    for (const stmt of inserts) {
+      const parsed = parseInsertStatement(stmt);
+      assert.equal(parsed.columns.length, parsed.values.length, `${fixture.id} ${parsed.table}`);
+    }
+  }
+});
+
+test('all 60 seedStatements satisfy post-prereg FK order and cleanup preserves FK order without touching shared world or authorization_decisions', () => {
+  const seeds = seedStatements();
+  assert.equal(seeds.length, 60);
+  assert.equal(seeds.some((sql) => /INSERT\s+INTO\s+authorization_decisions/i.test(sql)), false);
+
+  // Post-Step4a preregister state in recovered DB
+  const tables = {
+    node: new Set(['node.lab.182']),
+    runtime_instance: new Set([LAB_INSTANCE_ID]),
+    flt_dsh_resource: new Set([LAB_RESOURCE_ID]),
+    role_definition: new Set(),
+    role_package: new Set(),
+    build_artifact: new Set(),
+    package_release: new Set(),
+    market_grant: new Set(),
+    runtime_assignments: new Set(),
+    market_session: new Set(),
+    market_session_manifest: new Set(),
+    market_lease: new Set(),
+    task_run: new Set(),
+    task_run_lease_binding: new Set(),
+  };
+  const assignmentUq = new Set();
+  const sessionIdemUq = new Set();
+  const activeManifestSession = new Set();
+  const activeLeaseSession = new Set();
+  const activeBindingTask = new Set();
+
+  for (let i = 0; i < seeds.length; i += 1) {
+    const { table, columns, values } = parseInsertStatement(seeds[i]);
+    const row = Object.fromEntries(columns.map((col, idx) => [col, unquoteSqlString(values[idx])]));
+    if (table === 'role_definition') {
+      tables.role_definition.add(row.id);
+    } else if (table === 'role_package') {
+      assert.ok(tables.role_definition.has(row.role_id), `stmt#${i} role_package.role_id FK`);
+      tables.role_package.add(row.id);
+    } else if (table === 'build_artifact') {
+      assert.ok(tables.role_package.has(row.role_package_id), `stmt#${i} build_artifact.role_package_id FK`);
+      tables.build_artifact.add(row.id);
+    } else if (table === 'package_release') {
+      assert.ok(tables.build_artifact.has(row.artifact_id), `stmt#${i} package_release.artifact_id FK`);
+      tables.package_release.add(row.id);
+    } else if (table === 'market_grant') {
+      assert.equal(tables.market_grant.has(row.grant_id), false, `stmt#${i} duplicate grant_id`);
+      tables.market_grant.add(row.grant_id);
+    } else if (table === 'runtime_assignments') {
+      assert.equal(row.runtime_instance_id, LAB_INSTANCE_ID);
+      assert.ok(tables.runtime_instance.has(row.runtime_instance_id), `stmt#${i} runtime_assignments.runtime_instance_id FK`);
+      assert.ok(tables.role_definition.has(row.role_id), `stmt#${i} runtime_assignments.role_id FK`);
+      assert.ok(tables.market_grant.has(row.grant_id), `stmt#${i} runtime_assignments.grant_id order`);
+      const uqKey = `${row.runtime_instance_id}|${row.grant_id}|${row.subject_id}`;
+      assert.equal(assignmentUq.has(uqKey), false, `stmt#${i} duplicate assignment uq ${uqKey}`);
+      assignmentUq.add(uqKey);
+      tables.runtime_assignments.add(row.id);
+    } else if (table === 'market_session') {
+      assert.equal(row.resource_id, LAB_RESOURCE_ID);
+      assert.equal(row.resource_tenant_id, row.tenant_id);
+      assert.ok(tables.market_grant.has(row.grant_id), `stmt#${i} market_session.grant_id order`);
+      const idemKey = `${row.tenant_id}|${row.idempotency_key}`;
+      assert.equal(sessionIdemUq.has(idemKey), false, `stmt#${i} duplicate session idem ${idemKey}`);
+      sessionIdemUq.add(idemKey);
+      tables.market_session.add(row.session_id);
+    } else if (table === 'market_session_manifest') {
+      assert.ok(tables.market_session.has(row.session_id), `stmt#${i} market_session_manifest.session_id FK`);
+      assert.equal(activeManifestSession.has(row.session_id), false);
+      activeManifestSession.add(row.session_id);
+      tables.market_session_manifest.add(row.session_manifest_id);
+    } else if (table === 'market_lease') {
+      assert.ok(tables.market_session.has(row.session_id), `stmt#${i} market_lease.session_id FK`);
+      assert.equal(activeLeaseSession.has(row.session_id), false);
+      activeLeaseSession.add(row.session_id);
+      tables.market_lease.add(row.lease_id);
+    } else if (table === 'task_run') {
+      assert.equal(row.runtime_instance_id, LAB_INSTANCE_ID);
+      assert.ok(tables.runtime_instance.has(row.runtime_instance_id), `stmt#${i} task_run.runtime_instance_id FK`);
+      assert.ok(tables.runtime_assignments.has(row.assignment_id), `stmt#${i} task_run.assignment_id FK`);
+      assert.ok(tables.build_artifact.has(row.artifact_id), `stmt#${i} task_run.artifact_id FK`);
+      assert.ok(tables.market_session.has(row.session_id), `stmt#${i} task_run.session_id order`);
+      tables.task_run.add(row.id);
+    } else if (table === 'task_run_lease_binding') {
+      assert.ok(tables.task_run.has(row.task_run_id), `stmt#${i} task_run_lease_binding.task_run_id FK`);
+      assert.ok(tables.market_lease.has(row.lease_id), `stmt#${i} task_run_lease_binding.lease_id FK`);
+      assert.equal(activeBindingTask.has(row.task_run_id), false);
+      activeBindingTask.add(row.task_run_id);
+      tables.task_run_lease_binding.add(row.binding_id);
+    }
+  }
+
+  for (const key of ['market_grant', 'runtime_assignments', 'market_session', 'market_session_manifest', 'market_lease', 'task_run', 'task_run_lease_binding']) {
+    assert.equal(tables[key].size, 7, `expected 7 ${key} rows`);
+  }
+
+  // Verify cleanup deletes children before parents and leaves shared world + prereg intact
+  const sampleDeletes = fixtureDeleteStatements(QMS_FIXTURE).map((sql) => /^DELETE\s+FROM\s+([a-z_]+)/i.exec(sql)[1]);
+  assert.ok(sampleDeletes.indexOf('task_run_lease_binding') < sampleDeletes.indexOf('task_run'));
+  assert.ok(sampleDeletes.indexOf('task_run_lease_binding') < sampleDeletes.indexOf('market_lease'));
+  assert.ok(sampleDeletes.indexOf('task_run') < sampleDeletes.indexOf('runtime_assignments'));
+  assert.ok(sampleDeletes.indexOf('market_lease') < sampleDeletes.indexOf('market_session'));
+  assert.ok(sampleDeletes.indexOf('market_session_manifest') < sampleDeletes.indexOf('market_session'));
+  const cleanupAll = fixtureCleanupStatements();
+  for (const forbidden of ['role_definition', 'role_package', 'build_artifact', 'package_release', 'runtime_instance', 'flt_dsh_resource', 'node']) {
+    assert.equal(cleanupAll.some((sql) => new RegExp(`^DELETE\\s+FROM\\s+${forbidden}\\b`, 'i').test(sql)), false, `cleanup must not delete ${forbidden}`);
+  }
+});
+
+test('gate plan fixtures-cleanup and fixtures-residue pass --apply and execute only under confirmed mode', async () => {
+  const confirmedPlan = buildWindowPlan({ confirm: WAVE2_CONFIRM_VALUE });
+  const unconfirmedPlan = buildWindowPlan();
+  const expectedSteps = [
+    {
+      id: 'fixtures-seed',
+      mode: 'seed',
+      evidence: '07a-fixtures-seed.json',
+      args: ['.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs', '--apply', '--i-understand-lab-only', '--evidence', '07a-fixtures-seed.json'],
+    },
+    {
+      id: 'fixtures-cleanup',
+      mode: 'cleanup-all',
+      evidence: '09a-fixtures-cleanup.json',
+      args: ['.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs', '--apply', '--cleanup-all', '--i-understand-lab-only', '--evidence', '09a-fixtures-cleanup.json'],
+    },
+    {
+      id: 'fixtures-residue',
+      mode: 'verify-residue',
+      evidence: '09b-fixtures-residue.json',
+      args: ['.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs', '--apply', '--verify-residue', '--i-understand-lab-only', '--evidence', '09b-fixtures-residue.json'],
+    },
+  ];
+
+  for (const spec of expectedSteps) {
+    const confirmedStep = confirmedPlan.steps.find((step) => step.id === spec.id);
+    assert.ok(confirmedStep, spec.id);
+    assert.deepEqual(confirmedStep.command.args, spec.args);
+    assert.equal(confirmedStep.command.args.includes('--apply'), true, `${spec.id} must include --apply`);
+    assert.equal(confirmedStep.command.env.WAVE2_WINDOW_CONFIRM, WAVE2_CONFIRM_VALUE);
+
+    const execConfirmed = evaluateFixtureExecutionMode(confirmedStep.command.args.slice(1), confirmedStep.command.env);
+    assert.equal(execConfirmed.wants, true, `${spec.id} must execute under confirmed gate plan`);
+    assert.equal(execConfirmed.mode, spec.mode);
+    assert.equal(execConfirmed.id, spec.id);
+    assert.equal(execConfirmed.evidence, spec.evidence);
+
+    const unconfirmedStep = unconfirmedPlan.steps.find((step) => step.id === spec.id);
+    assert.ok(unconfirmedStep, spec.id);
+    assert.deepEqual(unconfirmedStep.command.args, spec.args);
+    assert.equal(unconfirmedStep.command.env.WAVE2_WINDOW_CONFIRM, '');
+    const execUnconfirmed = evaluateFixtureExecutionMode(unconfirmedStep.command.args.slice(1), unconfirmedStep.command.env);
+    assert.equal(execUnconfirmed.wants, false, `${spec.id} must NOT execute without confirm`);
+  }
+
+  // Without --apply or without --i-understand-lab-only, even with confirm, wants stays false
+  const confirmedEnv = { WAVE2_WINDOW_CONFIRM: WAVE2_CONFIRM_VALUE };
+  assert.equal(evaluateFixtureExecutionMode(['--cleanup-all', '--i-understand-lab-only'], confirmedEnv).wants, false);
+  assert.equal(evaluateFixtureExecutionMode(['--verify-residue', '--i-understand-lab-only'], confirmedEnv).wants, false);
+  assert.equal(evaluateFixtureExecutionMode(['--apply', '--cleanup-all'], confirmedEnv).wants, false);
+  assert.equal(evaluateFixtureExecutionMode(['--apply', '--verify-residue'], confirmedEnv).wants, false);
+  assert.equal(evaluateFixtureExecutionMode(['--apply', '--cleanup-all', '--i-understand-lab-only'], {}).wants, false);
+  assert.equal(evaluateFixtureExecutionMode(['--apply', '--verify-residue', '--i-understand-lab-only'], {}).wants, false);
+
+  // Offline mock-adapter check: cleanup runs all 98 scoped DELETEs and residue checks all 49 SELECTs to 0
+  const cleanupExecuted = [];
+  const cleaned = await applyFixtureStatements(fixtureCleanupStatements(), {
+    dbPassword: 'offline-mock-password',
+    async execute(command) {
+      cleanupExecuted.push(command.args.at(-1));
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+  assert.equal(cleaned.ok, true);
+  assert.equal(cleaned.statementCount, 98);
+  assert.equal(cleanupExecuted.length, 98);
+
+  const residueExecuted = [];
+  const verified = await verifyFixtureResidue({
+    dbPassword: 'offline-mock-password',
+    async execute(command) {
+      residueExecuted.push(command.args.at(-1));
+      return { status: 0, stdout: '0\n', stderr: '' };
+    },
+  });
+  assert.equal(verified.ok, true);
+  assert.equal(verified.residue.ok, true);
+  assert.equal(verified.residue.rows, 49);
+  assert.equal(residueExecuted.length, 49);
 });

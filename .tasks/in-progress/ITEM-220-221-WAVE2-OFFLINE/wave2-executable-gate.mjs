@@ -737,8 +737,8 @@ export function buildWindowPlan(input = {}) {
     nodeStep('fixtures-seed', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--apply', '--i-understand-lab-only', '--evidence', '07a-fixtures-seed.json'], childEnv, '07a-fixtures-seed.json'),
     nodeStep('Step5-matrix', `${WAVE2_DIR}/item220-matrix-hook.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '08-step5-matrix.json'),
     nodeStep('Step6-dsh', `${WAVE2_DIR}/d1-injection.mjs`, childAuthArgs(input, envFile, evidenceDir), childEnv, '09-step6-dsh.json'),
-    nodeStep('fixtures-cleanup', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--cleanup-all', '--i-understand-lab-only', '--evidence', '09a-fixtures-cleanup.json'], childEnv, '09a-fixtures-cleanup.json', { cleanup: true }),
-    nodeStep('fixtures-residue', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--verify-residue', '--i-understand-lab-only', '--evidence', '09b-fixtures-residue.json'], childEnv, '09b-fixtures-residue.json', { cleanup: true }),
+    nodeStep('fixtures-cleanup', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--apply', '--cleanup-all', '--i-understand-lab-only', '--evidence', '09a-fixtures-cleanup.json'], childEnv, '09a-fixtures-cleanup.json', { cleanup: true }),
+    nodeStep('fixtures-residue', `${WAVE2_DIR}/wave2-b3-fixtures.mjs`, ['--apply', '--verify-residue', '--i-understand-lab-only', '--evidence', '09b-fixtures-residue.json'], childEnv, '09b-fixtures-residue.json', { cleanup: true }),
     {
       id: 'teardown',
       kind: 'checks',
