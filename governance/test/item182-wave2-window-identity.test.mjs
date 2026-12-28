@@ -20,7 +20,7 @@ import {
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const runDir = `/tmp/eaagp-wave2-20261228-win${process.pid}`;
+const runDir = `/tmp/eaagp-wave2-20261228-win-lab182-${process.pid}`;
 const FAKE_TAG = 'deploy-governance:wave2-lab-7da6fee-20261227';
 const FAKE_ID = `sha256:${'cd'.repeat(32)}`;
 const OLD_NODE = 'node.lab.wave2';

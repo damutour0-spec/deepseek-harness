@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,16 @@ import { preflightN9TimestampSamples, quoteTimestamp } from '../../.tasks/in-pro
 import { runWave2Preflight } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-preflight.mjs';
 import { validateDocsOwnerAlignment, validateE00Document, validateItem228OwnerAlignment } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import { judgeOwnerNotRunCase, OWNER_ACCEPTED_NOT_RUN_CASES, OWNER_NOT_RUN_DECISION } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
-import { acceptChildResult, buildExecutedProof } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
+import { acceptChildResult, assertCleanupPath, assertLab182RunPath, buildExecutedProof } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
+import {
+  CERT_FILE_NAMES,
+  RAW_RESTORE_BASELINE_COUNTS,
+  REQUIRED_DUMP_SHA256,
+  REQUIRED_IMAGE_ID,
+  REQUIRED_IMAGE_TAG,
+  SECRET_FILE_NAMES,
+  runPreflight,
+} from '../../.tasks/in-progress/ITEM-182-EXTERNAL-LAB/preflight-item182.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -253,7 +262,7 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     assert.equal(opensslAvailable(), false);
     return;
   }
-  const runDir = `/tmp/eaagp-wave2-20261227-b2${process.pid}`;
+  const runDir = `/tmp/eaagp-wave2-20261227-b2-lab182-${process.pid}`;
   try {
     const built = provisionRunTree({ runDir, repoRoot: root });
     assert.equal(built.ok, true, JSON.stringify(built.reasons ?? built.materials ?? built));
@@ -380,7 +389,17 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     assert.match(envText, /LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001/);
     assert.match(envText, /LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001/);
     assert.match(envText, /LAB_ERP_DB_USER=LCCS/);
-    assert.match(envText, /MARKET_LISTING_ENABLED=false/);
+    assert.equal(/^MARKET_/m.test(envText), false);
+    assert.match(envText, /^LAB_ALLOWED_MARKET_FLAGS=$/m);
+    assert.match(envText, /^LAB_EVIDENCE_DIR=/m);
+    assert.match(envText, /^LAB_NODE_AGENT_DIR=/m);
+    assert.match(envText, /^LAB_RIT_KEY_FINGERPRINT=[0-9a-f]{64}$/m);
+    assert.match(envText, new RegExp(`^LAB_DUMP_SHA256=${REQUIRED_DUMP_SHA256}$`, 'm'));
+    assert.deepEqual(readdirSync(join(runDir, 'certs')).sort(), [...CERT_FILE_NAMES]);
+    assert.deepEqual(readdirSync(join(runDir, 'secrets')).sort(), [...SECRET_FILE_NAMES]);
+    if (process.platform !== 'win32') {
+      assert.equal(modeOf('secrets'), 0o700);
+    }
     const caddy = readFileSync(join(runDir, 'compose', 'Caddyfile.lab182'), 'utf8');
     assert.match(caddy, /\/etc\/caddy\/certs\/server\.pem/);
     const probed = probeDockerComposeConfig({
@@ -412,8 +431,8 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     const source = readFileSync(join(root, 'node-agent', 'node-agent.mjs'));
     assert.equal(createHash('sha256').update(copied).digest('hex'), createHash('sha256').update(source).digest('hex'));
     const server = https.createServer({
-      key: readFileSync(join(runDir, 'certs', 'governance.key')),
-      cert: readFileSync(join(runDir, 'certs', 'governance.pem')),
+      key: readFileSync(join(runDir, 'certs', 'server.key')),
+      cert: readFileSync(join(runDir, 'certs', 'server.pem')),
     }, (req, res) => {
       const chunks = [];
       req.on('data', (chunk) => chunks.push(chunk));
@@ -469,7 +488,7 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
         url: 'https://localhost:14433/healthz',
         servername: 'localhost',
         rejectUnauthorized: true,
-        caFile: join(runDir, 'certs', 'node.pem'),
+        caFile: join(runDir, 'certs', 'node.lab.182.pem'),
         headers: {
           'x-dsh-resource-id': 'dshres.lab',
           'x-eaagp-session-id': 'session.lab',
@@ -670,7 +689,7 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
 });
 
 test('RIT refresh keeps the key and rejects stale tokens', () => {
-  const runDir = `/tmp/eaagp-wave2-20261227-rit${process.pid}`;
+  const runDir = `/tmp/eaagp-wave2-20261227-rit-lab182-${process.pid}`;
   try {
     generateLabMaterials(runDir, { nodeId: 'node.lab.wave2', resourceId: 'dshres.lab', tenantId: 'tenant-a' });
     const privatePath = join(runDir, 'secrets', 'rit-private.pem');
@@ -828,15 +847,21 @@ test('actual 05e readonly secret shape accepts the authorized connect string', (
 
 function hostPlanEnv(root, connect, extra = '') {
   const dir = String(root).replace(/\\/g, '/');
+  const ritFp = 'a'.repeat(64);
   return [
     'COMPOSE_PROJECT_NAME=eaagp-lab182',
     `LAB_CERTS_DIR=${dir}/certs`,
     `LAB_SECRETS_DIR=${dir}/secrets`,
+    `LAB_EVIDENCE_DIR=${dir}/evidence`,
+    `LAB_NODE_AGENT_DIR=${dir}/node-agent`,
     `LAB_DUMP_PATH=${dir}/current-20261225.dump`,
+    `LAB_DUMP_SHA256=${REQUIRED_DUMP_SHA256}`,
     `LAB_PGDATA=${dir}/pgdata`,
     'LAB_PG_PASSWORD=fixture-pg',
     'LAB_PG_DB_NAME=mfg_governance_lab',
     'LAB_JWT_SECRET=fixture-jwt',
+    `LAB_RIT_KEY_KID=rit_${ritFp.slice(0, 16)}`,
+    `LAB_RIT_KEY_FINGERPRINT=${ritFp}`,
     `LAB_ERP_DB_CONNECT_STRING=${connect}`,
     'LAB_ERP_DB_USER=LCCS',
     `LAB_ORACLE_INSTANTCLIENT_DIR=${dir}/instantclient`,
@@ -853,11 +878,7 @@ function hostPlanEnv(root, connect, extra = '') {
     'LAB_QMS_SAMPLE_PRODUCT_NO=3000042352',
     'LAB_ERP_SAMPLE_WORK_ORDER=AEMF-21120001',
     'LAB_ERP_SAMPLE_MATERIAL_CODE=01-3-001-1157001',
-    'MARKET_LISTING_ENABLED=false',
-    'MARKET_GRANT_ENABLED=false',
-    'MARKET_APPLICATION_ENABLED=false',
-    'MARKET_SUBSCRIPTION_ENABLED=false',
-    'MARKET_SUBSCRIPTION_REQUIRED=false',
+    'LAB_ALLOWED_MARKET_FLAGS=',
     extra,
   ].filter(Boolean).join('\n');
 }
@@ -967,11 +988,20 @@ test('actual QMS readonly endpoint accepts only the exact secret shape and two c
 });
 
 test('host plan env accepts only the exact readonly ERP connect string', () => {
-  const root = '/tmp/eaagp-wave2-hostplan-offline';
+  const root = '/tmp/eaagp-wave2-20261228-hostplan-lab182';
   const accepted = validateLab182EnvText(hostPlanEnv(root, '192.168.1.246:1521/topprod'), root);
   assert.equal(accepted.ok, true, accepted.reasons.join(','));
   const offlinePlaceholder = validateLab182EnvText(hostPlanEnv(root, 'lab-oracle.invalid:1521/LAB'), root);
   assert.equal(offlinePlaceholder.ok, true, offlinePlaceholder.reasons.join(','));
+  const nonLab182 = validateLab182EnvText(hostPlanEnv('/tmp/eaagp-wave2-20261227-b2', 'lab-oracle.invalid:1521/LAB'), '/tmp/eaagp-wave2-20261227-b2');
+  assert.equal(nonLab182.ok, false);
+  assert.equal(nonLab182.reasons.includes('run-dir-lab182'), true);
+  const unallowlistedMarket = validateLab182EnvText(hostPlanEnv(root, '192.168.1.246:1521/topprod', 'MARKET_LISTING_ENABLED=false'), root);
+  assert.equal(unallowlistedMarket.ok, false);
+  assert.equal(unallowlistedMarket.reasons.includes('market-unallowlisted:MARKET_LISTING_ENABLED'), true);
+  const enabledMarket = validateLab182EnvText(hostPlanEnv(root, '192.168.1.246:1521/topprod', 'MARKET_LISTING_ENABLED=true\nLAB_ALLOWED_MARKET_FLAGS=MARKET_LISTING_ENABLED'), root);
+  assert.equal(enabledMarket.ok, false);
+  assert.equal(enabledMarket.reasons.includes('market-enabled:MARKET_LISTING_ENABLED'), true);
   const otherInvalid = validateLab182EnvText(hostPlanEnv(root, 'other.invalid:1521/LAB'), root);
   assert.equal(otherInvalid.ok, false);
   assert.equal(otherInvalid.reasons.includes('invalid-placeholder'), true);
@@ -1120,7 +1150,7 @@ test('scanPublicRunFiles allows base64 eyJ in PEM/public keys and still catches 
   // D) Repeated real material generation + scanPublicRunFiles stays stable across 20 runs.
   if (opensslAvailable()) {
     for (let i = 0; i < 20; i += 1) {
-      const runDir = `/tmp/eaagp-wave2-20261228-repeat${process.pid}-${i}`;
+      const runDir = `/tmp/eaagp-wave2-20261228-repeat-lab182-${process.pid}-${i}`;
       try {
         const mat = generateLabMaterials(runDir, { nodeId: 'node.lab.182', resourceId: 'dshres.lab182.node.lab.182', tenantId: 'tenant-a' });
         assert.equal(mat.ok, true, `mat iter ${i}`);
@@ -1135,4 +1165,174 @@ test('scanPublicRunFiles allows base64 eyJ in PEM/public keys and still catches 
       }
     }
   }
+});
+
+function createOfflinePreflightPgClient({ counts = RAW_RESTORE_BASELINE_COUNTS, orphans = {}, seededInventory = null } = {}) {
+  return {
+    async connect() {},
+    async end() {},
+    async query(sql) {
+      const text = String(sql).trim();
+      if (text === 'SELECT version() AS v') return { rows: [{ v: 'PostgreSQL 16.4 on x86_64-pc-linux-gnu' }] };
+      if (text === 'SELECT current_database() AS db') return { rows: [{ db: 'mfg_governance_lab' }] };
+      if (text === 'SELECT count(*)::int AS n FROM schema_migrations') return { rows: [{ n: 88 }] };
+      if (text.startsWith('SELECT filename FROM schema_migrations')) return { rows: [{ filename: 'migration-v82-runtime-assignment-grant-unique.sql' }] };
+      if (text.includes("FROM policy WHERE id::text IN ('20','21','22')")) return { rows: [{ n: 3 }] };
+      const countMatch = /^SELECT count\(\*\)::int AS n FROM ([a-z_]+)$/.exec(text);
+      if (countMatch) return { rows: [{ n: counts[countMatch[1]] ?? 0 }] };
+      if (seededInventory) {
+        if (text.includes('SELECT grant_id AS id FROM market_grant')) return { rows: seededInventory.grants.map((id) => ({ id })) };
+        if (text.includes('SELECT session_id AS id FROM market_session')) return { rows: seededInventory.sessions.map((id) => ({ id })) };
+        if (text.includes('SELECT lease_id AS id FROM market_lease')) return { rows: seededInventory.leases.map((id) => ({ id })) };
+        if (text.includes('SELECT session_manifest_id AS id FROM market_session_manifest')) return { rows: seededInventory.manifests.map((id) => ({ id })) };
+        if (text.includes('SELECT id FROM task_run')) return { rows: seededInventory.tasks.map((id) => ({ id })) };
+        if (text.includes('SELECT resource AS id FROM policy')) return { rows: seededInventory.fixturePolicies.map((id) => ({ id })) };
+        if (text.includes('WHERE subject = $1 AND resource = $2 AND action = $3')) return { rows: [{ n: seededInventory.qmsToolPolicyCount }] };
+        if (text.includes("WHERE subject = $1 OR resource LIKE '%wave2-b3%'")) return { rows: [{ n: seededInventory.allLabNodePolicyCount }] };
+        if (text.includes("WHERE action = 'erp.update_work_order_status'")) return { rows: [{ n: seededInventory.writeGatePolicyCount }] };
+      }
+      if (text.includes('FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM build_artifact')) return { rows: [{ n: orphans['release_manifest->build_artifact'] ?? 0 }] };
+      if (text.includes('FROM package_release pr WHERE NOT EXISTS (SELECT 1 FROM build_artifact')) return { rows: [{ n: orphans['package_release->build_artifact'] ?? 0 }] };
+      if (text.includes('FROM market_session_manifest msm WHERE NOT EXISTS (SELECT 1 FROM market_session')) return { rows: [{ n: orphans['market_session_manifest->market_session'] ?? 0 }] };
+      if (text.includes('FROM release_manifest rm WHERE NOT EXISTS (SELECT 1 FROM package_release')) return { rows: [{ n: orphans['release_manifest->package_release'] ?? 0 }] };
+      if (text.includes("current_setting('transaction_read_only')")) return { rows: [{ ro: 'off' }] };
+      if (text === 'SELECT current_user AS u') return { rows: [{ u: 'mfg' }] };
+      if (text.includes('has_table_privilege')) return { rows: [{ can_select: true }] };
+      if (text.includes("FROM pg_roles WHERE rolname='eaagp_app'")) return { rows: [] };
+      throw new Error(`unexpected offline pg query: ${text}`);
+    },
+  };
+}
+
+test('provisioned lab182 RUN tree (including /run subdir) is compatible with retained preflight-item182 checks', async (t) => {
+  if (!opensslAvailable()) {
+    t.skip('openssl is not available');
+    return;
+  }
+  // Path guard: lab182 required; optional /run subdir supported; traversal and non-lab182 rejected.
+  assert.equal(assertCleanupPath('/tmp/eaagp-wave2-20261228-b3-lab182/run').ok, true);
+  assert.equal(assertLab182RunPath('/tmp/eaagp-wave2-20261228-b3-lab182/run').ok, true);
+  assert.equal(assertLab182RunPath('/tmp/eaagp-wave2-20261228-b3-lab182').ok, true);
+  assert.equal(assertLab182RunPath('/tmp/eaagp-wave2-20261227-b2').ok, false);
+  assert.equal(assertCleanupPath('/tmp/eaagp-wave2-20261228-b3-lab182/..').ok, false);
+  assert.equal(assertCleanupPath('/tmp/eaagp-wave2-20261228-b3-lab182/a/b').ok, false);
+  assert.equal(provisionRunTree({ runDir: `/tmp/eaagp-wave2-20261227-b2-${process.pid}`, repoRoot: root }).ok, false);
+  assert.equal(generateLabMaterials(`/tmp/eaagp-wave2-20261227-b2-${process.pid}`).ok, false);
+
+  const parentDir = `/tmp/eaagp-wave2-20261228-b3-lab182-${process.pid}`;
+  const runDir = `${parentDir}/run`;
+  t.after(() => rmSync(parentDir, { recursive: true, force: true }));
+
+  const built = provisionRunTree({ runDir, repoRoot: root });
+  assert.equal(built.ok, true, JSON.stringify(built.reasons ?? built));
+
+  // Verify exact 5 cert files and exact 3 secret files + permissions.
+  assert.deepEqual(readdirSync(join(runDir, 'certs')).sort(), [...CERT_FILE_NAMES]);
+  assert.deepEqual(readdirSync(join(runDir, 'secrets')).sort(), [...SECRET_FILE_NAMES]);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(join(runDir, 'secrets')).mode & 0o777, 0o700);
+    assert.equal(statSync(join(runDir, 'certs', 'server.key')).mode & 0o777, 0o600);
+    assert.equal(statSync(join(runDir, 'certs', 'node.lab.182.key')).mode & 0o777, 0o600);
+  }
+
+  // Verify CA / server / node X.509 markers, SAN, EKU, and CA signing chain.
+  const caFacts = readCertFacts(join(runDir, 'certs', 'ca.pem'), join(runDir, 'certs', 'ca.pem'));
+  assert.match(caFacts.subject, /CN=EAAGP LAB 182 CA/);
+  assert.match(caFacts.subject, /O=EAAGP-LAB-182/);
+  assert.equal(/node\.win\.1|EAAGP Platform CA/i.test(caFacts.subject), false);
+  const serverFacts = readCertFacts(join(runDir, 'certs', 'server.pem'), join(runDir, 'certs', 'ca.pem'));
+  assert.equal(serverFacts.issuedByCa, true);
+  assert.match(serverFacts.subject, /O=EAAGP-LAB-182/);
+  assert.match(serverFacts.subjectAltName, /DNS:localhost/);
+  assert.match(serverFacts.subjectAltName, /DNS:lab-caddy/);
+  assert.equal(serverFacts.serverAuth, true);
+  const nodeFacts = readCertFacts(join(runDir, 'certs', 'node.lab.182.pem'), join(runDir, 'certs', 'ca.pem'));
+  assert.equal(nodeFacts.issuedByCa, true);
+  assert.match(nodeFacts.subject, /CN=node\.lab\.182/);
+  assert.match(nodeFacts.subject, /O=EAAGP-LAB-182/);
+  assert.match(nodeFacts.subjectAltName, /DNS:node\.lab\.182/);
+  assert.equal(nodeFacts.clientAuth, true);
+
+  // Offline fixture setup for preflight-item182: readonly QMS/ERP JSON shapes, instantclient stub, dump stub.
+  const qmsOfflineFixture = JSON.stringify({ host: '10.0.6.179', port: 3306, database: 'lcmysql', user: 'eaagp_ro', password: 'offline-qms-fixture-password' });
+  const erpOfflineFixture = JSON.stringify({ user: 'LCCS', password: 'offline-erp-fixture-password' });
+  writeFileSync(join(runDir, 'secrets', 'qms-mysql.json'), `${qmsOfflineFixture}\n`, { mode: 0o600 });
+  writeFileSync(join(runDir, 'secrets', 'erp-oracle.json'), `${erpOfflineFixture}\n`, { mode: 0o600 });
+  const rawEnv = readFileSync(join(runDir, '.env.lab182'), 'utf8');
+  const handed = applyReadonlySecretHandoff(rawEnv, {
+    qmsText: qmsOfflineFixture,
+    erpText: erpOfflineFixture,
+    erpConnectString: '192.168.1.246:1521/topprod',
+  });
+  assert.equal(handed.ok, true, (handed.reasons ?? []).join(','));
+  writeFileSync(join(runDir, '.env.lab182'), handed.envText, { mode: 0o600 });
+  writeFileSync(join(runDir, 'instantclient', 'libclntsh.so.19.1'), 'offline-stub\n');
+  writeFileSync(join(runDir, 'current-20261225.dump'), 'offline-dump-placeholder\n');
+
+  const preflightResult = await runPreflight({
+    envFile: join(runDir, '.env.lab182'),
+    composeFile: join(runDir, 'compose', 'compose.lab182.yml'),
+    caddyFile: join(runDir, 'compose', 'Caddyfile.lab182'),
+    evidenceDir: join(runDir, 'evidence'),
+    processEnv: {},
+    spawnImpl(bin, args) {
+      assert.equal(bin, 'docker');
+      if (args[0] === 'compose') return { status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'image' && args.at(-1) === REQUIRED_IMAGE_TAG) return { status: 0, stdout: `${REQUIRED_IMAGE_ID}\n`, stderr: '' };
+      return { status: 1, stdout: '', stderr: 'unexpected' };
+    },
+    dbClientFactory: () => createOfflinePreflightPgClient({ counts: RAW_RESTORE_BASELINE_COUNTS }),
+  });
+
+  const byId = Object.fromEntries(preflightResult.checks.map((item) => [item.id, item]));
+  for (const id of [
+    'evidence-dir-lab-temp-isolated',
+    'env-file-exists',
+    'env-no-placeholders',
+    'lab-caddy-host-sni-localhost',
+    'compose-project-distinct',
+    'compose-market-flags-pass-through-default-closed',
+    'caddy-https-mtls-fingerprint',
+    'secrets-dir-exists-isolated',
+    'secrets-dir-exact-three-files',
+    'qms-secret-shape-readonly',
+    'erp-secret-shape',
+    'rit-key-ed25519-temp-lab',
+    'rit-key-recorded-matches',
+    'certs-dir-exists-isolated',
+    'certs-dir-exact-five-files',
+    'ca-is-lab-issued',
+    'server-cert-lab-issued-with-san',
+    'node-cert-lab-issued-clientauth',
+    'node-cert-fingerprint-colon-format',
+    'governance-env-contract',
+    'forbidden-env-and-plaintext-absent',
+    'env-no-production-references',
+    'node-agent-dir-independent',
+    'node-agent-config-exists',
+    'node-agent-config-contract',
+    'dump-copy-isolated',
+    'oracle-instantclient-copy-isolated',
+    'db-is-isolated-pg16-restored',
+    'db-restore-baseline-counts',
+    'db-restore-zero-orphans',
+  ]) {
+    assert.equal(byId[id]?.ok, true, `${id} failed: ${JSON.stringify(byId[id])}`);
+  }
+  assert.equal(byId['governance-env-contract'].detail.marketFlagsAllowlisted, true);
+  assert.equal(byId['governance-env-contract'].detail.marketFlagsWiredToGovernance, true);
+  if (process.platform !== 'win32') {
+    assert.equal(byId['secrets-dir-root-0700'].detail.mode0700, true);
+    for (const secretName of SECRET_FILE_NAMES) {
+      assert.equal(byId[`secret-file-0600:${secretName}`].detail.mode0600, true);
+    }
+  }
+  // Only the synthetic offline dump sha256 (plus non-root uid on non-root POSIX runners) may differ from real host.
+  const allowedOfflineOnlyFailures = new Set(['dump-sha256-current-20261225']);
+  if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+    allowedOfflineOnlyFailures.add('secrets-dir-root-0700');
+    for (const secretName of SECRET_FILE_NAMES) allowedOfflineOnlyFailures.add(`secret-file-0600:${secretName}`);
+  }
+  const unexpectedFailures = preflightResult.failedChecks.filter((id) => !allowedOfflineOnlyFailures.has(id));
+  assert.deepEqual(unexpectedFailures, [], `unexpected preflight failures: ${JSON.stringify(preflightResult.checks.filter((c) => unexpectedFailures.includes(c.id)))}`);
 });

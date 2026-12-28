@@ -253,7 +253,8 @@ export function buildItem220Plan() {
     commands: [
       {
         file: process.execPath,
-        args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', `${LAB182_DIR}/env.lab182.example`, '--evidence-dir', 'evidence-YYYYMMDD-wave2-item220-d1-window', '--i-understand-lab-only'],
+        args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', `${LAB182_DIR}/env.lab182.example`, '--evidence-dir', 'evidence-YYYYMMDD-wave2-item220-d1-window', '--i-understand-lab-only', '--fixtures-seeded'],
+        env: { LAB_FIXTURES_SEEDED: '1' },
       },
       mcpRequest('/api/v1/integrations/qms/mcp', 'qms.search_quality_records', QMS_FIXTURE.tenantId, { ...QMS_FIXTURE, resourceId: QMS_FIXTURE.resourceId }),
       mcpRequest('/api/v1/integrations/erp/mcp', 'erp.update_work_order_status', WRITE_GATE_FIXTURE.tenantId, WRITE_GATE_FIXTURE),
@@ -350,8 +351,8 @@ export async function runItem220Hook(input = {}, adapters = {}) {
   }
   const command = {
     file: process.execPath,
-    args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', input.envFile, '--evidence-dir', input.evidenceDir, '--i-understand-lab-only'],
-    env: { LAB182_CONFIRM: 'LAB-ONLY-182' },
+    args: [`${LAB182_DIR}/run-item182-external-lab.mjs`, '--env-file', input.envFile, '--evidence-dir', input.evidenceDir, '--i-understand-lab-only', '--fixtures-seeded'],
+    env: { LAB182_CONFIRM: 'LAB-ONLY-182', LAB_FIXTURES_SEEDED: '1' },
   };
   assertCommandAllowed(command);
   await adapters.execute(command);
