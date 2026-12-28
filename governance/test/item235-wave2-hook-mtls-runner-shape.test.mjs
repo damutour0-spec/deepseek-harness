@@ -67,6 +67,11 @@ import {
   windowFixtureConfig,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
 import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import {
+  validateDocsOwnerAlignment,
+  validateE00Document,
+  validateItem228OwnerAlignment,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
 
 const RUN_DIR = '/tmp/eaagp-wave2-20261228-b3-lab182/run';
@@ -2409,4 +2414,112 @@ test('cleanup-all deletes fixture tool_invocations before task_run with zero FK 
   // Negative 2: tenant-wide DELETE on tool_invocations is refused by both assertFixtureSql and fixturePsqlCommand.
   assert.equal(assertFixtureSql(["DELETE FROM tool_invocations WHERE tenant_id = 'tenant-a'"]).ok, false);
   assert.throws(() => fixturePsqlCommand(WAVE2_LAB_DB, "DELETE FROM tool_invocations WHERE tenant_id = 'tenant-a'"), /cleanup-scope/);
+});
+
+test('Wave-2 E-00, window plan, item 228, and README accurately disclose stop-defer CHECK and reject stale market_lease capture-hide regressions', () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+  const e00Check = validateE00Document(repoRoot);
+  assert.equal(e00Check.ok, true, e00Check.reasons.join(','));
+  const item228Check = validateItem228OwnerAlignment(repoRoot);
+  assert.equal(item228Check.ok, true, item228Check.reasons.join(','));
+  const docsCheck = validateDocsOwnerAlignment(repoRoot);
+  assert.equal(docsCheck.ok, true, docsCheck.reasons.join(','));
+
+  const WHITELIST_SESSIONS = [
+    D1_N8_FIXTURE.sessionId,
+    D1_N502_FIXTURE.sessionId,
+    D1_N502_CONTROL_FIXTURE.sessionId,
+  ];
+  const LEASE_HIDE_RE = /(?:(?:临时)?(?:隐藏|改名|重命名|hide|rename)[^。；;\n]{0,24}`?market_lease`?|`?market_lease`?[^。；;\n]{0,24}(?:临时)?(?:隐藏|改名|重命名|hide|rename))/i;
+  const HISTORICAL_OR_NEGATED_RE = /(?:superseded|历史方案|历史提案|早期提案|旧\s*capture|未改名|未隐藏|不再(?:改名|隐藏|隐藏或改名|改名或隐藏)|不隐藏\s*`?market_lease`?|not\s+(?:renamed|hidden))/i;
+  const FABRICATED_OWNER_APPROVAL_RE = /Owner[^。；;\n]{0,40}书面(?:批准|定案|同意|确认)[^。；;\n]{0,40}(?:wave2_defer_stop_consume|stop-defer)/i;
+
+  function assessStopDeferDisclosure(text, { requireWhitelistIds = true, requireUnusedFallbackNote = false } = {}) {
+    const reasons = [];
+    const clauses = String(text ?? '').split(/[。；;！!\n]+/);
+    for (const clause of clauses) {
+      if (LEASE_HIDE_RE.test(clause) && !HISTORICAL_OR_NEGATED_RE.test(clause)) {
+        reasons.push(`stale-active-market-lease-hide-claim:${clause.trim().slice(0, 80)}`);
+      }
+      if (FABRICATED_OWNER_APPROVAL_RE.test(clause)) {
+        reasons.push(`fabricated-owner-written-approval:${clause.trim().slice(0, 80)}`);
+      }
+    }
+    if (!text.includes('wave2_defer_stop_consume')) reasons.push('missing-stop-defer-check-name');
+    if (!text.includes('market_session')) reasons.push('missing-market-session-target');
+    if (!/(?:`?market_lease`?\s*(?:未改名\/未隐藏|未改名|未隐藏)|不再(?:隐藏或改名|改名或隐藏)\s*`?market_lease`?)/.test(text)) {
+      reasons.push('missing-market-lease-not-hidden-disclosure');
+    }
+    if (!text.includes('finally') || !/drop/i.test(text) || !/(?:snapshot|快照)/i.test(text)) {
+      reasons.push('missing-finally-drop-and-snapshot-disclosure');
+    }
+    if (!text.includes('wave2_n8502_block_termination')) reasons.push('missing-n8502-task-run-check');
+    if (!/A\/C[^。；;\n]{0,60}(?:复核)?接受[^。；;\n]{0,40}同步\s*Owner\/DA\s*知悉/.test(text)) {
+      reasons.push('missing-ac-acceptance-and-owner-da-notice');
+    }
+    if (!/superseded/i.test(text)) reasons.push('missing-superseded-marker-for-old-lease-hide');
+    if (requireWhitelistIds) {
+      for (const sid of WHITELIST_SESSIONS) {
+        if (!text.includes(sid)) reasons.push(`missing-whitelist-session:${sid}`);
+      }
+      if (!/cleanly rollback/i.test(text)) reasons.push('missing-clean-rollback-disclosure');
+      if (!/(?:authorization-decision|显式\s*POST)/.test(text)) reasons.push('missing-explicit-post-disclosure');
+    }
+    if (requireUnusedFallbackNote) {
+      if (!text.includes('n502LeaseAway') || !text.includes('n502LeaseBack') || !text.includes('未使用历史备选')) {
+        reasons.push('missing-unused-lease-fallback-note');
+      }
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  const readDoc = (relPath) => readFileSync(new URL(`../../${relPath}`, import.meta.url), 'utf8');
+  const windowPlan = readDoc('docs/ops/item220-221-wave2-isolated-lab-window-plan-20261227.md');
+  const e00Draft = readDoc('docs/ops/item227-wave2-e00-draft-20261227.md');
+  const item228 = readDoc('docs/ops/item228-wave2-b2-deliverables-20261227.md');
+  const opsReadme = readDoc('docs/ops/README.md');
+
+  const rPlan = assessStopDeferDisclosure(windowPlan, { requireWhitelistIds: true });
+  assert.equal(rPlan.ok, true, `window plan disclosure failed: ${rPlan.reasons.join('; ')}`);
+
+  const rE00 = assessStopDeferDisclosure(e00Draft, { requireWhitelistIds: true, requireUnusedFallbackNote: true });
+  assert.equal(rE00.ok, true, `E-00 draft disclosure failed: ${rE00.reasons.join('; ')}`);
+
+  const rItem228 = assessStopDeferDisclosure(item228, { requireWhitelistIds: true, requireUnusedFallbackNote: true });
+  assert.equal(rItem228.ok, true, `item 228 disclosure failed: ${rItem228.reasons.join('; ')}`);
+
+  const readmeItem228Row = opsReadme.split(/\r?\n/).find((line) => line.includes('[item228-wave2-b2-deliverables-20261227.md]'));
+  const readmeItem227Row = opsReadme.split(/\r?\n/).find((line) => line.includes('[item227-wave2-e00-draft-20261227.md]'));
+  assert.ok(readmeItem228Row && readmeItem227Row, 'README must contain both item 228 and item 227 index rows');
+  const rReadme228 = assessStopDeferDisclosure(readmeItem228Row, { requireWhitelistIds: false });
+  assert.equal(rReadme228.ok, true, `README item228 row failed: ${rReadme228.reasons.join('; ')}`);
+  const rReadme227 = assessStopDeferDisclosure(readmeItem227Row, { requireWhitelistIds: false });
+  assert.equal(rReadme227.ok, true, `README item227 row failed: ${rReadme227.reasons.join('; ')}`);
+
+  // Negative 1: regressed active market_lease rename/hide claim MUST fail the guard.
+  const staleRename = `${windowPlan}\n补充：捕获阶段临时改名 \`market_lease\` 并立即恢复以防同调用消费。\n`;
+  const staleRenameRes = assessStopDeferDisclosure(staleRename, { requireWhitelistIds: true });
+  assert.equal(staleRenameRes.ok, false);
+  assert.equal(staleRenameRes.reasons.some((r) => r.startsWith('stale-active-market-lease-hide-claim:')), true);
+
+  // Negative 2: regressed README active capture-hide phrasing MUST fail the guard.
+  const staleHide = `${readmeItem228Row}；capture 阶段临时隐藏 \`market_lease\` 披露/恢复。`;
+  const staleHideRes = assessStopDeferDisclosure(staleHide, { requireWhitelistIds: false });
+  assert.equal(staleHideRes.ok, false);
+  assert.equal(staleHideRes.reasons.some((r) => r.startsWith('stale-active-market-lease-hide-claim:')), true);
+
+  // Negative 3: fabricated Owner written approval for stop-defer MUST fail the guard.
+  const fabricatedApproval = `${e00Draft}\nOwner 书面批准 wave2_defer_stop_consume stop-defer CHECK。\n`;
+  const fabricatedRes = assessStopDeferDisclosure(fabricatedApproval, { requireWhitelistIds: true });
+  assert.equal(fabricatedRes.ok, false);
+  assert.equal(fabricatedRes.reasons.some((r) => r.startsWith('fabricated-owner-written-approval:')), true);
+
+  // Negative 4: omitting stop-defer CHECK name, whitelist session, or not-hidden disclosure MUST fail.
+  const stripped = e00Draft
+    .replaceAll('wave2_defer_stop_consume', 'removed_check')
+    .replaceAll(D1_N502_CONTROL_FIXTURE.sessionId, 'removed_session');
+  const strippedRes = assessStopDeferDisclosure(stripped, { requireWhitelistIds: true });
+  assert.equal(strippedRes.ok, false);
+  assert.equal(strippedRes.reasons.includes('missing-stop-defer-check-name'), true);
+  assert.equal(strippedRes.reasons.includes(`missing-whitelist-session:${D1_N502_CONTROL_FIXTURE.sessionId}`), true);
 });
