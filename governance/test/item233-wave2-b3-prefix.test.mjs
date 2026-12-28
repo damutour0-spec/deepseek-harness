@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { labOwnerTarget, n8RenameAway, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { buildD1Plan, labOwnerTarget, n8RenameAway, n9InjectSql, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import { buildWindowPlan, runWave2Window } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-executable-gate.mjs';
 import {
   D1_FIXTURE_IDS,
@@ -22,7 +22,7 @@ import {
   residueStatements,
   seedStatements,
 } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
-import { HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateDocsOwnerAlignment, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
+import { FORBIDDEN_STALE_PHRASES, HISTORICAL_B1_SOURCE_COMMIT, boundE00Record, evaluateBoundWindowE00, resolveBoundE00, validateDocsOwnerAlignment, validateE00Document } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-e00-draft.mjs';
 import {
   OWNER_ACCEPTED_NOT_RUN_CASES,
   OWNER_NOT_RUN_DECISION,
@@ -270,7 +270,9 @@ function queryByName() {
     }
     if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.real', decision: 'PERMIT' }] };
     if (spec.name === 'n9-auth') return { rows: [{ decision: 'PERMIT' }] };
-    if (spec.name === 'n9-save') return { rows: [{ generation: 4, lease_generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
+    if (spec.name === 'n9-save' || spec.name === 'n9-restore-verify') return { rows: [{ generation: 4, lease_generation: 4, expires_at: '2026-12-27T13:48:55Z' }] };
+    if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') return { rows: [{ status: 'ACTIVE', lease_generation: '4' }] };
+    if (spec.name === 'n9-audit-before' || spec.name === 'n9-audit-after') return { rows: [{ n: '0' }] };
     return { rows: [] };
   };
 }
@@ -647,4 +649,68 @@ test('00-e00.json persisted by runWave2Window matches bound E-00 and Owner final
     'DSH-full-task',
     'N6-old-epoch-decision-409',
   ]);
+});
+
+test('D1 plan N9 SQL matches market_lease execution, governance error envelopes parse, and E-00 has no stale imageBuild NOT RUN text', async () => {
+  assert.ok(FORBIDDEN_STALE_PHRASES.includes('构建本身仍是 B-2，imageBuild 保持 NOT RUN'));
+  assert.ok(FORBIDDEN_STALE_PHRASES.includes('镜像构建保持 NOT RUN'));
+  const plan = buildD1Plan();
+  const expiryPlan = plan.cases.find((item) => item.caseId === 'N9-lease-expiry-while-authorized');
+  const genPlan = plan.cases.find((item) => item.caseId === 'N9-lease-stale-generation-while-authorized');
+  assert.equal(expiryPlan.sql, n9InjectSql('expiry', D1_N9_FIXTURE.taskId, D1_N9_FIXTURE.sessionId));
+  assert.equal(genPlan.sql, n9InjectSql('stale-generation', D1_N9_FIXTURE.taskId, D1_N9_FIXTURE.sessionId));
+  assert.equal(expiryPlan.fault.table, 'market_lease');
+  assert.equal(genPlan.fault.table, 'market_lease');
+  assert.equal(/UPDATE\s+task_run_lease_binding/i.test(JSON.stringify(plan.cases)), false);
+  const executedSql = [];
+  const res = await runD1Cases({
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization: {
+      schema: 'wave2-window-authorization-20261227',
+      e00Id: 'E-00-WAVE2-ITEM220-D1',
+      status: 'AUTHORIZED_WINDOW',
+      labHost: '10.0.6.185',
+      zeroProductionWrite: true,
+      executionAuthorized: true,
+      replacesProductionImage830ec81c: false,
+    },
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    db: WAVE2_LAB_DB,
+    only: ['N8-503-b-decision-store', 'N9-lease-expiry-while-authorized'],
+  }, {
+    async query(spec) {
+      executedSql.push(spec.sql);
+      return queryByName()(spec);
+    },
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      if (request.url.includes('/authorization-decision')) {
+        return {
+          status: 503,
+          body: { error: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', message: 'authorization decision store is unavailable', details: { reason: 'DECISION_STORE_UNAVAILABLE' } } },
+          requestUrl: request.url,
+          responseSource: 'governance',
+        };
+      }
+      return {
+        status: 409,
+        body: { error: { code: 'LEASE_EXPIRED', message: 'session lease has expired', details: { leaseId: D1_N9_FIXTURE.leaseId, leaseStatus: 'ACTIVE' } } },
+        requestUrl: request.url,
+        responseSource: 'governance',
+      };
+    },
+  });
+  assert.equal(res.ok, true, JSON.stringify(res.cases));
+  const decisionCase = res.cases.find((item) => item.caseId === 'N8-503-b-decision-store');
+  assert.equal(decisionCase.ok, true);
+  assert.equal(decisionCase.detailReason, 'DECISION_STORE_UNAVAILABLE');
+  const n9Case = res.cases.find((item) => item.caseId === 'N9-lease-expiry-while-authorized');
+  assert.equal(n9Case.ok, true);
+  assert.equal(n9Case.status, 409);
+  assert.equal(n9Case.bindingActive, true);
+  assert.equal(n9Case.leaseRestored, true);
+  assert.ok(executedSql.includes(expiryPlan.sql));
 });

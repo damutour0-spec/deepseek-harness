@@ -75,13 +75,13 @@ export const EVIDENCE_MANIFEST = Object.freeze([
 
 export const D1_EVIDENCE_FIELDS = Object.freeze({
   'N8-503-run-grant-store': ['caseId', 'injected', 'status', 'code', 'detailReason', 'taskRunMutated'],
-  'N8-503-b-grant-store': ['caseId', 'injected', 'status', 'code', 'taskRunMutated'],
-  'N8-503-b-decision-store': ['caseId', 'injected', 'status', 'code', 'taskRunMutated'],
+  'N8-503-b-grant-store': ['caseId', 'injected', 'status', 'code', 'detailReason', 'taskRunMutated'],
+  'N8-503-b-decision-store': ['caseId', 'injected', 'status', 'code', 'detailReason', 'taskRunMutated'],
   'N8-502-b-run-helper': ['caseId', 'injected', 'status', 'code', 'retryable', 'audits', 'taskRunMutated'],
   'N6-node-cached-old-allow-replay': ['injected', 'cachedAllowPresent', 'executed', 'succeededToolInvocationsIncreased', 'newDecisionCreated'],
   'N6-old-epoch-decision-409': ['injected', 'status', 'code', 'taskRunUnchanged', 'oldPermitPreserved'],
-  'N9-lease-expiry-while-authorized': ['injected', 'mode', 'authorizationPassed', 'errorCode', 'completed', 'finalStatus'],
-  'N9-lease-stale-generation-while-authorized': ['injected', 'mode', 'authorizationPassed', 'errorCode', 'completed', 'finalStatus'],
+  'N9-lease-expiry-while-authorized': ['injected', 'mode', 'status', 'authorizationPassed', 'errorCode', 'completed', 'finalStatus', 'bindingActive', 'leaseRestored'],
+  'N9-lease-stale-generation-while-authorized': ['injected', 'mode', 'status', 'authorizationPassed', 'errorCode', 'completed', 'finalStatus', 'bindingActive', 'leaseRestored'],
   'DSH-full-task': ['injected', 'env', 'taskCompleted', 'audienceChecked', 'releaseSignatureVerified', 'epochCheckDisabled'],
 });
 

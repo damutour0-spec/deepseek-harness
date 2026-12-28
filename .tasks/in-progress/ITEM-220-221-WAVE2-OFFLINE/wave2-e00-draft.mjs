@@ -104,6 +104,8 @@ export const FORBIDDEN_STALE_PHRASES = Object.freeze([
   '`N6-node-cached-old-allow-replay`、`N8-502-b-run-helper`、`DSH-full-task` 不再作为 B-2 冻结前置',
   'N6 旧 epoch 先捕获真实 PERMIT',
   'N8-503 的 ACL、N6 旧 epoch',
+  '构建本身仍是 B-2，imageBuild 保持 NOT RUN',
+  '镜像构建保持 NOT RUN',
 ]);
 
 export function boundE00Record() {

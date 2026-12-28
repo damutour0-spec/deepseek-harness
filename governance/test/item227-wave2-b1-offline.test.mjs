@@ -329,6 +329,7 @@ test('D1 designs stay fail-closed and D3 or D2 PASS is a failure', () => {
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'expiry',
+    status: 409,
     authorizationPassed: false,
     errorCode: 'LEASE_EXPIRED',
     completed: false,
@@ -336,6 +337,7 @@ test('D1 designs stay fail-closed and D3 or D2 PASS is a failure', () => {
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'stale-generation',
+    status: 409,
     authorizationPassed: true,
     errorCode: 'LEASE_GENERATION_STALE',
     completed: false,

@@ -174,6 +174,8 @@ test('ERP write-gate actor passes only on deny without a write', () => {
     }],
   };
   assert.equal(evaluateErpWriteGateRuntimeActorCase({ evidence: mismatched, expectedActor: actor }).ok, false);
+  assert.equal(evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor: null }).reasons.includes('missing-expected-actor'), true);
+  assert.equal(evaluateQmsRuntimeActorCase({ evidence: qmsEvidence(actor), expectedActor: null }).reasons.includes('missing-expected-actor'), true);
 });
 
 test('N8 stays NOT RUN until injection and then checks the status map', () => {
@@ -191,12 +193,40 @@ test('N8 stays NOT RUN until injection and then checks the status map', () => {
     injected: true,
     status: 503,
     code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE',
+    detailReason: 'GRANT_STORE_UNAVAILABLE',
   }).ok, true);
+  assert.equal(evaluateN8Case({
+    caseId: 'N8-503-b-grant-store',
+    injected: true,
+    status: 503,
+    code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE',
+  }).reasons.includes('detailReason'), true);
+  assert.equal(evaluateN8Case({
+    caseId: 'N8-503-b-decision-store',
+    injected: true,
+    status: 503,
+    code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+    detailReason: 'DECISION_STORE_UNAVAILABLE',
+  }).ok, true);
+  assert.equal(evaluateN8Case({
+    caseId: 'N8-503-b-decision-store',
+    injected: true,
+    status: 503,
+    code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+  }).reasons.includes('detailReason'), true);
+  assert.equal(evaluateN8Case({
+    caseId: 'N8-503-b-decision-store',
+    injected: true,
+    status: 503,
+    code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+    detailReason: 'WRONG_REASON',
+  }).reasons.includes('detailReason'), true);
   assert.equal(evaluateN8Case({
     caseId: 'N8-503-b-decision-store',
     injected: true,
     status: 500,
     code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+    detailReason: 'DECISION_STORE_UNAVAILABLE',
   }).ok, false);
   assert.equal(evaluateN8Case({
     caseId: 'N8-502-b-run-helper',
@@ -239,11 +269,12 @@ test('N6 cached old ALLOW and old epoch stay fail-closed', () => {
   }).ok, false);
 });
 
-test('N9 lease faults require authorization to have passed', () => {
+test('N9 lease faults require authorization to have passed and HTTP 409', () => {
   assert.equal(evaluateN9LeaseFault({ injected: false }).verdict, 'NOT_RUN');
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'expiry',
+    status: 409,
     authorizationPassed: true,
     errorCode: 'LEASE_EXPIRED',
     completed: false,
@@ -252,6 +283,7 @@ test('N9 lease faults require authorization to have passed', () => {
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'stale-generation',
+    status: 409,
     authorizationPassed: true,
     errorCode: 'LEASE_GENERATION_STALE',
     completed: false,
@@ -260,6 +292,24 @@ test('N9 lease faults require authorization to have passed', () => {
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'expiry',
+    status: 200,
+    authorizationPassed: true,
+    errorCode: 'LEASE_EXPIRED',
+    completed: false,
+    finalStatus: 'RUNNING',
+  }).reasons.includes('status'), true);
+  assert.equal(evaluateN9LeaseFault({
+    injected: true,
+    mode: 'expiry',
+    authorizationPassed: true,
+    errorCode: 'LEASE_EXPIRED',
+    completed: false,
+    finalStatus: 'RUNNING',
+  }).reasons.includes('status'), true);
+  assert.equal(evaluateN9LeaseFault({
+    injected: true,
+    mode: 'expiry',
+    status: 409,
     authorizationPassed: false,
     errorCode: 'LEASE_EXPIRED',
     completed: false,
@@ -267,11 +317,32 @@ test('N9 lease faults require authorization to have passed', () => {
   assert.equal(evaluateN9LeaseFault({
     injected: true,
     mode: 'expiry',
+    status: 409,
     authorizationPassed: true,
     errorCode: 'LEASE_EXPIRED',
     completed: true,
     finalStatus: 'COMPLETED',
   }).ok, false);
+  assert.equal(evaluateN9LeaseFault({
+    injected: true,
+    mode: 'expiry',
+    status: 409,
+    authorizationPassed: true,
+    errorCode: 'LEASE_EXPIRED',
+    completed: false,
+    finalStatus: 'RUNNING',
+    bindingActive: false,
+  }).reasons.includes('binding-mutated'), true);
+  assert.equal(evaluateN9LeaseFault({
+    injected: true,
+    mode: 'expiry',
+    status: 409,
+    authorizationPassed: true,
+    errorCode: 'LEASE_EXPIRED',
+    completed: false,
+    finalStatus: 'RUNNING',
+    leaseRestored: false,
+  }).reasons.includes('lease-not-restored'), true);
 });
 
 test('full DSH task does not weaken audience or release signature', () => {

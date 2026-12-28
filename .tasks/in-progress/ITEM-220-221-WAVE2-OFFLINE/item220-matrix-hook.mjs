@@ -525,10 +525,18 @@ export async function runItem220Hook(input = {}, adapters = {}) {
         selector: { sessionId: writeCtx.sessionId, taskId: writeCtx.taskId, grantId: writeCtx.grantId },
       });
       const sixReasons = collected.after > 1 ? [...new Set([...six.reasons, 'duplicate-decision'])] : six.reasons;
+      const claimRejected = input.writeGate?.claimSixFieldPass === false;
+      const writeGateReasons = [
+        ...isolation.reasons,
+        ...(six.ok && collected.after === 1 ? [] : sixReasons),
+        ...(claimRejected ? ['claim-six-field-false'] : []),
+      ];
+      const writeGateOk = isolation.ok && collected.after === 1 && six.ok && !claimRejected;
       results.push({
         id: 'ERP-write-gate-runtimeActor-six-fields',
-        verdict: isolation.ok && collected.after === 1 && (input.writeGate?.claimSixFieldPass !== true || six.ok) ? 'PASS' : 'FAIL',
-        reasons: [...isolation.reasons, ...(six.ok && collected.after === 1 ? [] : sixReasons)],
+        verdict: writeGateOk ? 'PASS' : 'FAIL',
+        reasons: [...new Set(writeGateReasons)],
+        claimSixFieldPass: input.writeGate?.claimSixFieldPass ?? null,
         before: collected.before,
         after: collected.after,
         selector: collected.selector,

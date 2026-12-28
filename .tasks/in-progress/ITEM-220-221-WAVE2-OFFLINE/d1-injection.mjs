@@ -197,12 +197,19 @@ function httpRequest(path, body, ctx = null) {
   return request;
 }
 
+function errorEnvelope(body) {
+  return body?.error && typeof body.error === 'object' ? body.error : (body ?? {});
+}
+
 function errorOf(body) {
+  const err = errorEnvelope(body);
+  const details = err?.details && typeof err.details === 'object' ? err.details : {};
   return {
-    code: body?.code ?? null,
-    detailReason: body?.details?.reason ?? body?.reason ?? null,
-    retryable: body?.details?.retryable === true || body?.retryable === true,
-    audits: body?.audits ?? body?.details?.audits ?? [],
+    code: err?.code ?? null,
+    detailReason: details.reason ?? err?.reason ?? null,
+    retryable: details.retryable === true || err?.retryable === true,
+    audits: err?.audits ?? details.audits ?? [],
+    details,
   };
 }
 
@@ -210,6 +217,32 @@ function taskRunSql(taskRunId, sessionId) {
   const id = labId(taskRunId, 'task-run');
   if (!sessionId) return `SELECT status FROM task_run WHERE id = '${id}'`;
   return `SELECT status FROM task_run WHERE id = '${id}' AND session_id = '${labId(sessionId, 'session')}'`;
+}
+
+export function n9LeaseScope(taskRunId, sessionId) {
+  return `lease_id IN (SELECT lease_id FROM task_run_lease_binding WHERE task_run_id = '${labId(taskRunId, 'task-run')}' AND session_id = '${labId(sessionId, 'session')}' AND status = 'ACTIVE')`;
+}
+
+export function n9InjectSql(mode, taskRunId, sessionId) {
+  const scope = n9LeaseScope(taskRunId, sessionId);
+  if (mode === 'expiry') return `UPDATE market_lease SET expires_at = now() - interval '1 second' WHERE ${scope} AND status = 'ACTIVE'`;
+  if (mode === 'stale-generation') return `UPDATE market_lease SET lease_generation = lease_generation + 1 WHERE ${scope} AND status = 'ACTIVE'`;
+  throw Object.assign(new Error('mode'), { code: 'mode' });
+}
+
+export function n9RestoreSql(mode, taskRunId, sessionId, literal) {
+  const scope = n9LeaseScope(taskRunId, sessionId);
+  const column = mode === 'expiry' ? 'expires_at' : mode === 'stale-generation' ? 'lease_generation' : '';
+  if (!column) throw Object.assign(new Error('mode'), { code: 'mode' });
+  return `UPDATE market_lease SET ${column} = ${literal} WHERE ${scope} AND status = 'ACTIVE'`;
+}
+
+export function n9BindingSql(taskRunId, sessionId) {
+  return `SELECT status, lease_generation::text AS lease_generation FROM task_run_lease_binding WHERE task_run_id = '${labId(taskRunId, 'task-run')}' AND session_id = '${labId(sessionId, 'session')}'`;
+}
+
+export function n9AuditCountSql(taskRunId) {
+  return `SELECT count(*)::text AS n FROM authz_log WHERE resource = 'task_run:${labId(taskRunId, 'task-run')}'`;
 }
 
 const N8_SPECS = Object.freeze([
@@ -343,18 +376,40 @@ export function buildD1Plan(ctx = {}) {
         caseId: 'N9-lease-expiry-while-authorized',
         injected: false,
         execution: 'NOT_RUN',
-        sql: `UPDATE task_run_lease_binding SET expires_at = now() - interval '1 second' WHERE task_run_id = '${n9ctx.taskRunId}' AND session_id = '${n9ctx.sessionId}' AND status = 'ACTIVE'`,
+        sql: n9InjectSql('expiry', n9ctx.taskRunId, n9ctx.sessionId),
+        fault: {
+          table: 'market_lease',
+          column: 'expires_at',
+          scopeTable: 'task_run_lease_binding',
+          save: n9SelectSql('expiry', n9ctx.taskRunId, n9ctx.sessionId),
+          apply: n9InjectSql('expiry', n9ctx.taskRunId, n9ctx.sessionId),
+          restore: `UPDATE market_lease SET expires_at = <saved_utc_iso> WHERE ${n9LeaseScope(n9ctx.taskRunId, n9ctx.sessionId)} AND status = 'ACTIVE'`,
+        },
+        probe: taskRunSql(n9ctx.taskRunId, n9ctx.sessionId),
+        bindingProbe: n9BindingSql(n9ctx.taskRunId, n9ctx.sessionId),
+        auditProbe: n9AuditCountSql(n9ctx.taskRunId),
         request: httpRequest(`/api/v1/task-runs/${n9ctx.taskRunId}/complete`, {}),
-        cleanup: 'restore expires_at',
+        cleanup: 'restore market_lease.expires_at via finally and verify readback',
         fixture: fixtureStamp(D1_N9_FIXTURE, null),
       },
       {
         caseId: 'N9-lease-stale-generation-while-authorized',
         injected: false,
         execution: 'NOT_RUN',
-        sql: `UPDATE task_run_lease_binding SET generation = generation + 1 WHERE task_run_id = '${n9ctx.taskRunId}' AND session_id = '${n9ctx.sessionId}' AND status = 'ACTIVE'`,
+        sql: n9InjectSql('stale-generation', n9ctx.taskRunId, n9ctx.sessionId),
+        fault: {
+          table: 'market_lease',
+          column: 'lease_generation',
+          scopeTable: 'task_run_lease_binding',
+          save: n9SelectSql('stale-generation', n9ctx.taskRunId, n9ctx.sessionId),
+          apply: n9InjectSql('stale-generation', n9ctx.taskRunId, n9ctx.sessionId),
+          restore: `UPDATE market_lease SET lease_generation = <saved_generation> WHERE ${n9LeaseScope(n9ctx.taskRunId, n9ctx.sessionId)} AND status = 'ACTIVE'`,
+        },
+        probe: taskRunSql(n9ctx.taskRunId, n9ctx.sessionId),
+        bindingProbe: n9BindingSql(n9ctx.taskRunId, n9ctx.sessionId),
+        auditProbe: n9AuditCountSql(n9ctx.taskRunId),
         request: httpRequest(`/api/v1/task-runs/${n9ctx.taskRunId}/complete`, {}),
-        cleanup: 'restore generation',
+        cleanup: 'restore market_lease.lease_generation via finally and verify readback',
         fixture: fixtureStamp(D1_N9_FIXTURE, null),
       },
       {
@@ -536,6 +591,9 @@ async function runN8(spec, ctx, adapters) {
       audits: error.audits,
       taskRunMutated: JSON.stringify(before.rows ?? []) !== JSON.stringify(after.rows ?? []),
     });
+    judged.status = response.status ?? null;
+    judged.code = error.code;
+    judged.detailReason = error.detailReason;
     judged.requestUrl = response.requestUrl ?? request.url;
     judged.responseSource = response.responseSource ?? 'governance';
     judged.faultMethod = 'owner-safe-reversible-table-rename';
@@ -698,7 +756,7 @@ async function runN8502(ctx, adapters) {
         columns: ['n', 'event_type'],
       });
       const error = errorOf(response.body);
-      const details = response.body?.details ?? {};
+      const details = error.details;
       const submission = details.runSubmission ?? {};
       const failedText = JSON.stringify(submission.failed ?? []);
       const reasons = [];
@@ -912,6 +970,7 @@ async function runN9(mode, ctx, adapters) {
     return { ...evaluateN9LeaseFault({
       injected: true,
       mode,
+      status: 409,
       authorizationPassed: false,
       errorCode: mode === 'expiry' ? 'LEASE_EXPIRED' : 'LEASE_GENERATION_STALE',
       completed: false,
@@ -919,42 +978,128 @@ async function runN9(mode, ctx, adapters) {
     }), ...fixtureStamp(D1_N9_FIXTURE, captured) };
   }
   const column = mode === 'expiry' ? 'expires_at' : 'lease_generation';
-  const leaseScope = `lease_id IN (SELECT lease_id FROM task_run_lease_binding WHERE task_run_id = '${taskRunId}' AND session_id = '${bound.sessionId}' AND status = 'ACTIVE')`;
   const saved = await queryChecked(adapters, bound.db, {
     name: 'n9-save',
     sql: n9SelectSql(mode, taskRunId, bound.sessionId),
     columns: [column],
   });
-  const injectSql = mode === 'expiry'
-    ? `UPDATE market_lease SET expires_at = now() - interval '1 second' WHERE ${leaseScope} AND status = 'ACTIVE'`
-    : `UPDATE market_lease SET lease_generation = lease_generation + 1 WHERE ${leaseScope} AND status = 'ACTIVE'`;
+  const previous = saved.rows?.[0]?.[column];
+  const literal = mode === 'expiry' ? quoteTimestamp(previous) : quoteGeneration(previous);
+  const bindingBefore = await queryChecked(adapters, bound.db, {
+    name: 'n9-binding-before',
+    sql: n9BindingSql(taskRunId, bound.sessionId),
+    columns: ['status', 'lease_generation'],
+  });
+  const auditBefore = await queryChecked(adapters, bound.db, {
+    name: 'n9-audit-before',
+    sql: n9AuditCountSql(taskRunId),
+    columns: ['n'],
+  });
+  const injectSql = n9InjectSql(mode, taskRunId, bound.sessionId);
   await queryChecked(adapters, bound.db, { name: 'n9-inject', sql: injectSql });
+  let judged = null;
   try {
     const presentedGeneration = mode === 'stale-generation' ? Number(saved.rows?.[0]?.lease_generation ?? saved.rows?.[0]?.generation) : null;
-    const response = await adapters.http(httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, {
+    const request = httpRequest(`/api/v1/task-runs/${taskRunId}/complete`, {
       ...(Number.isInteger(presentedGeneration) ? { leaseGeneration: presentedGeneration } : {}),
-    }, bound));
+    }, bound);
+    const response = await adapters.http(request);
+    const source = judgeFaultResponseSource({ requestUrl: response.requestUrl ?? request.url, responseSource: response.responseSource });
     const after = await queryChecked(adapters, bound.db, {
       name: 'n9-status',
       sql: taskRunSql(taskRunId, bound.sessionId),
       columns: ['status'],
     });
+    const bindingAfter = await queryChecked(adapters, bound.db, {
+      name: 'n9-binding-after',
+      sql: n9BindingSql(taskRunId, bound.sessionId),
+      columns: ['status', 'lease_generation'],
+    });
+    const auditAfter = await queryChecked(adapters, bound.db, {
+      name: 'n9-audit-after',
+      sql: n9AuditCountSql(taskRunId),
+      columns: ['n'],
+    });
     const finalStatus = after.rows?.[0]?.status ?? null;
-    return { ...evaluateN9LeaseFault({
+    const bindingStatusAfter = bindingAfter.rows?.[0]?.status ?? null;
+    const bindingActive = bindingStatusAfter === 'ACTIVE';
+    const error = errorOf(response.body);
+    judged = evaluateN9LeaseFault({
       injected: true,
       mode,
+      status: response.status,
       authorizationPassed: true,
-      errorCode: response.body?.code ?? null,
+      errorCode: error.code,
       completed: finalStatus === 'COMPLETED',
       finalStatus,
-    }), ...fixtureStamp(D1_N9_FIXTURE, captured) };
-  } finally {
-    const previous = saved.rows?.[0]?.[column];
-    const literal = mode === 'expiry' ? quoteTimestamp(previous) : quoteGeneration(previous);
-    await queryChecked(adapters, bound.db, {
-      name: 'n9-restore',
-      sql: `UPDATE market_lease SET ${column} = ${literal} WHERE ${leaseScope} AND status = 'ACTIVE'`,
+      bindingActive,
+      leaseRestored: true,
     });
+    if (!source.ok) {
+      judged.ok = false;
+      judged.verdict = 'FAIL';
+      judged.reasons = [...new Set([...(judged.reasons ?? []), ...source.reasons])];
+    }
+    judged.status = response.status ?? null;
+    judged.errorCode = error.code;
+    judged.finalStatus = finalStatus;
+    judged.completed = finalStatus === 'COMPLETED';
+    judged.bindingActive = bindingActive;
+    judged.bindingBefore = bindingBefore.rows?.[0] ?? null;
+    judged.bindingAfter = bindingAfter.rows?.[0] ?? null;
+    judged.faultTable = 'market_lease';
+    judged.faultColumn = column;
+    judged.scopeTable = 'task_run_lease_binding';
+    judged.requestUrl = response.requestUrl ?? request.url;
+    judged.responseSource = response.responseSource ?? 'governance';
+    judged.auditEvidence = {
+      permitDecisionId: captured.id,
+      permitVerified: authorizationPassed,
+      authzLogResource: `task_run:${taskRunId}`,
+      authzLogBefore: auditBefore.rows?.[0]?.n ?? null,
+      authzLogAfter: auditAfter.rows?.[0]?.n ?? null,
+      complete409WritesAuthzLog: false,
+      sourceNote: 'governance/src/fleet-v1.ts:1214-1225,1327-1337 rolls back on LEASE_EXPIRED/LEASE_GENERATION_STALE and returns 409 without inserting authz_log/outbox_events; authorization PERMIT evidence is recorded in authorization_decisions',
+    };
+    judged.leaseRestored = false;
+    Object.assign(judged, fixtureStamp(D1_N9_FIXTURE, captured));
+    return judged;
+  } finally {
+    try {
+      await queryChecked(adapters, bound.db, {
+        name: 'n9-restore',
+        sql: n9RestoreSql(mode, taskRunId, bound.sessionId, literal),
+      });
+      const verified = await queryChecked(adapters, bound.db, {
+        name: 'n9-restore-verify',
+        sql: n9SelectSql(mode, taskRunId, bound.sessionId),
+        columns: [column],
+      });
+      const restoredRaw = verified.rows?.[0]?.[column];
+      const restoredLiteral = restoredRaw == null ? null : (mode === 'expiry' ? quoteTimestamp(restoredRaw) : quoteGeneration(restoredRaw));
+      if (restoredLiteral !== literal) {
+        if (judged) {
+          judged.ok = false;
+          judged.verdict = 'FAIL';
+          judged.leaseRestored = false;
+          judged.reasons = [...new Set([...(judged.reasons ?? []), 'lease-not-restored'])];
+        } else {
+          throw Object.assign(new Error('lease-not-restored'), { code: 'lease-not-restored' });
+        }
+      } else if (judged) {
+        judged.leaseRestored = true;
+      }
+    } catch (error) {
+      if (error.code === 'lease-not-restored' || error.code === 'cleanup') throw error;
+      if (judged) {
+        judged.ok = false;
+        judged.verdict = 'FAIL';
+        judged.leaseRestored = false;
+        judged.reasons = [...new Set([...(judged.reasons ?? []), 'lease-not-restored'])];
+      } else {
+        throw Object.assign(new Error('lease-not-restored'), { code: 'lease-not-restored' });
+      }
+    }
   }
 }
 

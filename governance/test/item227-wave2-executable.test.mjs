@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { buildD1Plan, n8SnapshotSql, parsePsqlTuples, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
+import { buildD1Plan, n8SnapshotSql, n9InjectSql, parsePsqlTuples, psqlCommand, runD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
 import {
   assertCleanupPath,
   assertCommandAllowed,
@@ -313,6 +313,11 @@ function queryByName(names) {
       if (spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
       if (spec.name === 'n9-auth') return { rows: names.denyAuth ? [] : [{ decision: 'PERMIT' }] };
       if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T00:00:00Z', generation: 4, lease_generation: 4 }] };
+      if (spec.name === 'n9-restore-verify') return { rows: [{ expires_at: names.n9BadRestore ? '2020-01-01T00:00:00Z' : '2026-12-27T00:00:00Z', lease_generation: names.n9BadRestore ? 99 : 4 }] };
+      if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') {
+        return { rows: [{ status: names.bindingReleased && spec.name === 'n9-binding-after' ? 'RELEASED' : 'ACTIVE', lease_generation: '4' }] };
+      }
+      if (spec.name === 'n9-audit-before' || spec.name === 'n9-audit-after') return { rows: [{ n: '0' }] };
       if (spec.name === 'n9-status') return { rows: [{ status: names.completed ? 'COMPLETED' : 'RUNNING' }] };
       return { rows: [{ status: 'RUNNING' }] };
     },
@@ -360,6 +365,24 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(n8Drift.cases[0].verdict, 'FAIL');
   assert.equal(n8Drift.cases[0].snapshotRestored, false);
   assert.ok(n8Drift.cases[0].reasons.includes('schema-not-restored'));
+  const n8DecisionOk = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
+    query: queryByName({}).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 503, body: { error: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', message: 'authorization decision store is unavailable', details: { reason: 'DECISION_STORE_UNAVAILABLE' } } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n8DecisionOk.cases[0].ok, true, JSON.stringify(n8DecisionOk.cases[0]));
+  assert.equal(n8DecisionOk.cases[0].detailReason, 'DECISION_STORE_UNAVAILABLE');
+  const n8DecisionMissingReason = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
+    query: queryByName({}).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 503, body: { error: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n8DecisionMissingReason.cases[0].ok, false);
+  assert.ok(n8DecisionMissingReason.cases[0].reasons.includes('detailReason'));
   const wrong = queryByName({});
   const n8Fail = await runD1Cases(gateInput({ only: ['N8-503-b-decision-store'] }), {
     query: wrong.query,
@@ -469,6 +492,13 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
   assert.equal(planEpoch.blockedByFrozenProduct, true);
   assert.equal(planEpoch.ownerAccepted, true);
   assert.equal(planEpoch.request, undefined);
+  const planN9Expiry = d1Plan.cases.find((item) => item.caseId === 'N9-lease-expiry-while-authorized');
+  const planN9Gen = d1Plan.cases.find((item) => item.caseId === 'N9-lease-stale-generation-while-authorized');
+  assert.equal(planN9Expiry.sql, n9InjectSql('expiry', 'wave2-b3-d1-n9-task', 'wave2-b3-d1-n9-session'));
+  assert.equal(planN9Gen.sql, n9InjectSql('stale-generation', 'wave2-b3-d1-n9-task', 'wave2-b3-d1-n9-session'));
+  assert.equal(planN9Expiry.fault.table, 'market_lease');
+  assert.equal(planN9Expiry.fault.scopeTable, 'task_run_lease_binding');
+  assert.equal(/UPDATE\s+task_run_lease_binding/i.test(planN9Expiry.sql + planN9Gen.sql), false);
   const epoch = await runD1Cases(gateInput({ only: ['N6-old-epoch-decision-409'] }), {
     async query() { throw new Error('sql-must-not-run'); },
     async http() { throw new Error('http-must-not-run'); },
@@ -503,11 +533,47 @@ test('D1 injection covers pass, fail, cleanup, and non-lab refusal', async () =>
     },
     async http(request) {
       if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
-      return { status: 409, body: { code: 'LEASE_GENERATION_STALE' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { error: { code: 'LEASE_GENERATION_STALE', details: { leaseId: 'wave2-b3-d1-n9-lease', bindingGeneration: 4, currentGeneration: 5 } } }, requestUrl: request.url, responseSource: 'governance' };
     },
   });
   assert.equal(n9.cases[0].ok, true, JSON.stringify(n9.cases));
-  assert.ok(restored.some((sql) => sql.includes('generation = 4')));
+  assert.equal(n9.cases[0].status, 409);
+  assert.equal(n9.cases[0].bindingActive, true);
+  assert.equal(n9.cases[0].leaseRestored, true);
+  assert.equal(n9.cases[0].faultTable, 'market_lease');
+  assert.equal(n9.cases[0].auditEvidence.permitDecisionId, 'permit.real');
+  assert.equal(n9.cases[0].auditEvidence.permitVerified, true);
+  assert.equal(n9.cases[0].auditEvidence.complete409WritesAuthzLog, false);
+  assert.ok(restored.includes(planN9Gen.sql));
+  assert.ok(restored.some((sql) => sql.includes('lease_generation = 4')));
+  const n9Not409 = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
+    query: queryByName({}).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 200, body: { error: { code: 'LEASE_EXPIRED' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n9Not409.cases[0].ok, false);
+  assert.ok(n9Not409.cases[0].reasons.includes('status'));
+  const n9BindingMutated = await runD1Cases(gateInput({ only: ['N9-lease-expiry-while-authorized'] }), {
+    query: queryByName({ bindingReleased: true }).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { error: { code: 'LEASE_EXPIRED' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n9BindingMutated.cases[0].ok, false);
+  assert.ok(n9BindingMutated.cases[0].reasons.includes('binding-mutated'));
+  const n9BadRestore = await runD1Cases(gateInput({ only: ['N9-lease-stale-generation-while-authorized'] }), {
+    query: queryByName({ n9BadRestore: true }).query,
+    async http(request) {
+      if (request.body?.method === 'tools/call') return { status: 200, body: { jsonrpc: '2.0' }, requestUrl: request.url, responseSource: 'governance' };
+      return { status: 409, body: { error: { code: 'LEASE_GENERATION_STALE' } }, requestUrl: request.url, responseSource: 'governance' };
+    },
+  });
+  assert.equal(n9BadRestore.cases[0].ok, false);
+  assert.equal(n9BadRestore.cases[0].leaseRestored, false);
+  assert.ok(n9BadRestore.cases[0].reasons.includes('lease-not-restored'));
   let dshSpawned = false;
   const dsh = await runD1Cases(gateInput({
     only: ['DSH-full-task'],
@@ -642,6 +708,21 @@ test('item220 hook rejudges the 13 cases and the new actor cases', async () => {
   const missing = hookAdapters(retainedObservations(), { qmsActor: { ...actor, grantId: '' } });
   const missingResult = await runItem220Hook(hookInput({ writeGate: { ...hookInput().writeGate, claimSixFieldPass: false, actorDefect: 'missing' } }), missing);
   assert.equal(missingResult.results.find((item) => item.id === 'P2-qms-runtimeActor-six-fields').verdict, 'FAIL');
+  assert.equal(missingResult.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').verdict, 'FAIL');
+  const claimFalseOnValid = await runItem220Hook(hookInput({ writeGate: { ...hookInput().writeGate, claimSixFieldPass: false } }), hookAdapters(retainedObservations()));
+  const claimFalseRow = claimFalseOnValid.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(claimFalseRow.verdict, 'FAIL');
+  assert.ok(claimFalseRow.reasons.includes('claim-six-field-false'));
+  const omittedClaimPass = await runItem220Hook(hookInput({ writeGate: { ...hookInput().writeGate, claimSixFieldPass: undefined } }), hookAdapters(retainedObservations()));
+  assert.equal(omittedClaimPass.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').verdict, 'PASS');
+  const omittedClaimBadActor = await runItem220Hook(hookInput({ writeGate: { ...hookInput().writeGate, claimSixFieldPass: undefined } }), hookAdapters(retainedObservations(), { writeActor: { ...writeActor, runtimeIdentity: 'runtime:node:wrong-actor' } }));
+  const omittedBadRow = omittedClaimBadActor.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(omittedBadRow.verdict, 'FAIL');
+  assert.ok(omittedBadRow.reasons.includes('mismatch:runtimeIdentity'));
+  const omittedClaimMissingField = await runItem220Hook(hookInput({ writeGate: { ...hookInput().writeGate, claimSixFieldPass: undefined } }), hookAdapters(retainedObservations(), { writeActor: { ...writeActor, delegatedBy: null } }));
+  const omittedMissingRow = omittedClaimMissingField.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields');
+  assert.equal(omittedMissingRow.verdict, 'FAIL');
+  assert.ok(omittedMissingRow.reasons.includes('mismatch:delegatedBy'));
   const forged = hookAdapters(retainedObservations(), { writeActor: { ...writeActor, grantId: 'from-request-body' } });
   const forgedResult = await runItem220Hook(hookInput(), forged);
   assert.equal(forgedResult.results.find((item) => item.id === 'ERP-write-gate-runtimeActor-six-fields').verdict, 'FAIL');

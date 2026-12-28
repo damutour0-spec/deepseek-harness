@@ -64,7 +64,9 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
       if (spec.name === 'decision-before') return { rows: [] };
       if (spec.name === 'decision-after') return { rows: [{ id: 'permit.n9', action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'server-uuid', environment: {} }] };
       if (spec.name === 'n9-auth') return { rows: [{ id: 'permit.n9', decision: 'PERMIT' }] };
-      if (spec.name === 'n9-save') return { stdout: '2026-12-27 13:48:55.123456+00\n' };
+      if (spec.name === 'n9-save' || spec.name === 'n9-restore-verify') return { stdout: '2026-12-27 13:48:55.123456+00\n' };
+      if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') return { rows: [{ status: 'ACTIVE', lease_generation: '1' }] };
+      if (spec.name === 'n9-audit-before' || spec.name === 'n9-audit-after') return { rows: [{ n: '0' }] };
       if (spec.name === 'n9-status') return { rows: [{ status: 'RUNNING' }] };
       return { rows: [] };
     },
@@ -532,8 +534,10 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
         return { rows: [{ table_name: table, owner: 'mfg', columns: '8', rowcount: '1' }] };
       }
       if (spec.name === 'n9-auth' || spec.name === 'permit-before' || spec.name === 'permit-after') return { rows: [{ id: 'permit.old', decision: 'PERMIT' }] };
-      if (spec.name === 'n9-save' && spec.columns?.includes('lease_generation')) return { rows: [{ lease_generation: 4 }] };
-      if (spec.name === 'n9-save') return { rows: [{ expires_at: '2026-12-27T13:48:55Z' }] };
+      if ((spec.name === 'n9-save' || spec.name === 'n9-restore-verify') && spec.columns?.includes('lease_generation')) return { rows: [{ lease_generation: 4 }] };
+      if (spec.name === 'n9-save' || spec.name === 'n9-restore-verify') return { rows: [{ expires_at: '2026-12-27T13:48:55Z' }] };
+      if (spec.name === 'n9-binding-before' || spec.name === 'n9-binding-after') return { rows: [{ status: 'ACTIVE', lease_generation: '4' }] };
+      if (spec.name === 'n9-audit-before' || spec.name === 'n9-audit-after') return { rows: [{ n: '0' }] };
       return { rows: [{ status: 'RUNNING', grantee: 'eaagp_app', privilege_type: 'SELECT' }] };
     },
     async http(request) {
@@ -574,8 +578,10 @@ test('owner-accepted NOT RUN does not fail an otherwise executed D1 run', async 
         return { status: 503, body: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } }, requestUrl: url, responseSource: 'governance' };
       }
       sessionCalls += 1;
-      const code = sessionCalls === 1 ? 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE' : 'AUTHORIZATION_DECISION_UNAVAILABLE';
-      return { status: 503, body: { code }, requestUrl: url, responseSource: 'governance' };
+      const body = sessionCalls === 1
+        ? { error: { code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE', details: { reason: 'GRANT_STORE_UNAVAILABLE' } } }
+        : { error: { code: 'AUTHORIZATION_DECISION_UNAVAILABLE', details: { reason: 'DECISION_STORE_UNAVAILABLE' } } };
+      return { status: 503, body, requestUrl: url, responseSource: 'governance' };
     },
   });
   assert.equal(full.ok, true, JSON.stringify(full.cases.map((item) => ({ id: item.caseId, ok: item.ok, verdict: item.verdict, reasons: item.reasons }))));
@@ -994,6 +1000,8 @@ test('E-00, item 228, window plan, and README match Owner item 234 e3456 final s
   assert.equal(text.includes('本文件不授权 B-2'), false);
   assert.equal(text.includes('仍待 Owner item 234'), false);
   assert.equal(text.includes('也不把 N6-old-epoch 放进白名单'), false);
+  assert.equal(text.includes('构建本身仍是 B-2，imageBuild 保持 NOT RUN'), false);
+  assert.equal(text.includes('镜像构建保持 NOT RUN'), false);
   assert.match(text, /item 234/);
   assert.match(text, /e3456/);
   assert.match(text, /e3362/);

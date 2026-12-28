@@ -154,11 +154,13 @@ export const N8_CASES = Object.freeze([
     caseId: 'N8-503-b-grant-store',
     status: 503,
     code: 'AUTHORIZATION_DECISION_GRANT_UNAVAILABLE',
+    detailReason: 'GRANT_STORE_UNAVAILABLE',
   },
   {
     caseId: 'N8-503-b-decision-store',
     status: 503,
     code: 'AUTHORIZATION_DECISION_UNAVAILABLE',
+    detailReason: 'DECISION_STORE_UNAVAILABLE',
   },
   {
     caseId: 'N8-502-b-run-helper',
@@ -358,6 +360,9 @@ export function selectFixtureDecisions(rows, selector = {}) {
 }
 
 export function evaluateQmsRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
+  if (!expectedActor || typeof expectedActor !== 'object' || Array.isArray(expectedActor)) {
+    return { ok: false, verdict: 'FAIL', reasons: ['missing-expected-actor'], caseId: 'P2-qms-runtimeActor-six-fields' };
+  }
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) {
     return { ok: false, verdict: 'FAIL', reasons: ['decisions'], caseId: 'P2-qms-runtimeActor-six-fields' };
@@ -383,6 +388,9 @@ export function evaluateQmsRuntimeActorCase({ evidence, expectedActor, selector 
 
 export function evaluateErpWriteGateRuntimeActorCase({ evidence, expectedActor, selector } = {}) {
   const reasons = [];
+  if (!expectedActor || typeof expectedActor !== 'object' || Array.isArray(expectedActor)) {
+    reasons.push('missing-expected-actor');
+  }
   const rows = evidence?.authorizationDecisions;
   if (!Array.isArray(rows)) reasons.push('decisions');
   const chosen = Array.isArray(rows)
@@ -466,6 +474,7 @@ export function evaluateN9LeaseFault(input) {
       : null;
   const reasons = [];
   if (input.authorizationPassed !== true) reasons.push('authorization-did-not-pass');
+  if (Number(input.status) !== 409) reasons.push('status');
   if (input.mode === 'expiry') {
     if (input.errorCode !== 'LEASE_EXPIRED') reasons.push('error-code');
   } else if (input.mode === 'stale-generation') {
@@ -474,6 +483,8 @@ export function evaluateN9LeaseFault(input) {
     reasons.push('mode');
   }
   if (input.completed === true || input.finalStatus === 'COMPLETED') reasons.push('completed');
+  if (input.bindingActive === false) reasons.push('binding-mutated');
+  if (input.leaseRestored === false) reasons.push('lease-not-restored');
   return { ...verdictOf(reasons), caseId };
 }
 
