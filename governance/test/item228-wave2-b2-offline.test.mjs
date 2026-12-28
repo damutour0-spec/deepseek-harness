@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createPublicKey } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createD1CliAdapters, runD1Cases, summarizeD1Cases } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/d1-injection.mjs';
-import { applyReadonlySecretHandoff, assessLabRitForUse, assessReadonlySecretFile, assertReadonlyCopySource, generateLabMaterials, opensslAvailable, readCertFacts, refreshLabRitToken, ritAuthorizationHeader, validatePrewindowReadonlyEnv, verifyLabRit } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
+import { applyReadonlySecretHandoff, assessLabRitForUse, assessReadonlySecretFile, assertReadonlyCopySource, generateLabMaterials, opensslAvailable, readCertFacts, refreshLabRitToken, ritAuthorizationHeader, signLabRit, validatePrewindowReadonlyEnv, verifyLabRit } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-materials.mjs';
 import { B2_CANDIDATE_BASE, buildB2FreezeManifest, evaluateB2FreezeManifest, evaluateB2SealedFreeze, lfBlob } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-freeze.mjs';
 import { buildB2HostPlan, evaluateB2HostPlan, probeDockerComposeConfig, validateComposeSources, validateLab182EnvText } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-host-plan.mjs';
 import { provisionRunTree, scanPublicRunFiles, teardownRunTree } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b2-run-tree.mjs';
@@ -1431,4 +1431,291 @@ test('provisioned lab182 RUN tree (including /run subdir) is compatible with ret
   }
   const unexpectedFailures = preflightResult.failedChecks.filter((id) => !allowedOfflineOnlyFailures.has(id));
   assert.deepEqual(unexpectedFailures, [], `unexpected preflight failures: ${JSON.stringify(preflightResult.checks.filter((c) => unexpectedFailures.includes(c.id)))}`);
+});
+
+test('RIT verify/assess/refresh preserve real revocationEpoch >= 1 (including expired epoch 2 previous token) while new provision keeps epoch 1', () => {
+  const runDir = `/tmp/eaagp-wave2-20261228-rit-epoch2-lab182-${process.pid}`;
+  try {
+    generateLabMaterials(runDir, {
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+    });
+    const privatePath = join(runDir, 'secrets', 'rit-private.pem');
+    const publicPath = join(runDir, 'keys', 'rit-public.pem');
+    const tokenPath = join(runDir, 'auth', 'rit.token');
+    const privatePem = readFileSync(privatePath, 'utf8');
+    const publicPem = readFileSync(publicPath, 'utf8').trim();
+    const initialToken = readFileSync(tokenPath, 'utf8').trim();
+    const initialPayload = ritPayload(initialToken);
+    const kid = ritPayloadHeaderKid(initialToken);
+
+    // New provision remains revocationEpoch = 1.
+    assert.equal(initialPayload.revocationEpoch, 1);
+    const verifiedInitial = verifyLabRit(initialToken, publicPem, {
+      kid,
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+      revocationEpoch: 1,
+    });
+    assert.equal(verifiedInitial.ok, true, verifiedInitial.reasons.join(','));
+    assert.equal(verifiedInitial.revocationEpoch, 1);
+
+    // 1) Active valid epoch-2 token (post-N6) verifies, assesses fresh, and refreshes preserving epoch=2 + all stable claims.
+    const t0 = 1766910000;
+    const epoch2Payload = {
+      ...initialPayload,
+      iat: t0,
+      nbf: t0,
+      exp: t0 + 600,
+      jti: 'probe_epoch2_jti_1234567',
+      revocationEpoch: 2,
+    };
+    const epoch2Token = signLabRit(privatePem, kid, epoch2Payload);
+    writeFileSync(tokenPath, `${epoch2Token}\n`, { encoding: 'utf8', mode: 0o600 });
+    const rawEpoch2Len = readFileSync(tokenPath).length;
+    assert.equal(rawEpoch2Len, 647);
+
+    const verifiedEpoch2 = verifyLabRit(epoch2Token, publicPem, {
+      kid,
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+      revocationEpoch: 2,
+    });
+    assert.equal(verifiedEpoch2.ok, true, verifiedEpoch2.reasons.join(','));
+    assert.equal(verifiedEpoch2.revocationEpoch, 2);
+
+    const assessedActive = assessLabRitForUse(epoch2Token, publicPem, {
+      kid,
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+      revocationEpoch: 2,
+    }, t0 + 60);
+    assert.equal(assessedActive.ok, true, assessedActive.reasons.join(','));
+    assert.equal(assessedActive.revocationEpoch, 2);
+
+    const refreshedActive = refreshLabRitToken(runDir, { ttlSeconds: 3600, nowSeconds: t0 + 120 });
+    assert.equal(refreshedActive.ok, true, refreshedActive.reasons?.join(','));
+    assert.equal(refreshedActive.written, true);
+    assert.equal(refreshedActive.kid, kid);
+    assert.equal(refreshedActive.revocationEpoch, 2);
+    assert.equal(refreshedActive.previousRevocationEpoch, 2);
+    assert.equal(refreshedActive.previousExpired, false);
+    assert.equal(refreshedActive.ttlSeconds, 3600);
+    assert.equal(refreshedActive.claimsUnchanged, true);
+    assert.equal(refreshedActive.tokenPrinted, false);
+    assert.equal(refreshedActive.regeneratedKey, false);
+    assert.equal(refreshedActive.regeneratedCa, false);
+    assert.equal(refreshedActive.requestedMode, 0o600);
+
+    const rawAfterActive = readFileSync(tokenPath, 'utf8');
+    assert.equal(rawAfterActive.endsWith('\n'), true);
+    assert.equal(Buffer.byteLength(rawAfterActive, 'utf8'), 647);
+    const activeToken = rawAfterActive.trim();
+    const activePayload = ritPayload(activeToken);
+    assert.equal(activePayload.revocationEpoch, 2);
+    assert.deepEqual(stableClaims(activePayload), stableClaims(epoch2Payload));
+    assert.equal(activePayload.iat, t0 + 120);
+    assert.equal(activePayload.nbf, t0 + 120);
+    assert.equal(activePayload.exp, t0 + 120 + 3600);
+    assert.notEqual(activePayload.jti, epoch2Payload.jti);
+    const serializedActive = JSON.stringify(refreshedActive);
+    assert.equal(serializedActive.includes(activeToken), false);
+    assert.equal(serializedActive.includes(epoch2Token), false);
+    assert.equal(serializedActive.includes(privatePem.trim()), false);
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(tokenPath).mode & 0o777, 0o600);
+    }
+    const postActiveAssess = assessLabRitForUse(activeToken, publicPem, {
+      kid,
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+      revocationEpoch: 2,
+      jti: activePayload.jti,
+    }, t0 + 130);
+    assert.equal(postActiveAssess.ok, true, postActiveAssess.reasons.join(','));
+    assert.equal(postActiveAssess.revocationEpoch, 2);
+
+    // 2) Expired previous epoch-2 token (e.g., probe TTL 600 now expired at t0 + 900) fails assess BEFORE refresh,
+    //    then refreshes cleanly preserving epoch=2, and passes assess AFTER refresh.
+    writeFileSync(tokenPath, `${epoch2Token}\n`, { encoding: 'utf8', mode: 0o600 });
+    const expiredNow = t0 + 900;
+    const beforeExpiredAssess = assessLabRitForUse(epoch2Token, publicPem, { kid, revocationEpoch: 2 }, expiredNow);
+    assert.equal(beforeExpiredAssess.ok, false);
+    assert.equal(beforeExpiredAssess.expired, true);
+    assert.equal(beforeExpiredAssess.reasons.includes('expired'), true);
+
+    const refreshedExpired = refreshLabRitToken(runDir, {
+      ttlSeconds: 3600,
+      nowSeconds: expiredNow,
+      expectedRevocationEpoch: 2,
+    });
+    assert.equal(refreshedExpired.ok, true, refreshedExpired.reasons?.join(','));
+    assert.equal(refreshedExpired.written, true);
+    assert.equal(refreshedExpired.previousExpired, true);
+    assert.equal(refreshedExpired.revocationEpoch, 2);
+    assert.equal(refreshedExpired.previousRevocationEpoch, 2);
+    assert.equal(refreshedExpired.claimsUnchanged, true);
+    assert.equal(refreshedExpired.tokenPrinted, false);
+    assert.equal(refreshedExpired.ttlSeconds, 3600);
+
+    const rawAfterExpired = readFileSync(tokenPath, 'utf8');
+    assert.equal(Buffer.byteLength(rawAfterExpired, 'utf8'), 647);
+    const freshToken = rawAfterExpired.trim();
+    const freshPayload = ritPayload(freshToken);
+    assert.equal(freshPayload.revocationEpoch, 2);
+    assert.deepEqual(stableClaims(freshPayload), stableClaims(epoch2Payload));
+    assert.equal(freshPayload.iat, expiredNow);
+    assert.equal(freshPayload.exp, expiredNow + 3600);
+    assert.equal(JSON.stringify(refreshedExpired).includes(freshToken), false);
+    assert.equal(JSON.stringify(refreshedExpired).includes(epoch2Token), false);
+    assert.equal(JSON.stringify(refreshedExpired).includes(privatePem.trim()), false);
+
+    const afterExpiredAssess = assessLabRitForUse(freshToken, publicPem, {
+      kid,
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+      revocationEpoch: 2,
+      jti: freshPayload.jti,
+    }, expiredNow + 10);
+    assert.equal(afterExpiredAssess.ok, true, afterExpiredAssess.reasons.join(','));
+    assert.equal(afterExpiredAssess.expired, false);
+    assert.equal(afterExpiredAssess.revocationEpoch, 2);
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
+test('RIT verify/assess/refresh fail closed on invalid epoch, mismatch, tampered claims/header/signature, forbidden claims, and bad key/TTL', () => {
+  const runDir = `/tmp/eaagp-wave2-20261228-rit-neg-lab182-${process.pid}`;
+  try {
+    generateLabMaterials(runDir, {
+      nodeId: 'node.lab.182',
+      resourceId: 'dshres.lab182.node.lab.182',
+      tenantId: 'tenant-a',
+    });
+    const privatePath = join(runDir, 'secrets', 'rit-private.pem');
+    const publicPath = join(runDir, 'keys', 'rit-public.pem');
+    const tokenPath = join(runDir, 'auth', 'rit.token');
+    const privatePem = readFileSync(privatePath, 'utf8');
+    const publicPem = readFileSync(publicPath, 'utf8').trim();
+    const baseToken = readFileSync(tokenPath, 'utf8').trim();
+    const kid = ritPayloadHeaderKid(baseToken);
+    const t0 = 1766910000;
+    const validEpoch2Payload = {
+      ...ritPayload(baseToken),
+      iat: t0,
+      nbf: t0,
+      exp: t0 + 600,
+      jti: 'neg_base_epoch2_jti_1234',
+      revocationEpoch: 2,
+    };
+    const validEpoch2 = signLabRit(privatePem, kid, validEpoch2Payload);
+
+    // 1) Invalid revocationEpoch values must fail both verifyLabRit and refreshLabRitToken without overwriting disk.
+    for (const badEpoch of [0, -1, 1.5, '2', null, undefined, Number.MAX_SAFE_INTEGER + 1]) {
+      const payload = { ...validEpoch2Payload };
+      if (badEpoch === undefined) delete payload.revocationEpoch;
+      else payload.revocationEpoch = badEpoch;
+      const badToken = signLabRit(privatePem, kid, payload);
+      const v = verifyLabRit(badToken, publicPem, { kid });
+      assert.equal(v.ok, false, `expected bad epoch ${String(badEpoch)} to fail verify`);
+      assert.equal(v.reasons.includes('epoch'), true, `expected epoch reason for ${String(badEpoch)}: ${v.reasons}`);
+      writeFileSync(tokenPath, `${badToken}\n`, { encoding: 'utf8', mode: 0o600 });
+      const r = refreshLabRitToken(runDir, { nowSeconds: t0 + 10 });
+      assert.equal(r.ok, false);
+      assert.equal(r.written, false);
+      assert.equal(r.reasons.includes('epoch'), true);
+      assert.equal(readFileSync(tokenPath, 'utf8').trim(), badToken);
+    }
+
+    // 2) expected.revocationEpoch mismatch (including epoch downgrade check) must fail closed.
+    for (const wrongExpected of [1, 3, 0, -1, '2', null]) {
+      const v = verifyLabRit(validEpoch2, publicPem, { kid, revocationEpoch: wrongExpected });
+      assert.equal(v.ok, false, `expected mismatch ${String(wrongExpected)} to fail`);
+      assert.equal(v.reasons.includes('epoch'), true);
+      const a = assessLabRitForUse(validEpoch2, publicPem, { kid, revocationEpoch: wrongExpected }, t0 + 10);
+      assert.equal(a.ok, false);
+      assert.equal(a.reasons.includes('epoch'), true);
+    }
+    writeFileSync(tokenPath, `${validEpoch2}\n`, { encoding: 'utf8', mode: 0o600 });
+    const mismatchRefresh = refreshLabRitToken(runDir, { nowSeconds: t0 + 10, expectedRevocationEpoch: 1 });
+    assert.equal(mismatchRefresh.ok, false);
+    assert.equal(mismatchRefresh.written, false);
+    assert.equal(mismatchRefresh.reasons.includes('epoch'), true);
+    assert.equal(readFileSync(tokenPath, 'utf8').trim(), validEpoch2);
+
+    // 3) Tampered signature / header / kid / iss / aud / kind / node / resource / tenant / scope / exp / ttl / jti / forbidden claims.
+    const otherKey = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const parts = validEpoch2.split('.');
+    const badHeader = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT', kid }), 'utf8').toString('base64url');
+    const badCases = [
+      { name: 'signature-flip', token: `${parts[0]}.${parts[1]}.${parts[2].slice(0, -2)}AA`, reason: 'signature' },
+      { name: 'wrong-signer', token: signLabRit(otherKey, kid, validEpoch2Payload), reason: 'signature' },
+      { name: 'header', token: `${badHeader}.${parts[1]}.${parts[2]}`, reason: 'header' },
+      { name: 'kid', token: signLabRit(privatePem, 'rit_wrong_kid_0000', validEpoch2Payload), reason: 'kid' },
+      { name: 'iss', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, iss: 'evil-iss' }), reason: 'iss' },
+      { name: 'aud', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, aud: 'wrong-aud' }), reason: 'aud' },
+      { name: 'kind', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, kind: 'service' }), reason: 'kind' },
+      { name: 'node-sub', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, sub: 'runtime:node:other.node' }), reason: 'node' },
+      { name: 'node-empty', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, nodeId: '' }), reason: 'node' },
+      { name: 'resource-empty', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, resourceId: '' }), reason: 'resource' },
+      { name: 'tenant-empty', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, tenantId: '' }), reason: 'tenant' },
+      { name: 'scope', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, scope: ['qms.tool.invoke'] }), reason: 'scope' },
+      { name: 'exp-le-iat', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, exp: t0 }), reason: 'exp' },
+      { name: 'ttl-over-3600', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, exp: t0 + 3601 }), reason: 'ttl' },
+      { name: 'jti-short', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, jti: 'short' }), reason: 'jti' },
+      { name: 'forbidden-sessionId', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, sessionId: 'ses.bad' }), reason: 'forbidden:sessionId' },
+      { name: 'forbidden-taskId', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, taskId: 'task.bad' }), reason: 'forbidden:taskId' },
+      { name: 'forbidden-delegatedBy', token: signLabRit(privatePem, kid, { ...validEpoch2Payload, delegatedBy: 'user.bad' }), reason: 'forbidden:delegatedBy' },
+    ];
+    for (const item of badCases) {
+      const v = verifyLabRit(item.token, publicPem, {
+        kid,
+        nodeId: 'node.lab.182',
+        resourceId: 'dshres.lab182.node.lab.182',
+        tenantId: 'tenant-a',
+        revocationEpoch: 2,
+      });
+      assert.equal(v.ok, false, `verifyLabRit should reject ${item.name}`);
+      assert.equal(v.reasons.includes(item.reason), true, `${item.name}: expected ${item.reason}, got ${v.reasons.join(',')}`);
+      writeFileSync(tokenPath, `${item.token}\n`, { encoding: 'utf8', mode: 0o600 });
+      const r = refreshLabRitToken(runDir, { nowSeconds: t0 + 10 });
+      assert.equal(r.ok, false, `refreshLabRitToken should reject ${item.name}`);
+      assert.equal(r.written, false);
+      assert.equal(readFileSync(tokenPath, 'utf8').trim(), item.token);
+    }
+
+    // 4) Bad refresh options (TTL <= 0, TTL > 3600, bad nowSeconds) and mismatched private key fail closed before writing.
+    writeFileSync(tokenPath, `${validEpoch2}\n`, { encoding: 'utf8', mode: 0o600 });
+    assert.equal(refreshLabRitToken(runDir, { ttlSeconds: 0, nowSeconds: t0 + 10 }).reasons.includes('ttl'), true);
+    assert.equal(refreshLabRitToken(runDir, { ttlSeconds: 3601, nowSeconds: t0 + 10 }).reasons.includes('ttl'), true);
+    assert.equal(refreshLabRitToken(runDir, { ttlSeconds: 600, nowSeconds: 0 }).reasons.includes('now'), true);
+    assert.equal(readFileSync(tokenPath, 'utf8').trim(), validEpoch2);
+
+    // Mismatched private key fails post-mint signature verify before overwriting disk.
+    writeFileSync(privatePath, otherKey, { encoding: 'utf8', mode: 0o600 });
+    const badKeyRefresh = refreshLabRitToken(runDir, { ttlSeconds: 600, nowSeconds: t0 + 10 });
+    assert.equal(badKeyRefresh.ok, false);
+    assert.equal(badKeyRefresh.written, false);
+    assert.equal(badKeyRefresh.reasons.includes('signature'), true);
+    assert.equal(readFileSync(tokenPath, 'utf8').trim(), validEpoch2);
+
+    // Restore valid private key, refresh once, and confirm post-refresh assess rejects expired/stale/tampered tokens.
+    writeFileSync(privatePath, privatePem, { encoding: 'utf8', mode: 0o600 });
+    const okRefresh = refreshLabRitToken(runDir, { ttlSeconds: 600, nowSeconds: t0 + 1000 });
+    assert.equal(okRefresh.ok, true);
+    const refreshed = readFileSync(tokenPath, 'utf8').trim();
+    const refreshedPayload = ritPayload(refreshed);
+    assert.equal(assessLabRitForUse(refreshed, publicPem, { kid, revocationEpoch: 2 }, refreshedPayload.exp).reasons.includes('expired'), true);
+    assert.equal(assessLabRitForUse(validEpoch2, publicPem, { kid, revocationEpoch: 2, jti: refreshedPayload.jti }, t0 + 1010).reasons.includes('stale'), true);
+    assert.equal(assessLabRitForUse(`${refreshed.slice(0, -2)}ZZ`, publicPem, { kid, revocationEpoch: 2 }, t0 + 1010).reasons.includes('signature'), true);
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
 });
