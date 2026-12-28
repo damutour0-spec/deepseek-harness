@@ -55,16 +55,16 @@ function gateInput(extra = {}) {
     onIsolatedLab: true,
     evidenceDir: 'evidence-20261227-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
-    runDir: '/tmp/eaagp-wave2-20261227-run',
+    runDir: '/tmp/eaagp-wave2-20261227-lab182-run',
     imageRef: 'deploy-governance:wave2-lab',
     expectedImageDigest: digest,
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
-    nodeCertFile: '/tmp/eaagp-wave2-20261227-run/certs/node.pem',
-    nodeKeyFile: '/tmp/eaagp-wave2-20261227-run/certs/node.key',
-    sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
-    releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/release.pub',
     caddyPort: '14433',
     // Compatibility fixture. The window default is node.lab.182; these actor names stay explicit.
     nodeId: 'node.lab.wave2',
@@ -325,17 +325,19 @@ test('child proof fails closed on body, evidence, hash, and NOT RUN cases', () =
 });
 
 test('window config reaches the plan, the config file, and the agent log path', async () => {
-  const runDir = `/tmp/eaagp-wave2-20261227-cfg${process.pid}`;
+  const runDir = `/tmp/eaagp-wave2-20261227-lab182-cfg${process.pid}`;
   const password = 'wave2-db-secret-do-not-print';
   const parent = mkdtempSync(join(tmpdir(), 'wave2-cfg-'));
   const envFile = join(parent, 'lab.env');
   const authFile = join(parent, 'window-authorization.json');
   const marker = join(parent, 'marker.txt');
-  writeFileSync(envFile, `LAB_CA_FILE=${runDir}/certs/ca.pem\nLAB_PG_PASSWORD=${password}\nLAB_SESSION_RESOURCE_ID=dshres.lab\n`);
+  writeFileSync(envFile, `LAB_CA_FILE=${runDir}/certs/ca.pem\nLAB_NODE_CERT_FILE=${runDir}/certs/node.lab.182.pem\nLAB_NODE_KEY_FILE=${runDir}/certs/node.lab.182.key\nLAB_PG_PASSWORD=${password}\nLAB_SESSION_RESOURCE_ID=dshres.lab\n`);
   writeFileSync(authFile, JSON.stringify({ ...authorization, windowConfig: { n7TenantId: 'tenant-n7', writeGateTenantId: 'tenant-write', qmsTenantId: 'tenant-qms' } }));
   writeFileSync(marker, 'isolated-lab-10.0.6.185\n');
   const loaded = loadWindowConfig(readFileSync(envFile, 'utf8'), JSON.parse(readFileSync(authFile, 'utf8')));
   assert.equal(loaded.config.caFile, `${runDir}/certs/ca.pem`);
+  assert.equal(loaded.config.nodeCertFile, `${runDir}/certs/node.lab.182.pem`);
+  assert.equal(loaded.config.nodeKeyFile, `${runDir}/certs/node.lab.182.key`);
   assert.equal(loaded.config.n7TenantId, 'tenant-n7');
   assert.equal(loaded.dbPassword, password);
   const dry = spawnSync(process.execPath, [`${scriptDir}run-wave2-window.mjs`, '--env-file', envFile, '--window-authorization', authFile, '--lab-marker', marker, '--run-dir', runDir, '--dry-run'], { encoding: 'utf8' });
@@ -347,7 +349,13 @@ test('window config reaches the plan, the config file, and the agent log path', 
   assert.match(dry.stdout, /window-authorization\.json/);
   const template = readFileSync(`${scriptDir}node-agent.config.env.example`, 'utf8');
   const written = [];
-  const materialized = await runWave2Window(gateInput({ runDir, configPath: `${runDir}/node-agent/config.env` }), {
+  const materialized = await runWave2Window(gateInput({
+    runDir,
+    configPath: `${runDir}/node-agent/config.env`,
+    caFile: `${runDir}/certs/ca.pem`,
+    nodeCertFile: `${runDir}/certs/node.lab.182.pem`,
+    nodeKeyFile: `${runDir}/certs/node.lab.182.key`,
+  }), {
     ...deps((command) => proofFor(command)),
     async readText() { return template; },
     async writeConfig(outputPath, text) {
@@ -392,12 +400,17 @@ test('CLI adapters parse psql and HTTP JSON and fail closed without config', asy
       assert.equal(command.args.includes('lab-only-password'), false);
       return { status: 0, stdout: '[{"action":"qms.tool.invoke","decision":"PERMIT","environment":{"runtimeActor":{"runtimeIdentity":"runtime:node:node.lab.wave2"}}}]' };
     },
-    readFile() { return '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'; },
+    readFile(file) {
+      if (String(file).endsWith('.key')) return `-----BEGIN ${'PRIVATE KEY'}-----\nMIIB\n-----END ${'PRIVATE KEY'}-----\n`;
+      return '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
+    },
     async requestHttps(options) {
       assert.equal(options.url, 'https://localhost:14433/api/v1/integrations/qms/mcp');
       assert.equal(options.servername, 'localhost');
       assert.equal(options.rejectUnauthorized, true);
       assert.match(String(options.ca), /BEGIN CERTIFICATE/);
+      assert.match(String(options.cert), /BEGIN CERTIFICATE/);
+      assert.match(String(options.key), /BEGIN PRIVATE KEY/);
       assert.equal(options.headers.authorization, 'Bearer rit-token-value');
       assert.equal(options.headers['x-eaagp-session-id'], 'sess-n7');
       assert.equal(options.headers['x-dsh-resource-id'], 'dshres.lab');
@@ -412,17 +425,31 @@ test('CLI adapters parse psql and HTTP JSON and fail closed without config', asy
     url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
     servername: 'localhost',
     rejectUnauthorized: true,
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
     headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-task-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab', accept: 'application/json', 'content-type': 'application/json' },
     body: { jsonrpc: '2.0', id: 'wave2', method: 'tools/call', params: { name: 'qms.search_quality_records', arguments: { tenantId: 'tenant-n7' } } },
   });
   assert.equal(http.body.result.isError, false);
   assert.equal(typeof http.body, 'object');
+  assert.equal(http.tls.mtlsClientCert, true);
+  await assert.rejects(() => hook.http({
+    method: 'POST',
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab' },
+    body: { jsonrpc: '2.0', method: 'tools/call', params: { name: 'qms.search_quality_records' } },
+  }), /node-cert-file/);
   await assert.rejects(() => createItem220CliAdapters({ dbPassword: 'lab-only-password', ritToken: '' }).http({
     url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
     servername: 'localhost',
     rejectUnauthorized: true,
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
     headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'sess-n7', 'x-eaagp-resource-id': 'dshres.lab' },
     body: { jsonrpc: '2.0', method: 'tools/call', params: { name: 'qms.search_quality_records' } },
   }), /auth-context/);

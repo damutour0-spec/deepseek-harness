@@ -52,14 +52,14 @@ function gateInput(extra = {}) {
     onIsolatedLab: true,
     evidenceDir: 'evidence-20261227-wave2-item220-d1-window',
     sessionResourceId: 'dshres.lab',
-    runDir: '/tmp/eaagp-wave2-20261227-run',
+    runDir: '/tmp/eaagp-wave2-20261227-lab182-run',
     authorizationPath: 'window-authorization.json',
     markerPath: 'lab-marker.txt',
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
-    nodeCertFile: '/tmp/eaagp-wave2-20261227-run/certs/node.pem',
-    nodeKeyFile: '/tmp/eaagp-wave2-20261227-run/certs/node.key',
-    sessionKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/session.pub',
-    releaseKeysFile: '/tmp/eaagp-wave2-20261227-run/certs/release.pub',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
+    sessionKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/session.pub',
+    releaseKeysFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/release.pub',
     caddyPort: '14433',
     // Compatibility fixture. The window default is node.lab.182; these actor names stay explicit.
     nodeId: 'node.lab.wave2',
@@ -213,7 +213,7 @@ test('an authorized window runs steps in order and a failed step still cleans up
   assert.equal(step4.env.SESSION_RESOURCE_ID, 'dshres.lab');
   assert.equal(step4.env.RIT_RESOURCE_ID, 'dshres.lab');
   assert.equal(step4.env.MTLS_CA_FILE, gateInput().caFile);
-  assert.equal(step4.logPath, '/tmp/eaagp-wave2-20261227-run/node-agent/node-agent.log');
+  assert.equal(step4.logPath, '/tmp/eaagp-wave2-20261227-lab182-run/node-agent/node-agent.log');
   assert.equal(ok.plan.steps.find((step) => step.id === 'Step3a-d6-localhost').actions[1].request.caFile, gateInput().caFile);
   assert.equal(ok.plan.windowConfig.n7TenantId, 'tenant-n7');
   assert.deepEqual(ok.results.map((item) => item.verdict), ok.results.map(() => 'PASS'));

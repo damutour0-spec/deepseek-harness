@@ -153,14 +153,19 @@ test('N9 expiry restores a PostgreSQL psql timestamp and keeps N6 N8 DSH not run
   assert.equal(acceptChildResult({ stdout: d3, status: 0, expectedEvidence: '08-step5-matrix.json' }).reasons.includes('exclusion-accepted'), true);
 });
 
-test('governed HTTPS requires the CA, localhost SNI, and auth headers', async () => {
+test('governed HTTPS requires the CA, node mTLS cert/key, localhost SNI, and auth headers', async () => {
   const seen = [];
+  const readPem = (file) => (String(file).endsWith('.key')
+    ? `-----BEGIN ${'PRIVATE KEY'}-----\nMIIB\n-----END ${'PRIVATE KEY'}-----\n`
+    : '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n');
   const response = await governedHttps({
     method: 'POST',
     url: 'https://localhost:14433/api/v1/market/sessions/session.lab/authorization-decision',
     servername: 'localhost',
     rejectUnauthorized: true,
-    caFile: '/tmp/eaagp-wave2-20261227-run/certs/ca.pem',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
@@ -172,7 +177,7 @@ test('governed HTTPS requires the CA, localhost SNI, and auth headers', async ()
     body: { decisionId: 'decision.lab' },
   }, {
     ritToken: 'rit-token-value',
-    readFile() { return '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'; },
+    readFile: readPem,
     async requestHttps(options) {
       seen.push(options);
       return { status: 200, body: '{"ok":true}' };
@@ -180,23 +185,38 @@ test('governed HTTPS requires the CA, localhost SNI, and auth headers', async ()
   });
   assert.equal(response.responseSource, 'governance');
   assert.equal(response.tls.rejectUnauthorized, true);
+  assert.equal(response.tls.mtlsClientCert, true);
   assert.equal(seen[0].servername, 'localhost');
+  assert.match(String(seen[0].ca), /BEGIN CERTIFICATE/);
+  assert.match(String(seen[0].cert), /BEGIN CERTIFICATE/);
+  assert.match(String(seen[0].key), /BEGIN PRIVATE KEY/);
   assert.equal(seen[0].headers.authorization, 'Bearer rit-token-value');
   assert.equal(seen[0].headers['x-dsh-resource-id'], 'dshres.lab');
   await assert.rejects(() => governedHttps({
     url: 'https://localhost:14433/healthz',
     servername: '127.0.0.1',
     rejectUnauthorized: true,
-    caFile: '/tmp/eaagp-wave2-ca.pem',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
     headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'session.lab', 'x-eaagp-resource-id': 'dshres.lab' },
-  }, { ritToken: 'rit-token-value', readFile() { return '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'; } }), /sni/);
+  }, { ritToken: 'rit-token-value', readFile: readPem }), /sni/);
   await assert.rejects(() => governedHttps({
     url: 'https://localhost:14433/healthz',
     servername: 'localhost',
     rejectUnauthorized: false,
-    caFile: '/tmp/eaagp-wave2-ca.pem',
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    nodeCertFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.pem',
+    nodeKeyFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/node.lab.182.key',
     headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'session.lab', 'x-eaagp-resource-id': 'dshres.lab' },
-  }, { ritToken: 'rit-token-value' }), /tls-verify/);
+  }, { ritToken: 'rit-token-value', readFile: readPem }), /tls-verify/);
+  await assert.rejects(() => governedHttps({
+    url: 'https://localhost:14433/healthz',
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    caFile: '/tmp/eaagp-wave2-20261227-lab182-run/certs/ca.pem',
+    headers: { 'x-dsh-resource-id': 'dshres.lab', 'x-eaagp-session-id': 'session.lab', 'x-eaagp-resource-id': 'dshres.lab' },
+  }, { ritToken: 'rit-token-value', readFile: readPem }), /node-cert-file/);
   const source = readFileSync(fileURLToPath(new URL('../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs', import.meta.url)), 'utf8');
   assert.equal(source.includes('NODE_TLS_REJECT_UNAUTHORIZED'), false);
 });
@@ -433,15 +453,26 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
     const server = https.createServer({
       key: readFileSync(join(runDir, 'certs', 'server.key')),
       cert: readFileSync(join(runDir, 'certs', 'server.pem')),
+      ca: readFileSync(join(runDir, 'certs', 'ca.pem')),
+      requestCert: true,
+      rejectUnauthorized: false,
     }, (req, res) => {
       const chunks = [];
       req.on('data', (chunk) => chunks.push(chunk));
       req.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
+        if (req.socket.authorized !== true) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'client_cert_required' }));
+          return;
+        }
+        const peer = req.socket.getPeerCertificate();
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({
           ok: true,
           sni: req.socket.servername ?? null,
+          clientAuthorized: req.socket.authorized === true,
+          peerCn: peer?.subject?.CN ?? null,
           resource: req.headers['x-dsh-resource-id'] ?? null,
           session: req.headers['x-eaagp-session-id'] ?? null,
           hasAuthorization: Boolean(req.headers.authorization),
@@ -464,6 +495,9 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
         servername: 'localhost',
         rejectUnauthorized: true,
         caFile: join(runDir, 'certs', 'ca.pem'),
+        nodeCertFile: join(runDir, 'certs', 'node.lab.182.pem'),
+        nodeKeyFile: join(runDir, 'certs', 'node.lab.182.key'),
+        runDir,
         headers: {
           accept: 'application/json',
           'content-type': 'application/json',
@@ -475,10 +509,31 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
         body: { decisionId: 'decision.lab' },
       });
       assert.equal(http.body.sni, 'localhost');
+      assert.equal(http.body.clientAuthorized, true);
+      assert.equal(http.body.peerCn, 'node.lab.182');
       assert.equal(http.body.resource, 'dshres.lab');
       assert.equal(http.body.session, 'session.lab');
       assert.equal(http.body.hasAuthorization, true);
       assert.equal(http.body.body.includes('rit-token-value'), false);
+      assert.equal(http.tls.mtlsClientCert, true);
+      assert.ok(http.tls.clientCertFingerprintPrefix);
+      const noClientCertStatus = await new Promise((resolveStatus, rejectStatus) => {
+        const req = https.request({
+          hostname: 'localhost',
+          port: 14433,
+          path: '/api/v1/market/sessions/session.lab/authorization-decision',
+          method: 'POST',
+          servername: 'localhost',
+          rejectUnauthorized: true,
+          ca: readFileSync(join(runDir, 'certs', 'ca.pem')),
+        }, (res) => {
+          res.resume();
+          res.on('end', () => resolveStatus(res.statusCode));
+        });
+        req.on('error', rejectStatus);
+        req.end('{}');
+      });
+      assert.equal(noClientCertStatus, 401);
       await assert.rejects(() => createD1CliAdapters({
         dbPassword: 'lab-only-password',
         auth: { ritToken: 'rit-token-value' },
@@ -489,6 +544,8 @@ test('RUN tree provisioning writes no placeholders and removes itself', async ()
         servername: 'localhost',
         rejectUnauthorized: true,
         caFile: join(runDir, 'certs', 'node.lab.182.pem'),
+        nodeCertFile: join(runDir, 'certs', 'node.lab.182.pem'),
+        nodeKeyFile: join(runDir, 'certs', 'node.lab.182.key'),
         headers: {
           'x-dsh-resource-id': 'dshres.lab',
           'x-eaagp-session-id': 'session.lab',

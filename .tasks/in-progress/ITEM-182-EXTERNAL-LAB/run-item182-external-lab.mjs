@@ -162,6 +162,9 @@ function isCredentialKey(key) {
 }
 
 export function redact(value, key = '') {
+  if (/^erpSshSecretPresent$/i.test(String(key ?? '')) && typeof value === 'boolean') {
+    return value;
+  }
   const credential = isCredentialKey(key);
   if (credential === 'secret') {
     if (value === null || value === undefined || value === '') return value;
@@ -1448,6 +1451,14 @@ async function runMatrix(ctx) {
         oldEpochDecision409: 'AUTHORIZATION_DECISION_EPOCH_STALE / AUTHORIZATION_DECISION_EPOCH_MISMATCH (source-verified; fault injection path NOT RUN unless window constructs it safely)',
       },
       note: 'Node epoch bump simulated in isolated LAB DB; RIT token value never stored in evidence',
+      firstEvidence: {
+        authorizationDecisions: firstEvidence.authorizationDecisions,
+        runs: firstEvidence.runs,
+        counts: firstEvidence.counts,
+      },
+      after: {
+        counts: after.counts,
+      },
       evidence: afterFresh,
     });
     // Node-side cached old-ALLOW replay (M7) cannot be constructed from the governance HTTP
@@ -1522,6 +1533,9 @@ async function runMatrix(ctx) {
         backend: status.backend ?? null,
         writeBackend: status.writeBackend ?? null,
         sshHostKeyPinned: status.sshHostKeyPinned ?? null,
+        mockAllowed: status.mockAllowed ?? null,
+        production: status.production ?? null,
+        deploymentEnv: status.deploymentEnv ?? null,
         runtime: status.runtime ?? null,
         statusShape: judged.contract.shape,
       },

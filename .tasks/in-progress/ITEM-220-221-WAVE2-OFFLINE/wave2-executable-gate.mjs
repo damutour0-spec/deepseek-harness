@@ -196,6 +196,51 @@ export function assertLab182RunPath(target) {
   return { ok: true, reasons: [] };
 }
 
+const ISOLATED_LAB182_FILE_RE = /^\/tmp\/eaagp-wave2-\d{8}-[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/;
+const FORBIDDEN_MTLS_PATH_TOKENS = Object.freeze([
+  '/opt/eaagp',
+  '.runtime/security',
+  '/secrets/mtls',
+  '/deploy/mtls',
+  'node.win.1',
+  '.env.prod',
+  'erp-ssh.json',
+  'C:/eaagp',
+  'c:/eaagp',
+]);
+
+function mtlsCodeForKind(kind) {
+  if (kind === 'ca') return 'ca-file';
+  if (kind === 'cert') return 'node-cert-file';
+  if (kind === 'key') return 'node-key-file';
+  if (kind === 'token') return 'rit-token-file';
+  return 'mtls-file';
+}
+
+export function assertLabMtlsFilePath(filePath, kind = 'ca', { runDir = null } = {}) {
+  const code = mtlsCodeForKind(kind);
+  const normalized = String(filePath ?? '').trim().replace(/\\/g, '/');
+  if (!normalized || normalized.includes('__') || normalized.includes('*')) {
+    throw Object.assign(new Error(code), { code });
+  }
+  if (normalized.split('/').some((seg) => seg === '.' || seg === '..')) {
+    throw Object.assign(new Error(code), { code });
+  }
+  if (FORBIDDEN_MTLS_PATH_TOKENS.some((token) => normalized.includes(token))) {
+    throw Object.assign(new Error(code), { code });
+  }
+  if (!ISOLATED_LAB182_FILE_RE.test(normalized) || !/lab182/i.test(normalized)) {
+    throw Object.assign(new Error(code), { code });
+  }
+  if (runDir) {
+    const normalizedRun = String(runDir).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!normalizedRun || !normalized.startsWith(`${normalizedRun}/`)) {
+      throw Object.assign(new Error(code), { code });
+    }
+  }
+  return normalized;
+}
+
 export function cleanupRunDir(target) {
   const checked = assertCleanupPath(target);
   if (!checked.ok) return { ...checked, removed: false, verifiedAbsent: false };
@@ -416,6 +461,8 @@ const WINDOW_ENV_FIELDS = Object.freeze({
   D1_N9_DELEGATED_BY: 'd1N9DelegatedBy',
   LAB_RIT_TOKEN_FILE: 'ritTokenFile',
   LAB_PG_PASSWORD: 'dbPassword',
+  LAB_QMS_SAMPLE_PRODUCT_NO: 'qmsSampleProductNo',
+  LAB_ERP_SAMPLE_WORK_ORDER: 'erpSampleWorkOrder',
 });
 
 export const D1_WINDOW_FIELD_NAMES = Object.freeze([
@@ -494,6 +541,16 @@ export function assessAuthorizedConfig(input = {}) {
   if (!input.writeGate?.expectedActor || typeof input.writeGate.expectedActor !== 'object') reasons.push('missing:writeGate.expectedActor');
   if (!input.writeGate?.evidence || typeof input.writeGate.evidence !== 'object') reasons.push('missing:writeGate.evidence');
   if (!assertCleanupPath(input.runDir).ok) reasons.push('run-dir');
+  for (const [key, kind] of [['caFile', 'ca'], ['nodeCertFile', 'cert'], ['nodeKeyFile', 'key']]) {
+    const value = input[key];
+    if (typeof value === 'string' && value !== '' && filledSecretFree(value)) {
+      try {
+        assertLabMtlsFilePath(value, kind, { runDir: input.runDir ?? null });
+      } catch {
+        reasons.push(`invalid:${key}`);
+      }
+    }
+  }
   reasons.push(...assertWindowD1Fields(input).reasons);
   return { ok: reasons.length === 0, reasons };
 }

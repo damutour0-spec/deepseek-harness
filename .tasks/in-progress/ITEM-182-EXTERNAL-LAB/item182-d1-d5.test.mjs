@@ -515,13 +515,20 @@ test('D7 redact keeps authorizationDecisions usable and removes credential value
     privateKey: 'fixture-private-key-material',
     authorizationDecisionId: 'dec-keep',
     authorizationObject: { grantId: 'grant-1', secret: 'fixture-secret' },
+    erpSshSecretPresent: false,
+    erpSshSecretPresentTrue: true,
   };
+  const withStringSecretFlag = { erpSshSecretPresent: 'fixture-ssh-secret-value' };
   const withHeaderObject = {
     ...original,
     authorization: { grantId: 'grant-1', token: 'fixture-token-value' },
   };
   const redacted = redact(original);
+  const redactedStringFlag = redact(withStringSecretFlag);
   const headerObject = redact(withHeaderObject);
+  assert.equal(redacted.erpSshSecretPresent, false);
+  assert.equal(redact({ erpSshSecretPresent: true }).erpSshSecretPresent, true);
+  assert.equal(redactedStringFlag.erpSshSecretPresent, '[REDACTED]');
   assert.equal(original.authorizationDecisions[1].token, 'fixture-token-value');
   assert.equal(original.nested.password, 'fixture-password');
   assert.equal(typeof redacted.authorizationDecisions.some, 'function');

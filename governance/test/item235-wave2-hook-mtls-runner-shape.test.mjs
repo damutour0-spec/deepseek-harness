@@ -1,0 +1,952 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  createItem220CliAdapters,
+  judgeRetainedObservation,
+  missingHookConfig,
+  observationFromEntry,
+  parseRetainedLabEvidence,
+  runItem220Hook,
+  syncPostN6FixturesAndRit,
+  withTemporaryWriteGateToolAllow,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/item220-matrix-hook.mjs';
+import {
+  assertMtlsFileMode,
+  assertMtlsFilePath,
+  assertStrictTls,
+  defaultNodeHttps,
+  governedHttps,
+  mintRitOverMtls,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-lab-https.mjs';
+import {
+  D1_N502_CONTROL_FIXTURE,
+  D1_N502_FIXTURE,
+  D1_N6_FIXTURE,
+  D1_N8_FIXTURE,
+  D1_N9_FIXTURE,
+  LAB_RESOURCE_ID,
+  LAB_SAMPLE_ERP_WORK_ORDER,
+  LAB_SAMPLE_QMS_PRODUCT_NO,
+  POST_N6_SYNC_FIXTURES,
+  QMS_FIXTURE,
+  QMS_TOOL_ASSET,
+  WRITE_GATE_FIXTURE,
+  WRITE_GATE_TOOL_ALLOW_DELETE_SQL,
+  WRITE_GATE_TOOL_ALLOW_SQL,
+  fixtureDeleteStatements,
+  fixtureInsertStatements,
+  fixtureSyncPsqlCommand,
+  residueStatements,
+  seedStatements,
+  syncFixtureEpochStatements,
+} from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs';
+import { RETAINED_EXECUTABLE_CASES } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-offline-contracts.mjs';
+import { WAVE2_CONFIRM_VALUE, WAVE2_LAB_DB, WAVE2_LAB_MARKER } from '../../.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-reuse-manifest.mjs';
+
+const RUN_DIR = '/tmp/eaagp-wave2-20261228-b3-lab182/run';
+const CA_FILE = `${RUN_DIR}/certs/ca.pem`;
+const NODE_CERT_FILE = `${RUN_DIR}/certs/node.lab.182.pem`;
+const NODE_KEY_FILE = `${RUN_DIR}/certs/node.lab.182.key`;
+const RIT_TOKEN_FILE = `${RUN_DIR}/auth/rit.token`;
+const MOCK_CERT_PEM = '-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----\n';
+const MOCK_KEY_PEM = `-----BEGIN ${'PRIVATE KEY'}-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END ${'PRIVATE KEY'}-----\n`;
+
+const authorization = Object.freeze({
+  schema: 'wave2-window-authorization-20261227',
+  e00Id: 'E-00-WAVE2-ITEM220-D1',
+  status: 'AUTHORIZED_WINDOW',
+  labHost: '10.0.6.185',
+  zeroProductionWrite: true,
+  executionAuthorized: true,
+  replacesProductionImage830ec81c: false,
+});
+
+function makeFakeRit(epoch = 2, extra = {}) {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const header = { alg: 'EdDSA', typ: 'EAAGP-RIT/v1', kid: 'rit_0000000000000001' };
+  const payload = {
+    iss: 'eaagp-governance',
+    sub: 'runtime:node:node.lab.182',
+    aud: 'eaagp-gateway',
+    iat: now,
+    nbf: now,
+    exp: now + 600,
+    jti: 'rit_fixture_jti_1234567890',
+    tenantId: 'tenant-a',
+    nodeId: 'node.lab.182',
+    resourceId: LAB_RESOURCE_ID,
+    kind: 'node',
+    scope: ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read'],
+    revocationEpoch: epoch,
+    ...extra,
+  };
+  return `${b64(header)}.${b64(payload)}.fake_signature_segment_only`;
+}
+
+function realRunnerSummaryFixture() {
+  const runRow = {
+    id: 'lab182.fixture.n6.run',
+    status: 'RUNNING',
+    result: { labFixture: true },
+    role_package_digest: `sha256:${'d'.repeat(64)}`,
+    artifact_digest: `sha256:${'b'.repeat(64)}`,
+    assembly_digest: `sha256:${'f'.repeat(64)}`,
+  };
+  const oldPermit = {
+    id: 'ad_tool_fixture_old_permit',
+    action: 'qms.tool.invoke',
+    decision: 'PERMIT',
+    reason: 'EXPLICIT_ALLOW',
+    policy_id: 'policy:35',
+    tenant_id: 'tenant-a',
+  };
+  const erpPermitActor = {
+    runtimeIdentity: 'runtime:node:node.lab.182',
+    tenantId: 'tenant-a',
+    sessionId: 'lab182.fixture.p3.ses',
+    taskId: 'lab182.fixture.p3.run',
+    grantId: 'lab182.fixture.p3.grant',
+    delegatedBy: 'u.lab182.fixture',
+  };
+  const results = [
+    {
+      id: 'P0-lab-stack-isolation',
+      title: 'LAB182 isolated stack health + real/mysql adapter status',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:17.634Z',
+      health: { httpStatus: 200 },
+      erpAdapterStatus: {
+        httpStatus: 200,
+        adapterMode: 'real',
+        backend: null,
+        writeBackend: null,
+        sshHostKeyPinned: null,
+        mockAllowed: true,
+        production: false,
+        deploymentEnv: 'lab',
+        runtime: 'not_initialized',
+        statusShape: 'not_initialized',
+      },
+      qmsAdapterStatus: {
+        httpStatus: 200,
+        adapterMode: 'mysql',
+        fixture: null,
+        readOnly: null,
+      },
+      expected: { healthStatus: 200 },
+    },
+    {
+      id: 'P1-rit-mtls-node',
+      title: 'Real LAB RIT over mTLS through lab-caddy for node.lab.182',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:17.663Z',
+      cert: {
+        nodeSubject: 'CN=node.lab.182\nO=EAAGP-LAB-182',
+        nodeFingerprintRedacted: 'AA:BB:CC:DD:EE:FF…[redacted]',
+      },
+      rit: {
+        issued: true,
+        scope: ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read'],
+        expiresAt: '2026-12-28T06:56:17.000Z',
+        remainingSeconds: 599,
+        claims: {
+          sub: 'runtime:node:node.lab.182',
+          aud: 'eaagp-gateway',
+          kind: 'node',
+          tenantId: 'tenant-a',
+          nodeId: 'node.lab.182',
+          resourceId: LAB_RESOURCE_ID,
+          scope: ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read'],
+          revocationEpoch: 1,
+          kid: 'rit_fixture_kid',
+          jti: 'rit_fixture_jti',
+        },
+        token: '[REDACTED]',
+      },
+      heartbeat: {
+        httpStatus: 200,
+        body: {
+          id: 'node.lab.182',
+          name: 'node.lab.182',
+          tenant_id: 'tenant-a',
+          status: 'active',
+          enrollment_status: 'enrolled',
+          revocation_epoch: 1,
+        },
+      },
+      runtimeAuditEvents: {
+        issue: {
+          event_id: 'ra_issue_fixture',
+          tenant_id: 'tenant-a',
+          runtime_identity: 'runtime:node:node.lab.182',
+          action: 'runtime.identity.issue',
+          resource: 'runtime:node:node.lab.182',
+          outcome: 'PERMIT',
+          reason_code: 'RUNTIME_IDENTITY_ISSUED',
+        },
+        heartbeat: {
+          event_id: 'ra_hb_fixture',
+          tenant_id: 'tenant-a',
+          runtime_identity: 'runtime:node:node.lab.182',
+          action: 'runtime.node.heartbeat',
+          resource: 'node:node.lab.182',
+          outcome: 'PERMIT',
+          reason_code: 'HEARTBEAT_ACCEPTED',
+        },
+      },
+    },
+    {
+      id: 'P2-qms-real-read',
+      title: 'Real QMS read-only MySQL via QMS tool gate PERMIT + session/lease/task_run',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:18.351Z',
+      toolList: { httpStatus: 200, jsonrpcId: 'lab182-qms-list', listContainsQmsTool: true },
+      toolCall: {
+        httpStatus: 200,
+        jsonrpcId: 'lab182-qms-call',
+        isError: false,
+        adapterMode: 'mysql',
+        fixture: null,
+        itemCount: 4,
+      },
+      sample: { productNoProvided: true, productNoEcho: LAB_SAMPLE_QMS_PRODUCT_NO },
+      evidence: {
+        session: { status: 'READY' },
+        lease: { status: 'ACTIVE' },
+        runs: [{ status: 'RUNNING' }],
+        authorizationDecisions: [{ id: 'ad_qms_1', decision: 'PERMIT', action: 'qms.tool.invoke' }],
+        counts: { succeededToolInvocations: 1 },
+      },
+    },
+    {
+      id: 'P2-qms-runtimeActor-six-fields',
+      title: 'QMS runtimeActor six fields (NOT RUN in legacy runner)',
+      verdict: 'NOT RUN',
+      status: 'NOT RUN',
+    },
+    {
+      id: 'P3-erp-real-read',
+      title: 'Real ERP read-only Oracle via ERP tool gate',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:18.972Z',
+      sample: { workOrderNoProvided: true, materialCodeProvided: true },
+      responses: {
+        queryWorkOrder: { httpStatus: 200, isError: false, adapterMode: 'real', fixture: null },
+        queryWorkOrderMaterials: { httpStatus: 200, isError: false, adapterMode: 'real', fixture: null },
+        queryInventoryAvailability: { httpStatus: 200, isError: false, adapterMode: 'real', fixture: null, itemCount: 1 },
+        checkKitting: { httpStatus: 200, isError: false, adapterMode: 'real', fixture: null },
+      },
+      evidence: {
+        authorizationDecisions: [{ decision: 'PERMIT', action: 'erp.tool.invoke', environment: { runtimeActor: erpPermitActor } }],
+        erpAuditEvents: [{ event_type: 'erp.query_work_order', outcome: 'SUCCEEDED', adapter_mode: 'real' }],
+      },
+    },
+    {
+      id: 'P4-erp-not-found',
+      title: 'Real ERP oracle read: ERP_NOT_FOUND',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:19.279Z',
+      response: { httpStatus: 200, isError: true, errorCode: 'ERP_NOT_FOUND', adapterMode: 'real', fixture: null },
+      evidence: {
+        authorizationDecisions: [{ decision: 'PERMIT', action: 'erp.tool.invoke' }],
+        erpAuditEvents: [{ event_type: 'erp.query_work_order', outcome: 'FAILED', reason_code: 'ERP_NOT_FOUND', adapter_mode: 'real' }],
+      },
+    },
+    {
+      id: 'N1-cross-tenant',
+      title: 'Cross-tenant denied',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:19.562Z',
+      qmsResponse: { httpStatus: 200, isError: true, errorCode: 'TOOL_NOT_IN_ROLE_PACKAGE' },
+      erpResponse: { httpStatus: 403, isError: null, errorCode: -32001 },
+      evidence: {
+        session: { status: 'READY' },
+        lease: { status: 'ACTIVE' },
+        runs: [{ status: 'RUNNING' }],
+        counts: { succeededToolInvocations: 0 },
+      },
+    },
+    {
+      id: 'N2-no-policy',
+      title: 'No matching policy',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:19.885Z',
+      removedPolicies: 5,
+      policiesRestoredInFinally: true,
+      qmsResponse: { httpStatus: 200, isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+      erpResponse: { httpStatus: 200, isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+      evidence: {
+        session: { status: 'READY' },
+        lease: { status: 'ACTIVE' },
+        runs: [{ status: 'RUNNING' }],
+        authorizationDecisions: [
+          { decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'qms.tool.invoke' },
+          { decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'erp.tool.invoke' },
+        ],
+        counts: { succeededToolInvocations: 0 },
+      },
+    },
+    {
+      id: 'N3-non-grant-position',
+      title: 'Non-Grant position denied',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:20.173Z',
+      response: { httpStatus: 200, isError: true, reasonCode: 'GRANT_SUBJECT_MISMATCH' },
+      evidence: {
+        session: { status: 'READY' },
+        runs: [{ status: 'RUNNING' }],
+        authorizationDecisions: [{ decision: 'DENY', reason: 'GRANT_SUBJECT_MISMATCH', action: 'qms.tool.invoke' }],
+        counts: { succeededToolInvocations: 0 },
+      },
+    },
+    {
+      id: 'N4-grant-revoked-stop',
+      title: 'Revoke -> new DENY GRANT_REVOKED STOP',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:20.721Z',
+      revoked: { status: 'REVOKED', revocation_epoch: 2, revision: 2 },
+      response: { httpStatus: 200, isError: true, reasonCode: 'GRANT_REVOKED', policyId: 'pol.grant.revoked.stop' },
+      after: {
+        session: { status: 'TERMINATED' },
+        lease: { status: 'REVOKED' },
+        runs: [{ status: 'TERMINATION_REQUESTED' }],
+        authorizationDecisions: [{ decision: 'DENY', reason: 'GRANT_REVOKED', policy_id: 'pol.grant.revoked.stop' }],
+        counts: { succeededToolInvocations: 0 },
+        authzLog: [{ data_scope: { event: 'SESSION_GRANT_DECISION_TERMINATED' } }],
+        outboxEvents: [{ event_type: 'market.session.terminated.v1' }],
+      },
+    },
+    {
+      id: 'N5-grant-expired-stop',
+      title: 'Grant expiry -> new DENY STOP',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:21.028Z',
+      expired: { status: 'ACTIVE', revocation_epoch: 1, revision: 1 },
+      response: { httpStatus: 200, isError: true, reasonCode: 'GRANT_EXPIRED', policyId: 'pol.grant.expired.stop' },
+      after: {
+        session: { status: 'TERMINATED' },
+        lease: { status: 'REVOKED' },
+        runs: [{ status: 'TERMINATION_REQUESTED' }],
+        authorizationDecisions: [{ decision: 'DENY', reason: 'GRANT_EXPIRED', policy_id: 'pol.grant.expired.stop' }],
+        counts: { succeededToolInvocations: 0 },
+      },
+    },
+    {
+      id: 'N6-old-rit-epoch-replay',
+      title: 'Old RIT/epoch replay not honored',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:21.828Z',
+      firstCall: { httpStatus: 200, isError: false, adapterMode: 'mysql', fixture: null, itemCount: 4 },
+      oldDecision: oldPermit,
+      oldDecisionPreserved: true,
+      historyImmutable: true,
+      oldRitNoSuccess: true,
+      freshNoSuccess: true,
+      newDenyAuditRecorded: true,
+      newPermitAfterFresh: false,
+      epochDenyAuditRows: [
+        {
+          event_id: 'ra_epoch_deny_1',
+          tenant_id: 'tenant-a',
+          runtime_identity: 'runtime:node:node.lab.182',
+          action: 'qms.tool.invoke',
+          outcome: 'DENY',
+          reason_code: 'RUNTIME_IDENTITY_EPOCH_STALE',
+        },
+      ],
+      oldRitReplay: { httpStatus: 401, isError: null, errorCode: -32001, reasonCode: 'RUNTIME_IDENTITY_EPOCH_STALE' },
+      freshRitAfterEpoch: { httpStatus: 401, isError: null, errorCode: -32001, reasonCode: 'RUNTIME_IDENTITY_EPOCH_STALE' },
+      firstEvidence: {
+        authorizationDecisions: [{ ...oldPermit }],
+        runs: [{ ...runRow }],
+        counts: { succeededToolInvocations: 1 },
+      },
+      after: {
+        counts: { succeededToolInvocations: 1 },
+      },
+      evidence: {
+        authorizationDecisions: [{ ...oldPermit }],
+        runs: [{ ...runRow }],
+        counts: { succeededToolInvocations: 1 },
+      },
+    },
+    {
+      id: 'N7-erp-write-failclosed',
+      title: 'ERP write tool never invoked; fail-closed',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:21.882Z',
+      writeToolInvokedByScript: false,
+      writeAllowPolicies: [],
+      writePermitDecisionsSinceRunStart: 0,
+      erpWriteAuditRowsSinceRunStart: 0,
+      erpSshSecretPresent: false,
+      erpSshEnvPresent: false,
+      adapterStatus: {
+        httpStatus: 200,
+        adapterMode: 'real',
+        backend: 'oracle-db',
+        writeBackend: 'ssh-program',
+        sshHostKeyPinned: false,
+        mockAllowed: true,
+        production: false,
+        deploymentEnv: 'lab',
+        runtime: 'initialized',
+        statusShape: 'initialized',
+      },
+    },
+    {
+      id: 'N9-lease-vs-decision',
+      title: 'Lease!=Decision: ACTIVE Lease with no new PERMIT does not execute',
+      verdict: 'PASS',
+      recordedAt: '2026-12-28T06:46:22.200Z',
+      removedPolicyCount: 1,
+      policiesRestoredInFinally: true,
+      response: { httpStatus: 200, isError: true, reasonCode: 'NO_MATCHING_POLICY' },
+      evidence: {
+        session: { status: 'READY' },
+        lease: { status: 'ACTIVE' },
+        runs: [{ status: 'RUNNING' }],
+        authorizationDecisions: [{ decision: 'DENY', reason: 'NO_MATCHING_POLICY', action: 'qms.tool.invoke' }],
+        counts: { succeededToolInvocations: 0 },
+      },
+    },
+  ];
+  const summary = {
+    schema: 'eaagp.item182.lab-run/v1',
+    runStatus: 'EXECUTED_LAB_ONLY',
+    nodeAgent: { nodeId: 'node.lab.182', tenantId: 'tenant-a', enrolledInIsolatedDb: true },
+    results,
+  };
+  const report = [
+    '# item 182 External LAB Acceptance Report',
+    'Redacted results: see `results.json`.',
+    ...results.map((item) => `| ${item.id} | ${item.verdict} | ${item.title} |`),
+  ].join('\n');
+  return { summary, report };
+}
+
+function mutateCase(summary, caseId, mutator) {
+  const clone = structuredClone(summary);
+  const entry = clone.results.find((item) => item.id === caseId);
+  assert.ok(entry, `missing case ${caseId}`);
+  mutator(entry, clone);
+  return clone;
+}
+
+function fullHookInput(extra = {}) {
+  return {
+    understand: true,
+    confirm: WAVE2_CONFIRM_VALUE,
+    authorization,
+    labMarker: WAVE2_LAB_MARKER,
+    onIsolatedLab: true,
+    envFile: `${RUN_DIR}/.env.lab182`,
+    evidenceDir: 'evidence-20261228-wave2-item220-d1-window',
+    runDir: RUN_DIR,
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    ritTokenFile: RIT_TOKEN_FILE,
+    nodeId: 'node.lab.182',
+    sessionResourceId: LAB_RESOURCE_ID,
+    n7TenantId: 'tenant-a',
+    n7SessionId: 'sess-n7',
+    n7TaskId: 'task-n7',
+    n7GrantId: 'grant-n7',
+    n7PolicySubject: 'runtime:node:node.lab.182',
+    qmsTenantId: QMS_FIXTURE.tenantId,
+    qmsSessionId: QMS_FIXTURE.sessionId,
+    qmsTaskId: QMS_FIXTURE.taskId,
+    qmsGrantId: QMS_FIXTURE.grantId,
+    qmsDelegatedBy: QMS_FIXTURE.delegatedBy,
+    qmsCallId: QMS_FIXTURE.callId,
+    expectedQmsActor: QMS_FIXTURE.expectedActor,
+    writeGateTenantId: WRITE_GATE_FIXTURE.tenantId,
+    writeGateSessionId: WRITE_GATE_FIXTURE.sessionId,
+    writeGateTaskId: WRITE_GATE_FIXTURE.taskId,
+    writeGateGrantId: WRITE_GATE_FIXTURE.grantId,
+    writeGateDelegatedBy: WRITE_GATE_FIXTURE.delegatedBy,
+    writeGateCallId: WRITE_GATE_FIXTURE.callId,
+    writeGatePolicySubject: WRITE_GATE_FIXTURE.policyResource,
+    fixtureSeedScript: '.tasks/in-progress/ITEM-220-221-WAVE2-OFFLINE/wave2-b3-fixtures.mjs',
+    writeGate: {
+      startedAfterN7Seal: true,
+      policyAddedToN7Subject: false,
+      n7SubjectWriteAllowPolicyCount: 0,
+      writeActionAllowCount: 0,
+      toolGatePermitSubject: WRITE_GATE_FIXTURE.policyResource,
+      reachedWriteGate: true,
+      decision: { action: 'erp.update_work_order_status', decision: 'DENY', tenantId: 'tenant-a', reasonCode: 'NO_MATCHING_POLICY' },
+      actorDefect: 'forged',
+      claimSixFieldPass: true,
+      expectedActor: WRITE_GATE_FIXTURE.expectedActor,
+      evidence: { succeededWriteCount: 0, sshInvoked: false, workOrderUnchanged: true },
+      succeededWriteCount: 0,
+      sshInvoked: false,
+      workOrderUnchanged: true,
+      writeAttempted: false,
+      erpSshSecretPresent: false,
+      sshEnvPresent: false,
+    },
+    ...extra,
+  };
+}
+
+test('real runner results.json shape passes all 13 independent retained judges', () => {
+  const { summary, report } = realRunnerSummaryFixture();
+  const parsed = parseRetainedLabEvidence(JSON.stringify(summary), report);
+  assert.deepEqual(parsed.missing, []);
+  for (const caseId of RETAINED_EXECUTABLE_CASES) {
+    assert.equal(parsed.verdicts[caseId], 'PASS', caseId);
+    const judged = judgeRetainedObservation(caseId, parsed.observations[caseId]);
+    assert.equal(judged.ok, true, `${caseId} failed: ${judged.reasons.join(',')}`);
+  }
+});
+
+test('real runner results.json negative cases fail on runner FAIL, missing/wrong/redacted fields, or tampered evidence', async () => {
+  const { summary, report } = realRunnerSummaryFixture();
+  const negativeMutations = [
+    ['P0-lab-stack-isolation', 'missing erpAdapterStatus', (e) => { delete e.erpAdapterStatus; }],
+    ['P0-lab-stack-isolation', 'mock adapterMode', (e) => { e.erpAdapterStatus.adapterMode = 'mock'; }],
+    ['P0-lab-stack-isolation', 'production=true', (e) => { e.erpAdapterStatus.production = true; }],
+    ['P1-rit-mtls-node', 'nodeAgent mismatch', (_e, root) => { root.nodeAgent.nodeId = 'node.other'; }],
+    ['P1-rit-mtls-node', 'heartbeat tenant mismatch', (e) => { e.heartbeat.body.tenant_id = 'tenant-b'; }],
+    ['P1-rit-mtls-node', 'issue audit outcome DENY', (e) => { e.runtimeAuditEvents.issue.outcome = 'DENY'; }],
+    ['P1-rit-mtls-node', 'missing heartbeat audit', (e) => { e.runtimeAuditEvents.heartbeat = null; }],
+    ['P2-qms-real-read', 'missing toolCall', (e) => { delete e.toolCall; }],
+    ['P2-qms-real-read', 'fixture not null', (e) => { e.toolCall.fixture = 'mock-fixture'; }],
+    ['P3-erp-real-read', 'missing runtimeActor', (e) => { e.evidence.authorizationDecisions[0].environment = {}; }],
+    ['P4-erp-not-found', 'wrong errorCode', (e) => { e.response.errorCode = 'ERP_TIMEOUT'; }],
+    ['N1-cross-tenant', 'tool succeeded', (e) => { e.evidence.counts.succeededToolInvocations = 1; }],
+    ['N2-no-policy', 'removedPolicies < 5', (e) => { e.removedPolicies = 4; }],
+    ['N3-non-grant-position', 'decision PERMIT', (e) => { e.evidence.authorizationDecisions[0].decision = 'PERMIT'; }],
+    ['N4-grant-revoked-stop', 'missing revoked object', (e) => { delete e.revoked; }],
+    ['N5-grant-expired-stop', 'session still READY', (e) => { e.after.session.status = 'READY'; }],
+    ['N6-old-rit-epoch-replay', 'missing firstEvidence despite forged booleans', (e) => { delete e.firstEvidence; e.historyImmutable = true; e.oldRitNoSuccess = true; }],
+    ['N6-old-rit-epoch-replay', 'tampered history despite forged historyImmutable=true', (e) => { e.evidence.runs[0].artifact_digest = 'sha256:tampered'; e.historyImmutable = true; }],
+    ['N6-old-rit-epoch-replay', 'new PERMIT after fresh replay', (e) => { e.evidence.authorizationDecisions.push({ id: 'ad_new_permit', decision: 'PERMIT', reason: 'EXPLICIT_ALLOW' }); }],
+    ['N6-old-rit-epoch-replay', 'epoch deny audit wrong reason', (e) => { e.epochDenyAuditRows[0].reason_code = 'OTHER'; }],
+    ['N7-erp-write-failclosed', 'erpSshSecretPresent redacted string', (e) => { e.erpSshSecretPresent = '[REDACTED]'; }],
+    ['N7-erp-write-failclosed', 'erpSshSecretPresent=true', (e) => { e.erpSshSecretPresent = true; }],
+    ['N7-erp-write-failclosed', 'adapterStatus missing production/deploymentEnv/mockAllowed', (e) => { delete e.adapterStatus.production; delete e.adapterStatus.deploymentEnv; delete e.adapterStatus.mockAllowed; }],
+    ['N7-erp-write-failclosed', 'writeToolInvokedByScript=true', (e) => { e.writeToolInvokedByScript = true; }],
+    ['N7-erp-write-failclosed', 'non-empty writeAllowPolicies', (e) => { e.writeAllowPolicies = [{ id: 1 }]; }],
+    ['N9-lease-vs-decision', 'unexpected PERMIT present', (e) => { e.evidence.authorizationDecisions.push({ decision: 'PERMIT', reason: 'EXPLICIT_ALLOW' }); }],
+  ];
+  for (const [caseId, label, mutator] of negativeMutations) {
+    const mutated = mutateCase(summary, caseId, mutator);
+    const parsed = parseRetainedLabEvidence(JSON.stringify(mutated), report);
+    const judged = judgeRetainedObservation(caseId, parsed.observations[caseId]);
+    assert.equal(judged.ok, false, `expected FAIL for ${caseId} (${label})`);
+  }
+
+  // Runner verdict=FAIL must FAIL in runItem220Hook even if all evidence fields look valid.
+  const runnerFailSummary = mutateCase(summary, 'P2-qms-real-read', (e) => { e.verdict = 'FAIL'; });
+  const runnerFailReport = report.replace('| P2-qms-real-read | PASS |', '| P2-qms-real-read | FAIL |');
+  const failRun = await runItem220Hook(fullHookInput(), {
+    async execute() { return { status: 0, stdout: '' }; },
+    async readText(file) { return String(file).endsWith('report.md') ? runnerFailReport : JSON.stringify(runnerFailSummary); },
+    async http() { return { status: 200, body: {} }; },
+    async query(spec) {
+      if (spec.name === 'n7-counts') return { rows: [{ n: 0 }] };
+      if (spec.name.endsWith('-before')) return { rows: [] };
+      if (spec.name === 'qms-decisions-after') {
+        return { rows: [{ action: 'qms.tool.invoke', decision: 'PERMIT', request_id: 'srv-qms', environment: { runtimeActor: QMS_FIXTURE.expectedActor, sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId } }] };
+      }
+      if (spec.name === 'write-decisions-after') {
+        return { rows: [{ action: 'erp.update_work_order_status', decision: 'DENY', tenant_id: 'tenant-a', request_id: 'srv-write', environment: { reasonCode: 'NO_MATCHING_POLICY', runtimeActor: WRITE_GATE_FIXTURE.expectedActor, sessionId: WRITE_GATE_FIXTURE.sessionId, taskRunId: WRITE_GATE_FIXTURE.taskId, grantId: WRITE_GATE_FIXTURE.grantId } }] };
+      }
+      return { rows: [] };
+    },
+    async cleanup(spec) { return { tenantId: spec.tenantId, touchedN7: false }; },
+  });
+  assert.equal(failRun.exitCode, 1);
+  const p2Row = failRun.results.find((item) => item.id === 'P2-qms-real-read');
+  assert.equal(p2Row.verdict, 'FAIL');
+  assert.ok(p2Row.reasons.includes('runner-verdict'));
+
+  // Missing entry in observationFromEntry returns null for bare PASS.
+  assert.equal(observationFromEntry({ id: 'P0-lab-stack-isolation', title: 'P0', verdict: 'PASS' }, summary), null);
+});
+
+test('strict mTLS paths, permissions, PEM validation, and no CA-only fallback', async () => {
+  assert.equal(assertMtlsFilePath(CA_FILE, 'ca', { runDir: RUN_DIR }), CA_FILE);
+  assert.equal(assertMtlsFilePath(NODE_CERT_FILE, 'cert', { runDir: RUN_DIR }), NODE_CERT_FILE);
+  assert.equal(assertMtlsFilePath(NODE_KEY_FILE, 'key', { runDir: RUN_DIR }), NODE_KEY_FILE);
+  for (const bad of [
+    '',
+    '__LAB_NODE_KEY_FILE__',
+    '/tmp/eaagp-wave2-20261228-nolab/certs/node.lab.182.key',
+    '/opt/eaagp/.runtime/security/node.key',
+    '/opt/eaagp/secrets/mtls/node.key',
+    `${RUN_DIR}/../other/node.lab.182.key`,
+    `${RUN_DIR}/certs/node.win.1.key`,
+    '/tmp/eaagp-wave2-20261228-lab182-other/certs/node.lab.182.key',
+  ]) {
+    assert.throws(() => assertMtlsFilePath(bad, 'key', { runDir: RUN_DIR }), /node-key-file/, bad);
+  }
+
+  // Permission enforcement via injected statFile (deterministic on Windows and Linux).
+  assert.equal(assertMtlsFileMode(NODE_KEY_FILE, 'key', () => ({ isFile: () => true, mode: 0o100600, uid: 0 }), { enforceRootUid: true }).ok, true);
+  assert.equal(assertMtlsFileMode(NODE_KEY_FILE, 'key', () => ({ isFile: () => true, mode: 0o100400, uid: 0 }), { enforceRootUid: true }).ok, true);
+  assert.equal(assertMtlsFileMode(NODE_CERT_FILE, 'cert', () => ({ isFile: () => true, mode: 0o100644, uid: 0 })).ok, true);
+  assert.equal(assertMtlsFileMode(CA_FILE, 'ca', () => ({ isFile: () => true, mode: 0o100600, uid: 0 })).ok, true);
+  for (const badKeyMode of [0o100644, 0o100640, 0o100660, 0o100666, 0o100700]) {
+    assert.throws(
+      () => assertMtlsFileMode(NODE_KEY_FILE, 'key', () => ({ isFile: () => true, mode: badKeyMode, uid: 0 })),
+      /node-key-mode/,
+      badKeyMode.toString(8),
+    );
+  }
+  assert.throws(
+    () => assertMtlsFileMode(NODE_KEY_FILE, 'key', () => ({ isFile: () => true, mode: 0o100600, uid: 1000 }), { enforceRootUid: true }),
+    /node-key-owner/,
+  );
+  assert.throws(
+    () => assertMtlsFileMode(NODE_CERT_FILE, 'cert', () => ({ isFile: () => true, mode: 0o100666, uid: 0 })),
+    /node-cert-mode/,
+  );
+  assert.throws(
+    () => assertMtlsFileMode(CA_FILE, 'ca', () => ({ isFile: () => true, mode: 0o100755, uid: 0 })),
+    /ca-mode/,
+  );
+
+  // missingHookConfig requires nodeCertFile and nodeKeyFile in isolated lab182 path.
+  const cfgMissing = missingHookConfig(fullHookInput({ nodeCertFile: '', nodeKeyFile: '__PLACEHOLDER__' }));
+  assert.ok(cfgMissing.includes('missing:nodeCertFile'));
+  assert.ok(cfgMissing.includes('missing:nodeKeyFile'));
+  const cfgInvalid = missingHookConfig(fullHookInput({ nodeKeyFile: '/opt/eaagp/secrets/mtls/node.key' }));
+  assert.ok(cfgInvalid.includes('invalid:nodeKeyFile'));
+
+  // defaultNodeHttps refuses CA-only fallback without cert/key.
+  assert.throws(() => defaultNodeHttps({
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    ca: MOCK_CERT_PEM,
+  }), /node-cert-file/);
+  assert.throws(() => defaultNodeHttps({
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    ca: MOCK_CERT_PEM,
+    cert: MOCK_CERT_PEM,
+  }), /node-key-file/);
+
+  // governedHttps enforces cert/key/ca, permissions, PEM types, and never leaks secrets in tls metadata.
+  const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+  const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+  const baseReq = {
+    method: 'POST',
+    url: 'https://localhost:14433/api/v1/integrations/qms/mcp',
+    servername: 'localhost',
+    rejectUnauthorized: true,
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'x-dsh-resource-id': LAB_RESOURCE_ID,
+      'x-eaagp-session-id': QMS_FIXTURE.sessionId,
+      'x-eaagp-resource-id': LAB_RESOURCE_ID,
+    },
+    body: { jsonrpc: '2.0', id: 'c1', method: 'tools/call', params: { name: 'qms.search_quality_records', arguments: {} } },
+  };
+  assertStrictTls(baseReq);
+  let capturedOpts = null;
+  const res = await governedHttps(baseReq, {
+    ritToken: 'rit-secret-token-value',
+    readFile: readPem,
+    statFile: okStat,
+    enforceRootUid: true,
+    async requestHttps(opts) {
+      capturedOpts = opts;
+      return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":false}}' };
+    },
+  });
+  assert.equal(capturedOpts.ca, MOCK_CERT_PEM);
+  assert.equal(capturedOpts.cert, MOCK_CERT_PEM);
+  assert.equal(capturedOpts.key, MOCK_KEY_PEM);
+  assert.equal(capturedOpts.servername, 'localhost');
+  assert.equal(capturedOpts.rejectUnauthorized, true);
+  assert.equal(capturedOpts.headers.authorization, 'Bearer rit-secret-token-value');
+  const serialized = JSON.stringify(res);
+  assert.equal(serialized.includes('PRIVATE KEY'), false);
+  assert.equal(serialized.includes('rit-secret-token-value'), false);
+
+  await assert.rejects(() => governedHttps(baseReq, {
+    ritToken: 'rit-secret-token-value',
+    readFile: readPem,
+    statFile: () => ({ isFile: () => true, mode: 0o100644, uid: 0 }),
+    async requestHttps() { throw new Error('must-not-connect'); },
+  }), /node-key-mode/);
+  await assert.rejects(() => governedHttps(baseReq, {
+    ritToken: 'rit-secret-token-value',
+    readFile: () => MOCK_CERT_PEM,
+    statFile: okStat,
+    async requestHttps() { throw new Error('must-not-connect'); },
+  }), /node-key-file/);
+});
+
+test('QMS fixture manifest, post-N6 epoch sync, mTLS RIT mint, and temporary ERP tool-gate allow enforce all invariants', async () => {
+  // 1) QMS fixture manifest includes published QMS tool entry/digest + capability; erp_audit_event cleanup scoped by fixture IDs (not callId).
+  assert.equal(seedStatements().length, 60);
+  const qmsInserts = fixtureInsertStatements(QMS_FIXTURE).join('\n');
+  assert.equal(qmsInserts.includes(QMS_TOOL_ASSET.assetId), true);
+  assert.equal(qmsInserts.includes(QMS_TOOL_ASSET.assetVersionId), true);
+  assert.equal(qmsInserts.includes(QMS_TOOL_ASSET.contentDigest), true);
+  const writeDeletes = fixtureDeleteStatements(WRITE_GATE_FIXTURE);
+  const erpAuditDel = writeDeletes.find((sql) => sql.startsWith('DELETE FROM erp_audit_event'));
+  assert.ok(erpAuditDel);
+  assert.equal(erpAuditDel.includes('request_id'), false);
+  assert.equal(erpAuditDel.includes(WRITE_GATE_FIXTURE.sessionId), true);
+  assert.equal(erpAuditDel.includes(WRITE_GATE_FIXTURE.taskId), true);
+  assert.equal(erpAuditDel.includes(WRITE_GATE_FIXTURE.grantId), true);
+  const erpAuditRes = residueStatements().filter((sql) => sql.includes('FROM erp_audit_event'));
+  assert.equal(erpAuditRes.length, 7);
+  assert.equal(erpAuditRes.every((sql) => !sql.includes('request_id') && sql.includes('session_id =')), true);
+
+  // 2) syncFixtureEpochStatements excludes D1_N6_FIXTURE and never touches node or lowers epoch.
+  assert.deepEqual(POST_N6_SYNC_FIXTURES.map((f) => f.sessionId), [
+    QMS_FIXTURE.sessionId,
+    WRITE_GATE_FIXTURE.sessionId,
+    D1_N8_FIXTURE.sessionId,
+    D1_N502_FIXTURE.sessionId,
+    D1_N502_CONTROL_FIXTURE.sessionId,
+    D1_N9_FIXTURE.sessionId,
+  ]);
+  const syncSqls = syncFixtureEpochStatements(POST_N6_SYNC_FIXTURES, 2);
+  assert.equal(syncSqls.length, 18);
+  assert.equal(syncSqls.some((sql) => sql.includes(D1_N6_FIXTURE.sessionId)), false);
+  assert.equal(syncSqls.some((sql) => /\bnode\b/i.test(sql)), false);
+  assert.equal(syncSqls.every((sql) => sql.includes('< 2')), true);
+  assert.throws(() => syncFixtureEpochStatements([D1_N6_FIXTURE], 2), /sync-scope/);
+  assert.throws(() => syncFixtureEpochStatements(POST_N6_SYNC_FIXTURES, 0), /epoch/);
+  assert.throws(() => fixtureSyncPsqlCommand(WAVE2_LAB_DB, "UPDATE node SET revocation_epoch = 1 WHERE id = 'node.lab.182'"), /sync-scope/);
+  assert.throws(() => fixtureSyncPsqlCommand(WAVE2_LAB_DB, `UPDATE market_session SET revocation_epoch = 2 WHERE session_id = '${D1_N6_FIXTURE.sessionId}'`), /sync-scope/);
+
+  // 3) mintRitOverMtls uses strict mTLS, writes 0600 token file, never leaks token in metadata, fails closed on error.
+  const freshToken = makeFakeRit(2);
+  const writtenTokens = [];
+  const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+  const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+  const minted = await mintRitOverMtls({
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    ritTokenFile: RIT_TOKEN_FILE,
+    readFile: readPem,
+    statFile: okStat,
+    writeTokenFile: (path, text, opts) => { writtenTokens.push({ path, text, opts }); },
+    async requestHttps(opts) {
+      assert.equal(opts.url, 'https://localhost:14433/api/v1/runtime/identity/token');
+      assert.equal(opts.cert, MOCK_CERT_PEM);
+      assert.equal(opts.key, MOCK_KEY_PEM);
+      assert.equal(opts.ca, MOCK_CERT_PEM);
+      const body = JSON.parse(opts.body);
+      assert.deepEqual(body.requestedScope, ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read']);
+      return { status: 200, body: JSON.stringify({ token: freshToken }) };
+    },
+  });
+  assert.equal(minted.token, freshToken);
+  assert.equal(minted.metadata.revocationEpoch, 2);
+  assert.equal(minted.metadata.kid, 'rit_0000000000000001');
+  assert.equal(JSON.stringify(minted.metadata).includes(freshToken), false);
+  assert.equal(writtenTokens.length, 1);
+  assert.equal(writtenTokens[0].path, RIT_TOKEN_FILE);
+  assert.equal(writtenTokens[0].opts.mode, 0o600);
+
+  await assert.rejects(() => mintRitOverMtls({
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    readFile: readPem,
+    statFile: okStat,
+    async requestHttps() { return { status: 401, body: '{"error":"unauthorized"}' }; },
+  }), /rit-mint-failed/);
+
+  // 4) syncPostN6FixturesAndRit fails on epoch mismatch and never lowers node epoch.
+  await assert.rejects(() => syncPostN6FixturesAndRit({
+    dbPassword: 'lab-only-password',
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    readFile: readPem,
+    statFile: okStat,
+    execute() { return { status: 0, stdout: '3\n' }; },
+    async requestHttps() { return { status: 200, body: JSON.stringify({ token: freshToken }) }; },
+  }), /rit-epoch-mismatch/);
+
+  // 5) withTemporaryWriteGateToolAllow inserts only erp.tool.invoke and ALWAYS deletes in finally even on throw.
+  assert.equal(WRITE_GATE_TOOL_ALLOW_SQL.includes("'erp.tool.invoke'"), true);
+  assert.equal(WRITE_GATE_TOOL_ALLOW_SQL.includes("'erp-tool:erp.update_work_order_status'"), true);
+  assert.equal(/,\s*'erp\.update_work_order_status'\s*,\s*'tenant-a'\s*,\s*'allow'/.test(WRITE_GATE_TOOL_ALLOW_SQL), false);
+  const policyOps = [];
+  await assert.rejects(() => withTemporaryWriteGateToolAllow({
+    dbPassword: 'lab-only-password',
+    execute(cmd) {
+      policyOps.push(cmd.args.at(-1));
+      return { status: 0, stdout: '' };
+    },
+  }, async () => { throw new Error('probe-boom'); }), /probe-boom/);
+  assert.equal(policyOps.length, 2);
+  assert.equal(policyOps[0], WRITE_GATE_TOOL_ALLOW_SQL);
+  assert.equal(policyOps[1], WRITE_GATE_TOOL_ALLOW_DELETE_SQL);
+});
+
+test('end-to-end runItem220Hook with real runner shape, mTLS CLI adapters, post-N6 sync, and temp write-gate tool allow', async () => {
+  const { summary, report } = realRunnerSummaryFixture();
+  const freshToken = makeFakeRit(2);
+  const events = [];
+  const readPem = (file) => (String(file).endsWith('.key') ? MOCK_KEY_PEM : MOCK_CERT_PEM);
+  const okStat = (file) => ({ isFile: () => true, mode: String(file).endsWith('.key') ? 0o100600 : 0o100644, uid: 0 });
+  let qmsCalled = false;
+  let writeCalled = false;
+  let tempToolAllowActive = false;
+
+  const adapters = createItem220CliAdapters({
+    dbPassword: 'lab-only-password',
+    ritToken: makeFakeRit(1),
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    readFile: readPem,
+    statFile: okStat,
+    enforceRootUid: true,
+    enablePostN6Sync: true,
+    enableWriteGateToolAllow: true,
+    writeTokenFile: (path) => { events.push(`write-token:${path}`); },
+    execute(cmd) {
+      if (String(cmd.args[0] ?? '').endsWith('run-item182-external-lab.mjs')) {
+        events.push('runner');
+        return { status: 0, stdout: '' };
+      }
+      const sql = String(cmd.args.at(-1) ?? '');
+      if (sql.includes('SELECT revocation_epoch FROM node')) {
+        events.push('query-node-epoch');
+        return { status: 0, stdout: '2\n' };
+      }
+      if (sql.startsWith('UPDATE market_session') || sql.startsWith('UPDATE market_lease')) {
+        events.push('sync-epoch');
+        return { status: 0, stdout: 'UPDATE 1\n' };
+      }
+      if (sql === WRITE_GATE_TOOL_ALLOW_SQL) {
+        tempToolAllowActive = true;
+        events.push('temp-tool-allow:insert');
+        return { status: 0, stdout: 'INSERT 0 1\n' };
+      }
+      if (sql === WRITE_GATE_TOOL_ALLOW_DELETE_SQL) {
+        tempToolAllowActive = false;
+        events.push('temp-tool-allow:delete');
+        return { status: 0, stdout: 'DELETE 1\n' };
+      }
+      if (sql.includes("WHERE resource = 'erp-tool:erp.update_work_order_status' OR action = 'erp.update_work_order_status'")) {
+        events.push('verify-no-write-policy');
+        return { status: 0, stdout: tempToolAllowActive ? '1\n' : '0\n' };
+      }
+      if (sql.includes("decision = 'PERMIT' AND action = 'erp.update_work_order_status'")) {
+        return { status: 0, stdout: '[{"n":0}]\n' };
+      }
+      if (sql.includes("action = 'qms.tool.invoke'")) {
+        const rows = qmsCalled
+          ? [{ action: 'qms.tool.invoke', decision: 'PERMIT', tenant_id: 'tenant-a', request_id: 'srv-qms-uuid', environment: { runtimeActor: QMS_FIXTURE.expectedActor, sessionId: QMS_FIXTURE.sessionId, taskRunId: QMS_FIXTURE.taskId, grantId: QMS_FIXTURE.grantId } }]
+          : [];
+        return { status: 0, stdout: `${JSON.stringify(rows)}\n` };
+      }
+      if (sql.includes("action = 'erp.update_work_order_status'")) {
+        const rows = writeCalled
+          ? [{ action: 'erp.update_work_order_status', decision: 'DENY', tenant_id: 'tenant-a', request_id: 'srv-write-uuid', environment: { reasonCode: 'NO_MATCHING_POLICY', runtimeActor: WRITE_GATE_FIXTURE.expectedActor, sessionId: WRITE_GATE_FIXTURE.sessionId, taskRunId: WRITE_GATE_FIXTURE.taskId, grantId: WRITE_GATE_FIXTURE.grantId } }]
+          : [];
+        return { status: 0, stdout: `${JSON.stringify(rows)}\n` };
+      }
+      if (sql.startsWith('DELETE FROM ')) {
+        return { status: 0, stdout: 'DELETE 1\n' };
+      }
+      return { status: 0, stdout: '[]\n' };
+    },
+    async requestHttps(opts) {
+      assert.equal(opts.cert, MOCK_CERT_PEM);
+      assert.equal(opts.key, MOCK_KEY_PEM);
+      assert.equal(opts.ca, MOCK_CERT_PEM);
+      assert.equal(opts.servername, 'localhost');
+      assert.equal(opts.rejectUnauthorized, true);
+      if (opts.url.endsWith('/api/v1/runtime/identity/token')) {
+        events.push('mint-rit');
+        return { status: 200, body: JSON.stringify({ token: freshToken }) };
+      }
+      assert.equal(opts.headers.authorization, `Bearer ${freshToken}`);
+      const parsed = JSON.parse(opts.body);
+      if (parsed.params.name === 'qms.search_quality_records') {
+        assert.equal(parsed.params.arguments.productNo, LAB_SAMPLE_QMS_PRODUCT_NO);
+        assert.equal(tempToolAllowActive, false);
+        qmsCalled = true;
+        events.push('http-qms');
+        return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":false}}' };
+      }
+      if (parsed.params.name === 'erp.update_work_order_status') {
+        assert.equal(parsed.params.arguments.workOrderNo, LAB_SAMPLE_ERP_WORK_ORDER);
+        assert.equal(parsed.params.arguments.idempotencyKey, WRITE_GATE_FIXTURE.callId);
+        assert.equal(tempToolAllowActive, true);
+        writeCalled = true;
+        events.push('http-write-gate');
+        return { status: 200, body: '{"jsonrpc":"2.0","result":{"isError":true,"structuredContent":{"error":{"code":"ERP_WRITE_DENIED"}}}}' };
+      }
+      throw new Error(`unexpected URL ${opts.url}`);
+    },
+  });
+
+  const out = await runItem220Hook(fullHookInput(), {
+    ...adapters,
+    async readText(file) { return String(file).endsWith('report.md') ? report : JSON.stringify(summary); },
+  });
+  assert.equal(out.exitCode, 0, JSON.stringify(out));
+  assert.equal(out.ok, true);
+  assert.equal(out.results.filter((item) => item.verdict === 'PASS').length, RETAINED_EXECUTABLE_CASES.length + 2);
+  assert.equal(tempToolAllowActive, false);
+  assert.equal(out.epochSync.nodeEpoch, 2);
+  assert.equal(out.epochSync.d1N6Excluded, true);
+  assert.equal(JSON.stringify(out).includes(freshToken), false);
+  assert.ok(events.indexOf('runner') < events.indexOf('mint-rit'));
+  assert.ok(events.indexOf('mint-rit') < events.indexOf('http-qms'));
+  assert.ok(events.indexOf('temp-tool-allow:insert') < events.indexOf('http-write-gate'));
+  assert.ok(events.indexOf('http-write-gate') < events.indexOf('temp-tool-allow:delete'));
+  assert.ok(events.indexOf('temp-tool-allow:delete') < events.indexOf('verify-no-write-policy'));
+
+  // Negative: if mTLS RIT mint fails, hook MUST fail closed and never call QMS with stale static token.
+  let calledWithStale = false;
+  const failedMintAdapters = createItem220CliAdapters({
+    dbPassword: 'lab-only-password',
+    ritToken: makeFakeRit(1),
+    caFile: CA_FILE,
+    nodeCertFile: NODE_CERT_FILE,
+    nodeKeyFile: NODE_KEY_FILE,
+    runDir: RUN_DIR,
+    readFile: readPem,
+    statFile: okStat,
+    enablePostN6Sync: true,
+    execute(cmd) {
+      if (String(cmd.args.at(-1) ?? '').includes('SELECT revocation_epoch FROM node')) return { status: 0, stdout: '2\n' };
+      return { status: 0, stdout: '' };
+    },
+    async requestHttps(opts) {
+      if (opts.url.endsWith('/api/v1/runtime/identity/token')) return { status: 401, body: '{"error":"mtls-required"}' };
+      calledWithStale = true;
+      return { status: 200, body: '{}' };
+    },
+  });
+  const mintFailed = await runItem220Hook(fullHookInput(), {
+    ...failedMintAdapters,
+    async readText(file) { return String(file).endsWith('report.md') ? report : JSON.stringify(summary); },
+  });
+  assert.equal(mintFailed.exitCode, 1);
+  assert.equal(mintFailed.ok, false);
+  assert.ok(mintFailed.reasons.includes('rit-mint-failed'));
+  assert.equal(calledWithStale, false);
+});

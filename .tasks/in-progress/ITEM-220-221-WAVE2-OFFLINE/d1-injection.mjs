@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { assertReplayPath, startDecisionReplay } from './wave2-decision-replay.mjs';
 import { faultProxyUrl, startFaultProxy } from './wave2-fault-proxy.mjs';
 import { assessWindowGate, assertCommandAllowed, assertLabHttpUrl, buildExecutedProof, defaultExecute, loadWindowConfig, localInterfacesIncludeLab, redactEvidence } from './wave2-executable-gate.mjs';
-import { governedHttps } from './wave2-lab-https.mjs';
+import { governedHttps, mintRitOverMtls } from './wave2-lab-https.mjs';
 import { n9SelectSql, quoteGeneration, quoteTimestamp } from './wave2-n9-timestamp.mjs';
 import {
   evaluateFullDshTask,
@@ -18,7 +18,7 @@ import {
   OWNER_NOT_RUN_DECISION,
   ownerNotRunStamp,
 } from './wave2-offline-contracts.mjs';
-import { D1_N502_CONTROL_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, QMS_FIXTURE, WRITE_GATE_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
+import { D1_N502_CONTROL_FIXTURE, D1_N502_FIXTURE, D1_N6_FIXTURE, D1_N8_FIXTURE, D1_N9_FIXTURE, LAB_SAMPLE_QMS_PRODUCT_NO, QMS_FIXTURE, WRITE_GATE_FIXTURE, windowFixtureConfig } from './wave2-b3-fixtures.mjs';
 import { WAVE2_LAB_APP_ROLE, WAVE2_LAB_DB, WAVE2_LAB_ORIGIN } from './wave2-reuse-manifest.mjs';
 
 const RELATIONS = Object.freeze({
@@ -194,6 +194,9 @@ function httpRequest(path, body, ctx = null) {
     rejectUnauthorized: true,
   };
   if (ctx?.caFile) request.caFile = ctx.caFile;
+  if (ctx?.nodeCertFile) request.nodeCertFile = ctx.nodeCertFile;
+  if (ctx?.nodeKeyFile) request.nodeKeyFile = ctx.nodeKeyFile;
+  if (ctx?.runDir) request.runDir = ctx.runDir;
   return request;
 }
 
@@ -901,6 +904,7 @@ export async function captureToolDecision(ctx, adapters, expected) {
         grantId: ctx.grantId,
         delegatedBy: ctx.delegatedBy,
         callId,
+        productNo: ctx.qmsSampleProductNo ?? LAB_SAMPLE_QMS_PRODUCT_NO,
       },
     },
   }, ctx);
@@ -1237,7 +1241,20 @@ export async function runD1Cases(input = {}, adapters = {}) {
   }
 }
 
-export function createD1CliAdapters({ dbPassword, auth = {}, execute = defaultExecute, readFile, requestHttps } = {}) {
+export function createD1CliAdapters({
+  dbPassword,
+  auth = {},
+  caFile = null,
+  nodeCertFile = null,
+  nodeKeyFile = null,
+  runDir = null,
+  execute = defaultExecute,
+  readFile,
+  statFile,
+  realpath,
+  enforceRootUid = false,
+  requestHttps,
+} = {}) {
   const passwordOk = typeof dbPassword === 'string' && dbPassword !== '' && !dbPassword.includes('__') && !/PRIVATE KEY/.test(dbPassword);
   return {
     async query(spec) {
@@ -1256,7 +1273,14 @@ export function createD1CliAdapters({ dbPassword, auth = {}, execute = defaultEx
       return parsePsqlTuples(stdout, spec.columns);
     },
     async http(request) {
-      return governedHttps(request, { ritToken: auth.ritToken, readFile, requestHttps });
+      const enriched = {
+        ...request,
+        caFile: request.caFile ?? caFile,
+        nodeCertFile: request.nodeCertFile ?? nodeCertFile,
+        nodeKeyFile: request.nodeKeyFile ?? nodeKeyFile,
+        ...(request.runDir || runDir ? { runDir: request.runDir ?? runDir } : {}),
+      };
+      return governedHttps(enriched, { ritToken: auth.ritToken, readFile, statFile, realpath, enforceRootUid, requestHttps });
     },
     async execute(command) { return execute(command); },
     async writeFile(path, text) {
@@ -1316,9 +1340,22 @@ async function main() {
   }
   const envText = args.envFile ? readFileSync(args.envFile, 'utf8') : '';
   const loaded = loadWindowConfig(envText, authorization);
+  const derivedRitTokenFile = loaded.config.ritTokenFile
+    ?? (loaded.config.runDir ? `${String(loaded.config.runDir).replace(/\\/g, '/').replace(/\/+$/, '')}/auth/rit.token` : null);
   let ritToken = '';
-  if (loaded.config.ritTokenFile) {
-    try { ritToken = readFileSync(loaded.config.ritTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
+  if (wants) {
+    const minted = await mintRitOverMtls({
+      caFile: loaded.config.caFile,
+      nodeCertFile: loaded.config.nodeCertFile,
+      nodeKeyFile: loaded.config.nodeKeyFile,
+      runDir: loaded.config.runDir ?? null,
+      nodeId: loaded.config.nodeId ?? 'node.lab.182',
+      resourceId: loaded.config.sessionResourceId ?? 'dshres.lab182.node.lab.182',
+      ritTokenFile: derivedRitTokenFile,
+    });
+    ritToken = minted.token;
+  } else if (derivedRitTokenFile) {
+    try { ritToken = readFileSync(derivedRitTokenFile, 'utf8').trim(); } catch { ritToken = ''; }
   }
   const result = await runD1Cases({
     ...loaded.config,
@@ -1332,7 +1369,14 @@ async function main() {
     evidenceDir: args.evidenceDir ?? loaded.config.evidenceDir,
     envFile: args.envFile,
     argv: [],
-  }, createD1CliAdapters({ dbPassword: loaded.dbPassword, auth: { ritToken } }));
+  }, createD1CliAdapters({
+    dbPassword: loaded.dbPassword,
+    auth: { ritToken },
+    caFile: loaded.config.caFile ?? null,
+    nodeCertFile: loaded.config.nodeCertFile ?? null,
+    nodeKeyFile: loaded.config.nodeKeyFile ?? null,
+    runDir: loaded.config.runDir ?? null,
+  }));
   if (result.executionAuthorized && String(result.runStatus ?? '').startsWith('EXECUTED')) {
     console.log(buildExecutedProof('09-step6-dsh.json', {
       id: 'Step6-dsh',
