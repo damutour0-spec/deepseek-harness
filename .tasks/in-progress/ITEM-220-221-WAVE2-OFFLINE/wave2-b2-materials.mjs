@@ -458,14 +458,23 @@ export function verifyLabRit(token, publicKeyPem, expected = {}) {
   if (payload?.iss !== RIT_ISS) reasons.push('iss');
   if (payload?.aud !== (expected.aud ?? RIT_AUD)) reasons.push('aud');
   if (payload?.kind !== 'node') reasons.push('kind');
-  if (expected.nodeId && (payload?.nodeId !== expected.nodeId || payload?.sub !== `runtime:node:${expected.nodeId}`)) reasons.push('node');
-  if (expected.resourceId && payload?.resourceId !== expected.resourceId) reasons.push('resource');
-  if (expected.tenantId && payload?.tenantId !== expected.tenantId) reasons.push('tenant');
+  const validNode = typeof payload?.nodeId === 'string' && payload.nodeId.trim() !== '' && payload?.sub === `runtime:node:${payload.nodeId}`;
+  if (!validNode || (expected.nodeId && (payload?.nodeId !== expected.nodeId || payload?.sub !== `runtime:node:${expected.nodeId}`))) reasons.push('node');
+  if (typeof payload?.resourceId !== 'string' || payload.resourceId.trim() === '' || (expected.resourceId && payload?.resourceId !== expected.resourceId)) reasons.push('resource');
+  if (typeof payload?.tenantId !== 'string' || payload.tenantId.trim() === '' || (expected.tenantId && payload?.tenantId !== expected.tenantId)) reasons.push('tenant');
   if (!Array.isArray(payload?.scope) || RIT_SCOPES.some((scope) => !payload.scope.includes(scope))) reasons.push('scope');
   if (!Number.isInteger(payload?.iat) || !Number.isInteger(payload?.exp) || payload.exp <= payload.iat) reasons.push('exp');
-  if (Number.isInteger(payload?.iat) && Number.isInteger(payload?.exp) && payload.exp - payload.iat > 3600) reasons.push('ttl');
+  if (Number.isInteger(payload?.iat) && Number.isInteger(payload?.exp) && payload.exp - payload.iat > RIT_MAX_TTL_SECONDS) reasons.push('ttl');
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(String(payload?.jti ?? ''))) reasons.push('jti');
-  if (payload?.revocationEpoch !== 1) reasons.push('epoch');
+  const epochValid = Number.isSafeInteger(payload?.revocationEpoch) && payload.revocationEpoch >= 1;
+  const hasExpectedEpoch = expected != null
+    && Object.prototype.hasOwnProperty.call(expected, 'revocationEpoch')
+    && expected.revocationEpoch !== undefined;
+  const expectedEpochValid = !hasExpectedEpoch
+    || (Number.isSafeInteger(expected.revocationEpoch)
+      && expected.revocationEpoch >= 1
+      && payload?.revocationEpoch === expected.revocationEpoch);
+  if (!epochValid || !expectedEpochValid) reasons.push('epoch');
   for (const claim of FORBIDDEN_RIT_CLAIMS) {
     if (Object.prototype.hasOwnProperty.call(payload ?? {}, claim)) reasons.push(`forbidden:${claim}`);
   }
@@ -476,6 +485,7 @@ export function verifyLabRit(token, publicKeyPem, expected = {}) {
     aud: payload?.aud ?? null,
     scope: Array.isArray(payload?.scope) ? [...payload.scope] : [],
     exp: payload?.exp ?? null,
+    revocationEpoch: epochValid ? payload.revocationEpoch : null,
     resourceId: payload?.resourceId ?? null,
     nodeId: payload?.nodeId ?? null,
     iss: payload?.iss ?? null,
@@ -515,6 +525,7 @@ export function assessLabRitForUse(token, publicKeyPem, expected = {}, nowSecond
     kid: verified.kid ?? decoded?.header?.kid ?? null,
     aud: verified.aud ?? null,
     scope: verified.scope ?? [],
+    revocationEpoch: verified.revocationEpoch ?? null,
     ttlSeconds: Number.isInteger(exp) && Number.isInteger(iat) ? exp - iat : null,
     exp: Number.isInteger(exp) ? exp : null,
   };
@@ -546,7 +557,7 @@ function issueRitMaterial(root, { nodeId, resourceId, tenantId }) {
     revocationEpoch: 1,
   };
   const token = signLabRit(privatePem, kid, payload);
-  const checked = verifyLabRit(token, publicPem, { kid, nodeId, resourceId, tenantId, aud: RIT_AUD });
+  const checked = verifyLabRit(token, publicPem, { kid, nodeId, resourceId, tenantId, aud: RIT_AUD, revocationEpoch: 1 });
   if (!checked.ok) throw Object.assign(new Error('rit'), { code: 'rit', detail: checked.reasons.join(',') });
   const privatePath = join(root, 'secrets', 'rit-private.pem');
   const publicPath = join(root, 'keys', 'rit-public.pem');
@@ -605,31 +616,52 @@ export function refreshLabRitToken(runDir, options = {}) {
   }
   if (!previous) return { ok: false, reasons: ['missing'], written: false };
   if (!kid || kid !== runtimeIdentityKid(publicPem)) return { ok: false, reasons: ['kid'], written: false };
-  const verified = verifyLabRit(previous, publicPem, { kid });
+  const prevExpected = { kid };
+  if (Object.prototype.hasOwnProperty.call(options, 'expectedRevocationEpoch') && options.expectedRevocationEpoch !== undefined) {
+    prevExpected.revocationEpoch = options.expectedRevocationEpoch;
+  }
+  // verifyLabRit validates signature, claims, TTL <= 3600, and positive safe-int revocationEpoch without
+  // rejecting an already-expired previous token, so a valid expired epoch-N token can be refreshed safely.
+  const verified = verifyLabRit(previous, publicPem, prevExpected);
   if (!verified.ok) return { ok: false, reasons: verified.reasons, written: false };
   const decoded = readRitParts(previous);
   const ttl = options.ttlSeconds ?? RIT_REFRESH_DEFAULT_TTL_SECONDS;
   if (!Number.isInteger(ttl) || ttl <= 0 || ttl > RIT_MAX_TTL_SECONDS) return { ok: false, reasons: ['ttl'], written: false };
-  const now = Number.isInteger(options.nowSeconds) ? options.nowSeconds : Math.floor(Date.now() / 1000);
+  if (Object.prototype.hasOwnProperty.call(options, 'nowSeconds') && options.nowSeconds !== undefined
+    && (!Number.isSafeInteger(options.nowSeconds) || options.nowSeconds <= 0)) {
+    return { ok: false, reasons: ['now'], written: false };
+  }
+  const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const previousEpoch = decoded.payload.revocationEpoch;
   const payload = { ...decoded.payload, iat: now, nbf: now, exp: now + ttl, jti: randomBytes(18).toString('base64url') };
-  if (JSON.stringify(stableRitClaims(payload)) !== JSON.stringify(stableRitClaims(decoded.payload))) {
+  if (payload.revocationEpoch !== previousEpoch
+    || JSON.stringify(stableRitClaims(payload)) !== JSON.stringify(stableRitClaims(decoded.payload))) {
     return { ok: false, reasons: ['claims'], written: false };
   }
   const token = signLabRit(privatePem, kid, payload);
-  const checkedToken = verifyLabRit(token, publicPem, {
+  const expectedPost = {
     kid,
     nodeId: payload.nodeId,
     resourceId: payload.resourceId,
     tenantId: payload.tenantId,
     aud: payload.aud,
-  });
+    revocationEpoch: previousEpoch,
+  };
+  const checkedToken = verifyLabRit(token, publicPem, expectedPost);
   if (!checkedToken.ok) return { ok: false, reasons: checkedToken.reasons, written: false };
-  writeRestricted(tokenPath, `${token}\n`);
+  const assessed = assessLabRitForUse(token, publicPem, { ...expectedPost, jti: payload.jti }, now);
+  if (!assessed.ok) return { ok: false, reasons: assessed.reasons, written: false };
+  const previousExpired = Number.isInteger(decoded.payload.exp) ? decoded.payload.exp <= now : false;
   const summary = {
     ok: true,
     written: true,
     kid,
+    revocationEpoch: payload.revocationEpoch,
+    previousRevocationEpoch: previousEpoch,
+    previousExpired,
     ttlSeconds: ttl,
+    iat: payload.iat,
+    exp: payload.exp,
     aud: payload.aud,
     scope: [...payload.scope],
     claimsUnchanged: true,
@@ -640,9 +672,10 @@ export function refreshLabRitToken(runDir, options = {}) {
     requestedMode: 0o600,
   };
   const packed = JSON.stringify(summary);
-  if (packed.includes(token) || packed.includes(privatePem) || packed.includes(PRIVATE_MARK)) {
-    return { ok: false, reasons: ['printed'], written: true };
+  if (packed.includes(token) || packed.includes(previous) || packed.includes(privatePem) || packed.includes(PRIVATE_MARK)) {
+    return { ok: false, reasons: ['printed'], written: false };
   }
+  writeRestricted(tokenPath, `${token}\n`);
   return summary;
 }
 
