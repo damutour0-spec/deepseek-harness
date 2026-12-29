@@ -982,6 +982,8 @@ test('E1 SC-02 / SC-03 / SC-04 / SC-06 / SC-08: 跨步动态撤权、Epoch 推�
       const resp = await transportRequest(url, opts, {});
       if (url.endsWith(ERP_MCP_HTTP_PATH)) {
         sp1ErpCalls += 1;
+        const cancelRes = await adminApi(`/task-runs/${tSp1.id}/cancel`, 'POST', { reason: 'MANUAL' });
+        assert.equal(cancelRes.status, 200, `POST /task-runs/${tSp1.id}/cancel failed: ${JSON.stringify(cancelRes.body)}`);
         setTaskStopFlag(tSp1.id);
         await cancellation.request(tSp1.id, 50);
       }
