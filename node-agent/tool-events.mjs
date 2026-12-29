@@ -8,6 +8,11 @@ import { createEventOutbox } from './event-outbox.mjs';
 
 export const TOOL_EVENT_SCHEMA = 'eaagp.resource-tool-event/v1';
 
+const SHA256_HASH_RE = /^sha256:[0-9a-f]{64}$/;
+const DIRECT_PHASES = new Set(['STARTED', 'FINISHED']);
+const DIRECT_RESULT_CODES = new Set(['SUCCESS', 'FAILED', 'TIMEOUT', 'TERMINATED', 'DENIED']);
+const FORBIDDEN_PLAINTEXT_KEYS = Object.freeze(['arguments', 'args', 'result', 'payload', 'body', 'output', 'prompt', 'raw']);
+
 const sha256 = (value) => 'sha256:' + createHash('sha256').update(value).digest('hex');
 
 export function resultCodeOf(data = {}) {
@@ -110,8 +115,81 @@ export function createToolEventReporter({ directory, send, instanceId, nodeId, n
     }
   };
 
+  /**
+   * PR-A Phase 1（R-01）：DAG 确定性直跑使用的纯哈希工具事件写入 API。
+   * - 严禁传入原始参数/响应正文（强制校验 argsHash/resultHash 为 sha256:<64hex>，拒绝明文字段）；
+   * - 复用同一套 sequence/prevEventHash 链、本地原子 event-outbox WAL 与 /api/v1/market/dsh/tool-events；
+   * - 既有 capture(params, taskRunId) 行为保持逐字节不变。
+   */
+  const recordDirectToolEvent = (input = {}) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error('recordDirectToolEvent requires a plain input object');
+    }
+    for (const forbiddenKey of FORBIDDEN_PLAINTEXT_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(input, forbiddenKey) && input[forbiddenKey] !== undefined) {
+        throw new Error(`recordDirectToolEvent rejects plaintext field "${forbiddenKey}" (hash-only WAL required)`);
+      }
+    }
+    const taskRunId = typeof input.taskRunId === 'string' ? input.taskRunId.trim() : '';
+    const toolCallId = typeof input.toolCallId === 'string' ? input.toolCallId.trim() : '';
+    const toolId = typeof input.toolId === 'string' ? input.toolId.trim() : '';
+    const runtimeToolName = typeof input.runtimeToolName === 'string' && input.runtimeToolName.trim()
+      ? input.runtimeToolName.trim()
+      : toolId;
+    const phase = typeof input.phase === 'string' ? input.phase.trim().toUpperCase() : '';
+    if (!taskRunId || !toolCallId || !toolId) {
+      throw new Error('recordDirectToolEvent requires non-empty taskRunId, toolCallId, and toolId');
+    }
+    if (!DIRECT_PHASES.has(phase)) {
+      throw new Error(`recordDirectToolEvent invalid phase: ${input.phase}`);
+    }
+    if (phase === 'STARTED') {
+      if (typeof input.argsHash !== 'string' || !SHA256_HASH_RE.test(input.argsHash)) {
+        throw new Error('recordDirectToolEvent STARTED requires argsHash matching ^sha256:[0-9a-f]{64}$');
+      }
+    } else {
+      if (!DIRECT_RESULT_CODES.has(input.resultCode)) {
+        throw new Error(`recordDirectToolEvent FINISHED requires valid resultCode, got: ${input.resultCode}`);
+      }
+      if (typeof input.resultHash !== 'string' || !SHA256_HASH_RE.test(input.resultHash)) {
+        throw new Error('recordDirectToolEvent FINISHED requires resultHash matching ^sha256:[0-9a-f]{64}$');
+      }
+    }
+
+    const nextSequence = Number(state.sequence ?? 0) + 1;
+    const eventId = `tev.${taskRunId}.${toolCallId}.${phase.toLowerCase()}`;
+    const event = {
+      schemaVersion: TOOL_EVENT_SCHEMA,
+      eventId,
+      eventType: phase === 'STARTED' ? 'tool.call.started' : 'tool.call.finished',
+      runtimeInstanceId: instanceId,
+      nodeId,
+      taskRunId,
+      sessionId: typeof input.sessionId === 'string' && input.sessionId.trim() ? input.sessionId.trim() : null,
+      toolCallId,
+      toolId,
+      runtimeToolName,
+      executionMode: typeof input.executionMode === 'string' && input.executionMode.trim()
+        ? input.executionMode.trim()
+        : 'DAG_DETERMINISTIC',
+      phase,
+      resultCode: phase === 'FINISHED' ? input.resultCode : null,
+      sequence: nextSequence,
+      prevEventHash: state.prevEventHash,
+      ...(phase === 'STARTED' ? { argsHash: input.argsHash } : { resultHash: input.resultHash }),
+      occurredAt: new Date(now()).toISOString(),
+      reportedVia: typeof input.reportedVia === 'string' && input.reportedVia.trim() ? input.reportedVia.trim() : 'REALTIME',
+    };
+    const nextPrevHash = sha256(`${state.prevEventHash ?? ''}|${eventId}|${nextSequence}`);
+    state = { sequence: nextSequence, prevEventHash: nextPrevHash };
+    writeState(state);
+    const flushed = report(event);
+    return { event, flushed };
+  };
+
   return {
     capture,
+    recordDirectToolEvent,
     flush: () => runFlush(),
     pending: () => getOutbox().size(),
     state: () => ({ ...state }),

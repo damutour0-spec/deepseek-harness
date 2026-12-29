@@ -547,6 +547,92 @@ export async function assertTaskDefinitionAssembledForTask(db: Db, task: any): P
   }
 }
 
+/** PR-A Phase 1（OD-01 A / OD-06 A）：只读投递的冻结 task_spec 可信信封 schema。 */
+export const FROZEN_TASK_SPEC_ENVELOPE_SCHEMA = 'eaagp.frozen-task-spec-envelope/v1';
+
+/**
+ * PR-A Phase 1（OD-01 A）：从只读 LEFT JOIN 的 `task_definition_version` 行为 TaskRun 投影
+ * 可信冻结 `task_spec` + `task_definition_id` + 服务端复算的 `frozen_task_spec_envelope`。
+ * - 零 DB 写入、零 DB Migration（OD-06 A）；
+ * - 历史无 `task_definition_version_id` 的行返回空对象（保持旧契约逐字节不变）；
+ * - 仅当版本为 `ASSEMBLED`、同租户、`assertAssembledTaskDefinitionIntegrity`（含 `computeTaskDefinitionAssemblyDigest`）
+ *   通过且与 `task_run` 冻结列一致时才投递 `task_spec` 与 `verified: true`；
+ * - 任一校验失败时不投递 `task_spec`，明确返回 `frozen_task_spec_verified: false` 供节点 fail-closed。
+ */
+export function projectFrozenTaskSpecForTaskRun(
+  taskRow: any,
+  tdRow: any,
+  expectedTenantId: string | null | undefined,
+): Record<string, unknown> {
+  const versionId = textOf(taskRow?.task_definition_version_id);
+  if (!versionId) return {};
+
+  const unverified = (error: string) => ({
+    task_definition_id: textOf(tdRow?.task_definition_id) ?? null,
+    frozen_task_spec_verified: false,
+    frozen_task_spec_error: error,
+    frozen_task_spec_envelope: {
+      schemaVersion: FROZEN_TASK_SPEC_ENVELOPE_SCHEMA,
+      verified: false,
+      error,
+      taskRunId: textOf(taskRow?.id) ?? null,
+      taskDefinitionId: textOf(tdRow?.task_definition_id) ?? null,
+      taskDefinitionVersionId: versionId,
+      assemblyDigest: textOf(taskRow?.assembly_digest) ?? null,
+      taskSpecDigest: null,
+      dagSpecDigest: null,
+      executionMode: null,
+    },
+  });
+
+  if (!tdRow || textOf(tdRow.id) !== versionId) {
+    return unverified('TASK_DEFINITION_NOT_FOUND');
+  }
+  const tenantId = textOf(expectedTenantId);
+  if (!tenantId || textOf(tdRow.tenant_id) !== tenantId) {
+    return unverified('TASK_DEFINITION_TENANT_MISMATCH');
+  }
+  try {
+    assertAssembledTaskDefinitionIntegrity(tdRow);
+  } catch (err: any) {
+    return unverified(textOf(err?.details?.reason) ?? textOf(err?.code) ?? 'TASK_DEFINITION_INTEGRITY_FAILED');
+  }
+  if (
+    tdRow.assembly_digest !== taskRow.assembly_digest
+    || tdRow.assignment_id !== taskRow.assignment_id
+    || tdRow.runtime_instance_id !== taskRow.runtime_instance_id
+    || tdRow.role_package_release_id !== taskRow.package_release_id
+    || tdRow.artifact_id !== taskRow.artifact_id
+  ) {
+    return unverified('TASK_RUN_FROZEN_FACT_MISMATCH');
+  }
+
+  const taskSpec = isPlainObject(tdRow.task_spec) ? tdRow.task_spec : {};
+  const rawDag = isPlainObject(taskSpec.dag)
+    ? taskSpec.dag
+    : (isPlainObject(taskSpec.dagPlan) ? taskSpec.dagPlan : null);
+  const executionMode = textOf(taskSpec.executionMode) ?? textOf(rawDag?.executionMode) ?? null;
+  const taskSpecDigest = digestContent(taskSpec);
+  const dagSpecDigest = rawDag ? digestContent(rawDag) : null;
+
+  return {
+    task_definition_id: tdRow.task_definition_id,
+    task_spec: taskSpec,
+    frozen_task_spec_verified: true,
+    frozen_task_spec_envelope: {
+      schemaVersion: FROZEN_TASK_SPEC_ENVELOPE_SCHEMA,
+      verified: true,
+      taskRunId: taskRow.id,
+      taskDefinitionId: tdRow.task_definition_id,
+      taskDefinitionVersionId: tdRow.id,
+      assemblyDigest: tdRow.assembly_digest,
+      taskSpecDigest,
+      dagSpecDigest,
+      executionMode,
+    },
+  };
+}
+
 function assertAssemblyAssignmentReady(assignment: any): void {
   // GAPC-P0-06 / R11：旧无 grant_id 行不得装配为可调度 Task Definition。
   if (!nonEmpty(assignment.grant_id)) {

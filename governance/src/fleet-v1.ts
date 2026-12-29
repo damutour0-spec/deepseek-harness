@@ -23,6 +23,7 @@ import { declareEndpointAudience } from './runtime-identity/audience-registry.js
 // ACX-RUN-TD-02：RUN 域 Task Definition 聚合与装配门禁（v80）。
 import {
   assertTaskDefinitionAssembledForTask,
+  projectFrozenTaskSpecForTaskRun,
   registerTaskDefinitionRoutes,
   requireAssembledTaskDefinitionForTaskRun,
 } from './task-definition.js';
@@ -1090,9 +1091,37 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const requested = (req.query as any).tenantId as string | undefined;
     const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
     const args: unknown[] = [];
-    let sql = `SELECT t.* FROM task_run t
+    // PR-A Phase 1（OD-01 A / OD-06 A）：只读 LEFT JOIN task_definition_version，
+    // 零写库/零 DB Migration，校验 ASSEMBLED + assembly_digest 后投递可信冻结 task_spec 信封。
+    let sql = `SELECT t.*,
+      n.tenant_id AS _node_tenant_id,
+      td.id AS _td_id,
+      td.task_definition_id AS _td_task_definition_id,
+      td.version_label AS _td_version_label,
+      td.tenant_id AS _td_tenant_id,
+      td.status AS _td_status,
+      td.assignment_id AS _td_assignment_id,
+      td.runtime_instance_id AS _td_runtime_instance_id,
+      td.role_id AS _td_role_id,
+      td.role_package_release_id AS _td_role_package_release_id,
+      td.role_package_release_digest AS _td_role_package_release_digest,
+      td.role_package_id AS _td_role_package_id,
+      td.role_package_digest AS _td_role_package_digest,
+      td.artifact_id AS _td_artifact_id,
+      td.artifact_digest AS _td_artifact_digest,
+      td.resource_binding AS _td_resource_binding,
+      td.policy_snapshot AS _td_policy_snapshot,
+      td.policy_snapshot_digest AS _td_policy_snapshot_digest,
+      td.authorization_snapshot AS _td_authorization_snapshot,
+      td.authorization_snapshot_digest AS _td_authorization_snapshot_digest,
+      td.release_reference AS _td_release_reference,
+      td.task_spec AS _td_task_spec,
+      td.assembly_digest AS _td_assembly_digest
+      FROM task_run t
       JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
-      JOIN node n ON n.id=ri.node_id WHERE 1=1`;
+      JOIN node n ON n.id=ri.node_id
+      LEFT JOIN task_definition_version td ON td.id=t.task_definition_version_id
+      WHERE 1=1`;
     if ((req as any).auth?.nodeId) { args.push((req as any).auth.nodeId); sql += ` AND ri.node_id = $${args.length}`; }
     else if (scope.length) { args.push(scope); sql += ` AND n.tenant_id = ANY($${args.length})`; }
     if (runtimeInstanceId) { args.push(runtimeInstanceId); sql += ` AND t.runtime_instance_id = $${args.length}`; }
@@ -1100,7 +1129,65 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (status) { args.push(status); sql += ` AND t.status = $${args.length}`; }
     sql += ' ORDER BY t.created_at DESC LIMIT 200';
     const { rows } = await pool.query(sql, args);
-    return { items: rows, nextCursor: null };
+    const items = rows.map((row: any) => {
+      const {
+        _node_tenant_id,
+        _td_id,
+        _td_task_definition_id,
+        _td_version_label,
+        _td_tenant_id,
+        _td_status,
+        _td_assignment_id,
+        _td_runtime_instance_id,
+        _td_role_id,
+        _td_role_package_release_id,
+        _td_role_package_release_digest,
+        _td_role_package_id,
+        _td_role_package_digest,
+        _td_artifact_id,
+        _td_artifact_digest,
+        _td_resource_binding,
+        _td_policy_snapshot,
+        _td_policy_snapshot_digest,
+        _td_authorization_snapshot,
+        _td_authorization_snapshot_digest,
+        _td_release_reference,
+        _td_task_spec,
+        _td_assembly_digest,
+        ...taskRow
+      } = row;
+      const tdRow = _td_id
+        ? {
+          id: _td_id,
+          task_definition_id: _td_task_definition_id,
+          version_label: _td_version_label,
+          tenant_id: _td_tenant_id,
+          status: _td_status,
+          assignment_id: _td_assignment_id,
+          runtime_instance_id: _td_runtime_instance_id,
+          role_id: _td_role_id,
+          role_package_release_id: _td_role_package_release_id,
+          role_package_release_digest: _td_role_package_release_digest,
+          role_package_id: _td_role_package_id,
+          role_package_digest: _td_role_package_digest,
+          artifact_id: _td_artifact_id,
+          artifact_digest: _td_artifact_digest,
+          resource_binding: _td_resource_binding,
+          policy_snapshot: _td_policy_snapshot,
+          policy_snapshot_digest: _td_policy_snapshot_digest,
+          authorization_snapshot: _td_authorization_snapshot,
+          authorization_snapshot_digest: _td_authorization_snapshot_digest,
+          release_reference: _td_release_reference,
+          task_spec: _td_task_spec,
+          assembly_digest: _td_assembly_digest,
+        }
+        : null;
+      return {
+        ...taskRow,
+        ...projectFrozenTaskSpecForTaskRun(taskRow, tdRow, _node_tenant_id),
+      };
+    });
+    return { items, nextCursor: null };
   });
   async function deliverContext(req: any, reply: any, acknowledge: boolean) {
     const body = req.body as any;
