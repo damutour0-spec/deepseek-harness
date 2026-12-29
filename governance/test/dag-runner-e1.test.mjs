@@ -41,6 +41,7 @@ import {
   issueRuntimeIdentity,
 } from '../src/runtime-identity/index.ts';
 import { DAG_ERROR_CODES, DAG_PLAN_SCHEMA_VERSION } from '../../node-agent/dag-schema.mjs';
+import { resolveDagRoute } from '../../node-agent/dag-router.mjs';
 import { executeDagTask } from '../../node-agent/dag-runner.mjs';
 import { createToolEventReporter } from '../../node-agent/tool-events.mjs';
 import { transportRequest } from '../../node-agent/transport.mjs';
@@ -670,16 +671,48 @@ test('E1 P0-1 / P1-3 / P1-4: 篡改 task_spec 与 task.input.__dagPlan 在真实
   const tamperedTask = listedTampered.items.find((item) => item.id === task1.id);
   assert.equal(tamperedTask.frozen_task_spec_verified, false);
   assert.equal(tamperedTask.task_spec, undefined);
+  // 节点侧路由亦直接 REJECTED（绝不静默回退 DSH）
+  const routeTampered = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: tdTamper },
+    task: tamperedTask,
+  });
+  assert.equal(routeTampered.route, 'REJECTED');
+  assert.equal(routeTampered.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
 
+  // 服务端 /start 门禁同样以 409 TASK_DEFINITION_NOT_ASSEMBLED 拦截，任务保持 DISPATCHING、0 DSH spawn
   await taskExecution.run(tamperedTask, {
     env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: tdTamper },
     api: nodeApi,
     reportEvent: async () => {},
     ensureDsh: async () => { throw new Error('must NOT fallback to DSH on tampered task_spec'); },
   });
-  const row1 = (await pool.query('SELECT status, result FROM task_run WHERE id=$1', [task1.id])).rows[0];
-  assert.equal(row1.status, 'FAILED');
-  assert.equal(row1.result.code, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+  const row1 = (await pool.query('SELECT status FROM task_run WHERE id=$1', [task1.id])).rows[0];
+  assert.equal(row1.status, 'DISPATCHING');
+
+  // 1b) 传输层篡改信封内 task_spec.dag（库内完整允许 /start）→ 节点侧校验信封失败报 FAILED DAG_SNAPSHOT_TAMPERED
+  const tdTransit = await seedAssembledTaskDefinitionFixture(pool, {
+    taskDefinitionId: 'td.e1.transit',
+    versionLabel: 'v1',
+    assignmentId: ASSIGNMENT_ID,
+    taskSpec: { executionMode: 'DAG_DETERMINISTIC', dag: makeInventoryDagPlan() },
+  });
+  const sTransit = await createSessionAndLease(pool);
+  const taskTransit = await createDispatchedTaskRun({
+    taskDefinitionVersionId: tdTransit,
+    session: sTransit,
+    input: { materialCodes: ['MAT-1001'] },
+  });
+  const tamperedInTransit = structuredClone(taskTransit);
+  tamperedInTransit.task_spec.dag.dagVersion = '8.8.8';
+  await taskExecution.run(tamperedInTransit, {
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: tdTransit },
+    api: nodeApi,
+    reportEvent: async () => {},
+    ensureDsh: async () => { throw new Error('must NOT fallback to DSH on in-transit tamper'); },
+  });
+  const rowTransit = (await pool.query('SELECT status, result FROM task_run WHERE id=$1', [taskTransit.id])).rows[0];
+  assert.equal(rowTransit.status, 'FAILED');
+  assert.equal(rowTransit.result.code, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
 
   // 2) 生产 task.input.__dagPlan 注入 → fail-closed DAG_INPUT_DAGPLAN_FORBIDDEN（0 DSH）
   const tdPlain = await seedAssembledTaskDefinitionFixture(pool, {
@@ -735,7 +768,7 @@ test('E1 SC-01 / SC-01b / SC-12: 真实 PG 四表审计快照（ERP/QMS 各自 2
   });
 
   const erpDecs = (await pool.query(
-    `SELECT id, decision, environment FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1 ORDER BY created_at ASC`,
+    `SELECT id, decision, environment FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1 ORDER BY decided_at ASC`,
     [tErp.id],
   )).rows;
   assert.equal(erpDecs.length, 2);
@@ -782,7 +815,7 @@ test('E1 SC-01 / SC-01b / SC-12: 真实 PG 四表审计快照（ERP/QMS 各自 2
   });
 
   const qmsDecs = (await pool.query(
-    `SELECT id, decision, environment FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1`,
+    `SELECT id, decision, environment FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1 ORDER BY decided_at ASC`,
     [tQms.id],
   )).rows;
   assert.equal(qmsDecs.length, 2);
@@ -836,7 +869,7 @@ test('E1 SC-02 / SC-03 / SC-04 / SC-06 / SC-08: 跨步动态撤权、Epoch 推�
   assert.equal(revRes.ok, false);
   assert.equal(revRes.errorCode, DAG_ERROR_CODES.DAG_REVOCATION_ABORTED);
   const revDecs = (await pool.query(
-    `SELECT decision FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1 ORDER BY created_at ASC`,
+    `SELECT decision FROM authorization_decisions WHERE environment->'runtimeActor'->>'taskId'=$1 ORDER BY decided_at ASC`,
     [tRevoke.id],
   )).rows;
   assert.deepEqual(revDecs.map((r) => r.decision), ['PERMIT', 'DENY']);
