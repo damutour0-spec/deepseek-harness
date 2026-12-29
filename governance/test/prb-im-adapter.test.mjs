@@ -670,3 +670,29 @@ test('E1-IM-10: IM egress SSRF (private IP, IPv4-mapped IPv6), response redactio
   // Timeout maps to IM_TIMEOUT
   assert.equal(assertImResponseRedacted({ error: Object.assign(new Error('aborted'), { name: 'AbortError' }) }).errorCode, 'IM_TIMEOUT');
 });
+
+test('Obs #7 (OQ-08): IM_PROVIDERS_ENABLED defaults empty fail-closed and explicit wecom whitelist excludes Phase 2 skeletons', () => {
+  const defaultCfg = resolveAndAssertImConfig({
+    IM_ADAPTER_ENABLED: 'true',
+    IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
+    IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
+    IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
+  });
+  assert.deepEqual(defaultCfg.enabledProviders, [], 'IM_PROVIDERS_ENABLED must default empty (fail-closed)');
+
+  const wecomOnlyCfg = resolveAndAssertImConfig({
+    IM_ADAPTER_ENABLED: 'true',
+    IM_PROVIDERS_ENABLED: 'wecom',
+    IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
+    IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
+    IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
+  });
+  assert.deepEqual(wecomOnlyCfg.enabledProviders, ['wecom']);
+  const reg = createImAdapterRegistry({
+    enabledProviders: wecomOnlyCfg.enabledProviders,
+    internalBaseUrl: wecomOnlyCfg.internalBaseUrl,
+  });
+  assert.equal(reg.has('wecom'), true);
+  assert.equal(reg.has('dingtalk'), false);
+  assert.equal(reg.has('feishu'), false);
+});

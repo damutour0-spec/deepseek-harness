@@ -212,20 +212,37 @@ export function createBuiltinReadOnlyFacade(deps: ReadOnlyFacadeDeps): Determini
   let cachedErpAdapter: ErpAdapter | null = deps.erpAdapter ?? null;
   let cachedQmsAdapter: QmsQualityRecordAdapter | null = deps.qmsAdapter ?? null;
 
+  const isProduction = env.DEPLOYMENT_ENV === 'production' || env.NODE_ENV === 'production';
+
   function getErpAdapter(): ErpAdapter {
     if (!cachedErpAdapter) {
-      cachedErpAdapter = createErpAdapter({
-        env,
-        authorizer: createDenyAllErpWriteAuthorizer('READ_ONLY_FACADE_WRITE_FORBIDDEN'),
-        auditSink: observingAuditSink,
-      });
+      try {
+        cachedErpAdapter = createErpAdapter({
+          env,
+          nodeEnv: isProduction ? 'production' : env.NODE_ENV,
+          authorizer: createDenyAllErpWriteAuthorizer('READ_ONLY_FACADE_WRITE_FORBIDDEN'),
+          auditSink: observingAuditSink,
+        });
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code ?? 'ERP_ADAPTER_CONFIG_INVALID';
+        throw new ReadOnlyFacadeError(503, code, error instanceof Error ? error.message : 'ERP adapter unavailable');
+      }
     }
     return cachedErpAdapter;
   }
 
   function getQmsAdapter(): QmsQualityRecordAdapter {
     if (!cachedQmsAdapter) {
-      cachedQmsAdapter = createQmsAdapterFromEnv(env);
+      const adapter = createQmsAdapterFromEnv(env);
+      // Obs #8：生产/试点环境下严禁 QMS 静默使用 mock fixture（fail-closed）
+      if (isProduction && adapter.mode === 'mock') {
+        throw new ReadOnlyFacadeError(
+          503,
+          'QMS_MOCK_FORBIDDEN_IN_PRODUCTION',
+          'QMS mock adapter is forbidden in production/pilot environments; configure QMS_DB_MODE=mysql',
+        );
+      }
+      cachedQmsAdapter = adapter;
     }
     return cachedQmsAdapter;
   }
@@ -473,6 +490,7 @@ export function createBuiltinReadOnlyFacade(deps: ReadOnlyFacadeDeps): Determini
     try {
       adapter = getQmsAdapter();
     } catch (error) {
+      if (error instanceof ReadOnlyFacadeError) throw error;
       const safe = safeQmsErrorCode(error);
       return { ok: false, code: safe.code, safeMessage: safe.safeMessage, adapterMode: 'unavailable' };
     }

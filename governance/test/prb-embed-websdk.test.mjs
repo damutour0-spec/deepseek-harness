@@ -391,3 +391,115 @@ test('E1-EMB-12: QMS timeout degrades to PARTIAL_DEGRADED with rework=null (neve
     await degApp.close();
   }
 });
+
+test('P1-3: embed exchange and from-sso require strict HTTPS Origin header (no body fallback) and do NOT burn ticket on wrong Origin', async () => {
+  // Issue fresh 30s ticket via controlled mTLS service route
+  const ticketApp = Fastify({ logger: false });
+  ticketApp.addHook('onRequest', async (req) => {
+    if (req.headers['x-test-mtls-service'] === 'portal-oa-a') {
+      req.auth = { serviceId: 'portal-oa-a', serviceTenantId: 'tenant-a', fingerprint: PORTAL_CERT_FP, externalService: true };
+    }
+  });
+  registerEmbedRoutes(ticketApp, pool);
+  await ticketApp.ready();
+  let freshTicket;
+  try {
+    const res = await ticketApp.inject({
+      method: 'POST',
+      url: '/api/v1/embed/tickets',
+      headers: { 'x-test-mtls-service': 'portal-oa-a' },
+      payload: { tenantId: 'tenant-a', userId: 'biz-user', hostOrigin: 'https://oa-a.corp' },
+    });
+    assert.equal(res.statusCode, 200);
+    freshTicket = res.json().ticket;
+  } finally {
+    await ticketApp.close();
+  }
+
+  // 1) Missing Origin header even when body.hostOrigin is valid -> 403 EMBED_ORIGIN_REQUIRED (no body fallback)
+  const noOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    payload: { ticket: freshTicket, hostOrigin: 'https://oa-a.corp' },
+  });
+  assert.equal(noOrigin.statusCode, 403);
+  assert.equal(noOrigin.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+  // 2) Origin: null -> 403 EMBED_ORIGIN_REQUIRED
+  const nullOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    headers: { origin: 'null' },
+    payload: { ticket: freshTicket, hostOrigin: 'https://oa-a.corp' },
+  });
+  assert.equal(nullOrigin.statusCode, 403);
+  assert.equal(nullOrigin.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+  // 3) HTTP Origin -> 403 EMBED_ORIGIN_REQUIRED
+  const httpOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    headers: { origin: 'http://oa-a.corp' },
+    payload: { ticket: freshTicket, hostOrigin: 'https://oa-a.corp' },
+  });
+  assert.equal(httpOrigin.statusCode, 403);
+  assert.equal(httpOrigin.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+  // 4) Wrong HTTPS Origin -> 403 EMBED_ORIGIN_NOT_ALLOWED AND ticket MUST NOT be burned!
+  const wrongOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    headers: { origin: 'https://oa-b.corp' },
+    payload: { ticket: freshTicket },
+  });
+  assert.equal(wrongOrigin.statusCode, 403);
+  assert.equal(wrongOrigin.json().error.code, 'EMBED_ORIGIN_NOT_ALLOWED');
+
+  // 5) Spoofed body.hostOrigin mismatching valid Origin header -> 403 AND ticket NOT burned!
+  const spoofedBody = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    headers: { origin: 'https://oa-a.corp' },
+    payload: { ticket: freshTicket, hostOrigin: 'https://oa-b.corp' },
+  });
+  assert.equal(spoofedBody.statusCode, 403);
+  assert.equal(spoofedBody.json().error.code, 'EMBED_ORIGIN_NOT_ALLOWED');
+
+  // 6) Legitimate Origin STILL succeeds (proves wrong Origins never burned the 30s ticket!)
+  const legitExchange = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/exchange',
+    headers: { origin: 'https://oa-a.corp' },
+    payload: { ticket: freshTicket },
+  });
+  assert.equal(legitExchange.statusCode, 200);
+
+  // 7) from-sso also refuses missing Origin / Origin:null / spoofed body without fallback
+  const consoleToken = issueToken('biz-user');
+  const ssoNoOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/from-sso',
+    headers: { authorization: `Bearer ${consoleToken}` },
+    payload: { tenantId: 'tenant-a', hostOrigin: 'https://oa-a.corp' },
+  });
+  assert.equal(ssoNoOrigin.statusCode, 403);
+  assert.equal(ssoNoOrigin.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+  const ssoNullOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/from-sso',
+    headers: { authorization: `Bearer ${consoleToken}`, origin: 'null' },
+    payload: { tenantId: 'tenant-a', hostOrigin: 'https://oa-a.corp' },
+  });
+  assert.equal(ssoNullOrigin.statusCode, 403);
+  assert.equal(ssoNullOrigin.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+  const ssoSpoofBody = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/from-sso',
+    headers: { authorization: `Bearer ${consoleToken}`, origin: 'https://oa-a.corp' },
+    payload: { tenantId: 'tenant-a', hostOrigin: 'https://evil.corp' },
+  });
+  assert.equal(ssoSpoofBody.statusCode, 403);
+  assert.equal(ssoSpoofBody.json().error.code, 'EMBED_ORIGIN_NOT_ALLOWED');
+});

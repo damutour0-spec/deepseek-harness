@@ -106,33 +106,35 @@ export function evaluateSurfaceAccess(roles: readonly unknown[] | undefined): Su
 }
 
 /**
- * 门禁豁免路径：只豁免认证自助、非 console 入口（pad/embed/im）、公开与自动化/内部 sweep 路径。
- * 所有 console 治理 API（/api/v1/assets*, /api/v1/approvals*, /audit/*, /api/v1/tenants/:t/sessions* 等）
- * 均不豁免，受服务端强制角色门禁拦截。
+ * P1-2 / Obs #6 精确豁免清单：
+ *   - 非人类主体（mTLS service/node/enrollment 与 RIT 运行身份）在下方 hook 中无条件放行；
+ *   - 人类请求仅豁免认证自助（/auth/me、/auth/tenants）、公开健康/企微回调（/healthz、/auth/wecom/*）、
+ *     非 console 业务面（/api/v1/pad/*、/api/v1/embed/*、/embed/*、/api/v1/im/*）及精确内部 sweep 路由；
+ *   - 严禁整前缀豁免 /api/v1/automation/ 或 /admin：/api/v1/automation/dispatches 及其写/控制子路由
+ *     在 CONSOLE_ROLE_GATE_ENABLED=true 时由本门禁拦截非白名单/被排除人类角色（403 CONSOLE_ACCESS_DENIED）。
  */
-const EXEMPT_EXACT_PATHS = new Set([
+export const CONSOLE_ROLE_GATE_EXEMPT_EXACT_PATHS: ReadonlySet<string> = Object.freeze(new Set([
   '/healthz',
   '/auth/me',
   '/auth/tenants',
   '/api/v1/approvals/expiry/sweep',
   '/api/v1/leases/sweep',
   '/api/v1/task-runs/offline-sweep',
-]);
+  '/api/v1/automation/dispatches/ttl-sweep',
+]));
 
-const EXEMPT_PREFIXES = [
-  '/admin',
+export const CONSOLE_ROLE_GATE_EXEMPT_PREFIXES: readonly string[] = Object.freeze([
   '/auth/wecom/',
   '/api/v1/pad/',
   '/api/v1/embed/',
   '/embed/',
   '/api/v1/im/',
-  '/api/v1/automation/',
-];
+]);
 
 export function isConsoleRoleGateExemptRoute(method: string, urlOrTemplate: string): boolean {
   const path = urlOrTemplate.split('?')[0];
-  if (EXEMPT_EXACT_PATHS.has(path)) return true;
-  if (EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix))) return true;
+  if (CONSOLE_ROLE_GATE_EXEMPT_EXACT_PATHS.has(path)) return true;
+  if (CONSOLE_ROLE_GATE_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix))) return true;
   if (isNodeTaskReportRequest(method, urlOrTemplate)) return true;
   return false;
 }

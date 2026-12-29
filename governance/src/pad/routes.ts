@@ -71,6 +71,14 @@ function normalizedRolesOf(auth: any): string[] {
     : [];
 }
 
+/** P1-1：Pad Cookie 默认强制 Secure；仅非生产环境显式 AUTH_COOKIE_SECURE=false 时允许省略。 */
+export function padCookieSecureSuffix(env: Record<string, string | undefined> = process.env): string {
+  if (env.DEPLOYMENT_ENV !== 'production' && env.AUTH_COOKIE_SECURE === 'false') {
+    return '';
+  }
+  return '; Secure';
+}
+
 function checkPadCsrf(req: FastifyRequest): { ok: boolean; reason: string | null } {
   const xrw = String(req.headers['x-requested-with'] ?? '').trim();
   if (xrw !== 'eaagp-pad') {
@@ -200,6 +208,29 @@ export function registerPadRoutes(
     if (!auth?.userId) {
       return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'human SSO session is required', requestId } });
     }
+    // Obs #9 (OQ-04)：仅允许主受众 mfg-console 真人登录态换票；生产或启用 PAD_REQUIRE_WECOM_SSO 时
+    // 强制校验 token 来自企业微信 SSO（authMethod === 'wecom-sso'）且签发者与治理面一致。
+    const expectedIssuer = process.env.AUTH_TOKEN_ISSUER ?? 'mfg-governance';
+    if (process.env.AUTH_DISABLED !== 'true') {
+      if (auth.tokenIssuer && auth.tokenIssuer !== expectedIssuer) {
+        return reply.code(401).send({ error: { code: 'PAD_ISSUER_INVALID', message: 'token issuer mismatch', requestId } });
+      }
+      const requireWecom = process.env.DEPLOYMENT_ENV === 'production' || process.env.PAD_REQUIRE_WECOM_SSO === 'true';
+      if (requireWecom && auth.authMethod !== 'wecom-sso') {
+        await writeRouteAudit(pool, {
+          actor: routeActor(auth),
+          resource: 'pad-session:new',
+          action: 'sec.membership.read',
+          requestId,
+          reason: 'PAD_WECOM_SSO_REQUIRED',
+          allowed: false,
+          dataScope: { authMethod: auth.authMethod ?? null },
+        });
+        return reply.code(403).send({
+          error: { code: 'PAD_WECOM_SSO_REQUIRED', message: 'Phase 1 /pad requires a WeCom SSO human session', requestId },
+        });
+      }
+    }
     const roles = normalizedRolesOf(auth);
     if (!roles.some((r) => PAD_ROLES_SET.has(r))) {
       await writeRouteAudit(pool, {
@@ -266,8 +297,8 @@ export function registerPadRoutes(
       claims: { sid: sessionId, tid: requestedTenant, stationId },
     });
 
-    const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
-    // B-08：下发 mfg_pad_ro（Path=/api/v1/pad; SameSite=Strict）并同步主动清理 Path=/ 的 mfg_token
+    const secure = padCookieSecureSuffix();
+    // B-08 / P1-1：下发 mfg_pad_ro（默认 Secure，Path=/api/v1/pad; SameSite=Strict）并同步主动清理 Path=/ 的 mfg_token
     reply.header('set-cookie', [
       `${HUMAN_TOKEN_COOKIES.pad}=${padToken}; HttpOnly; SameSite=Strict; Path=/api/v1/pad; Max-Age=${PAD_SESSION_MAX_TTL_SECONDS}${secure}`,
       `${HUMAN_TOKEN_COOKIES.console}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`,
@@ -326,7 +357,7 @@ export function registerPadRoutes(
       sessionId,
       new Date(nowMsFn()).toISOString(),
     ]);
-    const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
+    const secure = padCookieSecureSuffix();
     reply.header('set-cookie', `${HUMAN_TOKEN_COOKIES.pad}=; HttpOnly; SameSite=Strict; Path=/api/v1/pad; Max-Age=0${secure}`);
     await writeRouteAudit(pool, {
       actor: routeActor(auth),
@@ -592,7 +623,7 @@ export function registerPadRoutes(
     if (idempotencyKey) {
       const cached = await pool.query(
         `SELECT request_hash, response_json
-           FROM pad_query_idempotency
+           FROM pad_query_replay_cache
           WHERE tenant_id=$1 AND user_id=$2 AND station_id=$3 AND idempotency_key=$4 AND expires_at > $5::timestamptz`,
         [session.tenantId, session.userId, session.stationId, idempotencyKey, new Date(now).toISOString()],
       );
@@ -739,7 +770,7 @@ export function registerPadRoutes(
       if (idempotencyKey) {
         const expiresAt = new Date(now + PAD_IDEMPOTENCY_TTL_SECONDS * 1000).toISOString();
         await pool.query(
-          `INSERT INTO pad_query_idempotency
+          `INSERT INTO pad_query_replay_cache
              (tenant_id, user_id, station_id, idempotency_key, request_hash, response_json, expires_at)
            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::timestamptz)
            ON CONFLICT (tenant_id, user_id, station_id, idempotency_key) DO UPDATE

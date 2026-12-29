@@ -258,10 +258,12 @@ export const EAAGP_APP_ROLE = 'eaagp_app';
 export const EAAGP_APP_ROLE_MIGRATION = 'migration-v72-asset-version-content-revoke.sql';
 export const EAAGP_APP_AUDIT_REVOKE_MIGRATION = 'migration-v75-audit-append-only-revoke.sql';
 export const EAAGP_APP_SKILL_DIGEST_REVOKE_MIGRATION = 'migration-v77-skill-content-digest-revoke.sql';
+export const EAAGP_APP_PRB_PRIVILEGE_MIGRATION = 'migration-v83-prb-im-websdk-pad-phase1.sql';
 export const EAAGP_APP_ROLE_MIGRATIONS = [
   EAAGP_APP_ROLE_MIGRATION,
   EAAGP_APP_AUDIT_REVOKE_MIGRATION,
   EAAGP_APP_SKILL_DIGEST_REVOKE_MIGRATION,
+  EAAGP_APP_PRB_PRIVILEGE_MIGRATION,
 ];
 
 export async function ensureEaagpAppRole(client, file = EAAGP_APP_ROLE_MIGRATION) {

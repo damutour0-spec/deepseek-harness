@@ -77,7 +77,7 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
       || isNodeTaskReportRequest(req.method, req.url)
       || isPublicEmbedRoute(req.method, urlPath)
     ) return;
-    if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' }; return; }
+    if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
 
     // PR-B B-08：三受众物理互斥 — Embed Widget 路由仅接受 aud='mfg-embed-ro'（拒绝 mfg-console / mfg-pad-ro）
     if (isEmbedWidgetRoute(urlPath)) {
@@ -259,6 +259,9 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
       roles: roles.rows.map((row) => row.role),
       tenantIds: memberships.rows.map((row) => row.tenant_id),
       defaultTenantId,
+      tokenAudience: typeof payload.aud === 'string' ? payload.aud : HUMAN_TOKEN_AUDIENCES.console,
+      tokenIssuer: typeof payload.iss === 'string' ? payload.iss : null,
+      authMethod: typeof payload.authMethod === 'string' ? payload.authMethod : null,
     };
   });
 }

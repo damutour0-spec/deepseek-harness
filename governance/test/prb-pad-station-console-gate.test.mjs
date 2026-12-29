@@ -18,16 +18,19 @@ import { issueToken } from '../src/auth-tokens.ts';
 import {
   CONSOLE_EXCLUDED_PHASE1_ROLES,
   evaluateSurfaceAccess,
+  isConsoleRoleGateExemptRoute,
 } from '../src/console-role-gate.ts';
 import { registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts';
 import {
   PAD_QR_DOMAIN_PREFIX,
   PAD_QR_SCHEME_PREFIX,
+  padCookieSecureSuffix,
   registerPadRoutes,
   signPadQrToken,
   sweepExpiredPadQrConsumption,
   verifyPadQrToken,
 } from '../src/pad/index.ts';
+import { createBuiltinReadOnlyFacade } from '../src/readonly-facade.ts';
 import { QmsAdapterError, QMS_ERROR_CODES } from '../src/integrations/qms-core.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -589,4 +592,179 @@ test('E1-PAD-09, E1-PAD-10 & E1-PAD-11 (B-02): 8h/30m/logout/revoke lifecycle, f
   const ks = await app.inject({ method: 'GET', url: '/api/v1/pad/session', headers: { cookie: `mfg_pad_ro=${padToken}` } });
   assert.equal(ks.statusCode, 503);
   assert.equal(ks.json().error.code, 'PAD_DISABLED');
+});
+
+test('P1-1: Pad cookies default to Secure (both mfg_pad_ro and cleared mfg_token) unless non-prod AUTH_COOKIE_SECURE=false', async () => {
+  const prevSecure = process.env.AUTH_COOKIE_SECURE;
+  const prevDeploy = process.env.DEPLOYMENT_ENV;
+  try {
+    // 1) Default env (AUTH_COOKIE_SECURE unset) -> Secure MUST be present on both cookies
+    delete process.env.AUTH_COOKIE_SECURE;
+    delete process.env.DEPLOYMENT_ENV;
+    assert.equal(padCookieSecureSuffix({}), '; Secure');
+
+    const resDefault = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/session',
+      headers: { authorization: `Bearer ${issueToken('pad-op')}` },
+      payload: { stationId: 'LINE1-ST01' },
+    });
+    assert.equal(resDefault.statusCode, 200);
+    const defaultCookies = Array.isArray(resDefault.headers['set-cookie'])
+      ? resDefault.headers['set-cookie']
+      : [String(resDefault.headers['set-cookie'])];
+    assert.equal(defaultCookies.length, 2);
+    for (const c of defaultCookies) {
+      assert.match(c, /;\s*Secure/, `default cookie must include Secure: ${c}`);
+    }
+    const padTokenDefault = defaultCookies[0].match(/mfg_pad_ro=([^;]+)/)[1];
+    const logoutDefault = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/logout',
+      headers: { cookie: `mfg_pad_ro=${padTokenDefault}`, 'x-requested-with': 'eaagp-pad' },
+      payload: {},
+    });
+    assert.equal(logoutDefault.statusCode, 200);
+    assert.match(String(logoutDefault.headers['set-cookie']), /;\s*Secure/);
+
+    // 2) Explicit dev/test AUTH_COOKIE_SECURE=false -> omits Secure
+    process.env.AUTH_COOKIE_SECURE = 'false';
+    assert.equal(padCookieSecureSuffix({ AUTH_COOKIE_SECURE: 'false' }), '');
+    const resDev = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/session',
+      headers: { authorization: `Bearer ${issueToken('pad-op')}` },
+      payload: { stationId: 'LINE1-ST01' },
+    });
+    assert.equal(resDev.statusCode, 200);
+    const devCookies = Array.isArray(resDev.headers['set-cookie'])
+      ? resDev.headers['set-cookie']
+      : [String(resDev.headers['set-cookie'])];
+    for (const c of devCookies) {
+      assert.equal(/;\s*Secure/.test(c), false, `dev explicit false should omit Secure: ${c}`);
+    }
+
+    // 3) Production ALWAYS forces Secure even if AUTH_COOKIE_SECURE=false
+    assert.equal(padCookieSecureSuffix({ DEPLOYMENT_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }), '; Secure');
+  } finally {
+    if (prevSecure === undefined) delete process.env.AUTH_COOKIE_SECURE;
+    else process.env.AUTH_COOKIE_SECURE = prevSecure;
+    if (prevDeploy === undefined) delete process.env.DEPLOYMENT_ENV;
+    else process.env.DEPLOYMENT_ENV = prevDeploy;
+  }
+});
+
+test('P1-2 & Obs #6: Console role gate does NOT exempt /api/v1/automation/* write/control routes or /admin for human callers', async () => {
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/admin'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('GET', '/api/v1/automation/dispatches'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/k1/dispatch'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/k1/retry'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/k1/replay'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/k1/tool-state'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/k1/dead-letter/close'), false);
+  // Exact internal sweeps remain exempted
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/automation/dispatches/ttl-sweep'), true);
+  assert.equal(isConsoleRoleGateExemptRoute('POST', '/api/v1/approvals/expiry/sweep'), true);
+
+  process.env.CONSOLE_ROLE_GATE_ENABLED = 'true';
+  const automationRoutes = [
+    ['POST', '/api/v1/automation/dispatches'],
+    ['GET', '/api/v1/automation/dispatches'],
+    ['POST', '/api/v1/automation/dispatches/k1/dispatch'],
+    ['POST', '/api/v1/automation/dispatches/k1/retry'],
+    ['POST', '/api/v1/automation/dispatches/k1/replay'],
+    ['POST', '/api/v1/automation/dispatches/k1/tool-state'],
+    ['POST', '/api/v1/automation/dispatches/k1/dead-letter/close'],
+  ];
+  for (const uid of ['auto-op', 'pad-op', 'asset-own', 'role-mnt']) {
+    const token = issueToken(uid);
+    for (const [method, url] of automationRoutes) {
+      const res = await app.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${token}` },
+        ...(method === 'POST' ? { payload: {} } : {}),
+      });
+      assert.equal(res.statusCode, 403, `${uid} ${method} ${url} expected 403, got ${res.statusCode}`);
+      assert.equal(res.json().error.code, 'CONSOLE_ACCESS_DENIED');
+    }
+  }
+  // Whitelisted IT admin is NOT blocked by console role gate
+  const adminList = await app.inject({
+    method: 'GET',
+    url: '/api/v1/automation/dispatches',
+    headers: { authorization: `Bearer ${issueToken('it-admin')}` },
+  });
+  assert.notEqual(adminList.json()?.error?.code, 'CONSOLE_ACCESS_DENIED');
+
+  // Owner item291 Kill-Switch / default-OFF rollback E1 proof: flipping CONSOLE_ROLE_GATE_ENABLED true -> false restores legacy access immediately
+  process.env.CONSOLE_ROLE_GATE_ENABLED = 'false';
+  const padAfterRollback = await app.inject({
+    method: 'GET',
+    url: '/api/v1/assets',
+    headers: { authorization: `Bearer ${issueToken('pad-op')}` },
+  });
+  assert.notEqual(padAfterRollback.json()?.error?.code, 'CONSOLE_ACCESS_DENIED');
+  const autoAfterRollback = await app.inject({
+    method: 'GET',
+    url: '/api/v1/automation/dispatches',
+    headers: { authorization: `Bearer ${issueToken('auto-op')}` },
+  });
+  assert.notEqual(autoAfterRollback.json()?.error?.code, 'CONSOLE_ACCESS_DENIED');
+});
+
+test('Obs #8 & Obs #9: readonly-facade forbids ERP/QMS mock in production; /pad/session enforces WeCom SSO authMethod when required', async () => {
+  // Obs #8: ERP & QMS mock forbidden in production/pilot mode
+  const prodFacade = createBuiltinReadOnlyFacade({
+    db: pool,
+    env: { NODE_ENV: 'production', ERP_ADAPTER_MODE: 'mock', QMS_DB_MODE: 'mock' },
+  });
+  await assert.rejects(
+    () => prodFacade.execute({
+      queryKind: 'kitting_check',
+      principal: { userId: 'pad-op', tenantId: 'tenant-a', roles: ['pad.station.read'] },
+      requestId: 'req-prod-erp-mock',
+      stationId: 'LINE1-ST01',
+      workOrderNo: 'WO-MOCK-KITTED-001',
+    }),
+    (err) => err.status === 503 && err.code === 'ERP_MOCK_FORBIDDEN_IN_PRODUCTION',
+  );
+  await assert.rejects(
+    () => prodFacade.execute({
+      queryKind: 'rework_history',
+      principal: { userId: 'pad-op', tenantId: 'tenant-a', roles: ['pad.station.read'] },
+      requestId: 'req-prod-qms-mock',
+      stationId: 'LINE1-ST01',
+      productNo: 'P-QMS-1001',
+    }),
+    (err) => err.status === 503 && err.code === 'QMS_MOCK_FORBIDDEN_IN_PRODUCTION',
+  );
+
+  // Obs #9 (OQ-04): PAD_REQUIRE_WECOM_SSO=true rejects non-WeCom human tokens and allows authMethod=wecom-sso
+  const prevReqWecom = process.env.PAD_REQUIRE_WECOM_SSO;
+  process.env.PAD_REQUIRE_WECOM_SSO = 'true';
+  try {
+    const nonWecomToken = issueToken('pad-op');
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/session',
+      headers: { authorization: `Bearer ${nonWecomToken}` },
+      payload: { stationId: 'LINE1-ST01' },
+    });
+    assert.equal(rejected.statusCode, 403);
+    assert.equal(rejected.json().error.code, 'PAD_WECOM_SSO_REQUIRED');
+
+    const wecomToken = issueToken('pad-op', { claims: { authMethod: 'wecom-sso' } });
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/session',
+      headers: { authorization: `Bearer ${wecomToken}` },
+      payload: { stationId: 'LINE1-ST01' },
+    });
+    assert.equal(accepted.statusCode, 200);
+  } finally {
+    if (prevReqWecom === undefined) delete process.env.PAD_REQUIRE_WECOM_SSO;
+    else process.env.PAD_REQUIRE_WECOM_SSO = prevReqWecom;
+  }
 });

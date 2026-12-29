@@ -58,7 +58,7 @@ function normalizedRolesOf(auth: any): string[] {
 }
 
 function embedCookieHeader(token: string, maxAge: number): string {
-  const secure = process.env.AUTH_COOKIE_SECURE === 'false' ? '' : '; Secure';
+  const secure = process.env.DEPLOYMENT_ENV !== 'production' && process.env.AUTH_COOKIE_SECURE === 'false' ? '' : '; Secure';
   // host-only Cookie（无 Domain=），Path=/api/v1/embed，SameSite=None; Partitioned (CHIPS)
   return `${HUMAN_TOKEN_COOKIES.embed}=${token}; HttpOnly${secure}; SameSite=None; Partitioned; Path=/api/v1/embed; Max-Age=${maxAge}`;
 }
@@ -340,61 +340,112 @@ export function registerEmbedRoutes(
   });
 
   // 3) POST /api/v1/embed/session/exchange：一次性 Ticket 原子消费换取 aud=mfg-embed-ro
+  // P1-3：强制有效 HTTPS Origin 请求头（绝不回退 body.hostOrigin），且先校 Origin/租户白名单再消费 Ticket（防错 Origin 烧票）
   app.post('/api/v1/embed/session/exchange', async (req: FastifyRequest, reply: FastifyReply) => {
     const requestId = routeRequestId(req);
     if (!assertEmbedEnabledAndIsolated(reply, requestId)) return;
 
     const body = (req.body ?? {}) as { ticket?: unknown; hostOrigin?: unknown };
     const ticket = typeof body.ticket === 'string' ? body.ticket.trim() : '';
-    const hostOrigin = extractRequestOrigin(req) ?? normalizeStrictHttpsOrigin(body.hostOrigin);
-    if (!ticket || !hostOrigin) {
-      return reply.code(400).send({ error: { code: 'EMBED_EXCHANGE_INVALID', message: 'ticket and HTTPS Origin are required', requestId } });
+    const reqOrigin = extractRequestOrigin(req);
+    if (!reqOrigin) {
+      await writeRouteAudit(pool, {
+        actor: 'anonymous',
+        resource: 'embed-session:exchange',
+        action: 'sec.membership.read',
+        requestId,
+        reason: 'EMBED_ORIGIN_REQUIRED',
+        allowed: false,
+        dataScope: { rawOrigin: typeof req.headers.origin === 'string' ? req.headers.origin.slice(0, 128) : null },
+      });
+      return reply.code(403).send({
+        error: { code: 'EMBED_ORIGIN_REQUIRED', message: 'valid HTTPS Origin header is required', requestId },
+      });
+    }
+    if (body.hostOrigin !== undefined && body.hostOrigin !== null && String(body.hostOrigin).trim() !== '') {
+      const bodyOrigin = normalizeStrictHttpsOrigin(body.hostOrigin);
+      if (!bodyOrigin || bodyOrigin !== reqOrigin) {
+        await writeRouteAudit(pool, {
+          actor: 'anonymous',
+          resource: 'embed-session:exchange',
+          action: 'sec.membership.read',
+          requestId,
+          reason: 'EMBED_ORIGIN_MISMATCH',
+          allowed: false,
+          dataScope: { reqOrigin, bodyOrigin },
+        });
+        return reply.code(403).send({
+          error: { code: 'EMBED_ORIGIN_NOT_ALLOWED', message: 'Origin header does not match hostOrigin', requestId },
+        });
+      }
+    }
+    if (!ticket) {
+      return reply.code(400).send({ error: { code: 'EMBED_EXCHANGE_INVALID', message: 'ticket is required', requestId } });
     }
 
     const now = nowMsFn();
+    const nowIso = new Date(now).toISOString();
     const ticketHash = sha256Hex(ticket);
+
+    // P1-3：先只读校验 Ticket 对应的 host_origin 与租户白名单，不匹配则 403 且绝不烧毁有效 Ticket
+    const peek = await pool.query(
+      'SELECT tenant_id, user_id, host_origin, consumed_at, expires_at FROM embed_exchange_ticket WHERE ticket_hash = $1',
+      [ticketHash],
+    );
+    const peekRow = peek.rows[0] as {
+      tenant_id: string;
+      user_id: string;
+      host_origin: string;
+      consumed_at: string | Date | null;
+      expires_at: string | Date;
+    } | undefined;
+    if (!peekRow || peekRow.consumed_at || new Date(peekRow.expires_at).getTime() <= now) {
+      return reply.code(401).send({ error: { code: 'EMBED_TICKET_INVALID_OR_REPLAYED', message: 'ticket is invalid, expired, or already consumed', requestId } });
+    }
+    const allowedOrigins = resolveTenantEmbedOrigins(peekRow.tenant_id);
+    if (peekRow.host_origin !== reqOrigin || !allowedOrigins.includes(reqOrigin)) {
+      await writeRouteAudit(pool, {
+        actor: peekRow.user_id,
+        resource: `embed-session:${peekRow.tenant_id}`,
+        action: 'sec.membership.read',
+        requestId,
+        reason: 'EMBED_ORIGIN_NOT_ALLOWED',
+        allowed: false,
+        dataScope: { tenantId: peekRow.tenant_id, expectedOrigin: peekRow.host_origin, suppliedOrigin: reqOrigin },
+      });
+      return reply.code(403).send({ error: { code: 'EMBED_ORIGIN_NOT_ALLOWED', message: 'Origin mismatch for embed ticket', requestId } });
+    }
+
+    // 校验通过后再原子条件消费 Ticket（并发安全）
     const consumed = await pool.query(
       `UPDATE embed_exchange_ticket
           SET consumed_at = $2::timestamptz
         WHERE ticket_hash = $1
           AND consumed_at IS NULL
           AND expires_at > $2::timestamptz
+          AND host_origin = $3
         RETURNING tenant_id, user_id, host_origin`,
-      [ticketHash, new Date(now).toISOString()],
+      [ticketHash, nowIso, reqOrigin],
     );
     const row = consumed.rows[0] as { tenant_id: string; user_id: string; host_origin: string } | undefined;
     if (!row) {
       return reply.code(401).send({ error: { code: 'EMBED_TICKET_INVALID_OR_REPLAYED', message: 'ticket is invalid, expired, or already consumed', requestId } });
     }
 
-    const allowedOrigins = resolveTenantEmbedOrigins(row.tenant_id);
-    if (row.host_origin !== hostOrigin || !allowedOrigins.includes(hostOrigin)) {
-      await writeRouteAudit(pool, {
-        actor: row.user_id,
-        resource: `embed-session:${row.tenant_id}`,
-        action: 'sec.membership.read',
-        requestId,
-        reason: 'EMBED_ORIGIN_NOT_ALLOWED',
-        allowed: false,
-        dataScope: { tenantId: row.tenant_id, expectedOrigin: row.host_origin, suppliedOrigin: hostOrigin },
-      });
-      return reply.code(403).send({ error: { code: 'EMBED_ORIGIN_NOT_ALLOWED', message: 'Origin mismatch for embed ticket', requestId } });
-    }
-
     const sessionId = `embs_${randomUUID()}`;
-    const issuedIso = new Date(now).toISOString();
+    const issuedIso = nowIso;
     const expiresIso = new Date(now + EMBED_SESSION_TTL_SECONDS * 1000).toISOString();
     await pool.query(
       `INSERT INTO embed_session (session_id, user_id, tenant_id, host_origin, issued_at, expires_at)
        VALUES ($1,$2,$3,$4,$5::timestamptz,$6::timestamptz)`,
-      [sessionId, row.user_id, row.tenant_id, hostOrigin, issuedIso, expiresIso],
+      [sessionId, row.user_id, row.tenant_id, reqOrigin, issuedIso, expiresIso],
     );
 
     const token = issueToken(row.user_id, {
       now,
       ttlSeconds: EMBED_SESSION_TTL_SECONDS,
       audience: HUMAN_TOKEN_AUDIENCES.embed,
-      claims: { sid: sessionId, tid: row.tenant_id, hostOrigin },
+      claims: { sid: sessionId, tid: row.tenant_id, hostOrigin: reqOrigin },
     });
     reply.header('set-cookie', embedCookieHeader(token, EMBED_SESSION_TTL_SECONDS));
 
@@ -405,13 +456,14 @@ export function registerEmbedRoutes(
       requestId,
       reason: 'EMBED_SESSION_EXCHANGED',
       allowed: true,
-      dataScope: { tenantId: row.tenant_id, hostOrigin, sessionId },
+      dataScope: { tenantId: row.tenant_id, hostOrigin: reqOrigin, sessionId },
     });
 
-    return { sessionId, tenantId: row.tenant_id, hostOrigin, expiresAt: expiresIso, audience: HUMAN_TOKEN_AUDIENCES.embed };
+    return { sessionId, tenantId: row.tenant_id, hostOrigin: reqOrigin, expiresAt: expiresIso, audience: HUMAN_TOKEN_AUDIENCES.embed };
   });
 
-  // 4) POST /api/v1/embed/session/from-sso：E-2 同主域 SSO 降权（同样校验租户 hostOrigin/Origin，绝不复用 mfg-console）
+  // 4) POST /api/v1/embed/session/from-sso：E-2 同主域 SSO 降权
+  // P1-3：强制有效 HTTPS Origin 请求头（绝不回退 body.hostOrigin），且若传 body.hostOrigin 必须与 Origin 一致
   app.post('/api/v1/embed/session/from-sso', async (req: FastifyRequest, reply: FastifyReply) => {
     const requestId = routeRequestId(req);
     if (!assertEmbedEnabledAndIsolated(reply, requestId)) return;
@@ -435,21 +487,28 @@ export function registerEmbedRoutes(
     }
 
     const reqOrigin = extractRequestOrigin(req);
-    const bodyOrigin = normalizeStrictHttpsOrigin(body.hostOrigin);
-    const hostOrigin = reqOrigin ?? bodyOrigin;
+    const hasBodyOrigin = body.hostOrigin !== undefined && body.hostOrigin !== null && String(body.hostOrigin).trim() !== '';
+    const bodyOrigin = hasBodyOrigin ? normalizeStrictHttpsOrigin(body.hostOrigin) : null;
     const allowedOrigins = resolveTenantEmbedOrigins(tenantId);
-    if (!hostOrigin || (reqOrigin && bodyOrigin && reqOrigin !== bodyOrigin) || !allowedOrigins.includes(hostOrigin)) {
+    if (!reqOrigin || (hasBodyOrigin && (!bodyOrigin || bodyOrigin !== reqOrigin)) || !allowedOrigins.includes(reqOrigin)) {
       await writeRouteAudit(pool, {
         actor: routeActor(auth),
         resource: `embed-session:${tenantId}`,
         action: 'sec.membership.read',
         requestId,
-        reason: 'EMBED_ORIGIN_NOT_ALLOWED',
+        reason: reqOrigin ? 'EMBED_ORIGIN_NOT_ALLOWED' : 'EMBED_ORIGIN_REQUIRED',
         allowed: false,
         dataScope: { tenantId, reqOrigin, bodyOrigin },
       });
-      return reply.code(403).send({ error: { code: 'EMBED_ORIGIN_NOT_ALLOWED', message: 'hostOrigin/Origin is not in tenant allowlist', requestId } });
+      return reply.code(403).send({
+        error: {
+          code: reqOrigin ? 'EMBED_ORIGIN_NOT_ALLOWED' : 'EMBED_ORIGIN_REQUIRED',
+          message: reqOrigin ? 'Origin header is not in tenant allowlist or does not match hostOrigin' : 'valid HTTPS Origin header is required',
+          requestId,
+        },
+      });
     }
+    const hostOrigin = reqOrigin;
 
     const now = nowMsFn();
     const sessionId = `embs_${randomUUID()}`;

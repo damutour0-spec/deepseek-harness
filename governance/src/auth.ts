@@ -116,7 +116,7 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
     reply.header('set-cookie', [
       `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`,
-      `mfg_token=${issueToken(ui.UserId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
+      `mfg_token=${issueToken(ui.UserId, { claims: { authMethod: 'wecom-sso' } })}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
     ]);
     // B-03：仅信任 oauth_login_state 原子消费出的 redirect_path，发送 Location 前二次校验；
     // 未绑定或非法值一律回落 '/' 并写拒绝审计。
