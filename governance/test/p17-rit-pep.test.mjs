@@ -19,9 +19,14 @@ import Fastify from 'fastify';
 import { migrations } from '../db/migrations.mjs';
 import { registerGateway } from '../src/gateway.ts';
 import { normalizePolicy } from '../src/gateway-policy.ts';
-import { registerErpMcpRoutes } from '../src/integrations/erp-mcp-http.ts';
+import {
+  ERP_SESSION_ID_HEADER,
+  ERP_TASK_ID_HEADER,
+  registerErpMcpRoutes,
+} from '../src/integrations/erp-mcp-http.ts';
 import { ERP_MOCK_FIXTURE_IDS } from '../src/integrations/erp-fixtures.ts';
 import { ERP_TOOL_ACTION } from '../src/integrations/erp-decisions.ts';
+import { insertGrantRow } from './gapc-p0-05-fixture.mjs';
 import {
   registerRuntimeIdentityRoutes,
   RUNTIME_IDENTITY_TOKEN_PATH,
@@ -39,6 +44,16 @@ const DB = 'mfg_p17_runtime_identity_pep_test';
 const USER = 'mfg';
 const PASS = 'mfg';
 const ERP_PATH = '/api/v1/integrations/erp/mcp';
+const P17_SESSION_ID = 'ses.p17.erp.001';
+const P17_TASK_ID = 'run.p17.erp.001';
+const P17_GRANT_ID = 'agr.p17.erp.001';
+const P17_DELEGATED_BY = 'u.p17.owner';
+const P17_ORG_POSITION = 'pos.p17.erp';
+const P17_MANIFEST_DIGEST = `sha256:${'a'.repeat(64)}`;
+const P17_ERP_CONTEXT_HEADERS = Object.freeze({
+  [ERP_SESSION_ID_HEADER]: P17_SESSION_ID,
+  [ERP_TASK_ID_HEADER]: P17_TASK_ID,
+});
 
 const KEY = generateKeyPairSync('ed25519');
 const PRIVATE_PEM = KEY.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -143,6 +158,68 @@ before(async () => {
       ('node-001','node one','tenant-a','active','enrolled',1),
       ('node-b','node b','tenant-b','active','enrolled',1)
   `);
+  await client.query(
+    `INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks)
+     VALUES ('dsh-inst-p17', 'node-001', 'ready', true)`,
+  );
+  await insertGrantRow(client, {
+    grant_id: P17_GRANT_ID,
+    tenant_id: 'tenant-a',
+    status: 'ACTIVE',
+    subject_type: 'ORG_POSITION',
+    subject_json: { orgPositionIds: [P17_ORG_POSITION] },
+    revocation_epoch: 1,
+    revision: 1,
+  });
+  await client.query(
+    `INSERT INTO market_session
+       (session_id, tenant_id, status, principal_user_id, org_position_id, listing_id, grant_id, release_id,
+        release_manifest_id, release_manifest_digest, resolved_version, runtime_requirements, resource_id,
+        resource_tenant_id, attestation_digest, purpose, idempotency_key, create_request_digest,
+        session_manifest_id, manifest_digest, lease_id, revocation_epoch, expires_at)
+     VALUES ($1,'tenant-a','READY',$2,$3,NULL,$4,'rel.p17','rm.p17',$5,'{}'::jsonb,'{}'::jsonb,
+             'dsh-a1','tenant-a',$6,'p17 erp rit test','idem.p17.erp',$7,'sman.p17.erp',$8,'lease.p17.erp',1,
+             now() + interval '1 hour')`,
+    [
+      P17_SESSION_ID,
+      P17_DELEGATED_BY,
+      P17_ORG_POSITION,
+      P17_GRANT_ID,
+      `sha256:${'1'.repeat(64)}`,
+      `sha256:${'2'.repeat(64)}`,
+      `sha256:${'3'.repeat(64)}`,
+      P17_MANIFEST_DIGEST,
+    ],
+  );
+  const p17Manifest = {
+    schemaVersion: 'eaagp.session-manifest/v1',
+    sessionManifestId: 'sman.p17.erp',
+    sessionId: P17_SESSION_ID,
+    tenantId: 'tenant-a',
+    principal: { userId: P17_DELEGATED_BY, orgPositionIds: [P17_ORG_POSITION], subjectType: 'ORG_POSITION' },
+    resource: { resourceId: 'dsh-a1' },
+    authorization: { grantId: P17_GRANT_ID },
+    revocationEpoch: 1,
+  };
+  await client.query(
+    `INSERT INTO market_session_manifest
+       (session_manifest_id, tenant_id, session_id, digest, schema_version, status, manifest, signing_key_id, issued_at)
+     VALUES ('sman.p17.erp','tenant-a',$1,$2,'eaagp.session-manifest/v1','ACTIVE',$3::jsonb,'key.p17.test',now())`,
+    [P17_SESSION_ID, P17_MANIFEST_DIGEST, JSON.stringify(p17Manifest)],
+  );
+  await client.query(
+    `INSERT INTO market_lease
+       (lease_id, tenant_id, session_id, session_manifest_digest, resource_id, sequence, nonce, status,
+        revocation_epoch, ttl_seconds, issued_at, expires_at, renew_after, signing_key_id, lease)
+     VALUES ('lease.p17.erp','tenant-a',$1,$2,'dsh-a1',1,'nonce.p17.erp','ACTIVE',1,300,
+             now(),now() + interval '1 hour',now(),'key.p17.test','{"schemaVersion":"eaagp.session-lease/v1"}'::jsonb)`,
+    [P17_SESSION_ID, P17_MANIFEST_DIGEST],
+  );
+  await client.query(
+    `INSERT INTO task_run (id, runtime_instance_id, status, session_id)
+     VALUES ($1, 'dsh-inst-p17', 'running', $2)`,
+    [P17_TASK_ID, P17_SESSION_ID],
+  );
   // P1-7：运行身份策略直接指向 runtime identity subject（RIT 不得自带 roles）。
   await client.query(
     `INSERT INTO policy (subject, resource, action, data_scope, effect)
@@ -275,7 +352,10 @@ test('RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audi
     const decisionsBefore = Number((await pool.query('SELECT count(*)::int AS n FROM authorization_decisions')).rows[0].n);
     const erpAuditBefore = Number((await pool.query('SELECT count(*)::int AS n FROM erp_audit_event')).rows[0].n);
 
-    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), { authorization: `Bearer ${rit}` });
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), {
+      authorization: `Bearer ${rit}`,
+      ...P17_ERP_CONTEXT_HEADERS,
+    });
     assert.equal(response.statusCode, 403, response.body);
     assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_SCOPE_DENIED');
 
@@ -298,7 +378,10 @@ test('RI-09: authorized RIT tool call writes the six audit fields into decisions
   const app = buildApp(pool);
   try {
     const rit = (await issueNodeRit()).token;
-    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), { authorization: `Bearer ${rit}` });
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), {
+      authorization: `Bearer ${rit}`,
+      ...P17_ERP_CONTEXT_HEADERS,
+    });
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json();
     assert.equal(body.result.isError, false, JSON.stringify(body));
@@ -317,10 +400,10 @@ test('RI-09: authorized RIT tool call writes the six audit fields into decisions
     assert.deepEqual(environment.runtimeActor, {
       runtimeIdentity: 'runtime:node:node-001',
       tenantId: 'tenant-a',
-      sessionId: null,
-      taskId: null,
-      grantId: null,
-      delegatedBy: null,
+      sessionId: P17_SESSION_ID,
+      taskId: P17_TASK_ID,
+      grantId: P17_GRANT_ID,
+      delegatedBy: P17_DELEGATED_BY,
     });
 
     const audit = (await pool.query(
@@ -330,13 +413,31 @@ test('RI-09: authorized RIT tool call writes the six audit fields into decisions
     assert.ok(audit, 'ERP audit event must be persisted');
     assert.equal(audit.runtime_identity, 'runtime:node:node-001');
     assert.equal(audit.tenant_id, 'tenant-a');
-    assert.equal(audit.session_id, null);
-    assert.equal(audit.task_id, null);
-    assert.equal(audit.grant_id, null);
-    assert.equal(audit.delegated_by, null);
+    assert.equal(audit.session_id, P17_SESSION_ID);
+    assert.equal(audit.task_id, P17_TASK_ID);
+    assert.equal(audit.grant_id, P17_GRANT_ID);
+    assert.equal(audit.delegated_by, P17_DELEGATED_BY);
     // 工具门 Decision 与 ERP 审计交叉可追溯（契约 §14.4）
     assert.match(String(audit.decision_id), /^dec_/);
     assert.equal(audit.decision_id, environment.pdpDecisionId);
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-09 (W4B-F7): ERP tools/call without x-eaagp-session-id / x-eaagp-task-id fails closed (401)', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit()).token;
+    const decisionsBefore = Number((await pool.query('SELECT count(*)::int AS n FROM authorization_decisions')).rows[0].n);
+    const erpAuditBefore = Number((await pool.query('SELECT count(*)::int AS n FROM erp_audit_event')).rows[0].n);
+
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), { authorization: `Bearer ${rit}` });
+    assert.equal(response.statusCode, 401, response.body);
+    assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_INVALID');
+    assert.equal(response.json().error.data.details.reasonCode, 'RUNTIME_SESSION_REQUIRED');
+    assert.equal(Number((await pool.query('SELECT count(*)::int AS n FROM authorization_decisions')).rows[0].n), decisionsBefore);
+    assert.equal(Number((await pool.query('SELECT count(*)::int AS n FROM erp_audit_event')).rows[0].n), erpAuditBefore);
   } finally {
     await app.close();
   }
@@ -357,11 +458,12 @@ test('RI-09b (ERP, M4-B2): RIT write tool writes the same server-derived runtime
           targetStatus: '4',
           idempotencyKey: `p17-write-rit-${Date.now()}`,
           approvalId: '904',
-          // 请求体自报的 delegatedBy 不得进入决策/审计（只能由服务端 SessionManifest 派生）。
+          // 请求体自报的 delegatedBy / grantId 不得进入决策/审计（只能由服务端 SessionManifest 派生）。
           delegatedBy: 'u-forged',
+          grantId: 'agr-forged',
         },
       },
-    }, { authorization: `Bearer ${rit}` });
+    }, { authorization: `Bearer ${rit}`, ...P17_ERP_CONTEXT_HEADERS });
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json();
     assert.equal(body.result.isError, false, JSON.stringify(body));
@@ -386,15 +488,15 @@ test('RI-09b (ERP, M4-B2): RIT write tool writes the same server-derived runtime
     const expectedActor = {
       runtimeIdentity: 'runtime:node:node-001',
       tenantId: 'tenant-a',
-      sessionId: null,
-      taskId: null,
-      grantId: null,
-      delegatedBy: null,
+      sessionId: P17_SESSION_ID,
+      taskId: P17_TASK_ID,
+      grantId: P17_GRANT_ID,
+      delegatedBy: P17_DELEGATED_BY,
     };
     for (const row of [toolRow, gate]) {
       assert.deepEqual(row.environment.runtimeActor, expectedActor);
-      assert.equal(row.environment.sessionId, null);
-      assert.equal(row.environment.taskRunId, null);
+      assert.equal(row.environment.sessionId, P17_SESSION_ID);
+      assert.equal(row.environment.taskRunId, P17_TASK_ID);
     }
     assert.equal(gate.environment.decisionSource, 'write');
     assert.equal(gate.resource, `erp.work-order:${ERP_MOCK_FIXTURE_IDS.SHORTAGE}`);
@@ -408,10 +510,10 @@ test('RI-09b (ERP, M4-B2): RIT write tool writes the same server-derived runtime
     for (const audit of auditRows) {
       assert.equal(audit.runtime_identity, expectedActor.runtimeIdentity);
       assert.equal(audit.tenant_id, expectedActor.tenantId);
-      assert.equal(audit.session_id, null);
-      assert.equal(audit.task_id, null);
-      assert.equal(audit.grant_id, null);
-      assert.equal(audit.delegated_by, null);
+      assert.equal(audit.session_id, P17_SESSION_ID);
+      assert.equal(audit.task_id, P17_TASK_ID);
+      assert.equal(audit.grant_id, P17_GRANT_ID);
+      assert.equal(audit.delegated_by, P17_DELEGATED_BY);
       assert.equal(audit.decision_id, gate.environment.pdpDecisionId);
       assert.notEqual(audit.decision_id, toolRow.environment.pdpDecisionId);
     }

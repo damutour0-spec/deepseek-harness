@@ -23,6 +23,15 @@ export const ERP_MCP_ENABLED_ENV = 'ERP_MCP_ENABLED';
 export const ERP_MCP_URL_ENV = 'ERP_MCP_URL';
 export const ERP_MCP_TOKEN_ENV = 'ERP_MCP_TOKEN';
 export const ERP_MCP_TOKEN_FILE_ENV = 'ERP_MCP_TOKEN_FILE';
+/** 每任务会话/任务上下文（只放引用 id，不放授权结论；治理面仍以签名 Manifest 为准）。 */
+export const ERP_MCP_SESSION_ID_ENV = 'ERP_MCP_SESSION_ID';
+export const ERP_MCP_TASK_ID_ENV = 'ERP_MCP_TASK_ID';
+/** W4B-F7：会话/任务引用缺失标记（缺项名，不含值）；非空即表示本次不得注册 ERP 工具。 */
+export const ERP_MCP_CONTEXT_MISSING_ENV = 'ERP_MCP_CONTEXT_MISSING';
+export const ERP_SESSION_ID_HEADER = 'x-eaagp-session-id';
+export const ERP_TASK_ID_HEADER = 'x-eaagp-task-id';
+export const ERP_CLIENT_ROW_ID = 'erp-mcp-client';
+export const ERP_SCOPE_ROW_ID = 'erp-mcp-tool-scope';
 
 /** 治理面 MCP HTTP 端点（契约 phase2-erp-mcp-adapter §4.1 / §4.7.1）。 */
 export const ERP_MCP_PATH = '/api/v1/integrations/erp/mcp';
@@ -147,12 +156,12 @@ export function resolveErpMcpToken(env = process.env, options = {}) {
 }
 
 /**
- * DSH mcp-client 行。`headers.Authorization` 是 Loader 表达式标记对象（`!!js` 的 JSON 等价表示），
- * DSH 在装载时求值；patch 文件里没有 token 明文。
+ * DSH mcp-client 行。`headers` 里的 `__jsExpr` 标记对象由 DSH Loader 在装载时求值；
+ * patch 文件里没有 token，也没有静态写死的跨任务会话/任务引用（任务级 patch 再覆盖或 fail-closed 移除）。
  */
 export function erpMcpClientRow(url) {
   return {
-    id: 'erp-mcp-client',
+    id: ERP_CLIENT_ROW_ID,
     name: ERP_MCP_CLIENT_PLUGIN,
     config: {
       serverName: ERP_MCP_SERVER_NAME,
@@ -160,6 +169,8 @@ export function erpMcpClientRow(url) {
       url,
       headers: {
         Authorization: { __jsExpr: '`Bearer ${process.env.ERP_MCP_TOKEN}`' },
+        [ERP_SESSION_ID_HEADER]: { __jsExpr: '`${process.env.ERP_MCP_SESSION_ID ?? ""}`' },
+        [ERP_TASK_ID_HEADER]: { __jsExpr: '`${process.env.ERP_MCP_TASK_ID ?? ""}`' },
       },
       toolCallTimeoutMs: 60000,
       failOnStartupError: false,
@@ -172,7 +183,7 @@ export function erpMcpClientRow(url) {
 /** 节点白名单执行插件行：只允许 5 个 ERP 工具在 Agent 作用域可见/可调用。 */
 export function erpMcpScopeRow() {
   return {
-    id: 'erp-mcp-tool-scope',
+    id: ERP_SCOPE_ROW_ID,
     name: ERP_MCP_SCOPE_PLUGIN,
     config: {
       serverName: ERP_MCP_SERVER_NAME,
@@ -272,6 +283,83 @@ export function resolveErpMcpRegistration(env = process.env, options = {}) {
 export function erpMcpPatchRows(registration) {
   if (!registration || registration.state !== 'registered' || !registration.row) return [];
   return registration.scopeRow ? [registration.row, registration.scopeRow] : [registration.row];
+}
+
+const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+const insertRowsOf = (document) => {
+  const first = Array.isArray(document) ? document[0] : null;
+  return Array.isArray(first?.insert) ? first.insert : null;
+};
+
+const cloneDocument = (document) => JSON.parse(JSON.stringify(document));
+
+const isErpRow = (row) => isRecord(row) && (row.id === ERP_CLIENT_ROW_ID || row.id === ERP_SCOPE_ROW_ID);
+
+/**
+ * 每任务会话/任务上下文 env 片段（只在该次 ERP 已注册时提供）。
+ * 治理面用它们定位 SessionManifest/TaskRun；值不是授权结论，校验失败即 DENY。
+ * W4B-F7：缺任一引用时额外写 `ERP_MCP_CONTEXT_MISSING`（缺项名，不含值）——
+ * 节点据此不注册 ERP 工具、不发送无归属请求（fail-closed）。
+ */
+export function erpMcpTaskContextEnv(registration, input = {}) {
+  if (!registration || registration.state !== 'registered') return {};
+  const sessionId = String(input.sessionId ?? '').trim();
+  const taskId = String(input.taskId ?? '').trim();
+  const missing = [sessionId ? null : 'sessionId', taskId ? null : 'taskId'].filter(Boolean);
+  return {
+    [ERP_MCP_SESSION_ID_ENV]: sessionId,
+    [ERP_MCP_TASK_ID_ENV]: taskId,
+    [ERP_MCP_CONTEXT_MISSING_ENV]: missing.join(','),
+  };
+}
+
+/**
+ * W4B-F7：把本次 TaskRun 的会话/任务引用写成 `erp-mcp-client` 的显式头值
+ * （Authorization 仍是 env 表达式，token 绝不落盘）。
+ * @returns {object[]|null} 新文档；缺 session/task 或没有 ERP 行时返回 null（调用方按 fail-closed 处理）。
+ */
+export function patchWithErpContext(patch, context = {}) {
+  const sessionId = typeof context.sessionId === 'string' ? context.sessionId.trim() : '';
+  const taskId = typeof context.taskId === 'string' ? context.taskId.trim() : '';
+  if (!sessionId || !taskId) return null;
+  const rows = insertRowsOf(patch);
+  if (!rows) return null;
+  const row = rows.find((item) => isRecord(item) && item.id === ERP_CLIENT_ROW_ID);
+  if (!isRecord(row) || !isRecord(row.config)) return null;
+  const document = cloneDocument(patch);
+  const target = insertRowsOf(document).find((item) => isRecord(item) && item.id === ERP_CLIENT_ROW_ID);
+  target.config.headers = {
+    ...(isRecord(target.config.headers) ? target.config.headers : {}),
+    [ERP_SESSION_ID_HEADER]: sessionId,
+    [ERP_TASK_ID_HEADER]: taskId,
+  };
+  return document;
+}
+
+/**
+ * W4B-F7 fail-closed 变体：整行移除 ERP 注册（工具不出现 → 模型无法发起无归属 ERP 调用）。
+ * @returns {object[]|null} 新文档；本来就没有 ERP 行时返回 null（无需改写）。
+ */
+export function patchWithoutErpRows(patch) {
+  const rows = insertRowsOf(patch);
+  if (!rows || !rows.some(isErpRow)) return null;
+  const document = cloneDocument(patch);
+  document[0].insert = document[0].insert.filter((row) => !isErpRow(row));
+  return document;
+}
+
+/** 可解释的 ERP 任务上下文日志摘要（只放引用/来源，不含凭据）。 */
+export function describeErpTaskContext(context = {}) {
+  const taskId = typeof context.taskId === 'string' ? context.taskId.trim() : '';
+  const sessionId = typeof context.sessionId === 'string' ? context.sessionId.trim() : '';
+  if (sessionId && taskId) {
+    return `ERP 上下文完整：sessionId=${sessionId} source=${context.sessionSource ?? 'unknown'} taskId=${taskId}`;
+  }
+  const missing = [sessionId ? null : 'sessionId', taskId ? null : 'taskId'].filter(Boolean);
+  const reason = context.reason ? ` ${context.reason}` : '';
+  const tried = (context.tried ?? []).join('→') || '-';
+  return `ERP 上下文缺失（${missing.join('/')}）${reason}；已尝试 ${tried}；本次不注册 ERP 工具（fail-closed，不发送无归属请求）`;
 }
 
 /**

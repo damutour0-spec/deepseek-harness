@@ -15,7 +15,16 @@ import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, re
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
 import { assertSessionManifest, createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildOntologyAgentIndex, ontologyPromptBlock } from './ontology-agent-index.mjs';
-import { describeErpMcpRegistration, erpMcpPatchRows, probeErpMcpEndpoint, resolveErpMcpRegistration } from './erp-mcp.mjs';
+import {
+  describeErpMcpRegistration,
+  describeErpTaskContext,
+  erpMcpPatchRows,
+  erpMcpTaskContextEnv,
+  patchWithErpContext,
+  patchWithoutErpRows,
+  probeErpMcpEndpoint,
+  resolveErpMcpRegistration,
+} from './erp-mcp.mjs';
 // P1-16：QMS MCP（单只读工具）注册配置生成；token/会话/任务只经 DSH 子进程 env 注入。
 import {
   describeQmsMcpRegistration,
@@ -24,7 +33,7 @@ import {
   qmsMcpTaskContextEnv,
   resolveQmsMcpRegistration,
 } from './qms-mcp.mjs';
-import { removeTaskPatch, writeQmsTaskPatch } from './qms-task-patch.mjs';
+import { patchWithQmsContext, patchWithoutQmsRows, removeTaskPatch, writeTaskPatch } from './qms-task-patch.mjs';
 import { describeQmsTaskContext, resolveQmsTaskContext } from './qms-task-context.mjs';
 import { describeGatewayTokenState, gatewayTokenSpawnEnv, resolveGatewayToken } from './gateway-token.mjs';
 // P1-19：节点 RIT 客户端（mTLS 取 token / 内存缓存 / 到期前刷新 / 失败退避 / scope 过滤）。
@@ -1204,6 +1213,59 @@ export async function terminateClient({
   }
   return true;
 }
+/**
+ * P1-21 / W4B-F7：统一任务级 Cordis patch（QMS 与 ERP 各自按注册状态注入会话/任务头，或
+ * 缺上下文时整行移除对应 MCP 注册实现 fail-closed）。Authorization 保持 env 表达式，
+ * token 绝不落盘；文件以 0600 落盘，DSH 退出后由 removeTaskPatch 清理。
+ * @returns {{path: string, args: string[], qmsMode: 'literal'|'fail-closed'|null, erpMode: 'literal'|'fail-closed'|null}|null}
+ */
+export function writeMcpTaskPatch(input = {}) {
+  const {
+    artifactDir,
+    taskKey,
+    cli = 'dsh',
+    platform = process.platform,
+    qms = null,
+    erp = null,
+  } = input;
+  if (!artifactDir) return null;
+  if (!qms?.registered && !erp?.registered) return null;
+  const base = join(artifactDir, 'cordis.patch.yml');
+  if (!existsSync(base)) return null;
+  let document;
+  try { document = JSON.parse(readFileSync(base, 'utf8')); } catch { return null; }
+  let changed = false;
+  let qmsMode = null;
+  let erpMode = null;
+  if (qms?.registered) {
+    const literal = patchWithQmsContext(document, { sessionId: qms.sessionId, taskId: qms.taskId });
+    const next = literal ?? patchWithoutQmsRows(document);
+    if (next) {
+      document = next;
+      changed = true;
+      qmsMode = literal ? 'literal' : 'fail-closed';
+    }
+  }
+  if (erp?.registered) {
+    const literal = patchWithErpContext(document, { sessionId: erp.sessionId, taskId: erp.taskId });
+    const next = literal ?? patchWithoutErpRows(document);
+    if (next) {
+      document = next;
+      changed = true;
+      erpMode = literal ? 'literal' : 'fail-closed';
+    }
+  }
+  if (!changed) return null;
+  const written = writeTaskPatch({
+    artifactDir,
+    taskKey: taskKey ?? erp?.taskId ?? qms?.taskId,
+    document,
+    cli,
+    platform,
+  });
+  return written ? { ...written, qmsMode, erpMode } : null;
+}
+
 async function ensureDsh(taskKey = '__activation__', options = {}) {
   const key = String(taskKey);
   if (rpcClients.has(key)) return rpcClients.get(key);
@@ -1221,8 +1283,16 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
   const stripRitTokens = (value) => Object.fromEntries(
     Object.entries(value ?? {}).filter(([key]) => !RIT_TOKEN_ENV_TARGETS.includes(key)),
   );
+  // W4B-F7：ERP MCP 任务级会话/任务上下文（只放引用 id，不含 token/授权结论）。
+  const erpTaskContext = {
+    sessionId: String(options.erpContext?.sessionId ?? options.sessionId ?? ''),
+    taskId: String(options.erpContext?.taskId ?? options.taskId ?? ''),
+  };
   const erpMcpEnv = activeErpMcp?.state === 'registered'
-    ? (RIT_CONFIG.enabled ? stripRitTokens(activeErpMcp.dshEnv) : activeErpMcp.dshEnv)
+    ? {
+      ...(RIT_CONFIG.enabled ? stripRitTokens(activeErpMcp.dshEnv) : activeErpMcp.dshEnv),
+      ...erpMcpTaskContextEnv(activeErpMcp, erpTaskContext),
+    }
     : {};
   // P1-16：QMS token + 本次任务会话/任务归属（只放引用 id；授权仍由治理面签名 Manifest 判定）。
   // 每任务一个 DSH 子进程，因此 env 天然是任务级上下文。
@@ -1239,15 +1309,24 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
       ...qmsMcpTaskContextEnv(activeQmsMcp, qmsTaskContext),
     }
     : {};
-  // P1-21：任务级 patch —— 上下文完整则显式写 x-eaagp-session-id/task-id；缺失则移除 QMS 行
-  // （工具不注册，绝不发送无归属请求）。激活期（无任务）不做任务级 patch，保持既有基线。
-  const qmsTaskPatch = activeQmsMcp?.state === 'registered' && runtimeArtifact && key !== '__activation__'
-    ? writeQmsTaskPatch({
+  // P1-21 / W4B-F7：统一任务级 patch —— QMS 与 ERP 上下文完整则各自显式写 x-eaagp-session-id/task-id；
+  // 缺失则移除对应 MCP 注册行（工具不注册，绝不发送无归属请求）。激活期不做任务级 patch，保持既有基线。
+  const mcpTaskPatch = runtimeArtifact && key !== '__activation__'
+    && (activeQmsMcp?.state === 'registered' || activeErpMcp?.state === 'registered')
+    ? writeMcpTaskPatch({
       artifactDir: artifactDirectory(runtimeArtifact.id),
-      sessionId: qmsTaskContext.sessionId,
-      taskId: qmsTaskContext.taskId,
       taskKey: key,
       cli,
+      qms: {
+        registered: activeQmsMcp?.state === 'registered',
+        sessionId: qmsTaskContext.sessionId,
+        taskId: qmsTaskContext.taskId,
+      },
+      erp: {
+        registered: activeErpMcp?.state === 'registered',
+        sessionId: erpTaskContext.sessionId,
+        taskId: erpTaskContext.taskId,
+      },
     })
     : null;
 
@@ -1271,12 +1350,16 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
     ...qmsMcpEnv,
     ...(ritState?.ok ? ritSpawnEnv(ritState) : {}),
   });
+  const effectiveArgs = mcpTaskPatch ? mcpTaskPatch.args : args;
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
-  debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
-  if (qmsTaskPatch?.mode === 'fail-closed') {
+  debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(effectiveArgs)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
+  if (mcpTaskPatch?.qmsMode === 'fail-closed') {
     console.warn(`[node-agent] DSH 会话 key=${key} 缺 QMS 会话上下文：已移除 QMS 工具注册（fail-closed，不发送无归属请求）`);
   }
-  const child = spawn(dshCommand(cli), qmsTaskPatch ? qmsTaskPatch.args : args, spawnOptions);
+  if (mcpTaskPatch?.erpMode === 'fail-closed') {
+    console.warn(`[node-agent] DSH 会话 key=${key} 缺 ERP 会话上下文：已移除 ERP 工具注册（fail-closed，不发送无归属请求）`);
+  }
+  const child = spawn(dshCommand(cli), effectiveArgs, spawnOptions);
   debugLog(`DSH 子进程已创建 key=${key} pid=${child.pid ?? 'pending（等待 error 事件确认）'}`);
   const sessionEvents = new Map();
   let stderr = '';
@@ -1325,7 +1408,7 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
     }
     rejectPending(new Error(`DSH exited before replying (code ${code})${detail ? `: ${detail}` : ''}`));
     if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
-    removeTaskPatch(qmsTaskPatch?.path);
+    removeTaskPatch(mcpTaskPatch?.path);
   });
   let idc = 0;
   const rl = createInterface({ input: child.stdout });
@@ -1366,7 +1449,7 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
       if (client.closed) return true;
       client.closed = true;
       if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
-      removeTaskPatch(qmsTaskPatch?.path);
+      removeTaskPatch(mcpTaskPatch?.path);
       const exited = await terminateClient({
         // task-51：已退出的子进程不再等待 shutdown 应答（应答永不返回是 exit 0 的直接触发点）。
         requestShutdown: () => (childGone() ? Promise.resolve() : client.request('shutdown')),
@@ -2052,25 +2135,38 @@ async function executeTask(task, deps = {}) {
       sensitiveContextTasks.add(String(task.id));
       await api(`/task-runs/${task.id}/context-delivery/ack`, 'POST', { runtimeInstanceId: INSTANCE_ID, leaseId });
     }
-    // P1-21：解析本次 TaskRun 的 QMS 会话/任务上下文（task.session_id → 任务行回查 → 唯一 tracked lease）。
-    // 解析不到时任务级 patch 会移除 QMS 注册（fail-closed），并给出可解释原因；不让整个 TaskRun 失败。
-    let qmsContext = null;
-    if (activeQmsMcp?.state === 'registered') {
-      qmsContext = await resolveQmsTaskContext({
+    // P1-21 / W4B-F7：解析本次 TaskRun 的会话/任务上下文（task.session_id → 任务行回查 → 唯一 tracked lease）。
+    // QMS 与 ERP 共用同一任务会话归属；解析不到时任务级 patch 会移除对应 MCP 注册（fail-closed），
+    // 并给出可解释原因；不让整个 TaskRun 失败。
+    const needQmsContext = activeQmsMcp?.state === 'registered';
+    const needErpContext = activeErpMcp?.state === 'registered';
+    let mcpTaskContext = null;
+    if (needQmsContext || needErpContext) {
+      mcpTaskContext = await resolveQmsTaskContext({
         task,
         taskId: task.id,
         api: apiCall,
         instanceId: INSTANCE_ID,
         leaseStates: leaseRenewal.leases.values(),
       });
-      const describe = describeQmsTaskContext(qmsContext);
-      if (qmsContext.complete) console.log(`[node-agent] TaskRun ${task.id} ${describe}`);
-      else console.warn(`[node-agent] TaskRun ${task.id} ${describe}`);
+      if (needQmsContext) {
+        const describe = describeQmsTaskContext(mcpTaskContext);
+        if (mcpTaskContext.complete) console.log(`[node-agent] TaskRun ${task.id} ${describe}`);
+        else console.warn(`[node-agent] TaskRun ${task.id} ${describe}`);
+      }
+      if (needErpContext) {
+        const describe = describeErpTaskContext(mcpTaskContext);
+        if (mcpTaskContext.complete) console.log(`[node-agent] TaskRun ${task.id} ${describe}`);
+        else console.warn(`[node-agent] TaskRun ${task.id} ${describe}`);
+      }
     }
+    const qmsContext = needQmsContext ? mcpTaskContext : null;
+    const erpContext = needErpContext ? mcpTaskContext : null;
     dsh = await startDsh(task.id, {
-      sessionId: qmsContext?.sessionId || null,
+      sessionId: mcpTaskContext?.sessionId || null,
       taskId: task.id,
       ...(qmsContext ? { qmsContext } : {}),
+      ...(erpContext ? { erpContext } : {}),
     });
     controller.client = dsh;
     if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
