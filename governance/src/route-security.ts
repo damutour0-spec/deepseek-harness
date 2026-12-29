@@ -48,7 +48,9 @@ export type RouteEnforcement = 'route-guard' | 'global-auth' | 'declared';
 export type RouteFamily =
   | 'auth' | 'roles' | 'audit' | 'policy' | 'approvals' | 'resource-revocation'
   /** EAAGP-003 S3：KCX／MKT／Connector 数据面。 */
-  | 'kcx' | 'market' | 'connector' | 'run';
+  | 'kcx' | 'market' | 'connector' | 'run'
+  /** PR-B Phase 1：IM 模式 A、WebSDK 只读嵌入与 /pad 工位扫码页（独立族，不改变 approvals/resource-revocation 计数）。 */
+  | 'im' | 'embed' | 'pad';
 
 export interface RouteSecurity {
   principal: RoutePrincipalKind;
@@ -651,6 +653,60 @@ export const ROUTE_SECURITY = {
     id: 'run.task.source.revoke', family: 'run', method: 'POST', path: '/api/v1/task-runs/:id/source-revocation',
     security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'task-run.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeRouteOrDeny + operator scope + evaluateDecision(run.task.control); blocks S8 candidates' },
   }),
+
+  // ---------------- PR-B Phase 1：IM（仅模式 A，零公网回调） / WebSDK / /pad ----------------
+  imDeepLinkVerify: defineRoute({
+    id: 'im.deep-link.verify', family: 'im', method: 'GET', path: '/api/v1/im/deep-links/verify',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'im.deep-link', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'IM_ADAPTER_ENABLED + timingSafeEqual HMAC/uidMac + active approver + jti audit' },
+  }),
+  imDeepLinkRevoke: defineRoute({
+    id: 'im.deep-link.revoke', family: 'im', method: 'POST', path: '/api/v1/im/deep-links/:jti/revoke',
+    security: { principal: 'human', caller: 'platform-admin', action: 'sec.lease.revoke', resourceResolver: 'im.link-jti', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'IM_ADAPTER_ENABLED + authorizeRouteOrDeny + im_link_revocation' },
+  }),
+  embedTicketsIssue: defineRoute({
+    id: 'embed.tickets.issue', family: 'embed', method: 'POST', path: '/api/v1/embed/tickets',
+    security: { principal: 'service', caller: 'authenticated', action: 'sec.lease.issue', resourceResolver: 'embed.ticket', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'EMBED_ENABLED + mTLS portal service tenant allowlist + per-tenant Origin' },
+  }),
+  embedSessionExchange: defineRoute({
+    id: 'embed.session.exchange', family: 'embed', method: 'POST', path: '/api/v1/embed/session/exchange',
+    security: { principal: 'any', caller: 'public', tenantScope: 'none', audit: 'sensitive', enforcement: 'declared', pep: 'EMBED_ENABLED + atomic one-time ticket + per-tenant Origin' },
+  }),
+  embedSessionFromSso: defineRoute({
+    id: 'embed.session.from-sso', family: 'embed', method: 'POST', path: '/api/v1/embed/session/from-sso',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.membership.read', resourceResolver: 'embed.session', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'EMBED_ENABLED + SSO downgrade + per-tenant Origin' },
+  }),
+  embedWidgetKitting: defineRoute({
+    id: 'embed.widget.kitting', family: 'embed', method: 'GET', path: '/api/v1/embed/v1/widgets/kitting-summary',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.tool.invoke', resourceResolver: 'embed.widget', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + per-tenant Origin + in-process readonly facade' },
+  }),
+  embedWidgetQuality: defineRoute({
+    id: 'embed.widget.quality', family: 'embed', method: 'GET', path: '/api/v1/embed/v1/widgets/quality-records',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.tool.invoke', resourceResolver: 'embed.widget', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + per-tenant Origin + in-process readonly facade' },
+  }),
+  embedWidgetApprovalBadge: defineRoute({
+    id: 'embed.widget.approval-badge', family: 'embed', method: 'GET', path: '/api/v1/embed/v1/widgets/my-approval-badge',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'approval.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + per-tenant Origin (read-only count)' },
+  }),
+  padSessionCreate: defineRoute({
+    id: 'pad.session.create', family: 'pad', method: 'POST', path: '/api/v1/pad/session',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.membership.read', resourceResolver: 'pad.session', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'PAD_ENABLED + registered stationId + downgrade mfg-pad-ro + clear mfg_token' },
+  }),
+  padSessionRead: defineRoute({
+    id: 'pad.session.read', family: 'pad', method: 'GET', path: '/api/v1/pad/session',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.membership.read', resourceResolver: 'pad.session', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'PAD_ENABLED + aud=mfg-pad-ro + 8h/30m session check' },
+  }),
+  padSessionLogout: defineRoute({
+    id: 'pad.session.logout', family: 'pad', method: 'POST', path: '/api/v1/pad/logout',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.membership.read', resourceResolver: 'pad.session', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'PAD_ENABLED + aud=mfg-pad-ro + CSRF + revoke pad_session' },
+  }),
+  padQrIssue: defineRoute({
+    id: 'pad.qr.issue', family: 'pad', method: 'POST', path: '/api/v1/pad/qr-tokens',
+    security: { principal: 'any', caller: 'authenticated', action: 'sec.lease.issue', resourceResolver: 'pad.qr', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'PAD_ENABLED + admin/tenant-admin/line-supervisor/mTLS MES + Ed25519 oneTime=true' },
+  }),
+  padStationQueryExecute: defineRoute({
+    id: 'pad.station-query.execute', family: 'pad', method: 'POST', path: '/api/v1/pad/station-queries/execute',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.tool.invoke', resourceResolver: 'pad.station-query', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'PAD_ENABLED + aud=mfg-pad-ro + CSRF + stationId + QR oneTime + readonly facade', idempotency: 'optional' },
+  }),
 } satisfies Record<string, RouteSecurityEntry>;
 
 /** 可枚举注册表（保持声明顺序；重复键由 registry 测试拦截）。 */
@@ -799,6 +855,45 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.id);
     return id ? `task-run:${id}` : null;
+  },
+  // PR-B Phase 1 resource resolvers
+  'im.deep-link': (req) => {
+    const query = (req.query ?? {}) as Record<string, unknown>;
+    const id = stringParam(query.approvalId);
+    return id ? `approval:${id}` : 'approval:*';
+  },
+  'im.link-jti': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const jti = stringParam(params.jti);
+    return jti ? `im-link:${jti}` : 'im-link:*';
+  },
+  'embed.ticket': (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const tid = stringParam(body.tenantId);
+    return tid ? `embed-ticket:${tid}` : 'embed-ticket:*';
+  },
+  'embed.session': (req) => {
+    const auth = (req as any).auth ?? {};
+    return typeof auth.userId === 'string' && auth.userId ? `embed-session:${auth.userId}` : 'embed-session:*';
+  },
+  'embed.widget': (req) => {
+    const auth = (req as any).auth ?? {};
+    const tid = typeof auth.defaultTenantId === 'string' && auth.defaultTenantId ? auth.defaultTenantId : '*';
+    return `embed-widget:${tid}`;
+  },
+  'pad.session': (req) => {
+    const auth = (req as any).auth ?? {};
+    return typeof auth.padSessionId === 'string' && auth.padSessionId ? `pad-session:${auth.padSessionId}` : 'pad-session:*';
+  },
+  'pad.qr': (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const sid = stringParam(body.stationId);
+    return sid ? `pad-qr:${sid}` : 'pad-qr:*';
+  },
+  'pad.station-query': (req) => {
+    const auth = (req as any).auth ?? {};
+    const sid = typeof auth.stationId === 'string' && auth.stationId ? auth.stationId : '*';
+    return `pad-station:${sid}`;
   },
 });
 

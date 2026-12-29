@@ -244,6 +244,10 @@ export const migrations = [
   // GAPC-P0-06：Assignment 唯一键替换（swap）：旧 (runtime_instance_id, role_id) 退役，
   // 新 (runtime_instance_id, grant_id, subject_id)；与新写入/ON CONFLICT 目标同一发布。
   'migration-v82-runtime-assignment-grant-unique.sql',
+  // PR-B Phase 1（IM / WebSDK / /pad）：expand-only，紧跟 v82，不改 v72-v82 文本。
+  // 增补 oauth_login_state.redirect_path 及 IM 映射/投递/深链撤销、WebSDK ticket/session、
+  // /pad 工位登记/会话/QR 一次性消费/查询幂等表。
+  'migration-v83-prb-im-websdk-pad-phase1.sql',
 ];
 
 // v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。
