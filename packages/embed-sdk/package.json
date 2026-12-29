@@ -1,0 +1,13 @@
+{
+  "name": "@eaagp/embed-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Host Loader WebSDK for EAAGP read-only sandboxed iframe widgets (PR-B Phase 1)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol.ts",
+    "./loader": "./src/loader.ts",
+    "./iframe-bridge": "./src/iframe-bridge.ts"
+  }
+}

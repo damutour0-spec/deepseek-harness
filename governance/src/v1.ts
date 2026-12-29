@@ -168,11 +168,17 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   // 把 DELIV 续租端点让给路由级会话作用域幂等（C2-11），
   // 以及把 E-01 建会话端点让给 canonical 会话幂等（task-46）；
   // 其他路由（RBR/SEC/MKT/DELIV/RUN…）继续使用旧键空间，直到 003 enforce 波次。
+  const isPrbScopedRoute = (req: { url: string }) => {
+    const path = req.url.split('?')[0];
+    return path.startsWith('/api/v1/pad/') || path.startsWith('/api/v1/embed/') || path.startsWith('/api/v1/im/');
+  };
+
   app.addHook('preHandler', async (req, reply) => {
     if (req.method !== 'POST') return;
     if (isDeliveryLeaseRenewRoute(req)) return rejectLeaseRenewKeyFromOtherSession(req, reply);
     if (isDeliverySessionCreateRoute(req)) return;
     if (isAssetRoute(req)) return;
+    if (isPrbScopedRoute(req)) return;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return;
     const { rows } = await pool.query('SELECT response FROM request_idempotency WHERE key=$1', [key]);
@@ -186,6 +192,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     if (isDeliveryLeaseRenewRoute(req)) return payload;
     if (isDeliverySessionCreateRoute(req)) return payload;
     if (isAssetRoute(req)) return payload;
+    if (isPrbScopedRoute(req)) return payload;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return payload;
     const status = reply.raw.statusCode ?? reply.statusCode;

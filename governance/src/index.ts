@@ -90,6 +90,16 @@ import { registerGlobalRuntimeIdentityGate } from './global-runtime-auth.js';
 import { assertEndpointAudienceRegistry } from './runtime-identity/index.js';
 import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
 import { registerLegacyWriteGuard } from './legacy-write-guard.js';
+import { registerConsoleRoleGate } from './console-role-gate.js';
+import {
+  createImAdapterRegistry,
+  createImOutboxDeliveries,
+  isImOutboxNotifierEnabled,
+  registerImRoutes,
+  resolveAndAssertImConfig,
+} from './im/index.js';
+import { registerEmbedRoutes } from './embed/index.js';
+import { registerPadRoutes } from './pad/index.js';
 
 /**
  * 构建治理面 Fastify 应用（生产入口与测试共用）。
@@ -128,6 +138,9 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   // EAAGP-003 S7：旧写口登记与可切换停用（默认 warn：只登记，不改变响应；LEGACY_WRITE_GUARD_MODE=enforce
   // 才按域返回 410/404）。必须在模块挂载前注册，Fastify hook 只对之后的路由生效。
   registerLegacyWriteGuard(app);
+  // PR-B Phase 1（OQ-02=A / B-07）：console 治理路由服务端角色门禁（默认 CONSOLE_ROLE_GATE_ENABLED=false
+  // 保持存量 CI 兼容；目标环境/试点启用 true 为强制退出门禁；不误伤 mTLS/RIT/自动化/pad/embed/im）。
+  registerConsoleRoleGate(app, pool);
   registerAssets(app, pool);       // M1-1 资产 CRUD
   registerSemantics(app, pool);    // M1-2 语义注册表
   registerPresets(app, pool);      // M1-3 岗位档案
@@ -205,6 +218,10 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerLeaseSweep(app, pool); // EAAGP-C2-LEASE C2-5(task-16) SessionLease 过期清扫（EXPIRED + generation+1，禁止误判成功）
   registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
   registerNodeTaskRoutes(app, pool); // P1-12：节点任务卡报告回传（x-node-task-token 自校验）+ 报告索引查询
+  // PR-B Phase 1：默认 OFF（Kill-Switch），零公网回调，独立安全边界
+  registerImRoutes(app, pool);
+  registerEmbedRoutes(app, pool);
+  registerPadRoutes(app, pool);
 
   // G1-B 启动门禁：注册表 ↔ 实际路由声明必须逐条一致（缺失/多余/受众不一致 → 启动失败）。
   // 必须在全部模块注册之后执行：Fastify 的 hasRoute 与 declareEndpointAudience 的声明都在此时就绪。
@@ -263,6 +280,25 @@ if (isEntryPoint()) {
         payload: event.payload,
       });
     })]);
+  }
+
+  // PR-B Phase 1（B-05）：IM Outbox 通知消费者与 OUTBOX_DELIVERY_ENABLED 完全解耦；
+  // 仅当 IM_ADAPTER_ENABLED=true && IM_OUTBOX_NOTIFIER_ENABLED=true 时启动，默认 OFF。
+  if (isImOutboxNotifierEnabled()) {
+    const imConfig = resolveAndAssertImConfig();
+    const imRegistry = createImAdapterRegistry({
+      enabledProviders: imConfig.enabledProviders,
+      internalBaseUrl: imConfig.internalBaseUrl,
+      timeoutMs: imConfig.timeoutMs,
+      maxRetries: imConfig.maxRetries,
+    });
+    const imDeliveries = createImOutboxDeliveries(pool, {
+      config: imConfig,
+      registry: imRegistry,
+    });
+    if (imDeliveries.length > 0) {
+      startOutboxDelivery(pool, imDeliveries);
+    }
   }
 
   const port = Number(process.env.PORT ?? 3000);

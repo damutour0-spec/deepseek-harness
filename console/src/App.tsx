@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { MemoryRouter, Route, Routes, useInRouterContext } from 'react-router'
 import { Activity, BookOpen, Boxes, Braces, ChevronRight, CircleHelp, ClipboardCheck, Command, Database, FileCheck2, FlaskConical, GitBranch, KeyRound, Layers3, LayoutDashboard, Menu, Network, Plus, Repeat, Rocket, Send, Server, ShieldCheck, UserRoundCog, Wrench, X, Zap } from 'lucide-react'
 import AssetRegistration from '@/components/registration/AssetRegistration'
 import type { RegistrationAssetType } from '@/components/registration/AssetRegistration'
 import PlatformPage from '@/components/platform/PlatformPage'
+import ConsoleRoleGateNotice from '@/components/prb/ConsoleRoleGateNotice'
+import ImApprovalPage from '@/components/prb/ImApprovalPage'
+import PadStationPage from '@/components/prb/PadStationPage'
 import type { PlatformView } from '@/types/platform'
 import './App.css'
 import './studios.css'
@@ -40,8 +44,9 @@ const navGroups: NavGroup[] = [
   ] },
 ]
 
-export default function App() {
+function ConsoleApp() {
   const [view, setView] = useState<PlatformView>('overview')
+  const [roleGateDenied, setRoleGateDenied] = useState<{ userId?: string | null; roles?: string[] } | null>(null)
   const [globalSearch, setGlobalSearch] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
   const [registrationType, setRegistrationType] = useState<RegistrationAssetType | null>(null)
@@ -57,6 +62,19 @@ export default function App() {
     setToast(message); window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(''), 4000)
   }
+  useEffect(() => {
+    let active = true
+    fetch('/auth/me', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { userId?: string; roles?: string[]; consoleRoleGateEnabled?: boolean; surfaceAccess?: { console?: boolean } } | null) => {
+        if (!active || !data) return
+        if (data.consoleRoleGateEnabled === true && data.surfaceAccess && data.surfaceAccess.console === false) {
+          setRoleGateDenied({ userId: data.userId, roles: data.roles })
+        }
+      })
+      .catch(() => { /* ignore in offline/unit-test environments */ })
+    return () => { active = false }
+  }, [])
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchRef.current?.focus(); setSearchFocused(true) }
@@ -74,6 +92,9 @@ export default function App() {
     else if (currentGroup.id === 'knowledge') openRegistration('Knowledge')
     else if (currentGroup.id === 'overview' || currentGroup.id === 'runtime') changeView('tasks')
     else changeView(currentGroup.defaultView)
+  }
+  if (roleGateDenied) {
+    return <ConsoleRoleGateNotice userId={roleGateDenied.userId} roles={roleGateDenied.roles} />
   }
   return <div className="app-shell">
     <aside className={`global-sidebar ${navOpen ? 'is-open' : ''}`}>
@@ -98,4 +119,28 @@ export default function App() {
     {registrationType && <AssetRegistration key={registrationType} initialType={registrationType} onClose={() => setRegistrationType(null)} onComplete={(asset) => { setRegistrationType(null); setAssetRevision((revision) => revision + 1); notify(`AssetDefinition ${asset.id} 已创建，尚未生成 AssetVersion`) }} onNotify={notify} />}
     {toast && <div className="toast" role="status"><span className="toast-check">✓</span><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭提示"><X size={14} /></button></div>}
   </div>
+}
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/pad" element={<PadStationPage />} />
+      <Route path="/pad/*" element={<PadStationPage />} />
+      <Route path="/approve/:approvalId" element={<ImApprovalPage />} />
+      <Route path="*" element={<ConsoleApp />} />
+    </Routes>
+  )
+}
+
+export default function App() {
+  const inRouter = useInRouterContext()
+  if (!inRouter) {
+    const initialPath = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '/'
+    return (
+      <MemoryRouter initialEntries={[initialPath]}>
+        <AppRoutes />
+      </MemoryRouter>
+    )
+  }
+  return <AppRoutes />
 }

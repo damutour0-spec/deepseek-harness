@@ -6,6 +6,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { issueToken } from './auth-tokens.js';
+import { validateSafeInternalRedirect } from './auth-redirect.js';
+import { evaluateSurfaceAccess, isConsoleRoleGateEnabled } from './console-role-gate.js';
 import { SINGLE_TENANT_GRANT_ROLES, SINGLE_TENANT_GRANT_CODE, lockRoleTenantSubject, activeTenantsOf } from './policy.js';
 import {
   PLATFORM_ADMIN_ROLES, TENANT_ADMIN_ROLES, ROUTE_SECURITY,
@@ -23,7 +25,9 @@ const OAUTH_COOKIE = 'mfg_oauth_nonce';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 async function wecomAccessToken(): Promise<string> {
-  const url = `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${WECOM_CORP_ID}&corpsecret=${WECOM_SECRET}`;
+  const corpId = process.env.WECOM_CORP_ID ?? WECOM_CORP_ID;
+  const corpSecret = process.env.WECOM_CORP_SECRET ?? WECOM_SECRET;
+  const url = `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${corpId}&corpsecret=${corpSecret}`;
   const res = await fetch(url);
   const data = (await res.json()) as { access_token?: string };
   if (!data.access_token) throw new Error('wecom gettoken failed');
@@ -50,28 +54,54 @@ export async function sendWecomText(touser: string, content: string): Promise<bo
 
 export function registerAuth(app: FastifyInstance, pool: Pool) {
   // state 与浏览器 nonce 均只保存散列；回调时一次性消费，阻止重放和登录 CSRF。
-  app.get('/auth/wecom/login', async (_req, reply) => {
-    if (!WECOM_CORP_ID || !WECOM_SECRET || !REDIRECT_URI) return reply.code(503).send({ error: 'wecom_not_configured' });
+  // B-03：安全净化后的 redirect_path 与 state 单次绑定存入 oauth_login_state，并在回调前二次校验。
+  app.get('/auth/wecom/login', async (req, reply) => {
+    const corpId = process.env.WECOM_CORP_ID ?? WECOM_CORP_ID;
+    const corpSecret = process.env.WECOM_CORP_SECRET ?? WECOM_SECRET;
+    const redirectUri = process.env.AUTH_REDIRECT_URI ?? REDIRECT_URI;
+    if (!corpId || !corpSecret || !redirectUri) return reply.code(503).send({ error: 'wecom_not_configured' });
+    const rawRedirect = (req.query as { redirect?: unknown } | undefined)?.redirect;
+    let redirectPath: string | null = null;
+    if (rawRedirect !== undefined && rawRedirect !== null && String(rawRedirect).trim() !== '') {
+      const checked = validateSafeInternalRedirect(rawRedirect);
+      if (checked.valid) {
+        redirectPath = checked.sanitized;
+      } else {
+        await pool.query(
+          'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+          [
+            'anonymous',
+            'auth:wecom:login',
+            'sec.membership.read',
+            JSON.stringify({ requestId: routeRequestId(req), reason: checked.reason, stage: 'login' }),
+            false,
+          ],
+        ).catch(() => {});
+      }
+    }
     const state = randomBytes(32).toString('base64url');
     const nonce = randomBytes(32).toString('base64url');
     await pool.query('DELETE FROM oauth_login_state WHERE expires_at < now() - interval \'1 day\'');
-    await pool.query('INSERT INTO oauth_login_state (state_hash,browser_nonce_hash,expires_at) VALUES ($1,$2,now()+interval \'10 minutes\')', [hash(state), hash(nonce)]);
+    await pool.query(
+      'INSERT INTO oauth_login_state (state_hash,browser_nonce_hash,expires_at,redirect_path) VALUES ($1,$2,now()+interval \'10 minutes\',$3)',
+      [hash(state), hash(nonce), redirectPath],
+    );
     reply.header('set-cookie', `${OAUTH_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=600${process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
     const url =
-      `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${WECOM_CORP_ID}` +
-      `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
+      `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${corpId}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
       `&response_type=code&scope=snsapi_base&state=${encodeURIComponent(state)}#wechat_redirect`;
     return reply.redirect(url);
   });
 
   app.get('/auth/wecom/callback', async (req, reply) => {
-    const { code, state } = req.query as { code?: string; state?: string };
+    const { code, state } = req.query as { code?: string; state?: string; redirect?: unknown };
     if (!code || !state) return reply.code(400).send({ error: 'missing_code_or_state' });
     const cookies = Object.fromEntries((req.headers.cookie ?? '').split(';').map((part) => part.trim().split('=')).filter(([key, value]) => key && value));
     const nonce = cookies[OAUTH_COOKIE];
     if (!nonce) return reply.code(401).send({ error: 'oauth_browser_binding_missing' });
     const consumed = await pool.query(
-      'UPDATE oauth_login_state SET consumed_at=now() WHERE state_hash=$1 AND browser_nonce_hash=$2 AND consumed_at IS NULL AND expires_at>now() RETURNING state_hash',
+      'UPDATE oauth_login_state SET consumed_at=now() WHERE state_hash=$1 AND browser_nonce_hash=$2 AND consumed_at IS NULL AND expires_at>now() RETURNING state_hash, redirect_path',
       [hash(state), hash(nonce)],
     );
     if (!consumed.rows[0]) return reply.code(401).send({ error: 'invalid_or_reused_oauth_state' });
@@ -82,23 +112,69 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     await pool.query(`INSERT INTO users (id,name,status) VALUES ($1,$2,'active') ON CONFLICT (id) DO UPDATE SET synced_at=now()`, [ui.UserId, ui.UserId]);
     const user = await pool.query("SELECT status FROM users WHERE id=$1", [ui.UserId]);
     if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
-    // 登录成功：写 HttpOnly token cookie 并回跳管理台（B 方案：cookie 会话）
+    // 登录成功：写 host-only HttpOnly token cookie（不含 Domain=，B-01/B-08 物理隔离独立嵌入子域）
     const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
     reply.header('set-cookie', [
       `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`,
-      `mfg_token=${issueToken(ui.UserId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
+      `mfg_token=${issueToken(ui.UserId, { claims: { authMethod: 'wecom-sso' } })}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
     ]);
-    const redirectTo = typeof req.query === 'object' && req.query && typeof (req.query as any).redirect === 'string' && String((req.query as any).redirect).startsWith('/') ? String((req.query as any).redirect) : '/';
+    // B-03：仅信任 oauth_login_state 原子消费出的 redirect_path，发送 Location 前二次校验；
+    // 未绑定或非法值一律回落 '/' 并写拒绝审计。
+    let redirectTo = '/';
+    const boundRedirect = consumed.rows[0]?.redirect_path;
+    if (typeof boundRedirect === 'string' && boundRedirect.length > 0) {
+      const checked = validateSafeInternalRedirect(boundRedirect);
+      if (checked.valid) {
+        redirectTo = checked.sanitized;
+      } else {
+        await pool.query(
+          'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+          [
+            ui.UserId,
+            'auth:wecom:callback',
+            'sec.membership.read',
+            JSON.stringify({ requestId: routeRequestId(req), reason: checked.reason, stage: 'callback' }),
+            false,
+          ],
+        ).catch(() => {});
+      }
+    } else if ((req.query as { redirect?: unknown })?.redirect !== undefined) {
+      await pool.query(
+        'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+        [
+          ui.UserId,
+          'auth:wecom:callback',
+          'sec.membership.read',
+          JSON.stringify({ requestId: routeRequestId(req), reason: 'UNBOUND_CALLBACK_REDIRECT_IGNORED', stage: 'callback' }),
+          false,
+        ],
+      ).catch(() => {});
+    }
     return reply.redirect(redirectTo);
   });
 
   app.get('/auth/me', async (req, reply) => {
-    if (process.env.AUTH_DISABLED === 'true') return { userId: 'dev', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' };
+    if (process.env.AUTH_DISABLED === 'true') {
+      const roles = ['admin'];
+      return {
+        userId: 'dev',
+        roles,
+        tenantIds: ['default'],
+        defaultTenantId: 'default',
+        surfaceAccess: evaluateSurfaceAccess(roles),
+        consoleRoleGateEnabled: isConsoleRoleGateEnabled(),
+      };
+    }
     const identity = (req as any).auth;
     if (!identity?.userId) return reply.code(401).send({ error: 'unauthorized' });
+    const roles = identity.roles ?? [];
     return {
-      userId: identity.userId, roles: identity.roles ?? [], tenantIds: identity.tenantIds ?? [],
+      userId: identity.userId,
+      roles,
+      tenantIds: identity.tenantIds ?? [],
       defaultTenantId: identity.defaultTenantId ?? null,
+      surfaceAccess: evaluateSurfaceAccess(roles),
+      consoleRoleGateEnabled: isConsoleRoleGateEnabled(),
     };
   });
 

@@ -22,6 +22,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { verifyToken } from './auth.js';
+import { HUMAN_TOKEN_AUDIENCES, HUMAN_TOKEN_COOKIES, parseCookieValue } from './auth-tokens.js';
 import { isNodeTaskReportRequest } from './node-tasks/index.js';
 import {
   authenticateRuntimeIdentity,
@@ -44,11 +45,112 @@ export const PUBLIC_PREFIXES: readonly string[] = Object.freeze([
 /** 请求上挂载的受众判定结果（审计/诊断用，不进入响应）。 */
 export const REQUEST_ENDPOINT_AUDIENCE_KEY = 'endpointAudience';
 
+function isPublicEmbedRoute(method: string, urlPath: string): boolean {
+  if (method === 'POST' && urlPath === '/api/v1/embed/session/exchange') return true;
+  if (method === 'GET' && urlPath.startsWith('/embed/v1/t/')) return true;
+  return false;
+}
+
+function isEmbedWidgetRoute(urlPath: string): boolean {
+  return urlPath.startsWith('/api/v1/embed/v1/widgets/');
+}
+
+function isPadScopedRoute(method: string, urlPath: string): boolean {
+  if (urlPath.startsWith('/api/v1/pad/station-queries/')) return true;
+  if (method === 'GET' && urlPath === '/api/v1/pad/session') return true;
+  if (method === 'POST' && urlPath === '/api/v1/pad/logout') return true;
+  return false;
+}
+
+function isExternalServiceAllowedRoute(method: string, urlPath: string): boolean {
+  return (method === 'POST' && urlPath === '/api/v1/embed/tickets')
+    || (method === 'POST' && urlPath === '/api/v1/pad/qr-tokens');
+}
+
 export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Pool): void {
   app.addHook('onRequest', async (req, reply) => {
+    const urlPath = req.url.split('?')[0];
     // P1-12：仅放行 `POST /api/v1/node-tasks/<taskId>/report`（节点共享 token 自校验；GET 查询仍走人类认证）。
-    if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p)) || isNodeTaskReportRequest(req.method, req.url)) return;
+    // PR-B：放行 WebSDK 一次性 ticket 交换入口（自校验 ticket+Origin）与 /embed/v1/t/:tenantId/:widgetType（动态 CSP 壳）。
+    if (
+      PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))
+      || isNodeTaskReportRequest(req.method, req.url)
+      || isPublicEmbedRoute(req.method, urlPath)
+    ) return;
     if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
+
+    // PR-B B-08：三受众物理互斥 — Embed Widget 路由仅接受 aud='mfg-embed-ro'（拒绝 mfg-console / mfg-pad-ro）
+    if (isEmbedWidgetRoute(urlPath)) {
+      const bearer = (req.headers.authorization ?? '').startsWith('Bearer ')
+        ? (req.headers.authorization ?? '').slice('Bearer '.length).trim()
+        : '';
+      const cookieToken = parseCookieValue(req.headers.cookie, HUMAN_TOKEN_COOKIES.embed);
+      const rawToken = bearer || cookieToken;
+      const payload = rawToken ? verifyToken(rawToken, { audience: HUMAN_TOKEN_AUDIENCES.embed }) : null;
+      if (!payload) return reply.code(401).send({ error: { code: 'EMBED_TOKEN_REQUIRED', message: 'valid mfg-embed-ro token is required' } });
+      const boundTenant = typeof payload.tid === 'string' && payload.tid.trim() ? payload.tid.trim() : null;
+      const sessionId = typeof payload.sid === 'string' && payload.sid.trim() ? payload.sid.trim() : null;
+      const hostOrigin = typeof payload.hostOrigin === 'string' && payload.hostOrigin.trim() ? payload.hostOrigin.trim() : null;
+      if (!boundTenant || !sessionId || !hostOrigin) {
+        return reply.code(401).send({ error: { code: 'EMBED_TOKEN_INVALID', message: 'embed token missing bound tenant/session/origin claims' } });
+      }
+      const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
+      if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
+      const memberships = await pool.query(
+        `SELECT ut.tenant_id FROM user_tenants ut JOIN tenants t ON t.id=ut.tenant_id
+          WHERE ut.user_id=$1 AND ut.tenant_id=$2 AND t.status='active'`,
+        [payload.sub, boundTenant],
+      );
+      if (!memberships.rows[0]) return reply.code(403).send({ error: 'tenant_membership_required' });
+      const roles = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1 AND tenant_id=$2', [payload.sub, boundTenant]);
+      (req as any).auth = {
+        userId: payload.sub,
+        roles: roles.rows.map((row) => row.role),
+        tenantIds: [boundTenant],
+        defaultTenantId: boundTenant,
+        tokenAudience: HUMAN_TOKEN_AUDIENCES.embed,
+        embedSessionId: sessionId,
+        hostOrigin,
+      };
+      return;
+    }
+
+    // PR-B B-08：三受众物理互斥 — /pad 业务路由仅接受 aud='mfg-pad-ro'（拒绝 mfg-console / mfg-embed-ro）
+    if (isPadScopedRoute(req.method, urlPath)) {
+      const bearer = (req.headers.authorization ?? '').startsWith('Bearer ')
+        ? (req.headers.authorization ?? '').slice('Bearer '.length).trim()
+        : '';
+      const cookieToken = parseCookieValue(req.headers.cookie, HUMAN_TOKEN_COOKIES.pad);
+      const rawToken = bearer || cookieToken;
+      const payload = rawToken ? verifyToken(rawToken, { audience: HUMAN_TOKEN_AUDIENCES.pad }) : null;
+      if (!payload) return reply.code(401).send({ error: { code: 'PAD_TOKEN_REQUIRED', message: 'valid mfg-pad-ro token is required' } });
+      const boundTenant = typeof payload.tid === 'string' && payload.tid.trim() ? payload.tid.trim() : null;
+      const sessionId = typeof payload.sid === 'string' && payload.sid.trim() ? payload.sid.trim() : null;
+      const stationId = typeof payload.stationId === 'string' && payload.stationId.trim() ? payload.stationId.trim() : null;
+      if (!boundTenant || !sessionId || !stationId) {
+        return reply.code(401).send({ error: { code: 'PAD_TOKEN_INVALID', message: 'pad token missing bound tenant/session/station claims' } });
+      }
+      const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
+      if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
+      const memberships = await pool.query(
+        `SELECT ut.tenant_id FROM user_tenants ut JOIN tenants t ON t.id=ut.tenant_id
+          WHERE ut.user_id=$1 AND ut.tenant_id=$2 AND t.status='active'`,
+        [payload.sub, boundTenant],
+      );
+      if (!memberships.rows[0]) return reply.code(403).send({ error: 'tenant_membership_required' });
+      const roles = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1 AND tenant_id=$2', [payload.sub, boundTenant]);
+      (req as any).auth = {
+        userId: payload.sub,
+        roles: roles.rows.map((row) => row.role),
+        tenantIds: [boundTenant],
+        defaultTenantId: boundTenant,
+        tokenAudience: HUMAN_TOKEN_AUDIENCES.pad,
+        padSessionId: sessionId,
+        stationId,
+      };
+      return;
+    }
+
     const fingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
     if (fingerprint) {
       // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
@@ -58,6 +160,15 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
       const serviceId = servicePrincipals[fingerprint];
       if (serviceId === 'sec' || serviceId === 'flt') {
         (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+        return;
+      }
+      if (typeof serviceId === 'string' && serviceId.trim() && isExternalServiceAllowedRoute(req.method, urlPath)) {
+        (req as any).auth = {
+          serviceId: serviceId.trim(),
+          serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default',
+          fingerprint,
+          externalService: true,
+        };
         return;
       }
       if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
@@ -148,6 +259,9 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
       roles: roles.rows.map((row) => row.role),
       tenantIds: memberships.rows.map((row) => row.tenant_id),
       defaultTenantId,
+      tokenAudience: typeof payload.aud === 'string' ? payload.aud : HUMAN_TOKEN_AUDIENCES.console,
+      tokenIssuer: typeof payload.iss === 'string' ? payload.iss : null,
+      authMethod: typeof payload.authMethod === 'string' ? payload.authMethod : null,
     };
   });
 }
