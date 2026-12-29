@@ -45,15 +45,28 @@ import {
   attachRuntimeIdentityToRequest,
 } from '../runtime-identity/pep.js';
 import { runtimeBindingOf, type RuntimeIdentityContext } from '../runtime-identity/authority.js';
-import type { RuntimeActor } from '../runtime-identity/audit.js';
+import {
+  legacyRuntimeActorOf,
+  recordRuntimeAuditEvent,
+  type RuntimeActor,
+} from '../runtime-identity/audit.js';
+import { RUNTIME_IDENTITY_ERROR_CODES } from '../runtime-identity/errors.js';
 import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from '../runtime-identity/claims.js';
 import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
+import { getSessionWithManifest } from '../delivery/session-store.js';
 import {
   createGrantStopDecisionHook,
   type GrantStopDecisionHook,
 } from '../delivery/session-grant-decision.js';
 
 export { ERP_MCP_HTTP_PATH };
+
+/** 会话/任务归属声明头（与 QMS 同语义；值只放上下文引用，不放授权结论）。 */
+export const ERP_SESSION_ID_HEADER = 'x-eaagp-session-id';
+export const ERP_TASK_ID_HEADER = 'x-eaagp-task-id';
+/** MCP `params._meta` 等价声明键（协议允许的带外上下文）。 */
+export const ERP_META_SESSION_ID = 'eaagp/sessionId';
+export const ERP_META_TASK_ID = 'eaagp/taskId';
 
 /**
  * P0-7 QA F-01：ERP 适配器模式只读观测端点（需认证；不返回 URL/凭证/租户）。
@@ -190,23 +203,258 @@ function containsToolCall(body: unknown): boolean {
   return !!body && typeof body === 'object' && (body as { method?: unknown }).method === 'tools/call';
 }
 
-function toolCallArgsOf(body: unknown): Record<string, unknown> {
-  if (Array.isArray(body)) {
-    for (const item of body) {
-      const args = toolCallArgsOf(item);
-      if (Object.keys(args).length > 0) return args;
-    }
-    return {};
-  }
-  if (!body || typeof body !== 'object') return {};
-  const params = (body as { params?: unknown }).params;
-  if (!params || typeof params !== 'object') return {};
-  const args = (params as { arguments?: unknown }).arguments;
-  return args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+function isRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function readOptionalString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function requestMessageId(body: unknown): string | number | null {
+  const first = Array.isArray(body) ? body[0] : body;
+  const id = isRecord(first) ? first.id : null;
+  return typeof id === 'string' || typeof id === 'number' ? id : null;
+}
+
+function toolCallParamsList(body: unknown): Record<string, any>[] {
+  const messages = Array.isArray(body) ? body : [body];
+  const paramsList: Record<string, any>[] = [];
+  for (const item of messages) {
+    if (!isRecord(item) || item.method !== 'tools/call') continue;
+    paramsList.push(isRecord(item.params) ? item.params : {});
+  }
+  return paramsList;
+}
+
+function headerValueOf(headers: Record<string, unknown>, targetName: string): string {
+  const direct = headers[targetName];
+  if (direct !== undefined) {
+    const first = Array.isArray(direct) ? direct[0] : direct;
+    return typeof first === 'string' ? first.trim() : '';
+  }
+  const lower = targetName.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lower) continue;
+    const first = Array.isArray(value) ? value[0] : value;
+    return typeof first === 'string' ? first.trim() : '';
+  }
+  return '';
+}
+
+function metaValueOf(params: Record<string, any>, key: string): string {
+  const meta = isRecord(params._meta) ? params._meta : null;
+  return typeof meta?.[key] === 'string' ? meta[key].trim() : '';
+}
+
+/**
+ * 提取 ERP MCP 请求的会话/任务归属声明（与 QMS 同语义）：
+ *   1) HTTP 头优先（`x-eaagp-session-id` / `x-eaagp-task-id`，DSH mcp-client 静态头由任务级 patch 注入）；
+ *   2) 其次 JSON-RPC `params._meta['eaagp/sessionId']` / `['eaagp/taskId']`；
+ *   3) **禁止**从 `params.arguments` 读取 sessionId/taskId，也**禁止**采信任何自报的 grantId/delegatedBy。
+ * 批次内多个 `tools/call` 的 `_meta` 冲突时标记 `conflict=true`（调用方 fail-closed）。
+ */
+export function erpRequestContextClaims(
+  body: unknown,
+  headers: Record<string, unknown>,
+): { sessionId: string; taskId: string; conflict: boolean } {
+  const headerSession = headerValueOf(headers, ERP_SESSION_ID_HEADER);
+  const headerTask = headerValueOf(headers, ERP_TASK_ID_HEADER);
+  const paramsList = toolCallParamsList(body);
+
+  let sessionId = headerSession;
+  let taskId = headerTask;
+  let conflict = false;
+
+  if (!sessionId && paramsList.length > 0) {
+    const metaSessions = new Set(paramsList.map((params) => metaValueOf(params, ERP_META_SESSION_ID)));
+    if (metaSessions.size > 1) {
+      conflict = true;
+    } else {
+      sessionId = [...metaSessions][0] ?? '';
+    }
+  }
+  if (!taskId && paramsList.length > 0) {
+    const metaTasks = new Set(paramsList.map((params) => metaValueOf(params, ERP_META_TASK_ID)));
+    if (metaTasks.size > 1) {
+      conflict = true;
+    } else {
+      taskId = [...metaTasks][0] ?? '';
+    }
+  }
+  return { sessionId, taskId, conflict };
+}
+
+interface ErpSessionBindingCheckResult {
+  ok: true;
+  runtimeActor: RuntimeActor;
+  grantId: string;
+}
+
+interface ErpSessionBindingCheckFailure {
+  ok: false;
+  status: number;
+  code: string;
+  reasonCode: string;
+  message: string;
+}
+
+/**
+ * 服务端二次严格交叉校验（补齐 G4 `task_run.session_id IS NULL`、Manifest/Lease 租户与租约到期、
+ * 以及六字段 runtimeActor 非空完整性）。任何异常/不匹配均 fail-closed，不泄露内部细节。
+ */
+async function verifyErpSessionTaskBinding(
+  pool: ErpDecisionDb,
+  identity: RuntimeIdentityContext,
+  candidateActor: RuntimeActor | null,
+): Promise<ErpSessionBindingCheckResult | ErpSessionBindingCheckFailure> {
+  const session = identity.session;
+  const runtimeIdentity = readOptionalString(candidateActor?.runtimeIdentity ?? identity.runtimeIdentity);
+  const tenantId = readOptionalString(candidateActor?.tenantId ?? identity.tenantId);
+  const sessionId = readOptionalString(session?.sessionId ?? candidateActor?.sessionId);
+  const taskId = readOptionalString(session?.taskId ?? candidateActor?.taskId);
+  const grantId = readOptionalString(session?.grantId ?? candidateActor?.grantId);
+  const delegatedBy = readOptionalString(session?.delegatedBy ?? candidateActor?.delegatedBy);
+
+  if (!session || !runtimeIdentity || !tenantId || !sessionId || !taskId || !grantId || !delegatedBy) {
+    return {
+      ok: false,
+      status: 401,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+      reasonCode: 'RUNTIME_ACTOR_INCOMPLETE',
+      message: 'ERP tool calls require complete server-derived session, task, grant, and delegation context',
+    };
+  }
+  if (session.tenantId !== tenantId) {
+    return {
+      ok: false,
+      status: 403,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_TENANT_MISMATCH,
+      reasonCode: 'RUNTIME_SESSION_TENANT_MISMATCH',
+      message: 'ERP session tenant does not match the authenticated runtime identity tenant',
+    };
+  }
+
+  let loaded: Awaited<ReturnType<typeof getSessionWithManifest>>;
+  try {
+    loaded = await getSessionWithManifest(pool as any, sessionId);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: RUNTIME_IDENTITY_ERROR_CODES.AUTHORIZATION_UNAVAILABLE,
+      reasonCode: 'RUNTIME_SESSION_STORE_UNAVAILABLE',
+      message: 'ERP session context could not be verified (fail-closed)',
+    };
+  }
+  if (!loaded) {
+    return {
+      ok: false,
+      status: 401,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+      reasonCode: 'RUNTIME_SESSION_NOT_FOUND',
+      message: 'ERP session manifest or lease is missing or inactive',
+    };
+  }
+  const manifest = isRecord(loaded.manifest) ? loaded.manifest : null;
+  if (!manifest) {
+    return {
+      ok: false,
+      status: 401,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+      reasonCode: 'RUNTIME_MANIFEST_INVALID',
+      message: 'ERP session manifest is invalid',
+    };
+  }
+  const manifestTenantId = readOptionalString(manifest.tenantId);
+  const manifestRowTenantId = readOptionalString(loaded.manifestRow?.tenant_id);
+  const leaseRowTenantId = readOptionalString(loaded.leaseRow?.tenant_id);
+  if (
+    loaded.session.tenantId !== tenantId
+    || (manifestTenantId && manifestTenantId !== tenantId)
+    || (manifestRowTenantId && manifestRowTenantId !== tenantId)
+    || (leaseRowTenantId && leaseRowTenantId !== tenantId)
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_TENANT_MISMATCH,
+      reasonCode: 'RUNTIME_SESSION_TENANT_MISMATCH',
+      message: 'ERP session manifest or lease tenant does not match the runtime identity tenant',
+    };
+  }
+  const manifestSessionId = readOptionalString(manifest.sessionId);
+  if (manifestSessionId && manifestSessionId !== sessionId) {
+    return {
+      ok: false,
+      status: 409,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_DELEGATION_MISMATCH,
+      reasonCode: 'RUNTIME_MANIFEST_SESSION_MISMATCH',
+      message: 'ERP session manifest does not match the requested session',
+    };
+  }
+  const leaseExpiresAt = loaded.leaseRow?.expires_at;
+  if (leaseExpiresAt !== undefined && leaseExpiresAt !== null && String(leaseExpiresAt).trim() !== '') {
+    const parsedExpiry = leaseExpiresAt instanceof Date ? leaseExpiresAt.getTime() : Date.parse(String(leaseExpiresAt));
+    if (!Number.isFinite(parsedExpiry) || parsedExpiry <= Date.now()) {
+      return {
+        ok: false,
+        status: 401,
+        code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+        reasonCode: 'RUNTIME_LEASE_EXPIRED',
+        message: 'ERP session lease is expired (fail-closed)',
+      };
+    }
+  }
+
+  let taskRow: { id?: unknown; session_id?: unknown } | undefined;
+  try {
+    taskRow = (await pool.query('SELECT id, session_id FROM task_run WHERE id=$1', [taskId])).rows[0] as
+      | { id?: unknown; session_id?: unknown }
+      | undefined;
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: RUNTIME_IDENTITY_ERROR_CODES.AUTHORIZATION_UNAVAILABLE,
+      reasonCode: 'RUNTIME_TASK_STORE_UNAVAILABLE',
+      message: 'ERP task run binding could not be verified (fail-closed)',
+    };
+  }
+  if (!taskRow) {
+    return {
+      ok: false,
+      status: 401,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+      reasonCode: 'RUNTIME_TASK_NOT_FOUND',
+      message: 'ERP task run referenced by the request does not exist',
+    };
+  }
+  const boundSessionId = readOptionalString(taskRow.session_id);
+  // G4 严格口径（与 QMS 一致）：task_run.session_id 必须非空且严格等于当前会话，
+  // 防止任意合法会话借用 session_id IS NULL 的未绑定 TaskRun 伪造审计归属。
+  if (!boundSessionId || boundSessionId !== sessionId) {
+    return {
+      ok: false,
+      status: 409,
+      code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_DELEGATION_MISMATCH,
+      reasonCode: boundSessionId ? 'RUNTIME_TASK_SESSION_MISMATCH' : 'RUNTIME_TASK_SESSION_UNBOUND',
+      message: 'ERP task run is not bound to the verified session',
+    };
+  }
+
+  return {
+    ok: true,
+    grantId,
+    runtimeActor: {
+      runtimeIdentity,
+      tenantId,
+      sessionId,
+      taskId,
+      grantId,
+      delegatedBy,
+    },
+  };
 }
 
 export interface ErpMcpHttpOptions {
@@ -339,10 +587,49 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       ? (req as { id: string }).id
       : randomUUID();
 
-    // P1-7：工具调用必须带 RIT（契约 §4/§6）。initialize / tools/list / ping 不要求运行身份，
-    // 但若带了 RIT 仍会验证（RIT 优先）；human JWT 在运行侧默认被拒（RUNTIME_IDENTITY_LEGACY_JWT=deny）。
+    // P1-7 / W4B-F7：工具调用必须带 RIT + 服务端可验证的会话/任务归属（HTTP 头优先，其次 `_meta`）。
+    // 禁止读取 `params.arguments` 自报字段，也禁止采信未验证的 grantId/delegatedBy；
+    // initialize / tools/list / ping 不要求会话绑定，但若带了 RIT 仍会验签与受众/撤销检查。
     const toolCall = containsToolCall(req.body);
-    const args = toolCallArgsOf(req.body);
+    const claims = erpRequestContextClaims(req.body, req.headers as Record<string, unknown>);
+    if (toolCall && claims.conflict) {
+      const auditActor = legacyRuntimeActorOf((req as { auth?: unknown }).auth, { label: 'erp-mcp-denied' });
+      try {
+        await recordRuntimeAuditEvent(pool as any, {
+          runtimeActor: auditActor,
+          action: 'erp.tool.invoke',
+          resource: 'erp-mcp:tools/call',
+          outcome: 'DENY',
+          reasonCode: 'RUNTIME_CONTEXT_CONFLICT',
+          requestId,
+          details: { error: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID, reasonCode: 'RUNTIME_CONTEXT_CONFLICT' },
+        });
+      } catch {
+        return reply.code(503).send({
+          jsonrpc: '2.0',
+          id: requestMessageId(req.body),
+          error: {
+            code: -32001,
+            message: 'runtime audit record could not be persisted; the operation was not executed',
+            data: { code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_AUDIT_UNAVAILABLE, requestId },
+          },
+        });
+      }
+      return reply.code(400).send({
+        jsonrpc: '2.0',
+        id: requestMessageId(req.body),
+        error: {
+          code: -32001,
+          message: 'conflicting ERP session or task context claims in JSON-RPC batch',
+          data: {
+            code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_IDENTITY_INVALID,
+            details: { reasonCode: 'RUNTIME_CONTEXT_CONFLICT' },
+            requestId,
+          },
+        },
+      });
+    }
+
     const authorization = await authorizeRuntimeOperation(req as any, {
       db: pool,
       audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
@@ -350,10 +637,10 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       resource: 'erp-mcp:tools/call',
       requiredScope: toolCall ? 'erp.tool.invoke' : null,
       requireIdentity: toolCall,
-      sessionId: readOptionalString(args.sessionId),
-      taskId: readOptionalString(args.taskId),
-      grantId: readOptionalString(args.grantId),
-      claimedDelegatedBy: readOptionalString(args.delegatedBy),
+      sessionId: toolCall ? (claims.sessionId || null) : null,
+      taskId: toolCall ? (claims.taskId || null) : null,
+      requireSession: toolCall,
+      requireTask: toolCall,
       requestId,
       auditDenials: toolCall,
     });
@@ -362,7 +649,19 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       const failure = authorization.error!;
       return reply.code(failure.status).send({
         jsonrpc: '2.0',
-        id: (req.body as any)?.id ?? null,
+        id: requestMessageId(req.body),
+        error: {
+          code: -32001,
+          message: failure.message,
+          data: { code: failure.code, ...(failure.details ? { details: failure.details } : {}), requestId },
+        },
+      });
+    }
+    if (toolCall && !authorization.identity && authorization.shadowDeny) {
+      const failure = authorization.shadowDeny;
+      return reply.code(failure.status).send({
+        jsonrpc: '2.0',
+        id: requestMessageId(req.body),
         error: {
           code: -32001,
           message: failure.message,
@@ -377,6 +676,53 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       : erpActorFromAuth((req as { auth?: unknown }).auth);
     if (!actor) return reply.code(401).send(unauthorizedBody());
 
+    let verifiedRuntimeActor: RuntimeActor | null = authorization.runtimeActor;
+    let verifiedGrantId: string | null = authorization.identity?.session?.grantId ?? verifiedRuntimeActor?.grantId ?? null;
+    if (toolCall && authorization.identity) {
+      const checked = await verifyErpSessionTaskBinding(pool, authorization.identity, authorization.runtimeActor);
+      if (!checked.ok) {
+        try {
+          await recordRuntimeAuditEvent(pool as any, {
+            runtimeActor: {
+              runtimeIdentity: authorization.identity.runtimeIdentity,
+              tenantId: authorization.identity.tenantId,
+              sessionId: null,
+              taskId: null,
+              grantId: null,
+              delegatedBy: null,
+            },
+            action: 'erp.tool.invoke',
+            resource: 'erp-mcp:tools/call',
+            outcome: 'DENY',
+            reasonCode: checked.reasonCode,
+            requestId,
+            details: { error: checked.code, reasonCode: checked.reasonCode },
+          });
+        } catch {
+          return reply.code(503).send({
+            jsonrpc: '2.0',
+            id: requestMessageId(req.body),
+            error: {
+              code: -32001,
+              message: 'runtime audit record could not be persisted; the operation was not executed',
+              data: { code: RUNTIME_IDENTITY_ERROR_CODES.RUNTIME_AUDIT_UNAVAILABLE, requestId },
+            },
+          });
+        }
+        return reply.code(checked.status).send({
+          jsonrpc: '2.0',
+          id: requestMessageId(req.body),
+          error: {
+            code: -32001,
+            message: checked.message,
+            data: { code: checked.code, details: { reasonCode: checked.reasonCode }, requestId },
+          },
+        });
+      }
+      verifiedRuntimeActor = checked.runtimeActor;
+      verifiedGrantId = checked.grantId;
+    }
+
     let active: ErpMcpRuntime;
     try {
       active = await getRuntime();
@@ -390,11 +736,14 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     }
 
     try {
-      const runtimeActor: RuntimeActor | null = authorization.runtimeActor;
-      // GAPC-P0-05：Grant 上下文来自已验证的 RIT 会话绑定（`identity.session.grantId`），
-      // 不取请求体自报；工具门 PDP 每次据此读取权威 Grant 行。
-      const grantId = authorization.identity?.session?.grantId ?? runtimeActor?.grantId ?? null;
-      const response = await active.server.handle(req.body, { actor, requestId, runtimeActor, grantId });
+      // GAPC-P0-05 / W4B-F7：Grant 与六字段 runtimeActor 均由服务端已验证的 RIT + SessionManifest +
+      // task_run 严格派生，不取请求体自报值；工具门 PDP 每次据此读取权威 Grant 行。
+      const response = await active.server.handle(req.body, {
+        actor,
+        requestId,
+        runtimeActor: verifiedRuntimeActor,
+        grantId: verifiedGrantId,
+      });
       if (response === null) return reply.code(202).send();
       reply.header('cache-control', 'no-store');
       return reply.code(200).send(response);

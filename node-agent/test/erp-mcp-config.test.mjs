@@ -4,11 +4,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
+  ERP_CLIENT_ROW_ID,
+  ERP_MCP_CONTEXT_MISSING_ENV,
   ERP_MCP_PUBLIC_TOOL_NAMES,
+  ERP_MCP_SESSION_ID_ENV,
+  ERP_MCP_TASK_ID_ENV,
   ERP_MCP_TOOL_NAMES,
+  ERP_SCOPE_ROW_ID,
+  ERP_SESSION_ID_HEADER,
+  ERP_TASK_ID_HEADER,
   describeErpMcpRegistration,
+  describeErpTaskContext,
   erpMcpPatchRows,
+  erpMcpTaskContextEnv,
   mcpPublicToolName,
+  patchWithErpContext,
+  patchWithoutErpRows,
   probeErpMcpEndpoint,
   resolveErpMcpRegistration,
   resolveErpMcpToken,
@@ -73,6 +84,8 @@ test('task-75：token 从受控 env 读取，patch/日志/摘要均不含明文'
   assert.equal(registration.row.config.url, 'http://localhost:3000/api/v1/integrations/erp/mcp');
   assert.deepEqual(registration.row.config.headers, {
     Authorization: { __jsExpr: '`Bearer ${process.env.ERP_MCP_TOKEN}`' },
+    [ERP_SESSION_ID_HEADER]: { __jsExpr: '`${process.env.ERP_MCP_SESSION_ID ?? ""}`' },
+    [ERP_TASK_ID_HEADER]: { __jsExpr: '`${process.env.ERP_MCP_TASK_ID ?? ""}`' },
   });
   // token 只能出现在 DSH 子进程 env，不进入 patch 行或日志摘要。
   const serialized = JSON.stringify(registration.row) + JSON.stringify(registration.scopeRow);
@@ -232,4 +245,43 @@ test('task-75：端点探测失败只报告状态/错误码，不泄露 token', 
   const disabled = await probeErpMcpEndpoint(resolveErpMcpRegistration({}));
   assert.equal(disabled.ok, false);
   assert.match(disabled.reason, /not registered/);
+});
+
+test('W4B-F7：ERP 每任务上下文 env、字面头 patch 与缺上下文 fail-closed 移除', () => {
+  const registration = resolveErpMcpRegistration(baseEnv());
+  assert.deepEqual(erpMcpTaskContextEnv(registration, { sessionId: 'ses.erp.1', taskId: 'run.erp.1' }), {
+    [ERP_MCP_SESSION_ID_ENV]: 'ses.erp.1',
+    [ERP_MCP_TASK_ID_ENV]: 'run.erp.1',
+    [ERP_MCP_CONTEXT_MISSING_ENV]: '',
+  });
+  assert.deepEqual(erpMcpTaskContextEnv(resolveErpMcpRegistration({}), { sessionId: 's', taskId: 't' }), {});
+  assert.deepEqual(erpMcpTaskContextEnv(registration, { sessionId: '', taskId: 'run.erp.1' }), {
+    [ERP_MCP_SESSION_ID_ENV]: '',
+    [ERP_MCP_TASK_ID_ENV]: 'run.erp.1',
+    [ERP_MCP_CONTEXT_MISSING_ENV]: 'sessionId',
+  });
+
+  const baseDoc = runtimePatch({ patch: [{ id: 'sdk-preset-binding', name: '@mfg/sdk-preset-binding', config: {} }] }, BUNDLE_ROOT, {
+    erpMcp: registration,
+  });
+  const literal = patchWithErpContext(baseDoc, { sessionId: 'ses.erp.1', taskId: 'run.erp.1' });
+  assert.ok(literal);
+  const clientRow = literal[0].insert.find((row) => row.id === ERP_CLIENT_ROW_ID);
+  assert.equal(clientRow.config.headers[ERP_SESSION_ID_HEADER], 'ses.erp.1');
+  assert.equal(clientRow.config.headers[ERP_TASK_ID_HEADER], 'run.erp.1');
+  assert.deepEqual(clientRow.config.headers.Authorization, { __jsExpr: '`Bearer ${process.env.ERP_MCP_TOKEN}`' });
+  assert.equal(JSON.stringify(literal).includes(TOKEN), false);
+
+  // 缺上下文 → patchWithErpContext 返回 null，patchWithoutErpRows 整行移除 ERP client + scope（fail-closed）。
+  assert.equal(patchWithErpContext(baseDoc, { sessionId: '', taskId: 'run.erp.1' }), null);
+  assert.equal(patchWithErpContext(baseDoc, { sessionId: 'ses.erp.1', taskId: '' }), null);
+  const stripped = patchWithoutErpRows(baseDoc);
+  assert.ok(stripped);
+  assert.equal(stripped[0].insert.some((row) => row.id === ERP_CLIENT_ROW_ID), false);
+  assert.equal(stripped[0].insert.some((row) => row.id === ERP_SCOPE_ROW_ID), false);
+  assert.equal(stripped[0].insert.some((row) => row.id === 'sdk-preset-binding'), true);
+  assert.equal(patchWithoutErpRows([{ insert: [{ id: 'sdk-preset-binding' }] }]), null);
+
+  assert.match(describeErpTaskContext({ sessionId: 'ses.erp.1', taskId: 'run.erp.1', sessionSource: 'task.session_id' }), /ERP 上下文完整/);
+  assert.match(describeErpTaskContext({ sessionId: '', taskId: 'run.erp.1', reason: 'SESSION_ID_UNAVAILABLE', tried: ['task'] }), /fail-closed/);
 });
