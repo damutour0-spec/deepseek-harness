@@ -50,7 +50,7 @@ import {
 } from './rit.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
-import { isDagRunnerEnabled, resolveDagRoute } from './dag-router.mjs';
+import { hasForbiddenInputDagPlan, isDagKillSwitchActive, isDagRunnerEnabled, resolveDagRoute } from './dag-router.mjs';
 import { DAG_TASK_MEMORY_MB, createDagRunner } from './dag-runner.mjs';
 
 export { assertNodeProductionConfig, nodeMtlsOptions } from './transport.mjs';
@@ -130,6 +130,47 @@ const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifact
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
 const STOP_FLAG_DIR = process.env.DSH_STOP_FLAG_DIR ?? join(ARTIFACT_ROOT, 'stopflags');
+// PR-A Phase 1（P1-5）：独立运行时 Kill-Switch（文件哨兵 + 内存开关，无需重启即可拒绝新 DAG 并中止在途 DAG）。
+const DEFAULT_DAG_KILL_SWITCH_FILE = process.env.DAG_RUNNER_KILL_SWITCH_FILE ?? join(ARTIFACT_ROOT, 'dag-runner.kill');
+let dagKillSwitchLatched = false;
+function abortInflightDagTasks(reason = 'DAG_KILL_SWITCH_ACTIVE') {
+  let aborted = 0;
+  for (const ctrl of activeControllers.values()) {
+    if (ctrl?.executionKind === 'dag' && typeof ctrl.abort === 'function') {
+      try {
+        ctrl.abort(reason);
+        aborted += 1;
+      } catch {}
+    }
+  }
+  return aborted;
+}
+export const dagKillSwitch = {
+  filePath: (env = process.env) => (
+    typeof env?.DAG_RUNNER_KILL_SWITCH_FILE === 'string' && env.DAG_RUNNER_KILL_SWITCH_FILE.trim()
+      ? env.DAG_RUNNER_KILL_SWITCH_FILE.trim()
+      : DEFAULT_DAG_KILL_SWITCH_FILE
+  ),
+  isActive: (env = process.env) => isDagKillSwitchActive({
+    env,
+    killSwitchFile: dagKillSwitch.filePath(env),
+    runtimeKillSwitch: dagKillSwitchLatched,
+  }),
+  engage: (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
+    dagKillSwitchLatched = true;
+    const aborted = abortInflightDagTasks(reason);
+    console.warn(`[node-agent] DAG Runner 运行时 Kill-Switch 已触发（reason=${reason}，中止在途 DAG=${aborted}）`);
+    return { engaged: true, aborted };
+  },
+  disengage: () => {
+    dagKillSwitchLatched = false;
+    return { engaged: false };
+  },
+  poll: (env = process.env) => {
+    if (dagKillSwitch.isActive(env)) return abortInflightDagTasks('DAG_KILL_SWITCH_ACTIVE');
+    return 0;
+  },
+};
 // H-12 / TC-RUN-08：SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3。
 const TERMINATION_GRACE_MS = Number(process.env.DSH_TERMINATION_GRACE_MS ?? 10000);
 // TC-RUN-09：SP1 停止标志后等待多久自动进入 SP2；每任务按 300MB 预留、节点硬上限 16 并发。
@@ -2037,6 +2078,8 @@ async function handleCancelTask(task, apiPost = api) {
 }
 
 async function pollCancellations({ get = api, post = api } = {}) {
+  // P1-5：独立运行时 Kill-Switch 文件哨兵巡检（发现哨兵即刻中止在途 DAG，无需重启）。
+  dagKillSwitch.poll();
   try {
     const data = await get(`/task-runs?runtimeInstanceId=${encodeURIComponent(INSTANCE_ID)}&status=CANCEL_REQUESTED`);
     for (const task of data.items ?? []) await handleCancelTask(task, post);
@@ -2184,10 +2227,18 @@ async function executeTask(task, deps = {}) {
     const qmsContext = needQmsContext ? mcpTaskContext : null;
     const erpContext = needErpContext ? mcpTaskContext : null;
 
-    // PR-A Phase 1（OD-01..08）：Feature Flag 默认 OFF；仅当 DAG_RUNNER_ENABLED=true/1 且冻结 task_spec.dag
-    // 命中精确白名单并通过静态校验时走确定性只读 DAG 直跑（0 DSH / 0 LLM Token），否则保持既有 DSH 链不变。
+    // PR-A Phase 1（OD-01..08 / P1-3 / P1-4 / P1-5）：
+    // - 生产路径遇到 task.input.__dagPlan 一律 fail-closed 拒绝 DAG_INPUT_DAGPLAN_FORBIDDEN；
+    // - Feature Flag 默认 OFF；仅当 DAG_RUNNER_ENABLED=true/1 且治理面可信冻结信封通过校验时走 DAG 直跑；
+    // - 独立运行时 Kill-Switch 生效时立即拒绝新 DAG 并中止在途 DAG（无需重启）。
     const effectiveEnv = deps.env ?? process.env;
-    const dagRouting = isDagRunnerEnabled(effectiveEnv)
+    const killSwitchPath = deps.killSwitchFile ?? dagKillSwitch.filePath(effectiveEnv);
+    const killSwitchActive = () => (
+      typeof deps.isKillSwitchActive === 'function'
+        ? Boolean(deps.isKillSwitchActive())
+        : isDagKillSwitchActive({ env: effectiveEnv, killSwitchFile: killSwitchPath, runtimeKillSwitch: dagKillSwitchLatched })
+    );
+    const dagRouting = (hasForbiddenInputDagPlan(task) || isDagRunnerEnabled(effectiveEnv))
       ? resolveDagRoute({
         env: effectiveEnv,
         task,
@@ -2198,6 +2249,8 @@ async function executeTask(task, deps = {}) {
           rit: { misconfigured: RIT_CONFIG.enabled && RIT_CONFIG.errors.length > 0 },
         },
         allowTestFixturePlan: false,
+        killSwitchFile: killSwitchPath,
+        runtimeKillSwitch: killSwitchActive(),
       })
       : { route: 'DSH_REASONING', ruleId: 'ROUTE_FLAG_OFF', reasonCode: 'DAG_FEATURE_DISABLED', decision: null };
 
@@ -2214,6 +2267,7 @@ async function executeTask(task, deps = {}) {
     }
 
     if (dagRouting.route === 'DAG_DETERMINISTIC') {
+      controller.executionKind = 'dag';
       const dagContext = mcpTaskContext ?? await resolveQmsTaskContext({
         task,
         taskId: task.id,
@@ -2244,6 +2298,7 @@ async function executeTask(task, deps = {}) {
           getGatewayRit: deps.getGatewayRit ?? ((opts) => ritProvider.getToken(opts)),
           toolEvents: deps.toolEvents ?? toolEvents(),
           stopFlagPath,
+          isKillSwitchActive: killSwitchActive,
           isLeaseStopped: deps.isLeaseStopped ?? ((leaseId) => Boolean(leaseRenewal.leases.get(leaseId)?.stopped)),
           ...(deps.postGatewayMcpCheck ? { postGatewayMcpCheck: deps.postGatewayMcpCheck } : {}),
           ...(deps.postMcpToolCall ? { postMcpToolCall: deps.postMcpToolCall } : {}),
@@ -2407,7 +2462,13 @@ const taskScheduler = createTaskScheduler({
   limit: taskConcurrencyLimit,
   execute: executeTask,
   classifyTask: isDagRunnerEnabled()
-    ? (task) => (task?.task_spec?.dag || task?.task_spec?.dagPlan || task?.task_spec?.executionMode === 'DAG_DETERMINISTIC' ? 'dag' : 'dsh')
+    ? (task) => (
+      task?.frozen_task_spec_verified === true
+      && (task?.frozen_task_spec_envelope?.executionMode === 'DAG_DETERMINISTIC'
+        || Boolean(task?.task_spec?.dag || task?.task_spec?.dagPlan))
+        ? 'dag'
+        : 'dsh'
+    )
     : null,
   configuredMax: Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY),
 });

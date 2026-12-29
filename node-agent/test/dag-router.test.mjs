@@ -1,19 +1,26 @@
-// PR-A Phase 1 MVP E0 测试：确定性分流器（P0..P7）、Feature Flag、空 allowlist 拒绝、唯一 FAIL_CLOSED、
-// OD-01 禁止生产 task.input.__dagPlan 注入、OD-02 纯只读锁死、CM-01 NODE_CAPABILITIES 不变。
-// 覆盖 QA 矩阵：RT-01 ~ RT-08 + OD-01/OD-02/OD-03 + CM-01/CM-02。
+// PR-A Phase 1 MVP E0 测试：确定性分流器、Feature Flag、空 allowlist 拒绝、唯一 FAIL_CLOSED、
+// P0-1/P1-4 治理面可信冻结信封强制校验（缺失/篡改/跨版本/跨任务重放）、
+// P1-3 生产 task.input.__dagPlan fail-closed 拒绝（DAG_INPUT_DAGPLAN_FORBIDDEN）、
+// P1-5 独立运行时 Kill-Switch、OD-02 纯只读锁死、CM-01/CM-02 红线不变。
+// 覆盖 QA 矩阵：RT-01 ~ RT-08 + P0-1 + P1-3/4/5 + OD-01/02/03 + CM-01/02。
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   DAG_FALLBACK_POLICY_FAIL_CLOSED,
+  buildFrozenTaskSpecEnvelopeForFixture,
   extractFrozenDagEnvelope,
+  isDagKillSwitchActive,
   isDagRunnerEnabled,
   parseDagAllowlist,
   resolveDagFallbackPolicy,
   resolveDagRoute,
+  verifyTrustedFrozenEnvelope,
 } from '../dag-router.mjs';
-import { DAG_ERROR_CODES, DAG_PLAN_SCHEMA_VERSION, validateDagPlan } from '../dag-schema.mjs';
+import { DAG_ERROR_CODES, DAG_PLAN_SCHEMA_VERSION } from '../dag-schema.mjs';
 import { NODE_CAPABILITIES } from '../node-agent.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -56,15 +63,20 @@ function makeScanPlan() {
 }
 
 function makeTask(plan, overrides = {}) {
-  return {
+  const base = {
     id: 'run.test.001',
     task_definition_id: 'td.scan-kitting',
     task_definition_version_id: 'td.scan-kitting@v1',
     assembly_digest: 'sha256:' + 'a'.repeat(64),
     input: { workOrderNo: 'WO-2026-001' },
-    task_spec: plan ? { executionMode: 'DAG_DETERMINISTIC', dag: plan } : undefined,
+    ...(plan ? { task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: plan } } : {}),
     ...overrides,
   };
+  if (base.task_spec && overrides.frozen_task_spec_verified === undefined && overrides.frozen_task_spec_envelope === undefined) {
+    base.frozen_task_spec_verified = true;
+    base.frozen_task_spec_envelope = buildFrozenTaskSpecEnvelopeForFixture(base, base.task_spec);
+  }
+  return base;
 }
 
 test('RT-01: DAG_RUNNER_ENABLED 未设置/false/非法值一律走 DSH_REASONING（ROUTE_FLAG_OFF）', () => {
@@ -124,10 +136,10 @@ test('RT-05: 命中白名单但畸形/带环 dagPlan 强制 REJECTED，绝不静
   assert.equal(res.decision.dshSpawned, false);
 });
 
-test('RT-06: Flag=true/1 + 命中精确白名单 + 合法只读 4 步 DAG → DAG_DETERMINISTIC', () => {
-  for (const flag of ['true', '1']) {
+test('RT-06: Flag=true/1 + 命中精确白名单（支持 task_definition_id 与 versionId）+ 合法只读 4 步 DAG → DAG_DETERMINISTIC', () => {
+  for (const [flag, allow] of [['true', 'td.scan-kitting@v1'], ['1', 'td.scan-kitting']]) {
     const res = resolveDagRoute({
-      env: { DAG_RUNNER_ENABLED: flag, DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
+      env: { DAG_RUNNER_ENABLED: flag, DAG_RUNNER_ALLOWLIST_TASK_DEFS: allow },
       task: makeTask(makeScanPlan()),
       integrations: { erp: { state: 'registered' }, qms: { state: 'registered' } },
       runtimePolicy: { toolAllow: ['erp.query_work_order', 'erp.query_work_order_materials', 'qms.search_quality_records'], toolDeny: [], guardWrites: true },
@@ -176,49 +188,114 @@ test('RT-08: 开关边界（true/1 vs on/2/invalid）与非法 fallbackPolicy �
   assert.equal(res.decision.fallbackPolicy, 'FAIL_CLOSED');
 });
 
-test('OD-01 = A: 生产路径严禁读取 task.input.__dagPlan；冻结 dagSpecDigest 篡改即拒绝', () => {
+test('P1-3 / OD-01: 生产路径遇到 task.input.__dagPlan 一律 fail-closed 拒绝 DAG_INPUT_DAGPLAN_FORBIDDEN（不回退 DSH）', () => {
   const plan = makeScanPlan();
   const injectedTask = {
     id: 'run.inject.001',
     task_definition_id: 'td.scan-kitting',
     task_definition_version_id: 'td.scan-kitting@v1',
+    assembly_digest: 'sha256:' + 'a'.repeat(64),
     input: { workOrderNo: 'WO-1', __dagPlan: plan },
   };
-  // 生产路径（默认 allowTestFixturePlan=false）绝不接受 input.__dagPlan
-  const envExtract = extractFrozenDagEnvelope(injectedTask);
-  assert.equal(envExtract.dagPlan, null);
-  assert.equal(envExtract.inputDagPlanIgnored, true);
+  const extracted = extractFrozenDagEnvelope(injectedTask);
+  assert.equal(extracted.dagPlan, null);
+  assert.equal(extracted.forbiddenInputDagPlan, true);
 
-  const routed = resolveDagRoute({
-    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
-    task: injectedTask,
-  });
-  assert.equal(routed.route, 'DSH_REASONING');
-  assert.equal(routed.ruleId, 'ROUTE_NO_DAG_SPEC');
+  for (const flag of ['false', 'true']) {
+    const routed = resolveDagRoute({
+      env: { DAG_RUNNER_ENABLED: flag, DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
+      task: injectedTask,
+    });
+    assert.equal(routed.route, 'REJECTED', `flag=${flag}`);
+    assert.equal(routed.ruleId, 'ROUTE_INPUT_DAGPLAN_FORBIDDEN');
+    assert.equal(routed.reasonCode, DAG_ERROR_CODES.DAG_INPUT_DAGPLAN_FORBIDDEN);
+    assert.equal(routed.decision.forbiddenInputDagPlan, true);
+    assert.equal(routed.decision.dshSpawned, false);
+  }
+});
 
-  // 冻结 task_spec.dagSpecDigest 被篡改 → DAG_SNAPSHOT_TAMPERED
-  const validDigest = validateDagPlan(plan).dagSpecDigest;
-  const tamperedTask = makeTask(plan, {
-    task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: plan, dagSpecDigest: 'sha256:' + '0'.repeat(64) },
-  });
-  const tamperedRes = resolveDagRoute({
-    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
-    task: tamperedTask,
-  });
-  assert.equal(tamperedRes.route, 'REJECTED');
-  assert.equal(tamperedRes.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+test('P0-1 / P1-4: 治理面可信冻结信封强制必填与全字段比对（缺失/篡改/跨版本/跨任务重放/服务端验签失败均 REJECTED）', () => {
+  const plan = makeScanPlan();
+  const env = { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' };
 
-  // 匹配合法 dagSpecDigest 时放行
-  const matchedTask = makeTask(plan, {
-    task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: plan, dagSpecDigest: validDigest },
+  // 1) 缺失可信信封（仅有自报 task_spec.dagSpecDigest）→ REJECTED DAG_SNAPSHOT_TAMPERED
+  const noEnvelopeTask = {
+    id: 'run.noenv.1',
+    task_definition_id: 'td.scan-kitting',
+    task_definition_version_id: 'td.scan-kitting@v1',
+    assembly_digest: 'sha256:' + 'a'.repeat(64),
+    input: { workOrderNo: 'WO-1' },
+    task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: plan, dagSpecDigest: 'sha256:' + 'b'.repeat(64) },
+  };
+  assert.equal(verifyTrustedFrozenEnvelope(noEnvelopeTask, noEnvelopeTask.task_spec, plan).ok, false);
+  const resNoEnv = resolveDagRoute({ env, task: noEnvelopeTask });
+  assert.equal(resNoEnv.route, 'REJECTED');
+  assert.equal(resNoEnv.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 2) 服务端标记 frozen_task_spec_verified=false 且不返回 task_spec（白名单命中）→ REJECTED（绝不回退 DSH！）
+  const serverFailedTask = {
+    id: 'run.srvfail.1',
+    task_definition_id: 'td.scan-kitting',
+    task_definition_version_id: 'td.scan-kitting@v1',
+    assembly_digest: 'sha256:' + 'a'.repeat(64),
+    input: { workOrderNo: 'WO-1' },
+    frozen_task_spec_verified: false,
+    frozen_task_spec_error: 'ASSEMBLY_DIGEST_MISMATCH',
+  };
+  const resSrvFail = resolveDagRoute({ env, task: serverFailedTask });
+  assert.equal(resSrvFail.route, 'REJECTED');
+  assert.equal(resSrvFail.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 3) 跨任务重放信封（envelope.taskRunId !== task.id）→ REJECTED
+  const validTask = makeTask(plan);
+  const replayTask = { ...validTask, id: 'run.replayed.999' };
+  const resReplayTask = resolveDagRoute({ env, task: replayTask });
+  assert.equal(resReplayTask.route, 'REJECTED');
+  assert.equal(resReplayTask.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 4) 跨版本重放信封（envelope.taskDefinitionVersionId !== task.task_definition_version_id）→ REJECTED
+  const replayVersion = { ...validTask, task_definition_version_id: 'td.scan-kitting@v2' };
+  const resReplayVer = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v2' },
+    task: replayVersion,
   });
-  assert.equal(
-    resolveDagRoute({
-      env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
-      task: matchedTask,
-    }).route,
-    'DAG_DETERMINISTIC',
-  );
+  assert.equal(resReplayVer.route, 'REJECTED');
+  assert.equal(resReplayVer.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 5) 篡改 task_spec.dag 内容 → dagSpecDigest 不匹配 → REJECTED
+  const tamperedDagTask = structuredClone(validTask);
+  tamperedDagTask.task_spec.dag.budgets.timeoutMs = 14999;
+  const resTamperedDag = resolveDagRoute({ env, task: tamperedDagTask });
+  assert.equal(resTamperedDag.route, 'REJECTED');
+  assert.equal(resTamperedDag.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+});
+
+test('P1-5: 独立运行时 Kill-Switch 文件哨兵立即阻断新 DAG（无需重启），且不影响普通 DSH 任务', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dag-ks-router-'));
+  const ksFile = join(dir, 'dag-runner.kill');
+  try {
+    const env = {
+      DAG_RUNNER_ENABLED: 'true',
+      DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1',
+      DAG_RUNNER_KILL_SWITCH_FILE: ksFile,
+    };
+    assert.equal(isDagKillSwitchActive({ env }), false);
+    assert.equal(resolveDagRoute({ env, task: makeTask(makeScanPlan()) }).route, 'DAG_DETERMINISTIC');
+
+    // 创建哨兵文件：无需重启，下一条 DAG 立即 REJECTED DAG_KILL_SWITCH_ACTIVE
+    writeFileSync(ksFile, 'emergency-stop');
+    assert.equal(isDagKillSwitchActive({ env }), true);
+    const blocked = resolveDagRoute({ env, task: makeTask(makeScanPlan()) });
+    assert.equal(blocked.route, 'REJECTED');
+    assert.equal(blocked.ruleId, 'ROUTE_KILL_SWITCH_ACTIVE');
+    assert.equal(blocked.reasonCode, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+
+    // 普通非 DAG 推理任务不受 DAG Kill-Switch 影响
+    const normalDsh = resolveDagRoute({ env, task: makeTask(null) });
+    assert.equal(normalDsh.route, 'DSH_REASONING');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('P5 缺失必需集成 + P6 本地策略拒绝 + OD-02 无视 guardWrites=false 拒绝写工具', () => {

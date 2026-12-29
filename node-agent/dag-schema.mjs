@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 
 export const DAG_PLAN_SCHEMA_VERSION = 'eaagp.dag-plan/v1';
 export const DAG_ROUTING_DECISION_SCHEMA_VERSION = 'eaagp.dag-routing-decision/v1';
+export const FROZEN_TASK_SPEC_ENVELOPE_SCHEMA = 'eaagp.frozen-task-spec-envelope/v1';
 
 // OD-08：保守硬上限（静态与运行期双重强制，不放松）
 export const DAG_MAX_PLAN_BYTES = 65_536; // 64 KiB
@@ -163,6 +164,8 @@ const OUTPUT_BINDING_KEYS = new Set(['sourceStepId', 'path']);
 /** 权威 DAG_* 错误码字典（RUN/节点域细码，不修改 governance TARGET_ERROR_CODES）。 */
 export const DAG_ERROR_CODES = Object.freeze({
   DAG_FEATURE_DISABLED: 'DAG_FEATURE_DISABLED',
+  DAG_KILL_SWITCH_ACTIVE: 'DAG_KILL_SWITCH_ACTIVE',
+  DAG_INPUT_DAGPLAN_FORBIDDEN: 'DAG_INPUT_DAGPLAN_FORBIDDEN',
   DAG_TASK_DEF_NOT_ALLOWLISTED: 'DAG_TASK_DEF_NOT_ALLOWLISTED',
   DAG_PLAN_TOO_LARGE: 'DAG_PLAN_TOO_LARGE',
   DAG_SCHEMA_UNSUPPORTED_VERSION: 'DAG_SCHEMA_UNSUPPORTED_VERSION',

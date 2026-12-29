@@ -104,14 +104,15 @@ export function isRevocationOrLeaseTerminalCode(code, extra = {}) {
 }
 
 function isAbortError(error) {
-  return Boolean(
-    error
-    && (error.name === 'AbortError'
+    if (error && (error.name === 'AbortError'
       || error.code === 'ABORT_ERR'
       || error.code === DAG_ERROR_CODES.DAG_TIMEOUT
       || error.code === DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED
-      || error.code === DAG_ERROR_CODES.DAG_REVOCATION_ABORTED),
-  );
+      || error.code === DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE
+      || error.code === DAG_ERROR_CODES.DAG_REVOCATION_ABORTED)) {
+      return true;
+    }
+    return false;
 }
 
 function backoffMs(initialBackoffMs, attempt) {
@@ -453,6 +454,7 @@ export async function executeDagTask({
     ? deps.stopFlagExists
     : (typeof deps.stopFlagPath === 'function' ? (id) => existsSync(deps.stopFlagPath(id)) : () => false);
   const isLeaseStopped = typeof deps.isLeaseStopped === 'function' ? deps.isLeaseStopped : () => false;
+  const isKillSwitchActive = typeof deps.isKillSwitchActive === 'function' ? deps.isKillSwitchActive : () => false;
 
   const gatewayBaseUrl = deps.gatewayBaseUrl ?? deps.controlPlane ?? process.env.CONTROL_PLANE ?? 'http://localhost:3000';
   const erpEndpoint = deps.erpEndpoint ?? `${String(gatewayBaseUrl).replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '')}${ERP_MCP_PATH}`;
@@ -537,6 +539,9 @@ export async function executeDagTask({
   }
 
   function checkSafepoint() {
+    if (isKillSwitchActive()) {
+      return { hit: true, code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, safepoint: false };
+    }
     if (controller.cancelRequested || stopFlagExists(task?.id)) {
       return { hit: true, code: DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED, safepoint: true };
     }
@@ -545,6 +550,9 @@ export async function executeDagTask({
     }
     if (dagAbort.signal.aborted) {
       const reason = String(dagAbort.signal.reason ?? DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED);
+      if (reason === DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE) {
+        return { hit: true, code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, safepoint: false };
+      }
       if (reason === DAG_ERROR_CODES.DAG_TIMEOUT) {
         return { hit: true, code: DAG_ERROR_CODES.DAG_TIMEOUT, safepoint: false };
       }

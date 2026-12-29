@@ -1,14 +1,17 @@
-// PR-A Phase 1 MVP（Owner item 289 / G-S2 PASS Rev 2）：
-// 100% 纯函数确定性分流器（P0..P7 优先级，默认 Flag OFF，空 allowlist 拒绝全部 DAG，唯一 FAIL_CLOSED）。
+// PR-A Phase 1 MVP（Owner item 289 / G-S2 PASS Rev 2 / A/C PR #200 整改闭环）：
+// 100% 纯函数确定性分流器（默认 Flag OFF，空 allowlist 拒绝全部 DAG，唯一 FAIL_CLOSED）。
 //
-// OD-01 = A：生产路径仅从冻结 TaskRun task_spec 读取 DAG Plan，严禁从 task.input.__dagPlan 注入。
-// OD-02 = A：Phase 1 纯只读锁死，不依赖 guardWrites 放行任何写工具。
-// R-03：彻底消除 allowlist/fallback 矛盾——MVP 仅允许 FAIL_CLOSED，空 allowlist 拒绝全部显式 DAG。
+// P0-1 / OD-01 = A：生产路径仅消费治理面 GET /api/v1/task-runs 只读投影的可信冻结 task_spec 与
+// `frozen_task_spec_envelope`，强制校验 taskRunId / taskDefinitionVersionId / assemblyDigest /
+// taskSpecDigest / dagSpecDigest；不信任 task_spec 内自报字段；严禁 task.input.__dagPlan 注入。
+// P1-3：生产遇到 task.input.__dagPlan 一律 fail-closed 拒绝 DAG_INPUT_DAGPLAN_FORBIDDEN 并写决策标记。
+// P1-5：独立运行时 Kill-Switch（文件哨兵 / 内存开关）立即阻断新 DAG 并中止在途 DAG（无需重启）。
+import { existsSync } from 'node:fs';
 import { mcpPublicToolName } from './erp-mcp.mjs';
 import {
   DAG_ERROR_CODES,
   DAG_ROUTING_DECISION_SCHEMA_VERSION,
-  computeDagSpecDigest,
+  FROZEN_TASK_SPEC_ENVELOPE_SCHEMA,
   digestOf,
   isForbiddenTriggerToolName,
   isWriteToolName,
@@ -18,6 +21,7 @@ import {
 export const DAG_RUNNER_ENABLED_ENV = 'DAG_RUNNER_ENABLED';
 export const DAG_RUNNER_ALLOWLIST_ENV = 'DAG_RUNNER_ALLOWLIST_TASK_DEFS';
 export const DAG_RUNNER_FALLBACK_POLICY_ENV = 'DAG_RUNNER_FALLBACK_POLICY';
+export const DAG_RUNNER_KILL_SWITCH_FILE_ENV = 'DAG_RUNNER_KILL_SWITCH_FILE';
 export const DAG_FALLBACK_POLICY_FAIL_CLOSED = 'FAIL_CLOSED';
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -26,6 +30,20 @@ const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && 
 export function isDagRunnerEnabled(env = process.env) {
   const raw = String(env?.[DAG_RUNNER_ENABLED_ENV] ?? '').trim();
   return raw === 'true' || raw === '1';
+}
+
+/** 独立运行时 Kill-Switch 判定（内存标志或文件哨兵任一命中即立即生效，无需重启）。 */
+export function isDagKillSwitchActive({ env = process.env, killSwitchFile = null, runtimeKillSwitch = false } = {}) {
+  if (runtimeKillSwitch === true) return true;
+  const file = typeof killSwitchFile === 'string' && killSwitchFile.trim()
+    ? killSwitchFile.trim()
+    : (typeof env?.[DAG_RUNNER_KILL_SWITCH_FILE_ENV] === 'string' ? env[DAG_RUNNER_KILL_SWITCH_FILE_ENV].trim() : '');
+  if (!file) return false;
+  try {
+    return existsSync(file);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -56,7 +74,7 @@ export function resolveDagFallbackPolicy(env = process.env, options = {}) {
   return DAG_FALLBACK_POLICY_FAIL_CLOSED;
 }
 
-/** 检测任务输入是否携带禁止的 __dagPlan 注入字段（OD-01 生产审计断言用）。 */
+/** 检测任务输入是否携带禁止的 __dagPlan 注入字段（OD-01 / P1-3 生产 fail-closed 拦截）。 */
 export function hasForbiddenInputDagPlan(task) {
   return Boolean(
     isPlainObject(task?.input)
@@ -66,19 +84,44 @@ export function hasForbiddenInputDagPlan(task) {
 }
 
 /**
- * OD-01 = A：仅从冻结 TaskRun task_spec 提取 DAG 声明与版本/摘要。
- * 生产路径严禁读取 task.input.__dagPlan；仅在 E0/E1 离线测试夹具显式传入
- * `allowTestFixturePlan: true` 时允许测试夹具注入。
+ * 仅供离线 E0 单元测试构造与治理面 `projectFrozenTaskSpecForTaskRun` 同口径的信封夹具。
+ * 生产路径由治理面 GET /api/v1/task-runs 计算并下发，节点绝不自行签发。
+ */
+export function buildFrozenTaskSpecEnvelopeForFixture(task, taskSpec) {
+  const spec = isPlainObject(taskSpec) ? taskSpec : {};
+  const rawDag = isPlainObject(spec.dag) ? spec.dag : (isPlainObject(spec.dagPlan) ? spec.dagPlan : null);
+  const executionMode = typeof spec.executionMode === 'string' && spec.executionMode.trim()
+    ? spec.executionMode.trim()
+    : (typeof rawDag?.executionMode === 'string' ? rawDag.executionMode.trim() : null);
+  return {
+    schemaVersion: FROZEN_TASK_SPEC_ENVELOPE_SCHEMA,
+    verified: true,
+    taskRunId: task?.id ?? null,
+    taskDefinitionId: task?.task_definition_id ?? task?.taskDefinitionId ?? null,
+    taskDefinitionVersionId: task?.task_definition_version_id ?? task?.taskDefinitionVersionId ?? null,
+    assemblyDigest: task?.assembly_digest ?? task?.assemblyDigest ?? null,
+    taskSpecDigest: digestOf(spec),
+    dagSpecDigest: rawDag ? digestOf(rawDag) : null,
+    executionMode,
+  };
+}
+
+/**
+ * OD-01 = A & P1-4：从治理面 GET /api/v1/task-runs 下发的只读冻结投影提取 task_spec 与可信信封。
+ * - 不信任 task_spec 内自报的 dagSpecDigest/taskDefinitionVersionId；
+ * - 生产路径严禁读取 task.input.__dagPlan。
  */
 export function extractFrozenDagEnvelope(task, options = {}) {
   const taskSpec = isPlainObject(task?.task_spec)
     ? task.task_spec
     : (isPlainObject(task?.taskSpec) ? task.taskSpec : null);
+  const serverEnvelope = isPlainObject(task?.frozen_task_spec_envelope)
+    ? task.frozen_task_spec_envelope
+    : null;
+  const serverVerifiedFlag = task?.frozen_task_spec_verified;
 
   let dagPlan = null;
   let executionMode = null;
-  let expectedDagSpecDigest = null;
-  let specTaskDefVersionId = null;
   let source = 'none';
 
   if (taskSpec) {
@@ -91,12 +134,6 @@ export function extractFrozenDagEnvelope(task, options = {}) {
     } else if (isPlainObject(taskSpec.dagPlan)) {
       dagPlan = taskSpec.dagPlan;
       source = 'task_spec.dagPlan';
-    }
-    if (typeof taskSpec.dagSpecDigest === 'string' && taskSpec.dagSpecDigest.trim()) {
-      expectedDagSpecDigest = taskSpec.dagSpecDigest.trim();
-    }
-    if (typeof taskSpec.taskDefinitionVersionId === 'string' && taskSpec.taskDefinitionVersionId.trim()) {
-      specTaskDefVersionId = taskSpec.taskDefinitionVersionId.trim();
     }
   }
 
@@ -112,15 +149,65 @@ export function extractFrozenDagEnvelope(task, options = {}) {
   if (!executionMode && isPlainObject(dagPlan) && typeof dagPlan.executionMode === 'string') {
     executionMode = dagPlan.executionMode;
   }
+  if (!executionMode && typeof serverEnvelope?.executionMode === 'string' && serverEnvelope.executionMode.trim()) {
+    executionMode = serverEnvelope.executionMode.trim();
+  }
 
   return {
+    taskSpec,
     dagPlan,
     executionMode,
-    expectedDagSpecDigest,
-    specTaskDefVersionId,
+    serverEnvelope,
+    serverVerifiedFlag,
     source,
-    inputDagPlanIgnored: source !== 'test_fixture.__dagPlan' && hasForbiddenInputDagPlan(task),
+    forbiddenInputDagPlan: source !== 'test_fixture.__dagPlan' && hasForbiddenInputDagPlan(task),
   };
+}
+
+/**
+ * P1-4：强制校验治理面下发的可信版本/摘要信封（防缺失、防篡改、防跨版本/跨任务重放）。
+ */
+export function verifyTrustedFrozenEnvelope(task, taskSpec, dagPlan) {
+  if (task?.frozen_task_spec_verified !== true) {
+    return {
+      ok: false,
+      reason: task?.frozen_task_spec_error ?? 'FROZEN_TASK_SPEC_NOT_VERIFIED',
+    };
+  }
+  const env = task?.frozen_task_spec_envelope;
+  if (!isPlainObject(env) || env.schemaVersion !== FROZEN_TASK_SPEC_ENVELOPE_SCHEMA || env.verified !== true) {
+    return { ok: false, reason: 'FROZEN_ENVELOPE_MISSING_OR_INVALID' };
+  }
+  const taskRunId = typeof task?.id === 'string' ? task.id : null;
+  const taskDefId = typeof task?.task_definition_id === 'string'
+    ? task.task_definition_id
+    : (typeof task?.taskDefinitionId === 'string' ? task.taskDefinitionId : null);
+  const taskDefVersionId = typeof task?.task_definition_version_id === 'string'
+    ? task.task_definition_version_id
+    : (typeof task?.taskDefinitionVersionId === 'string' ? task.taskDefinitionVersionId : null);
+  const assemblyDigest = typeof task?.assembly_digest === 'string'
+    ? task.assembly_digest
+    : (typeof task?.assemblyDigest === 'string' ? task.assemblyDigest : null);
+
+  if (!taskRunId || env.taskRunId !== taskRunId) {
+    return { ok: false, reason: 'ENVELOPE_TASK_RUN_ID_MISMATCH' };
+  }
+  if (!taskDefVersionId || env.taskDefinitionVersionId !== taskDefVersionId) {
+    return { ok: false, reason: 'ENVELOPE_TASK_DEF_VERSION_MISMATCH' };
+  }
+  if (!env.taskDefinitionId || (taskDefId && env.taskDefinitionId !== taskDefId)) {
+    return { ok: false, reason: 'ENVELOPE_TASK_DEF_ID_MISMATCH' };
+  }
+  if (!assemblyDigest || env.assemblyDigest !== assemblyDigest) {
+    return { ok: false, reason: 'ENVELOPE_ASSEMBLY_DIGEST_MISMATCH' };
+  }
+  if (!isPlainObject(taskSpec) || env.taskSpecDigest !== digestOf(taskSpec)) {
+    return { ok: false, reason: 'ENVELOPE_TASK_SPEC_DIGEST_MISMATCH' };
+  }
+  if (!isPlainObject(dagPlan) || env.dagSpecDigest !== digestOf(dagPlan)) {
+    return { ok: false, reason: 'ENVELOPE_DAG_SPEC_DIGEST_MISMATCH' };
+  }
+  return { ok: true, envelope: env };
 }
 
 function checkLocalPolicyForSteps(steps, runtimePolicy) {
@@ -176,7 +263,7 @@ function checkRequiredIntegrations(steps, integrations) {
 }
 
 /**
- * 确定性分流判定器（P0 ~ P7 短路，100% 纯函数，可审计）。
+ * 确定性分流判定器（短路优先级，100% 纯函数，可审计）。
  */
 export function resolveDagRoute({
   env = process.env,
@@ -186,14 +273,19 @@ export function resolveDagRoute({
   runtimePolicy = null,
   integrations = null,
   allowTestFixturePlan = false,
+  killSwitchFile = null,
+  runtimeKillSwitch = false,
   now = () => new Date().toISOString(),
   warn = undefined,
 } = {}) {
   const fallbackPolicy = resolveDagFallbackPolicy(env, { warn });
   const taskRunId = typeof task?.id === 'string' ? task.id : null;
+  const serverEnvelope = isPlainObject(task?.frozen_task_spec_envelope) ? task.frozen_task_spec_envelope : null;
   const taskDefinitionId = typeof task?.task_definition_id === 'string'
     ? task.task_definition_id
-    : (typeof task?.taskDefinitionId === 'string' ? task.taskDefinitionId : null);
+    : (typeof task?.taskDefinitionId === 'string'
+      ? task.taskDefinitionId
+      : (typeof serverEnvelope?.taskDefinitionId === 'string' ? serverEnvelope.taskDefinitionId : null));
   const taskDefinitionVersionId = typeof task?.task_definition_version_id === 'string'
     ? task.task_definition_version_id
     : (typeof task?.taskDefinitionVersionId === 'string' ? task.taskDefinitionVersionId : null);
@@ -202,6 +294,7 @@ export function resolveDagRoute({
     : (typeof task?.assemblyDigest === 'string' ? task.assemblyDigest : null);
   const inputDigest = digestOf(task?.input ?? null);
   const decidedAt = typeof now === 'function' ? String(now()) : String(now);
+  const forbiddenInputDagPlan = !allowTestFixturePlan && hasForbiddenInputDagPlan(task);
 
   const build = (route, ruleId, reasonCode, extra = {}) => {
     const decision = Object.freeze({
@@ -217,6 +310,7 @@ export function resolveDagRoute({
       inputDigest,
       fallbackPolicy,
       dshSpawned: false,
+      forbiddenInputDagPlan,
       decidedAt,
     });
     return {
@@ -226,9 +320,17 @@ export function resolveDagRoute({
       decision,
       validated: extra.validated ?? null,
       expectedDagSpecDigest: extra.expectedDagSpecDigest ?? null,
+      rawDagSpecDigest: extra.rawDagSpecDigest ?? null,
       details: extra.details ?? null,
     };
   };
+
+  // P1-3 / OD-01 硬红线：生产路径遇到 task.input.__dagPlan 一律 fail-closed 拒绝，绝不静默继续或回退 DSH
+  if (forbiddenInputDagPlan) {
+    return build('REJECTED', 'ROUTE_INPUT_DAGPLAN_FORBIDDEN', DAG_ERROR_CODES.DAG_INPUT_DAGPLAN_FORBIDDEN, {
+      details: { reason: 'task.input.__dagPlan injection is forbidden in production (OD-01)' },
+    });
+  }
 
   // P0：Feature Flag 默认 OFF
   if (!isDagRunnerEnabled(env)) {
@@ -237,21 +339,35 @@ export function resolveDagRoute({
 
   const envelope = explicitDagPlan !== undefined
     ? {
+      taskSpec: isPlainObject(task?.task_spec) ? task.task_spec : { executionMode: 'DAG_DETERMINISTIC', dag: explicitDagPlan },
       dagPlan: explicitDagPlan,
       executionMode: explicitExecutionMode ?? (isPlainObject(explicitDagPlan) ? explicitDagPlan.executionMode : null),
-      expectedDagSpecDigest: typeof task?.task_spec?.dagSpecDigest === 'string' ? task.task_spec.dagSpecDigest : null,
-      specTaskDefVersionId: typeof task?.task_spec?.taskDefinitionVersionId === 'string' ? task.task_spec.taskDefinitionVersionId : null,
+      serverEnvelope,
+      serverVerifiedFlag: task?.frozen_task_spec_verified,
       source: 'explicit',
-      inputDagPlanIgnored: hasForbiddenInputDagPlan(task),
+      forbiddenInputDagPlan: false,
     }
     : extractFrozenDagEnvelope(task, { allowTestFixturePlan });
 
   const mode = explicitExecutionMode ?? envelope.executionMode;
   const plan = envelope.dagPlan;
+  const allowlist = parseDagAllowlist(env);
+  const allowlisted = allowlist.size > 0 && (
+    (taskDefinitionId && allowlist.has(taskDefinitionId))
+    || (taskDefinitionVersionId && allowlist.has(taskDefinitionVersionId))
+  );
 
-  // P2（前置判定显式 DSH 模式）：显式要求 DSH_REASONING 时无论是否带 dag 字段均走既有 DSH 链
+  // P2：显式要求 DSH_REASONING 时走既有 DSH 链
   if (mode === 'DSH_REASONING') {
     return build('DSH_REASONING', 'ROUTE_EXPLICIT_DSH', 'EXPLICIT_DSH_MODE');
+  }
+
+  // P0-1 补齐：若任务命中白名单，但治理面标记 frozen_task_spec_verified=false（缺少/篡改/非 ASSEMBLED）
+  // 必须 REJECTED fail-closed，绝不能落入 P1 静默回退到 DSH！
+  if (allowlisted && task?.frozen_task_spec_verified === false) {
+    return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
+      details: { reason: task?.frozen_task_spec_error ?? 'FROZEN_TASK_SPEC_NOT_VERIFIED' },
+    });
   }
 
   // P1：未声明 DAG_DETERMINISTIC 且无冻结 dagPlan → 常规 DSH 推理（不受空 allowlist 影响）
@@ -259,38 +375,37 @@ export function resolveDagRoute({
     return build('DSH_REASONING', 'ROUTE_NO_DAG_SPEC', 'NO_DAG_PLAN_DECLARED');
   }
 
+  // P1-5：独立运行时 Kill-Switch（无需重启，立即阻断新 DAG，绝不回退 DSH）
+  if (isDagKillSwitchActive({ env, killSwitchFile, runtimeKillSwitch })) {
+    return build('REJECTED', 'ROUTE_KILL_SWITCH_ACTIVE', DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, {
+      details: { reason: 'DAG runner runtime kill-switch is active' },
+    });
+  }
+
   // P3：精确白名单检查（空 allowlist 拒绝全部显式 DAG，绝不 fail-open，绝不回退 DSH）
-  const allowlist = parseDagAllowlist(env);
-  const allowlisted = allowlist.size > 0 && (
-    (taskDefinitionId && allowlist.has(taskDefinitionId))
-    || (taskDefinitionVersionId && allowlist.has(taskDefinitionVersionId))
-  );
   if (!allowlisted) {
     return build('REJECTED', 'ROUTE_ALLOWLIST_MISS', DAG_ERROR_CODES.DAG_TASK_DEF_NOT_ALLOWLISTED);
   }
 
-  // P4：静态校验（Schema/互斥/写锁死/无环/闭包/预算/ReDoS）+ OD-01 冻结版本/摘要一致性
+  // P4：强制校验治理面可信版本/摘要信封（P0-1 & P1-4）+ 静态 Schema/图/只读锁死校验
   if (!plan) {
     return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SCHEMA_INVALID, {
       details: { reason: 'executionMode=DAG_DETERMINISTIC requires a frozen task_spec.dag plan' },
     });
   }
+  if (!allowTestFixturePlan) {
+    const trusted = verifyTrustedFrozenEnvelope(task, envelope.taskSpec, plan);
+    if (!trusted.ok) {
+      return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
+        details: { reason: trusted.reason },
+      });
+    }
+  }
+
   const validated = validateDagPlan(plan);
   if (!validated.ok) {
     return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', validated.code, {
       details: validated.details,
-    });
-  }
-  if (envelope.specTaskDefVersionId && taskDefinitionVersionId && envelope.specTaskDefVersionId !== taskDefinitionVersionId) {
-    return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
-      dagSpecDigest: validated.dagSpecDigest,
-      details: { reason: 'task_spec.taskDefinitionVersionId mismatch' },
-    });
-  }
-  if (envelope.expectedDagSpecDigest && envelope.expectedDagSpecDigest !== validated.dagSpecDigest) {
-    return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
-      dagSpecDigest: validated.dagSpecDigest,
-      details: { reason: 'task_spec.dagSpecDigest mismatch' },
     });
   }
 
@@ -315,7 +430,8 @@ export function resolveDagRoute({
   // P7：命中确定性只读直跑
   return build('DAG_DETERMINISTIC', 'ROUTE_DETERMINISTIC_OK', 'DAG_ROUTE_MATCHED', {
     dagSpecDigest: validated.dagSpecDigest,
+    rawDagSpecDigest: digestOf(plan),
     validated,
-    expectedDagSpecDigest: envelope.expectedDagSpecDigest,
+    expectedDagSpecDigest: validated.dagSpecDigest,
   });
 }

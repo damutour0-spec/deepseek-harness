@@ -18,11 +18,13 @@ import {
   executeDagTask,
 } from '../dag-runner.mjs';
 import { createToolEventReporter } from '../tool-events.mjs';
+import { buildFrozenTaskSpecEnvelopeForFixture } from '../dag-router.mjs';
 import {
   canAdmitWeightedTask,
   cancellation,
   clearTaskStopFlag,
   createTaskScheduler,
+  dagKillSwitch,
   setTaskStopFlag,
   stopFlagPath,
   taskExecution,
@@ -542,19 +544,31 @@ test('EX-09: 共享节点全局并发槽位 <= 16 且按 DSH 300MB / DAG 32MB �
   assert.equal(canAdmitWeightedTask({ runningDsh: 1, runningDag: 0, kind: 'dsh', freeBytes: free380 }), false);
 });
 
-test('OD-07 样板场景 C（单步查库存）与 A（扫码配组+QMS返修）端到端 executeTask + Kill-Switch / Flag OFF 回滚', async () => {
+function withTrustedEnvelope(task) {
+  return {
+    ...task,
+    assembly_digest: task.assembly_digest ?? ('sha256:' + 'a'.repeat(64)),
+    frozen_task_spec_verified: true,
+    frozen_task_spec_envelope: buildFrozenTaskSpecEnvelopeForFixture(
+      { ...task, assembly_digest: task.assembly_digest ?? ('sha256:' + 'a'.repeat(64)) },
+      task.task_spec,
+    ),
+  };
+}
+
+test('OD-07 样板场景 C（单步查库存）与 A（扫码配组+QMS返修）端到端 executeTask + 独立运行时 Kill-Switch 与 Flag OFF 回滚', async () => {
   // 1) 场景 C：单步只读查库存（Flag ON，0 DSH spawn，0 LLM Token）
   let dshSpawns = 0;
   const apiCalls = [];
   const invPlan = makeInventoryPlan();
-  await taskExecution.run({
+  await taskExecution.run(withTrustedEnvelope({
     id: 'run.scene.c',
     session_id: 'ses.scene.c',
     task_definition_id: 'td.inventory-lookup',
     task_definition_version_id: 'td.inventory-lookup@v1',
     input: { itemCode: 'MAT-8801', warehouseCode: 'WH-01' },
     task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: invPlan },
-  }, {
+  }), {
     env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inventory-lookup@v1' },
     integrations: { erp: { state: 'registered' }, qms: { state: 'disabled' } },
     api: async (path, method, body) => { apiCalls.push({ path, method, body }); return {}; },
@@ -577,14 +591,14 @@ test('OD-07 样板场景 C（单步查库存）与 A（扫码配组+QMS返修）
 
   // 2) 场景 A：扫码查配组与 QMS 返修（并行 ERP 2 读 + QMS 1 读 + 内存合并）
   const apiCallsA = [];
-  await taskExecution.run({
+  await taskExecution.run(withTrustedEnvelope({
     id: 'run.scene.a',
     session_id: 'ses.scene.a',
     task_definition_id: 'td.scan-kitting',
     task_definition_version_id: 'td.scan-kitting@v1',
     input: { workOrderNo: 'WO-2026-99', lotNo: 'LOT-A1' },
     task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: makeScanKittingQmsPlan() },
-  }, {
+  }), {
     env: { DAG_RUNNER_ENABLED: '1', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1' },
     integrations: { erp: { state: 'registered' }, qms: { state: 'registered' } },
     api: async (path, method, body) => { apiCallsA.push({ path, method, body }); return {}; },
@@ -602,16 +616,91 @@ test('OD-07 样板场景 C（单步查库存）与 A（扫码配组+QMS返修）
   assert.equal(completeA.body.result.output.materials.source, 'erp.query_work_order_materials');
   assert.equal(completeA.body.result.output.qualityRecords.source, 'qms.search_quality_records');
 
-  // 3) Kill-Switch / 回滚：DAG_RUNNER_ENABLED=false 立即切回既有 DSH 链
+  // 3) P1-3：生产路径遇到 task.input.__dagPlan 直接 fail-closed 拒绝（0 DSH spawn）
+  const injectCalls = [];
+  await taskExecution.run({
+    id: 'run.inject.exec',
+    session_id: 'ses.inj',
+    task_definition_id: 'td.inventory-lookup',
+    task_definition_version_id: 'td.inventory-lookup@v1',
+    input: { itemCode: 'MAT-1', __dagPlan: invPlan },
+  }, {
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inventory-lookup@v1' },
+    api: async (path, method, body) => { injectCalls.push({ path, method, body }); return {}; },
+    reportEvent: async () => {},
+    ensureDsh: async () => { throw new Error('DSH must not be spawned on __dagPlan injection'); },
+  });
+  const failInj = injectCalls.find((c) => c.path === '/task-runs/run.inject.exec/fail');
+  assert.ok(failInj);
+  assert.equal(failInj.body.result.code, DAG_ERROR_CODES.DAG_INPUT_DAGPLAN_FORBIDDEN);
+  assert.equal(failInj.body.result.routingDecision.forbiddenInputDagPlan, true);
+
+  // 4) P1-5：独立运行时 Kill-Switch 演练（无需重启：立即中止在途 DAG + 拒绝新 DAG）
+  const ksCalls = [];
+  let abortedInflight = false;
+  dagKillSwitch.disengage();
+  try {
+    await taskExecution.run(withTrustedEnvelope({
+      id: 'run.ks.inflight',
+      session_id: 'ses.ks',
+      task_definition_id: 'td.inventory-lookup',
+      task_definition_version_id: 'td.inventory-lookup@v1',
+      input: { itemCode: 'MAT-8801' },
+      task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: invPlan },
+    }), {
+      env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inventory-lookup@v1' },
+      integrations: { erp: { state: 'registered' }, qms: { state: 'disabled' } },
+      api: async (path, method, body) => { ksCalls.push({ path, method, body }); return {}; },
+      reportEvent: async () => {},
+      ensureDsh: async () => { throw new Error('no DSH'); },
+      getGatewayRit: async () => ({ ok: true, token: 'test-rit.ks.p.s', remainingSeconds: 300 }),
+      postGatewayMcpCheck: async () => ({ allowed: true, requestId: 'gw-ks' }),
+      postMcpToolCall: async ({ signal }) => new Promise((resolve) => {
+        signal.addEventListener('abort', () => {
+          abortedInflight = true;
+          resolve({ ok: false, denied: false, retryable: false, aborted: true, code: String(signal.reason) });
+        }, { once: true });
+        setTimeout(() => dagKillSwitch.engage('DAG_KILL_SWITCH_ACTIVE'), 15);
+      }),
+      toolEvents: { recordDirectToolEvent: () => null },
+    });
+    assert.equal(abortedInflight, true, 'runtime Kill-Switch must abort in-flight DAG immediately without restart');
+    const ksFail = ksCalls.find((c) => c.path === '/task-runs/run.ks.inflight/fail');
+    assert.ok(ksFail);
+    assert.equal(ksFail.body.result.code, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+    assert.equal(cancellation.controllers.has('run.ks.inflight'), false, 'finally must clear controller');
+
+    // 新到达的 DAG 任务也立即被运行时 Kill-Switch 阻断
+    const ksNewCalls = [];
+    await taskExecution.run(withTrustedEnvelope({
+      id: 'run.ks.new',
+      session_id: 'ses.ks2',
+      task_definition_id: 'td.inventory-lookup',
+      task_definition_version_id: 'td.inventory-lookup@v1',
+      input: { itemCode: 'MAT-8801' },
+      task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: invPlan },
+    }), {
+      env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inventory-lookup@v1' },
+      integrations: { erp: { state: 'registered' }, qms: { state: 'disabled' } },
+      api: async (path, method, body) => { ksNewCalls.push({ path, method, body }); return {}; },
+      reportEvent: async () => {},
+      ensureDsh: async () => { throw new Error('no DSH'); },
+    });
+    assert.equal(ksNewCalls.find((c) => c.path === '/task-runs/run.ks.new/fail')?.body?.result?.code, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+  } finally {
+    dagKillSwitch.disengage();
+  }
+
+  // 5) 配置级回滚：DAG_RUNNER_ENABLED=false（重启生效）切回既有 DSH 链
   let dshRan = false;
   const apiCallsRollback = [];
-  await taskExecution.run({
+  await taskExecution.run(withTrustedEnvelope({
     id: 'run.rollback.1',
     task_definition_id: 'td.inventory-lookup',
     task_definition_version_id: 'td.inventory-lookup@v1',
     input: { itemCode: 'MAT-8801' },
     task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: invPlan },
-  }, {
+  }), {
     env: { DAG_RUNNER_ENABLED: 'false', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inventory-lookup@v1' },
     api: async (path, method, body) => { apiCallsRollback.push({ path, method, body }); return {}; },
     reportEvent: async () => {},
@@ -626,7 +715,7 @@ test('OD-07 样板场景 C（单步查库存）与 A（扫码配组+QMS返修）
       };
     },
   });
-  assert.equal(dshRan, true, 'Kill-Switch (DAG_RUNNER_ENABLED=false) must immediately route back to DSH');
+  assert.equal(dshRan, true, 'DAG_RUNNER_ENABLED=false rollback must route back to DSH');
   assert.ok(apiCallsRollback.some((c) => c.path === '/task-runs/run.rollback.1/complete'));
 });
 
@@ -637,14 +726,14 @@ test('SC-05 / SC-07 / SC-10: SP1 取消安全点、缺 RIT fail-closed、秘密�
   const sp1Calls = [];
   let mcpCalls = 0;
   clearTaskStopFlag(taskId);
-  await taskExecution.run({
+  await taskExecution.run(withTrustedEnvelope({
     id: taskId,
     session_id: 'ses.sp1',
     task_definition_id: 'td.daily',
     task_definition_version_id: 'td.daily@v1',
     input: { workOrderNo: 'WO-SP1', reportDate: '2026-12-29' },
     task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: twoStepPlan },
-  }, {
+  }), {
     env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.daily@v1' },
     integrations: { erp: { state: 'registered' }, qms: { state: 'disabled' } },
     api: async (path, method, body) => { sp1Calls.push({ path, method, body }); return {}; },
