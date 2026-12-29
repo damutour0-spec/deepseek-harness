@@ -50,6 +50,8 @@ import {
 } from './rit.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
+import { isDagRunnerEnabled, resolveDagRoute } from './dag-router.mjs';
+import { DAG_TASK_MEMORY_MB, createDagRunner } from './dag-runner.mjs';
 
 export { assertNodeProductionConfig, nodeMtlsOptions } from './transport.mjs';
 
@@ -136,6 +138,22 @@ const TASK_MEMORY_MB = 300;
 const MAX_TASK_CONCURRENCY = 16;
 export const computeTaskConcurrency = (freeBytes, configured = MAX_TASK_CONCURRENCY, hardMax = MAX_TASK_CONCURRENCY) =>
   Math.max(1, Math.min(Number(configured) || hardMax, hardMax, Math.floor(Number(freeBytes) / (TASK_MEMORY_MB * 1024 * 1024))));
+// PR-A Phase 1（OD-08 / R-07）：DAG 与 DSH 共享节点全局总槽位 <= 16 + 加权内存（DSH 300MB / DAG 32MB）。
+export function canAdmitWeightedTask({
+  runningDsh = 0,
+  runningDag = 0,
+  kind = 'dsh',
+  freeBytes = freemem(),
+  configured = MAX_TASK_CONCURRENCY,
+  hardMax = MAX_TASK_CONCURRENCY,
+} = {}) {
+  const maxSlots = Math.max(1, Math.min(Number(configured) || hardMax, hardMax));
+  const totalRunning = Number(runningDsh) + Number(runningDag);
+  if (totalRunning >= maxSlots) return false;
+  const requiredMb = kind === 'dag' ? DAG_TASK_MEMORY_MB : TASK_MEMORY_MB;
+  const reservedMb = (Number(runningDsh) * TASK_MEMORY_MB) + (Number(runningDag) * DAG_TASK_MEMORY_MB) + requiredMb;
+  return (reservedMb * 1024 * 1024) <= Number(freeBytes);
+}
 const taskConcurrencyLimit = () => computeTaskConcurrency(freemem(), Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY));
 export const stopFlagPath = (sessionId) => join(STOP_FLAG_DIR, `${String(sessionId).replace(/[^A-Za-z0-9._-]/g, '_')}.stop`);
 export const setTaskStopFlag = (sessionId) => { mkdirSync(STOP_FLAG_DIR, { recursive: true }); writeFileSync(stopFlagPath(sessionId), new Date().toISOString()); return stopFlagPath(sessionId); };
@@ -1992,6 +2010,9 @@ async function requestTaskCancel(taskId, graceMs = SP1_STOP_GRACE_MS) {
   if (controller.cancelRequested) return true;
   controller.cancelRequested = true;
   setTaskStopFlag(taskId);
+  if (typeof controller.abort === 'function') {
+    try { controller.abort('DAG_SAFEPOINT_ABORTED'); } catch {}
+  }
   console.log(`[node-agent] SP1 停止标志已写入（${taskId}），${graceMs}ms 后未结束则 SP2 shutdown`);
   controller.sp1Timer = setTimeout(() => {
     controller.sp1Timer = null;
@@ -2162,34 +2183,123 @@ async function executeTask(task, deps = {}) {
     }
     const qmsContext = needQmsContext ? mcpTaskContext : null;
     const erpContext = needErpContext ? mcpTaskContext : null;
-    dsh = await startDsh(task.id, {
-      sessionId: mcpTaskContext?.sessionId || null,
-      taskId: task.id,
-      ...(qmsContext ? { qmsContext } : {}),
-      ...(erpContext ? { erpContext } : {}),
-    });
-    controller.client = dsh;
-    if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
-    dsh.beginEvents(task.id);
-    // P0-7（task-64）方案 A：把本 BuildArtifact 声明、且已由 P0-5 校验落盘的 Ontology 可读路径
-    // 注入 mission prompt（Agent 用自带文件工具读），不依赖 DSH 新增 provider API。
-    // 严格按 artifact 声明过滤：artifact 没有声明（含旧 artifact 无该字段）→ 不注入、prompt 字节不变。
-    const ontologyRoot = ontologyStoreDirectory(ARTIFACT_ROOT, INSTANCE_ID);
-    const ontologyIndex = buildOntologyAgentIndex(ontologyRoot, {
-      declared: runtimeArtifact ? (Array.isArray(runtimeArtifact.ontologyDependencies) ? runtimeArtifact.ontologyDependencies : []) : undefined,
-    });
-    debugLog(`TaskRun ${task.id} ontology index entries=${ontologyIndex.length} root=${ontologyRoot}`);
-    const receipt = await dsh.request('session/prompt', {
-      sessionId: task.id,
-      contentBlocks: promptContent(task.input, contexts, { ontologies: ontologyIndex }),
-    });
-    await dsh.request('session/wait', { sessionId: task.id });
-    cancelled = controller.cancelRequested;
-    result = redactContextSecrets({
-      messageId: receipt?.messageId ?? null,
-      activation: runtimeEvidence?.policy ?? null,
-      events: dsh.takeEvents(task.id),
-    }, secrets);
+
+    // PR-A Phase 1（OD-01..08）：Feature Flag 默认 OFF；仅当 DAG_RUNNER_ENABLED=true/1 且冻结 task_spec.dag
+    // 命中精确白名单并通过静态校验时走确定性只读 DAG 直跑（0 DSH / 0 LLM Token），否则保持既有 DSH 链不变。
+    const effectiveEnv = deps.env ?? process.env;
+    const dagRouting = isDagRunnerEnabled(effectiveEnv)
+      ? resolveDagRoute({
+        env: effectiveEnv,
+        task,
+        runtimePolicy: deps.runtimePolicy ?? runtimeEvidence?.policy ?? null,
+        integrations: deps.integrations ?? {
+          erp: activeErpMcp ?? { state: 'disabled' },
+          qms: activeQmsMcp ?? { state: 'disabled' },
+          rit: { misconfigured: RIT_CONFIG.enabled && RIT_CONFIG.errors.length > 0 },
+        },
+        allowTestFixturePlan: false,
+      })
+      : { route: 'DSH_REASONING', ruleId: 'ROUTE_FLAG_OFF', reasonCode: 'DAG_FEATURE_DISABLED', decision: null };
+
+    if (dagRouting.route === 'REJECTED') {
+      const failPayload = {
+        error: dagRouting.reasonCode,
+        code: dagRouting.reasonCode,
+        routingDecision: dagRouting.decision,
+      };
+      console.warn(`[node-agent] TaskRun ${task.id} DAG 分流拒绝（FAIL_CLOSED/${dagRouting.reasonCode}）`);
+      await apiCall(`/task-runs/${task.id}/fail`, 'POST', { result: failPayload });
+      await report({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+      return;
+    }
+
+    if (dagRouting.route === 'DAG_DETERMINISTIC') {
+      const dagContext = mcpTaskContext ?? await resolveQmsTaskContext({
+        task,
+        taskId: task.id,
+        api: apiCall,
+        instanceId: INSTANCE_ID,
+        leaseStates: leaseRenewal.leases.values(),
+      });
+      const matchedLease = [...leaseRenewal.leases.values()].find(
+        (item) => item && item.sessionId && item.sessionId === dagContext.sessionId,
+      ) ?? null;
+      const dagRunner = deps.dagRunner ?? nodeDagRunner;
+      const dagResult = await dagRunner.execute({
+        task,
+        plan: dagRouting.validated.normalizedPlan,
+        expectedDagSpecDigest: dagRouting.expectedDagSpecDigest,
+        sessionContext: {
+          sessionId: dagContext.sessionId || null,
+          leaseId: matchedLease?.leaseId ?? null,
+          leaseGeneration: matchedLease?.leaseGeneration ?? null,
+          secrets,
+        },
+        runtimePolicy: deps.runtimePolicy ?? runtimeEvidence?.policy ?? null,
+        controller,
+        deps: {
+          gatewayBaseUrl: deps.gatewayBaseUrl ?? CONTROL,
+          erpEndpoint: deps.erpEndpoint ?? activeErpMcp?.url ?? undefined,
+          qmsEndpoint: deps.qmsEndpoint ?? activeQmsMcp?.url ?? undefined,
+          getGatewayRit: deps.getGatewayRit ?? ((opts) => ritProvider.getToken(opts)),
+          toolEvents: deps.toolEvents ?? toolEvents(),
+          stopFlagPath,
+          isLeaseStopped: deps.isLeaseStopped ?? ((leaseId) => Boolean(leaseRenewal.leases.get(leaseId)?.stopped)),
+          ...(deps.postGatewayMcpCheck ? { postGatewayMcpCheck: deps.postGatewayMcpCheck } : {}),
+          ...(deps.postMcpToolCall ? { postMcpToolCall: deps.postMcpToolCall } : {}),
+          ...(deps.request ? { request: deps.request } : {}),
+        },
+      });
+      if (dagResult.cancelled || controller.cancelRequested) {
+        cancelled = true;
+      } else if (!dagResult.ok) {
+        const failPayload = {
+          error: dagResult.errorMessage ?? dagResult.errorCode,
+          code: dagResult.errorCode,
+          routingDecision: dagRouting.decision,
+          dagSummary: dagResult.dagSummary,
+        };
+        console.error(`[node-agent] TaskRun ${task.id} DAG 执行失败（${dagResult.errorCode}）:`, dagResult.errorMessage);
+        await apiCall(`/task-runs/${task.id}/fail`, 'POST', { result: failPayload });
+        await report({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+        return;
+      } else {
+        result = {
+          output: dagResult.output,
+          routingDecision: dagRouting.decision,
+          dagSummary: dagResult.dagSummary,
+        };
+      }
+    } else {
+      dsh = await startDsh(task.id, {
+        sessionId: mcpTaskContext?.sessionId || null,
+        taskId: task.id,
+        ...(qmsContext ? { qmsContext } : {}),
+        ...(erpContext ? { erpContext } : {}),
+      });
+      controller.client = dsh;
+      if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
+      dsh.beginEvents(task.id);
+      // P0-7（task-64）方案 A：把本 BuildArtifact 声明、且已由 P0-5 校验落盘的 Ontology 可读路径
+      // 注入 mission prompt（Agent 用自带文件工具读），不依赖 DSH 新增 provider API。
+      // 严格按 artifact 声明过滤：artifact 没有声明（含旧 artifact 无该字段）→ 不注入、prompt 字节不变。
+      const ontologyRoot = ontologyStoreDirectory(ARTIFACT_ROOT, INSTANCE_ID);
+      const ontologyIndex = buildOntologyAgentIndex(ontologyRoot, {
+        declared: runtimeArtifact ? (Array.isArray(runtimeArtifact.ontologyDependencies) ? runtimeArtifact.ontologyDependencies : []) : undefined,
+      });
+      debugLog(`TaskRun ${task.id} ontology index entries=${ontologyIndex.length} root=${ontologyRoot}`);
+      const receipt = await dsh.request('session/prompt', {
+        sessionId: task.id,
+        contentBlocks: promptContent(task.input, contexts, { ontologies: ontologyIndex }),
+      });
+      await dsh.request('session/wait', { sessionId: task.id });
+      cancelled = controller.cancelRequested;
+      result = redactContextSecrets({
+        messageId: receipt?.messageId ?? null,
+        activation: runtimeEvidence?.policy ?? null,
+        events: dsh.takeEvents(task.id),
+      }, secrets);
+    }
   } catch (e) {
     const message = errorMessage(e, secrets);
     dsh?.discardEvents(task.id);
@@ -2253,18 +2363,37 @@ async function executeTask(task, deps = {}) {
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
 }
 
-// 并发调度器：按 limit 启动、去重、不阻塞 poll；测试可注入 execute/limit。
-export function createTaskScheduler({ limit, execute }) {
+// 并发调度器：按 limit 启动、去重、不阻塞 poll；支持可选的 DSH/DAG 共享总槽位与加权内存配额（OD-08）。
+export function createTaskScheduler({ limit, execute, classifyTask = null, freeMemoryBytes = null, configuredMax = MAX_TASK_CONCURRENCY }) {
   const running = new Map();
+  const runningKind = new Map();
   return {
     start(task) {
       if (!task?.id || running.has(task.id)) return false;
-      const max = typeof limit === 'function' ? limit() : limit;
-      if (running.size >= max) return false;
+      if (typeof classifyTask === 'function') {
+        const kind = classifyTask(task) === 'dag' ? 'dag' : 'dsh';
+        let runningDsh = 0;
+        let runningDag = 0;
+        for (const k of runningKind.values()) {
+          if (k === 'dag') runningDag += 1;
+          else runningDsh += 1;
+        }
+        const freeBytes = typeof freeMemoryBytes === 'function' ? freeMemoryBytes() : freemem();
+        if (!canAdmitWeightedTask({ runningDsh, runningDag, kind, freeBytes, configured: configuredMax, hardMax: MAX_TASK_CONCURRENCY })) {
+          return false;
+        }
+        runningKind.set(task.id, kind);
+      } else {
+        const max = typeof limit === 'function' ? limit() : limit;
+        if (running.size >= max) return false;
+      }
       const promise = Promise.resolve()
         .then(() => execute(task))
         .catch((e) => console.error(`[node-agent] 任务执行异常（${task.id}）:`, e.message))
-        .finally(() => running.delete(task.id));
+        .finally(() => {
+          running.delete(task.id);
+          runningKind.delete(task.id);
+        });
       running.set(task.id, promise);
       return true;
     },
@@ -2273,7 +2402,15 @@ export function createTaskScheduler({ limit, execute }) {
   };
 }
 
-const taskScheduler = createTaskScheduler({ limit: taskConcurrencyLimit, execute: executeTask });
+const nodeDagRunner = createDagRunner();
+const taskScheduler = createTaskScheduler({
+  limit: taskConcurrencyLimit,
+  execute: executeTask,
+  classifyTask: isDagRunnerEnabled()
+    ? (task) => (task?.task_spec?.dag || task?.task_spec?.dagPlan || task?.task_spec?.executionMode === 'DAG_DETERMINISTIC' ? 'dag' : 'dsh')
+    : null,
+  configuredMax: Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY),
+});
 function startTask(task) { return taskScheduler.start(task); }
 // 测试缝：验证 /start 失败时 controller/flag 清理；生产由 scheduler 调用 executeTask。
 export const taskExecution = { run: (task, deps) => executeTask(task, deps) };

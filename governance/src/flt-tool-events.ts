@@ -107,7 +107,10 @@ export function registerFltToolEvents(
       const duplicate = !inserted.rows[0];
       const state = await stateFor(pool, b.taskRunId ?? null, b.runtimeInstanceId);
       // TC-FLT-01 → TC-AUTO-01：工具事件入库后自动同步派发表；租户只取已认证实例的 tenant_id（S5）。
-      if (b.taskRunId && shouldSyncDerivedState(state)) {
+      // PR-A Phase 1（A/C Obs）：DAG_DETERMINISTIC 直跑为只读多步执行，不触发 AUTO market_trigger_dispatch
+      // 的 tool_state 自动同步，避免多步事件产生意外 dispatch 变更或 TOOL_STATE_REGRESSION。
+      const isDagDirect = b.executionMode === 'DAG_DETERMINISTIC';
+      if (b.taskRunId && !isDagDirect && shouldSyncDerivedState(state)) {
         try {
           const result = await syncToolState(pool, b.taskRunId, state.state, instanceTenantId, { eventId: b.eventId });
           if (result && result.applied === false && result.reason === 'TOOL_STATE_REGRESSION') {
