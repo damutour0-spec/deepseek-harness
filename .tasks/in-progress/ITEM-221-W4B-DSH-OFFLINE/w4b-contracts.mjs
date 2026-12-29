@@ -142,7 +142,10 @@ export function evaluateStrictSixFieldRuntimeActor(actor, expected = null) {
  *   - links to expected decisionId
  *   - all 6 actor columns non-null and aligned with expectedRuntimeActor (if given)
  */
-export function evaluateErpAuditEventChain(rows, { expectedDecisionId = null, expectedRuntimeActor = null } = {}) {
+export function evaluateErpAuditEventChain(
+  rows,
+  { expectedDecisionId = null, requireExpectedDecisionId = false, expectedRuntimeActor = null } = {},
+) {
   const reasons = [];
   if (!Array.isArray(rows) || rows.length === 0) {
     return { ok: false, reasons: ['erp-audit-event-empty'], matchedDecisionRows: 0 };
@@ -174,10 +177,18 @@ export function evaluateErpAuditEventChain(rows, { expectedDecisionId = null, ex
   }
 
   let targetRows = sorted;
-  if (expectedDecisionId) {
-    targetRows = sorted.filter((r) => r.decision_id === expectedDecisionId);
-    if (targetRows.length === 0) {
-      reasons.push(`decision-id-not-linked:${expectedDecisionId}`);
+  if (requireExpectedDecisionId && !isNonEmptyString(expectedDecisionId)) {
+    targetRows = [];
+    reasons.push('erp-decision-environment-pdpDecisionId-missing');
+  } else if (expectedDecisionId !== null && expectedDecisionId !== undefined) {
+    if (!isNonEmptyString(expectedDecisionId)) {
+      targetRows = [];
+      reasons.push('erp-decision-environment-pdpDecisionId-missing');
+    } else {
+      targetRows = sorted.filter((r) => r.decision_id === expectedDecisionId);
+      if (targetRows.length === 0) {
+        reasons.push(`decision-id-not-linked:${expectedDecisionId}`);
+      }
     }
   }
 
@@ -209,8 +220,19 @@ export function evaluateErpAuditEventChain(rows, { expectedDecisionId = null, ex
 
 /**
  * Evaluates F3=Option A dual QMS + ERP full closed-loop evidence strictly.
- * Zero relaxation: if ERP runtimeActor has null sessionId/taskId/grantId/delegatedBy,
- * returns ok:false with explicit productGapBlocked:true.
+ * Zero relaxation:
+ *   - QMS: authorization_decisions (6 non-null fields) + tool_invocations (SUCCEEDED, linked
+ *     authz_decision_id) + runtime_audit_event (PERMIT, 6 non-null fields).
+ *   - ERP: authorization_decisions (6 non-null fields, id=ad_erp_*, environment.pdpDecisionId=dec_*)
+ *     + erp_audit_event hash_version=2 chain whose decision_id strictly equals
+ *     authorization_decisions.environment.pdpDecisionId (fail-closed if absent/mismatched;
+ *     per governance/src/integrations/erp-adapter.ts:266-268, erp-decisions.ts:158,
+ *     erp-mcp-server.ts:267,322,356).
+ *   - Historical transparency (pr197RawContractsBugObserved): PR #197 (bb36cd09) w4b-contracts.mjs:246
+ *     mistakenly passed erpPermit.id (ad_erp_*) as expectedDecisionId instead of
+ *     environment.pdpDecisionId (dec_*), observed during Stage A sandbox attempt1/2.
+ *   - If ERP runtimeActor has null sessionId/taskId/grantId/delegatedBy, returns ok:false with
+ *     explicit productGapBlocked:true.
  */
 export function evaluateDualQmsErpClosedLoop(dbSamples, expectedActor = null) {
   const reasons = [];
@@ -219,16 +241,25 @@ export function evaluateDualQmsErpClosedLoop(dbSamples, expectedActor = null) {
   const runtimeAudit = Array.isArray(dbSamples?.runtimeAuditOutcomes) ? dbSamples.runtimeAuditOutcomes : [];
   const erpAuditEvents = Array.isArray(dbSamples?.erpAuditEvents) ? dbSamples.erpAuditEvents : [];
 
-  // 1) QMS path: authorization_decisions (6 non-null fields) + tool_invocations (SUCCEEDED, linked) + runtime_audit_event (PERMIT)
+  // 1) QMS path: authorization_decisions (6 non-null fields) + tool_invocations (SUCCEEDED, linked) + runtime_audit_event (PERMIT, 6 non-null fields)
   const qmsPermit = decisions.find((d) => d.action === 'qms.tool.invoke' && d.decision === 'PERMIT');
+  let qmsEffectiveExpectedActor = expectedActor;
   if (!qmsPermit) {
     reasons.push('qms-permit-decision-missing');
   } else {
-    const qmsActorCheck = evaluateStrictSixFieldRuntimeActor(qmsPermit.runtimeActor ?? qmsPermit.environment?.runtimeActor, expectedActor);
+    const qmsActor = qmsPermit.runtimeActor ?? qmsPermit.environment?.runtimeActor;
+    const qmsActorCheck = evaluateStrictSixFieldRuntimeActor(qmsActor, expectedActor);
     if (!qmsActorCheck.ok) {
       reasons.push(...qmsActorCheck.reasons.map((r) => `qms-decision:${r}`));
+    } else if (!qmsEffectiveExpectedActor) {
+      qmsEffectiveExpectedActor = qmsActor;
     }
-    const linkedInv = toolInvocations.find((inv) => inv.result_status === 'SUCCEEDED' && inv.authz_decision_id === qmsPermit.id);
+    const linkedInv = toolInvocations.find(
+      (inv) =>
+        inv.result_status === 'SUCCEEDED' &&
+        inv.authz_decision_id === qmsPermit.id &&
+        (!qmsEffectiveExpectedActor?.taskId || inv.task_run_id === qmsEffectiveExpectedActor.taskId),
+    );
     if (!linkedInv) {
       reasons.push('qms-tool-invocation-succeeded-unlinked');
     }
@@ -236,15 +267,37 @@ export function evaluateDualQmsErpClosedLoop(dbSamples, expectedActor = null) {
   const qmsRuntimeAudit = runtimeAudit.find((a) => a.action === 'qms.tool.invoke' && a.outcome === 'PERMIT');
   if (!qmsRuntimeAudit) {
     reasons.push('qms-runtime-audit-permit-missing');
+  } else {
+    const qmsAuditActorView = {};
+    for (const [camel, snake] of [
+      ['runtimeIdentity', 'runtime_identity'],
+      ['tenantId', 'tenant_id'],
+      ['sessionId', 'session_id'],
+      ['taskId', 'task_id'],
+      ['grantId', 'grant_id'],
+      ['delegatedBy', 'delegated_by'],
+    ]) {
+      if (Object.prototype.hasOwnProperty.call(qmsRuntimeAudit, camel)) {
+        qmsAuditActorView[camel] = qmsRuntimeAudit[camel];
+      } else if (Object.prototype.hasOwnProperty.call(qmsRuntimeAudit, snake)) {
+        qmsAuditActorView[camel] = qmsRuntimeAudit[snake];
+      }
+    }
+    const qmsAuditActorCheck = evaluateStrictSixFieldRuntimeActor(qmsAuditActorView, qmsEffectiveExpectedActor);
+    if (!qmsAuditActorCheck.ok) {
+      reasons.push(...qmsAuditActorCheck.reasons.map((r) => `qms-runtime-audit:${r}`));
+    }
   }
 
-  // 2) ERP path: authorization_decisions (6 non-null fields) + erp_audit_event hash chain linked to decision_id
+  // 2) ERP path: authorization_decisions (6 non-null fields) + erp_audit_event hash chain strictly linked to environment.pdpDecisionId
   const erpPermit = decisions.find((d) => d.action === 'erp.tool.invoke' && d.decision === 'PERMIT');
   let productGapBlocked = false;
+  let erpPdpDecisionId = null;
   if (!erpPermit) {
     reasons.push('erp-permit-decision-missing');
   } else {
-    const erpActorCheck = evaluateStrictSixFieldRuntimeActor(erpPermit.runtimeActor ?? erpPermit.environment?.runtimeActor, expectedActor);
+    const erpActor = erpPermit.runtimeActor ?? erpPermit.environment?.runtimeActor;
+    const erpActorCheck = evaluateStrictSixFieldRuntimeActor(erpActor, expectedActor);
     if (!erpActorCheck.ok) {
       reasons.push(...erpActorCheck.reasons.map((r) => `erp-decision:${r}`));
       const gapSet = new Set(ERP_FOUR_NULL_PRODUCT_GAP.nullFieldsInRealDshPath);
@@ -252,9 +305,24 @@ export function evaluateDualQmsErpClosedLoop(dbSamples, expectedActor = null) {
         productGapBlocked = true;
       }
     }
+    const projectedPdpId = isNonEmptyString(erpPermit.pdpDecisionId) ? erpPermit.pdpDecisionId.trim() : null;
+    const envPdpId = isNonEmptyString(erpPermit.environment?.pdpDecisionId) ? erpPermit.environment.pdpDecisionId.trim() : null;
+    if (projectedPdpId && envPdpId && projectedPdpId !== envPdpId) {
+      reasons.push('erp-decision-pdpDecisionId-projection-mismatch');
+    } else {
+      erpPdpDecisionId = projectedPdpId ?? envPdpId;
+    }
+    if (!erpPdpDecisionId) {
+      reasons.push('erp-decision-environment-pdpDecisionId-missing');
+    } else if (erpPdpDecisionId === erpPermit.id) {
+      reasons.push('erp-decision-pdpDecisionId-equals-row-id');
+      erpPdpDecisionId = null;
+    }
+    const erpEffectiveExpectedActor = expectedActor ?? (erpActorCheck.ok ? erpActor : null);
     const erpAuditCheck = evaluateErpAuditEventChain(erpAuditEvents, {
-      expectedDecisionId: erpPermit.id,
-      expectedRuntimeActor: expectedActor,
+      expectedDecisionId: erpPdpDecisionId,
+      requireExpectedDecisionId: true,
+      expectedRuntimeActor: erpEffectiveExpectedActor,
     });
     if (!erpAuditCheck.ok) {
       reasons.push(...erpAuditCheck.reasons);
@@ -267,6 +335,7 @@ export function evaluateDualQmsErpClosedLoop(dbSamples, expectedActor = null) {
     productGapBlocked,
     qmsDecisionId: qmsPermit?.id ?? null,
     erpDecisionId: erpPermit?.id ?? null,
+    erpPdpDecisionId,
   };
 }
 

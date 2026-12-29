@@ -137,22 +137,23 @@ test('F2=OptionA pins 43d4638d and preserves 830ec81c rollback anchor untouched'
   assert.ok(bad.reasons.includes('build-pull-push-forbidden'));
 });
 
-test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_audit_event hash chain linked to decision_id', () => {
-  const erpDecId = 'ad_erp_strict_001';
-  const qmsDecId = 'ad_qms_strict_001';
+test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_audit_event hash chain linked to environment.pdpDecisionId', () => {
+  const erpDecId = 'ad_erp_541accd4d5226c462849a48fc985ba98';
+  const erpPdpDecId = 'dec_216ceeda-be7b-432a-a96b-9400dfdd2c49';
+  const qmsDecId = 'ad_tool_2691cbd32be192e78a9a3ad5305f59fd';
   const h1 = `sha256:${'1'.repeat(64)}`;
   const p1 = `sha256:${'a'.repeat(64)}`;
 
   const passingSamples = {
     authorizationDecisions: [
-      { id: qmsDecId, action: 'qms.tool.invoke', decision: 'PERMIT', runtimeActor: validSixFieldActor },
-      { id: erpDecId, action: 'erp.tool.invoke', decision: 'PERMIT', runtimeActor: validSixFieldActor },
+      { id: qmsDecId, action: 'qms.tool.invoke', decision: 'PERMIT', pdpDecisionId: 'dec_qms_001', runtimeActor: validSixFieldActor },
+      { id: erpDecId, action: 'erp.tool.invoke', decision: 'PERMIT', pdpDecisionId: erpPdpDecId, runtimeActor: validSixFieldActor },
     ],
     toolInvocationsForTaskRun: [
       { id: 'tinv_001', task_run_id: validSixFieldActor.taskId, result_status: 'SUCCEEDED', authz_decision_id: qmsDecId },
     ],
     runtimeAuditOutcomes: [
-      { action: 'qms.tool.invoke', outcome: 'PERMIT', sessionId: validSixFieldActor.sessionId, taskId: validSixFieldActor.taskId },
+      { action: 'qms.tool.invoke', outcome: 'PERMIT', ...validSixFieldActor },
     ],
     erpAuditEvents: [
       {
@@ -161,7 +162,7 @@ test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_a
         sequence: 1,
         tenant_id: validSixFieldActor.tenantId,
         outcome: 'SUCCEEDED',
-        decision_id: erpDecId,
+        decision_id: erpPdpDecId,
         payload_hash: p1,
         prev_chain_hash: ERP_AUDIT_GENESIS_HASH,
         chain_hash: h1,
@@ -179,6 +180,22 @@ test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_a
   assert.deepEqual(pass.reasons, []);
   assert.equal(pass.ok, true);
   assert.equal(pass.productGapBlocked, false);
+  assert.equal(pass.qmsDecisionId, qmsDecId);
+  assert.equal(pass.erpDecisionId, erpDecId);
+  assert.equal(pass.erpPdpDecisionId, erpPdpDecId);
+
+  // Raw DB environment.pdpDecisionId shape (without top-level projected pdpDecisionId) also PASSES strictly
+  const rawEnvSamples = {
+    ...passingSamples,
+    authorizationDecisions: [
+      { id: qmsDecId, action: 'qms.tool.invoke', decision: 'PERMIT', environment: { pdpDecisionId: 'dec_qms_001', runtimeActor: validSixFieldActor } },
+      { id: erpDecId, action: 'erp.tool.invoke', decision: 'PERMIT', environment: { pdpDecisionId: erpPdpDecId, runtimeActor: validSixFieldActor } },
+    ],
+  };
+  const passRawEnv = evaluateDualQmsErpClosedLoop(rawEnvSamples, validSixFieldActor);
+  assert.deepEqual(passRawEnv.reasons, []);
+  assert.equal(passRawEnv.ok, true);
+  assert.equal(passRawEnv.erpPdpDecisionId, erpPdpDecId);
 
   // Stage 1 observed ERP runtimeActor with 4 null fields MUST FAIL STRICTLY (no silent null allowed!)
   const stage1ErpNullSamples = {
@@ -189,6 +206,7 @@ test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_a
         id: erpDecId,
         action: 'erp.tool.invoke',
         decision: 'PERMIT',
+        pdpDecisionId: erpPdpDecId,
         runtimeActor: {
           runtimeIdentity: validSixFieldActor.runtimeIdentity,
           tenantId: validSixFieldActor.tenantId,
@@ -223,16 +241,312 @@ test('F3=OptionA strictly requires non-null 6-field runtimeActor AND valid erp_a
 
   // Broken erp_audit_event hash chain or wrong decision_id must fail
   const brokenChain = evaluateErpAuditEventChain([
-    { ...passingSamples.erpAuditEvents[0], prev_chain_hash: 'sha256:broken', decision_id: 'ad_other' },
-  ], { expectedDecisionId: erpDecId, expectedRuntimeActor: validSixFieldActor });
+    { ...passingSamples.erpAuditEvents[0], prev_chain_hash: 'sha256:broken', decision_id: 'dec_other', hash_version: 1 },
+  ], { expectedDecisionId: erpPdpDecId, requireExpectedDecisionId: true, expectedRuntimeActor: validSixFieldActor });
   assert.equal(brokenChain.ok, false);
   assert.ok(brokenChain.reasons.includes('prev-chain-hash-mismatch:seq-1'));
-  assert.ok(brokenChain.reasons.includes(`decision-id-not-linked:${erpDecId}`));
+  assert.ok(brokenChain.reasons.includes('hash-version-not-2:seq-1'));
+  assert.ok(brokenChain.reasons.includes(`decision-id-not-linked:${erpPdpDecId}`));
 
   // Strict 6-field helper rejects missing keys
   const missingKey = evaluateStrictSixFieldRuntimeActor({ runtimeIdentity: 'a', tenantId: 'b' });
   assert.equal(missingKey.ok, false);
   assert.equal(missingKey.nullFields.length, 4);
+});
+
+test('ERP decision_id linkage fail-closed matrix: missing pdpDecisionId, ad_erp_* old bug, unknown/cross-task, hash chain v2 & 6-field failures', () => {
+  const erpDecId = 'ad_erp_1a5b500aea3ffd851a0e0660771b8712';
+  const erpPdpDecId = 'dec_216ceeda-be7b-432a-a96b-9400dfdd2c49';
+  const qmsDecId = 'ad_tool_d118935420c2b77291d35efcc568fc2d';
+  const h1 = `sha256:${'2'.repeat(64)}`;
+  const h2 = `sha256:${'3'.repeat(64)}`;
+  const p1 = `sha256:${'b'.repeat(64)}`;
+
+  const makeBase = () => ({
+    authorizationDecisions: [
+      { id: qmsDecId, action: 'qms.tool.invoke', decision: 'PERMIT', pdpDecisionId: 'dec_e86d12d7-6644-41ce-8b0d-859bfc9664c9', runtimeActor: { ...validSixFieldActor } },
+      { id: erpDecId, action: 'erp.tool.invoke', decision: 'PERMIT', pdpDecisionId: erpPdpDecId, runtimeActor: { ...validSixFieldActor } },
+    ],
+    toolInvocationsForTaskRun: [
+      { id: 'tinv_0a44', task_run_id: validSixFieldActor.taskId, result_status: 'SUCCEEDED', authz_decision_id: qmsDecId },
+    ],
+    runtimeAuditOutcomes: [
+      { action: 'qms.tool.invoke', outcome: 'PERMIT', ...validSixFieldActor },
+    ],
+    erpAuditEvents: [
+      {
+        event_id: 'erp_audit_001',
+        chain_id: 'audit-erp',
+        sequence: 1,
+        tenant_id: validSixFieldActor.tenantId,
+        outcome: 'SUCCEEDED',
+        decision_id: erpPdpDecId,
+        payload_hash: p1,
+        prev_chain_hash: ERP_AUDIT_GENESIS_HASH,
+        chain_hash: h1,
+        hash_version: 2,
+        runtime_identity: validSixFieldActor.runtimeIdentity,
+        session_id: validSixFieldActor.sessionId,
+        task_id: validSixFieldActor.taskId,
+        grant_id: validSixFieldActor.grantId,
+        delegated_by: validSixFieldActor.delegatedBy,
+      },
+    ],
+  });
+
+  // 1) Missing / null / empty / whitespace pdpDecisionId -> FAIL closed (never falls back to erpPermit.id)
+  for (const missingVal of [undefined, null, '', '   ']) {
+    const sample = makeBase();
+    sample.authorizationDecisions[1] = {
+      id: erpDecId,
+      action: 'erp.tool.invoke',
+      decision: 'PERMIT',
+      ...(missingVal !== undefined ? { pdpDecisionId: missingVal } : {}),
+      runtimeActor: { ...validSixFieldActor },
+    };
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false, `expected fail-closed for missing pdpDecisionId=${JSON.stringify(missingVal)}`);
+    assert.ok(res.reasons.includes('erp-decision-environment-pdpDecisionId-missing'));
+    assert.equal(res.erpPdpDecisionId, null);
+  }
+
+  // 2) Old PR #197 bug: erp_audit_event.decision_id equals authorization_decisions.id (ad_erp_*) instead of dec_* -> FAIL
+  {
+    const sample = makeBase();
+    sample.erpAuditEvents[0].decision_id = erpDecId;
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes(`decision-id-not-linked:${erpPdpDecId}`));
+  }
+
+  // 3) Spoofing pdpDecisionId equal to ad_erp_* row id -> FAIL closed
+  {
+    const sample = makeBase();
+    sample.authorizationDecisions[1].pdpDecisionId = erpDecId;
+    sample.erpAuditEvents[0].decision_id = erpDecId;
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('erp-decision-pdpDecisionId-equals-row-id'));
+  }
+
+  // 4) Conflicting projected pdpDecisionId vs environment.pdpDecisionId -> FAIL closed
+  {
+    const sample = makeBase();
+    sample.authorizationDecisions[1].environment = { pdpDecisionId: 'dec_conflicting_other', runtimeActor: { ...validSixFieldActor } };
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('erp-decision-pdpDecisionId-projection-mismatch'));
+  }
+
+  // 5) Unknown / mismatched / null decision_id in erp_audit_event -> FAIL
+  for (const unknownId of ['dec_unknown_9999', null, '']) {
+    const sample = makeBase();
+    sample.erpAuditEvents[0].decision_id = unknownId;
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes(`decision-id-not-linked:${erpPdpDecId}`));
+  }
+
+  // 6) Cross-task mismatch (both with expectedActor AND without expectedActor) -> FAIL
+  {
+    const sample = makeBase();
+    sample.erpAuditEvents[0].task_id = 'run.w4b.other-task';
+    const resWithExpected = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(resWithExpected.ok, false);
+    assert.ok(resWithExpected.reasons.includes('erp-audit-actor:mismatch:taskId'));
+
+    const resWithoutExpected = evaluateDualQmsErpClosedLoop(sample, null);
+    assert.equal(resWithoutExpected.ok, false);
+    assert.ok(resWithoutExpected.reasons.includes('erp-audit-actor:mismatch:taskId'));
+  }
+  {
+    const sample = makeBase();
+    sample.toolInvocationsForTaskRun[0].task_run_id = 'run.w4b.other-task';
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('qms-tool-invocation-succeeded-unlinked'));
+  }
+  {
+    const sample = makeBase();
+    sample.runtimeAuditOutcomes[0].taskId = 'run.w4b.other-task';
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('qms-runtime-audit:mismatch:taskId'));
+  }
+
+  // 7) Hash chain v2 / sequence gap / prev_chain_hash / invalid hash failures -> FAIL
+  {
+    const sample = makeBase();
+    sample.erpAuditEvents.push({
+      ...sample.erpAuditEvents[0],
+      event_id: 'erp_audit_002',
+      sequence: 3, // sequence gap (expected 2)
+      prev_chain_hash: `sha256:${'9'.repeat(64)}`, // broken prev link (expected h1)
+      chain_hash: h2,
+      hash_version: 1, // non-v2
+    });
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('sequence-gap:expected-2-got-3'));
+    assert.ok(res.reasons.includes('prev-chain-hash-mismatch:seq-3'));
+    assert.ok(res.reasons.includes('hash-version-not-2:seq-3'));
+  }
+
+  // 8) Six-field actor missing/empty on QMS runtime_audit_event -> FAIL
+  {
+    const sample = makeBase();
+    sample.runtimeAuditOutcomes[0].grantId = '';
+    delete sample.runtimeAuditOutcomes[0].delegatedBy;
+    const res = evaluateDualQmsErpClosedLoop(sample, validSixFieldActor);
+    assert.equal(res.ok, false);
+    assert.ok(res.reasons.includes('qms-runtime-audit:null-or-empty:grantId'));
+    assert.ok(res.reasons.includes('qms-runtime-audit:missing-key:delegatedBy'));
+  }
+
+  // 9) evaluateErpAuditEventChain with requireExpectedDecisionId:true rejects null/empty and never matches sentinel strings
+  {
+    const sentinelRow = { ...makeBase().erpAuditEvents[0], decision_id: '__MISSING_ERP_PDP_DECISION_ID__' };
+    const resNull = evaluateErpAuditEventChain([sentinelRow], {
+      expectedDecisionId: null,
+      requireExpectedDecisionId: true,
+      expectedRuntimeActor: validSixFieldActor,
+    });
+    assert.equal(resNull.ok, false);
+    assert.equal(resNull.matchedDecisionRows, 0);
+    assert.ok(resNull.reasons.includes('erp-decision-environment-pdpDecisionId-missing'));
+
+    const resEmpty = evaluateErpAuditEventChain([sentinelRow], {
+      expectedDecisionId: '',
+      expectedRuntimeActor: validSixFieldActor,
+    });
+    assert.equal(resEmpty.ok, false);
+    assert.equal(resEmpty.matchedDecisionRows, 0);
+    assert.ok(resEmpty.reasons.includes('erp-decision-environment-pdpDecisionId-missing'));
+  }
+});
+
+test('Stage A attempt2 09c-governance-db-samples.json shape regression (ad_erp_* vs dec_* pdpDecisionId) passes strictly and fails if mutated to ad_erp_*', () => {
+  // Sanitized regression fixture matching exact Stage A sandbox attempt2 09c-governance-db-samples.json DB shape (zero secrets)
+  const attempt2Actor = Object.freeze({
+    runtimeIdentity: 'runtime:node:node.w4b.sandbox',
+    tenantId: 'tenant-w4b-sandbox',
+    sessionId: 'ses.1798512830811.4ff45b44',
+    taskId: 'run.w4b.sandbox.1798512832844',
+    grantId: 'agr.w4b.sandbox.001',
+    delegatedBy: 'u.w4b.sandbox.admin',
+  });
+  const attempt2DbSamples = {
+    authorizationDecisions: [
+      {
+        id: 'dec_e43f0792-48b5-4e8a-a704-2fc59a0eaaa6',
+        action: 'mkt.session.read',
+        resource: 'market-session:ses.1798512830811.4ff45b44',
+        decision: 'PERMIT',
+        reason: 'EXPLICIT_ALLOW',
+        pdpDecisionId: null,
+        requestId: 'd791b68f-2166-4204-8e55-3365fcb4d330',
+        runtimeActorKeys: [],
+        runtimeActor: null,
+      },
+      {
+        id: 'ad_tool_d118935420c2b77291d35efcc568fc2d',
+        action: 'qms.tool.invoke',
+        resource: 'qms-tool:qms.search_quality_records',
+        decision: 'PERMIT',
+        reason: 'EXPLICIT_ALLOW',
+        pdpDecisionId: 'dec_e86d12d7-6644-41ce-8b0d-859bfc9664c9',
+        requestId: 'de32d72b-6fbc-4263-9b20-488780e58453',
+        runtimeActorKeys: ['taskId', 'grantId', 'tenantId', 'sessionId', 'delegatedBy', 'runtimeIdentity'],
+        runtimeActor: { ...attempt2Actor },
+      },
+      {
+        id: 'ad_erp_1a5b500aea3ffd851a0e0660771b8712',
+        action: 'erp.tool.invoke',
+        resource: 'erp-tool:erp.query_work_order',
+        decision: 'PERMIT',
+        reason: 'EXPLICIT_ALLOW',
+        pdpDecisionId: 'dec_216ceeda-be7b-432a-a96b-9400dfdd2c49',
+        requestId: 'bc202cd8-3d28-4056-ae09-1ee9beef158d',
+        runtimeActorKeys: ['taskId', 'grantId', 'tenantId', 'sessionId', 'delegatedBy', 'runtimeIdentity'],
+        runtimeActor: { ...attempt2Actor },
+      },
+    ],
+    toolInvocationsForTaskRun: [
+      {
+        id: 'tinv_0a44b7092dcb99c3707963ed102ae03c',
+        task_run_id: attempt2Actor.taskId,
+        runtime_tool_name: 'qms.search_quality_records',
+        result_status: 'SUCCEEDED',
+        authz_decision_id: 'ad_tool_d118935420c2b77291d35efcc568fc2d',
+      },
+    ],
+    runtimeAuditOutcomes: [
+      {
+        action: 'gateway.mcp',
+        outcome: 'PERMIT',
+        runtimeIdentity: attempt2Actor.runtimeIdentity,
+        tenantId: attempt2Actor.tenantId,
+        sessionId: null,
+        taskId: null,
+        grantId: null,
+        delegatedBy: null,
+      },
+      {
+        action: 'qms.tool.invoke',
+        outcome: 'PERMIT',
+        ...attempt2Actor,
+      },
+    ],
+    erpAuditEvents: [
+      {
+        event_id: 'erp_audit_2d64394669a7bd9904dd138e225fd98b',
+        chain_id: 'audit-erp',
+        sequence: 1,
+        tenant_id: attempt2Actor.tenantId,
+        event_type: 'erp.query_work_order',
+        outcome: 'SUCCEEDED',
+        reason_code: 'OK',
+        decision_id: 'dec_216ceeda-be7b-432a-a96b-9400dfdd2c49',
+        payload_hash: 'sha256:2d437f7d3b78a978dcd855a7927818c212ceb50124136714dae787aee2af3526',
+        prev_chain_hash: ERP_AUDIT_GENESIS_HASH,
+        chain_hash: 'sha256:f52dbbb9ac1114223ccb8f4c80a81e1a946855cf9d9176bec00302f2398fc81d',
+        hash_version: 2,
+        runtime_identity: attempt2Actor.runtimeIdentity,
+        session_id: attempt2Actor.sessionId,
+        task_id: attempt2Actor.taskId,
+        grant_id: attempt2Actor.grantId,
+        delegated_by: attempt2Actor.delegatedBy,
+      },
+    ],
+  };
+
+  const pass = evaluateDualQmsErpClosedLoop(attempt2DbSamples, attempt2Actor);
+  assert.deepEqual(pass.reasons, []);
+  assert.equal(pass.ok, true);
+  assert.equal(pass.productGapBlocked, false);
+  assert.equal(pass.qmsDecisionId, 'ad_tool_d118935420c2b77291d35efcc568fc2d');
+  assert.equal(pass.erpDecisionId, 'ad_erp_1a5b500aea3ffd851a0e0660771b8712');
+  assert.equal(pass.erpPdpDecisionId, 'dec_216ceeda-be7b-432a-a96b-9400dfdd2c49');
+
+  // Mutating erp_audit_event.decision_id to ad_erp_* (the old PR #197 bug) MUST FAIL
+  const mutatedOldBug = {
+    ...attempt2DbSamples,
+    erpAuditEvents: [
+      { ...attempt2DbSamples.erpAuditEvents[0], decision_id: 'ad_erp_1a5b500aea3ffd851a0e0660771b8712' },
+    ],
+  };
+  const failOldBug = evaluateDualQmsErpClosedLoop(mutatedOldBug, attempt2Actor);
+  assert.equal(failOldBug.ok, false);
+  assert.ok(failOldBug.reasons.includes('decision-id-not-linked:dec_216ceeda-be7b-432a-a96b-9400dfdd2c49'));
+
+  // Harness static alignment check: projects pdpDecisionId, passes dualEval.erpPdpDecisionId with requireExpectedDecisionId:true, preserves transparency note
+  const harnessSrc = readFileSync(resolve(taskRoot, 'scripts/w4b-dsh-harness.mjs'), 'utf8');
+  assert.match(harnessSrc, /pdpDecisionId:\s*r\.environment\?\.pdpDecisionId\s*\?\?\s*null/);
+  assert.match(harnessSrc, /expectedDecisionId:\s*dualEval\.erpPdpDecisionId/);
+  assert.match(harnessSrc, /requireExpectedDecisionId:\s*true/);
+  assert.doesNotMatch(harnessSrc, /expectedDecisionId:\s*dualEval\.erpDecisionId/);
+  assert.match(harnessSrc, /pr197RawContractsBugObserved/);
+  assert.match(harnessSrc, /decisionIdLinkageSemantics/);
 });
 
 test('F4=OptionB locks Node v22.23.5, DSH 0.2.2-rc.1, 3 Linux native addons, mandatory disclosure, and NODE_EXTRA_CA_CERTS', () => {

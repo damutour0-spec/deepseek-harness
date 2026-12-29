@@ -13,7 +13,7 @@
 //         tool_invocations(SUCCEEDED, linked authz_decision_id) + runtime_audit_event(PERMIT)
 //       * ERP: authorization_decisions (6 NON-NULL runtimeActor fields — NO silent null!)
 //         + erp_audit_event hash chain (prev_chain_hash/chain_hash, hash_version=2,
-//           decision_id linked to authorization_decisions.id, 6 NON-NULL actor columns)
+//           decision_id linked to authorization_decisions.environment.pdpDecisionId, 6 NON-NULL actor columns)
 //       * Zero relaxation: if ERP sessionId/taskId/grantId/delegatedBy are null due to
 //         confirmed product gap in erp-mcp-http.ts / node-agent/erp-mcp.mjs, emits
 //         status=BLOCKED_PRODUCT_GAP_ERP_RUNTIME_ACTOR / verdict=BLOCKED (never PASS).
@@ -751,6 +751,8 @@ async function main() {
         resource: r.resource,
         decision: r.decision,
         reason: r.reason ?? null,
+        pdpDecisionId: r.environment?.pdpDecisionId ?? null,
+        requestId: r.environment?.requestId ?? null,
         runtimeActorKeys: Object.keys(r.environment?.runtimeActor ?? {}),
         runtimeActor: r.environment?.runtimeActor ?? null,
       })),
@@ -787,7 +789,8 @@ async function main() {
 
     const dualEval = evaluateDualQmsErpClosedLoop(dbSamples, expectedActor);
     const erpAuditEval = evaluateErpAuditEventChain(erpAuditRows, {
-      expectedDecisionId: dualEval.erpDecisionId,
+      expectedDecisionId: dualEval.erpPdpDecisionId,
+      requireExpectedDecisionId: true,
       expectedRuntimeActor: expectedActor,
     });
 
@@ -807,8 +810,13 @@ async function main() {
     evidence.erpAuditEventEvidence = {
       rowCount: erpAuditRows.length - beforeCounts.erp_audit_event,
       hashChainValid: erpAuditEval.reasons.every((r) => !r.startsWith('sequence-gap') && !r.startsWith('prev-chain-hash') && !r.startsWith('invalid-chain-hash') && !r.startsWith('hash-version')) && erpAuditRows.length > 0,
-      decisionIdLinked: erpAuditEval.matchedDecisionRows >= 1,
+      decisionIdLinked: Boolean(dualEval.erpPdpDecisionId) && erpAuditEval.matchedDecisionRows >= 1 && !erpAuditEval.reasons.some((r) => r.startsWith('decision-id-not-linked:') || r === 'erp-decision-environment-pdpDecisionId-missing'),
+      decisionIdLinkageSemantics: 'erp_audit_event.decision_id === authorization_decisions.environment.pdpDecisionId (erp-adapter.ts:266-268, erp-decisions.ts:158, erp-mcp-server.ts:267,322,356)',
+      erpAuthorizationDecisionId: dualEval.erpDecisionId,
+      erpPdpDecisionId: dualEval.erpPdpDecisionId,
+      erpAuditDecisionIds: erpAuditRows.map((r) => r.decision_id),
       strictSixNonNullActorColumnsValid: erpAuditEval.reasons.every((r) => !r.startsWith('erp-audit-actor:')) && erpAuditEval.matchedDecisionRows >= 1,
+      pr197RawContractsBugObserved: 'Fixed PR #197 (bb36cd09) w4b-contracts.mjs:246 bug that compared erp_audit_event.decision_id against authorization_decisions.id (ad_erp_*) instead of authorization_decisions.environment.pdpDecisionId (dec_*); observed in Stage A sandbox attempt1/2.',
       failureReasons: dualEval.reasons,
     };
     evidence.securityGates.mcpGatewayEnforced = gwAllowRows.length >= 1 && auditRows.some((r) => r.action === 'gateway.mcp' && r.outcome === 'PERMIT');
