@@ -1,0 +1,13 @@
+{
+  "schema": "eaagp.wave4.w4b-operator-witness/v1",
+  "stage": "W4-B Formal Isolated /tmp 3h LAB Window (PENDING Owner F6 Approval)",
+  "status": "PENDING",
+  "note": "Must remain PENDING until independent A/C cross-review signs off at pre-teardown witness checkpoint. Never self-sign or overwrite historical Stage 1 operator-witness.json.",
+  "operator": "PENDING_OWNER_F6_ASSIGNMENT",
+  "rollbackOwner": "PENDING_OWNER_F6_ASSIGNMENT",
+  "independentReviewer": "A/C (PENDING)",
+  "reviewedAtUtc": null,
+  "verdict": "PENDING",
+  "llmDriver": "isolated-deterministic-openai-stub",
+  "scopeDisclaimer": "Isolated /tmp LAB window only (NOT production deployment, NOT real commercial LLM acceptance, NOT M4 PASS, NOT admission, NOT full verification). Exact 3 Owner-accepted NOT RUN rules apply until Owner final acceptance."
+}

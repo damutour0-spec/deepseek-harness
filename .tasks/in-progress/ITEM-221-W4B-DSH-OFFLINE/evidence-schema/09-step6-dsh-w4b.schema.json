@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "eaagp.wave4.w4b-09-step6-dsh/v1",
+  "title": "Wave 4 W4-B Formal DSH-full-task Evidence (09-step6-dsh.json)",
+  "type": "object",
+  "required": [
+    "schema",
+    "caseId",
+    "stage",
+    "authorizationRef",
+    "status",
+    "verdict",
+    "llmDriver",
+    "realLlmAccepted",
+    "productionAccepted",
+    "m4Pass",
+    "admissionGranted",
+    "fullVerificationClaimed",
+    "dshLabMockAbsent",
+    "nodeTlsRejectUnauthorizedUnset",
+    "exactThreeOwnerNotRun",
+    "governanceImage",
+    "f1BackendContract",
+    "f4RuntimeDisclosure",
+    "dshProvenance",
+    "securityGates",
+    "e2eFlow",
+    "governanceDbEvidence",
+    "erpAuditEventEvidence",
+    "negativeCases",
+    "unverifiedItems"
+  ],
+  "properties": {
+    "schema": { "const": "eaagp.wave4.w4b-09-step6-dsh/v1" },
+    "caseId": { "const": "DSH-full-task" },
+    "stage": { "const": "W4-B-formal-isolated-lab-window" },
+    "authorizationRef": { "type": "string", "minLength": 1 },
+    "status": {
+      "enum": [
+        "PASS_LAB_L2_REAL_RO_STUB",
+        "BLOCKED_PRODUCT_GAP_ERP_RUNTIME_ACTOR",
+        "BLOCKED_TIMEBOX_STOP_LOSS",
+        "FAIL"
+      ]
+    },
+    "verdict": {
+      "enum": ["PASS_LAB_ONLY", "BLOCKED", "FAIL"]
+    },
+    "llmDriver": { "const": "isolated-deterministic-openai-stub" },
+    "realLlmAccepted": { "const": false },
+    "productionAccepted": { "const": false },
+    "m4Pass": { "const": false },
+    "admissionGranted": { "const": false },
+    "fullVerificationClaimed": { "const": false },
+    "dshLabMockAbsent": { "const": true },
+    "absentEndpoint": { "const": "/api/v1/task-runs/dsh.lab" },
+    "nodeTlsRejectUnauthorizedUnset": { "const": true },
+    "exactThreeOwnerNotRun": {
+      "type": "object",
+      "required": ["n6NodeCachedOldAllowReplay", "n6OldEpochDecision409", "dshFullTaskFormalWindow"],
+      "properties": {
+        "n6NodeCachedOldAllowReplay": { "const": "NOT RUN (Owner-accepted Plan A)" },
+        "n6OldEpochDecision409": { "const": "NOT RUN (Owner-accepted Plan A)" },
+        "dshFullTaskFormalWindow": { "type": "string", "minLength": 1 }
+      }
+    },
+    "governanceImage": {
+      "type": "object",
+      "required": ["tag", "id", "productionRollbackId", "dbRole", "optionBEntrypoint"],
+      "properties": {
+        "tag": { "const": "deploy-governance:wave2-lab-ad240d5-20261227" },
+        "id": { "const": "sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5" },
+        "productionRollbackId": { "const": "sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917" },
+        "dbRole": { "const": "eaagp_app" },
+        "optionBEntrypoint": { "const": true }
+      }
+    },
+    "f1BackendContract": {
+      "type": "object",
+      "required": [
+        "qmsAdapterMode",
+        "erpAdapterMode",
+        "erpBackend",
+        "erpWriteBackend",
+        "erpSshJsonPresent",
+        "w3Ro1PostgresCredentialSeparatedFromQmsMysql"
+      ],
+      "properties": {
+        "qmsAdapterMode": { "const": "mysql" },
+        "erpAdapterMode": { "const": "real" },
+        "erpBackend": { "const": "oracle-db" },
+        "erpWriteBackend": { "const": "ssh-program" },
+        "erpSshJsonPresent": { "const": false },
+        "w3Ro1PostgresCredentialSeparatedFromQmsMysql": { "const": true }
+      }
+    },
+    "f4RuntimeDisclosure": {
+      "type": "object",
+      "required": [
+        "lockedNodeVersion",
+        "landlockInLsm",
+        "bwrapFunctional",
+        "dshBuiltInFallback",
+        "mandatoryDisclosure"
+      ],
+      "properties": {
+        "lockedNodeVersion": { "const": "v22.23.5" },
+        "landlockInLsm": { "const": false },
+        "bwrapFunctional": { "const": false },
+        "dshBuiltInFallback": { "const": true },
+        "mandatoryDisclosure": { "const": "仅 Frozen 组合观测通过、不代表生产支持非标准 Node/无 Landlock/bwrap" }
+      }
+    },
+    "dshProvenance": {
+      "type": "object",
+      "required": [
+        "package",
+        "lockedVersion",
+        "observedVersion",
+        "tarballSha256",
+        "tarballSha256Matched",
+        "linuxNativeAddonsLocked",
+        "realDshSpawned"
+      ],
+      "properties": {
+        "package": { "const": "@deepseek-ai/dsh@0.2.2-rc.1" },
+        "lockedVersion": { "const": "0.2.2-rc.1" },
+        "observedVersion": { "type": ["string", "null"] },
+        "tarballSha256": { "const": "ad21968aed0337a326b853507a23b30eacbbec4d67ab07f3b6fde69b75b19cd6" },
+        "tarballSha256Matched": { "type": "boolean" },
+        "linuxNativeAddonsLocked": { "type": "boolean" },
+        "realDshSpawned": { "type": "boolean" }
+      }
+    },
+    "securityGates": {
+      "type": "object",
+      "required": [
+        "requireReleaseSignature",
+        "releaseSignatureVerified",
+        "sessionProtocolEnabled",
+        "sessionResourceIdAudienceChecked",
+        "e02ManifestVerified",
+        "e03ReadyAccepted",
+        "revocationEpochSynced",
+        "mcpGatewayEnforced",
+        "nodeExtraCaCertsVerified",
+        "weakened"
+      ],
+      "properties": {
+        "requireReleaseSignature": { "const": true },
+        "releaseSignatureVerified": { "type": "boolean" },
+        "sessionProtocolEnabled": { "const": true },
+        "sessionResourceIdAudienceChecked": { "type": "boolean" },
+        "e02ManifestVerified": { "type": "boolean" },
+        "e03ReadyAccepted": { "type": "boolean" },
+        "revocationEpochSynced": { "type": "boolean" },
+        "mcpGatewayEnforced": { "type": "boolean" },
+        "nodeExtraCaCertsVerified": { "type": "boolean" },
+        "weakened": { "const": false }
+      }
+    },
+    "e2eFlow": {
+      "type": "object",
+      "required": ["taskRunId", "sessionId", "leaseId", "leaseGeneration", "taskRunStatus", "turnEndWithoutError", "stubToolCallsObserved"],
+      "properties": {
+        "taskRunId": { "type": ["string", "null"] },
+        "sessionId": { "type": ["string", "null"] },
+        "leaseId": { "type": ["string", "null"] },
+        "leaseGeneration": { "type": ["integer", "null"] },
+        "taskRunStatus": { "type": ["string", "null"] },
+        "turnEndWithoutError": { "type": "boolean" },
+        "stubToolCallsObserved": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "governanceDbEvidence": {
+      "type": "object",
+      "required": [
+        "newAuthorizationDecisionsCount",
+        "qmsDecisionCount",
+        "qmsDecisionWithStrictSixNonNullRuntimeActorCount",
+        "erpDecisionCount",
+        "erpDecisionWithStrictSixNonNullRuntimeActorCount",
+        "toolInvocationsSucceededCount",
+        "runtimeAuditEventsCount",
+        "gatewayMcpAuthzLogCount",
+        "qmsAdapterMode",
+        "erpAdapterMode"
+      ],
+      "properties": {
+        "newAuthorizationDecisionsCount": { "type": "integer", "minimum": 0 },
+        "qmsDecisionCount": { "type": "integer", "minimum": 0 },
+        "qmsDecisionWithStrictSixNonNullRuntimeActorCount": { "type": "integer", "minimum": 0 },
+        "erpDecisionCount": { "type": "integer", "minimum": 0 },
+        "erpDecisionWithStrictSixNonNullRuntimeActorCount": { "type": "integer", "minimum": 0 },
+        "toolInvocationsSucceededCount": { "type": "integer", "minimum": 0 },
+        "runtimeAuditEventsCount": { "type": "integer", "minimum": 0 },
+        "gatewayMcpAuthzLogCount": { "type": "integer", "minimum": 0 },
+        "qmsAdapterMode": { "type": "string" },
+        "erpAdapterMode": { "type": "string" }
+      }
+    },
+    "erpAuditEventEvidence": {
+      "type": "object",
+      "required": [
+        "rowCount",
+        "hashChainValid",
+        "decisionIdLinked",
+        "strictSixNonNullActorColumnsValid",
+        "failureReasons"
+      ],
+      "properties": {
+        "rowCount": { "type": "integer", "minimum": 0 },
+        "hashChainValid": { "type": "boolean" },
+        "decisionIdLinked": { "type": "boolean" },
+        "strictSixNonNullActorColumnsValid": { "type": "boolean" },
+        "failureReasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "negativeCases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "expectedFailClosed", "passed", "observedCode"],
+        "properties": {
+          "id": { "type": "string" },
+          "expectedFailClosed": { "const": true },
+          "passed": { "type": "boolean" },
+          "observedCode": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "unverifiedItems": { "type": "array", "items": { "type": "string" } }
+  }
+}

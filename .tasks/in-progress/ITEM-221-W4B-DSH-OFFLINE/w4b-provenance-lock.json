@@ -1,0 +1,242 @@
+{
+  "schema": "eaagp.wave4.w4b-provenance-lock/v1",
+  "status": "OFFLINE_PREP_PR_ONLY_NOT_FROZEN",
+  "authorization": {
+    "testPrApprovalRef": "Owner-2026-12-29T01:03CST-DA-item257-e4005-W4B-F5-F7",
+    "decisionsF1ToF4Ref": "Owner-DA-item255-e3957",
+    "boundProposal": {
+      "path": "planning-wave3-wave4-20261228/w4b-formalization-proposal/w4b-formal-pr-freeze-e00-3h-window-proposal.md",
+      "sha256": "c721550fc19fed67337e3ab90442d4c912e6e48d6533bd8375359a7d7b836192"
+    },
+    "ac1ReviewVerdict": "PASS WITH OBSERVATIONS",
+    "unauthorizedActions": [
+      "PR merge",
+      "W4B-R1 freeze",
+      "new E-00 issuance",
+      "any host/SSH/production execution",
+      "new image build/pull/push or production tag mutation",
+      "independent 3h LAB window (F6 deferred until W3 zero-concurrency clear + A/C review of this PR)",
+      "W3-A/W3-B/W3-C execution or cleanup"
+    ]
+  },
+  "ownerDecisions": {
+    "F1": {
+      "option": "A",
+      "summary": "Real read-only QMS MySQL + ERP Oracle backends (credentials via controlled secure channel ONLY; zero secrets in repo/docs; erp-ssh.json strictly forbidden)",
+      "qmsAdapterMode": "mysql",
+      "erpAdapterMode": "real",
+      "erpBackend": "oracle-db",
+      "erpWriteBackend": "ssh-program",
+      "erpSshJsonAllowed": false,
+      "realExternalCredentialBoundary": {
+        "w3Ro1PostgresReadonlyRole": {
+          "system": "PostgreSQL 16 (mfg_governance)",
+          "account": "eaagp_ro",
+          "scope": "W3 RO-1/W3-A production governance read-only audit (42 column-level SELECT grants)"
+        },
+        "w4bQmsMysqlReadonlyAccount": {
+          "system": "MySQL 8.0 (lcmysql, external QMS)",
+          "account": "eaagp_ro",
+          "secretRefEnv": "QMS_MYSQL_SECRET",
+          "defaultMountPath": "file:/run/secrets/qms-mysql.json",
+          "scope": "QMS MCP read-only query (qpm_incoming_material_problem)"
+        },
+        "w4bErpOracleReadonlyAccount": {
+          "system": "Oracle GP5.1 (external ERP)",
+          "account": "LCCS",
+          "userEnv": "ERP_DB_USER",
+          "connectStringEnv": "ERP_DB_CONNECT_STRING",
+          "passwordSecretRefEnv": "ERP_DB_PASSWORD_SECRET",
+          "defaultMountPath": "file:/run/secrets/erp-oracle-ro.json",
+          "scope": "ERP MCP read-only query (sfb_file/sfa_file/img_file)"
+        },
+        "crossSystemPasswordReuseForbidden": true
+      }
+    },
+    "F2": {
+      "option": "A",
+      "summary": "Reuse local candidate governance image 43d4638d (commit ad240d5, includes PR #170/#172/#174/#180); keep 830ec81c untouched as production/rollback anchor",
+      "pinnedGovernanceImage": {
+        "tag": "deploy-governance:wave2-lab-ad240d5-20261227",
+        "id": "sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5",
+        "commit": "ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1",
+        "allowedRepoDigests": [
+          "[]",
+          "[\"deploy-governance@sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5\"]"
+        ]
+      },
+      "productionRollbackAnchor": {
+        "tag": "deploy-governance:window1-407bc56-20261225",
+        "id": "sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917",
+        "commit": "407bc564aab01c3b046a208ead8c23e9365dca65",
+        "mustRemainUntouched": true
+      },
+      "supportingLocalImages": {
+        "postgres16": {
+          "tag": "postgres:16",
+          "id": "sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f"
+        },
+        "nats210": {
+          "tag": "nats:2.10",
+          "id": "sha256:5498ba57b9471840be3d15b033a4eec554d1c02fa6c2cc0ca2d888637f6c6e2f"
+        }
+      },
+      "offlineDiffAudit407bc56ToAd240d5": {
+        "migrationFilesChanged": 0,
+        "totalMigrations": 88,
+        "governanceSrcFilesChanged": 13,
+        "nodeAgentFilesChanged": 2,
+        "keyIncludedPRs": [170, 172, 174, 178, 180]
+      }
+    },
+    "F3": {
+      "option": "A",
+      "summary": "Dual QMS + ERP full closed-loop verification including erp_audit_event hash chain and strict non-null 6-field runtimeActor for both QMS and ERP",
+      "strictNonNullSixFields": [
+        "runtimeIdentity",
+        "tenantId",
+        "sessionId",
+        "taskId",
+        "grantId",
+        "delegatedBy"
+      ],
+      "offlineAuditFinding": {
+        "erpFourNullFieldsRootCause": "CONFIRMED_PRODUCT_CODE_GAP",
+        "affectedFields": ["sessionId", "taskId", "grantId", "delegatedBy"],
+        "productCodeModifiedInThisPr": false,
+        "assertionsRelaxed": false,
+        "independentProductPrRequiredBeforeStrictPass": true,
+        "sourceEvidence": [
+          "governance/src/integrations/erp-mcp-http.ts:344-359",
+          "governance/src/integrations/erp-adapter.ts:138-153",
+          "governance/src/runtime-identity/authority.ts:392-433",
+          "node-agent/erp-mcp.mjs:153-168",
+          "node-agent/node-agent.mjs"
+        ]
+      }
+    },
+    "F4": {
+      "option": "B",
+      "summary": "Accept Node v22.23.5 + Landlock=false + bwrap=false + DSH built-in fallback strictly for this frozen LAB combination; retain NODE_EXTRA_CA_CERTS TLS verification",
+      "nodeRuntime": {
+        "lockedVersion": "v22.23.5",
+        "containerOs": "Debian GNU/Linux 12 (bookworm)",
+        "hostKernelObserved": "6.8.0-111-generic",
+        "dshDeclaredEnginesNode": ">=24.9.0",
+        "landlockInLsm": false,
+        "bwrapFunctional": false,
+        "dshBuiltInFallbackObserved": true
+      },
+      "dshPackage": {
+        "name": "@deepseek-ai/dsh",
+        "lockedVersion": "0.2.2-rc.1",
+        "upgradePolicy": "EXACT_LOCK",
+        "tarballSha256": "ad21968aed0337a326b853507a23b30eacbbec4d67ab07f3b6fde69b75b19cd6",
+        "lockFileRef": "governance/config/dsh-version.lock"
+      },
+      "linuxNativeOptionalAddons": [
+        {
+          "name": "node-addon-require-builtin-linux-x64-gnu",
+          "version": "0.1.10",
+          "platform": "linux-x64-gnu",
+          "source": "npm registry optional dependency locked in offline Linux x64 prefix",
+          "tarballSha256": "UNVERIFIED_OFFLINE_RECORD_AT_W4B_R1_FREEZE"
+        },
+        {
+          "name": "@img/sharp-linux-x64",
+          "version": "0.35.5",
+          "platform": "linux-x64",
+          "source": "npm registry optional dependency locked in offline Linux x64 prefix",
+          "tarballSha256": "UNVERIFIED_OFFLINE_RECORD_AT_W4B_R1_FREEZE"
+        },
+        {
+          "name": "@img/sharp-libvips-linux-x64",
+          "version": "1.3.4",
+          "platform": "linux-x64",
+          "source": "npm registry optional dependency locked in offline Linux x64 prefix",
+          "tarballSha256": "UNVERIFIED_OFFLINE_RECORD_AT_W4B_R1_FREEZE"
+        }
+      ],
+      "mandatoryDisclosure": "仅 Frozen 组合观测通过、不代表生产支持非标准 Node/无 Landlock/bwrap",
+      "tlsVerification": {
+        "nodeExtraCaCertsRequired": true,
+        "nodeTlsRejectUnauthorizedZeroForbidden": true
+      }
+    }
+  },
+  "ac1ObservationCloseout": {
+    "w4bFeasibilityReportReference": {
+      "path": "planning-wave3-wave4-20261228/wave4-w4b-item221-notrun-dsh-feasibility-assessment.md",
+      "exactByteSize": 80408,
+      "correctedFromPriorTypo": 80407,
+      "sha256": "161705eb6ed12d51c1cbde602abfa45ae17d19d1a532ab15dedce5541611cf61"
+    },
+    "oldRunPrepTripleAnchors": {
+      "oldRunDir": "/tmp/eaagp-wave2-20261227-b2",
+      "oldPrepDir": "/tmp/eaagp-wave2-20261227-b2-prep",
+      "metadataTree": {
+        "command": "( cd \"$dir\" && find . -mindepth 1 -printf '%P|%y|%s|%T@\\n' | LC_ALL=C sort | sha256sum | awk '{print $1}' )",
+        "oldRunSha256": "7ae3d4f9223a8885e021bbfed6dbd4c351efac604fb96f63e0dc47984982a550",
+        "oldPrepSha256": "96f8d9f87ae009ffce8ae2f63425c1e23957655010463c505db9c775b5afc341"
+      },
+      "nulSafeContentTree": {
+        "command": "( cd \"$dir\" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | awk '{print $1}' )",
+        "oldRunSha256": "b1627b382842ace39b633e1a6b7a139cb8fdc180f244baccf762b0c4ac4a2bfa",
+        "oldPrepSha256": "b9f52fc12ad306de3e530d147467e715c4a4a35c6537aeee2cfd4547559f8186"
+      },
+      "legacyCompatContentTree": {
+        "commandNote": "Replicates B-3/D-0 legacy content-tree ordering (sha256sum output sorted by LC_ALL=C sort vs pre-hash NUL-safe path sort); scripts record both relative and absolute path forms alongside expected legacy anchors.",
+        "oldRunSha256": "f3f8a747b5d1bf66e7b67bc5b84613ea476bb1edd4acdbf031f19a2577d52d78",
+        "oldPrepSha256": "2a0fa73b893920dc015dc308dd3f8ae90c1ae82edbe72c6b61a5ef95c8c08d5d"
+      }
+    },
+    "supersededStage1AuthoritativeIndex": {
+      "readOnlyHistoricalDir": "planning-wave3-wave4-20261228/stage1-sandbox",
+      "historicalDirUntouched": true,
+      "operatorWitnessUntouchedPending": {
+        "path": "evidence-w4-stage1-sandbox-20261228/operator-witness.json",
+        "sha256": "e2e8dd8b456eb0f3e599ba3dae70012ff5dc715104fae0181877c2dd15315f7f",
+        "status": "PENDING"
+      },
+      "finalAuthoritativeSha256": {
+        "scripts/stage1-dsh-harness.mjs": "9e5141ba4f51c3ab5e5cba752eaa14e0a4614263c107c69592d1e72b4ad4e95f",
+        "stage1-run.sh": "7a2a5cfb3b7560ac37f35898d92db74304faedefe4aa18c6df5a693e51c087b5",
+        "stage1-cleanup.sh": "6b3e527eeffd31928a11ffcd52ba8372a654688e4fa0eed982b9b4d01c915991",
+        "MANIFEST-SHA256.txt": "0659a2a2132efbbf03a6a2d825a12fd759627fbba6ec95437e46c2380f0be951"
+      },
+      "supersededStaleDocReferences": [
+        "71d75adf9fb2661bd56139172de8d9d6541724ae9075195cea31e84557e07bc3",
+        "45138984f23ee9dc6fcf7033efb22363473e60328cff419e000b46437c76ab25",
+        "ac880251290952cdb4df4701eca97ace382effa726eec6bfbc2fb26462693dec",
+        "6f5650029940a9cf87e427abfcd85a34f59797c02815762c4e4a8da3327cb1dc"
+      ]
+    },
+    "operationalHardening": {
+      "tripleRedactionScanZeroRequired": true,
+      "hostScanMustLoadActualSecretPatterns": true,
+      "wrapperLogsExcludedFromInnerSha256Sums": [
+        "operator-console.log",
+        "operator-session.typescript"
+      ],
+      "pinnedPrestartEnvRequired": true
+    }
+  },
+  "exactThreeOwnerAcceptedNotRun": [
+    "N6-node-cached-old-allow-replay",
+    "N6-old-epoch-decision-409",
+    "DSH-full-task"
+  ],
+  "redLines": {
+    "d2RealEngines": "NOT_RUN",
+    "d3LiteralToolGrant": "EXCLUDED_NOT_RUN",
+    "marketFlags": "CLOSED",
+    "authzPepMode": "UNSET",
+    "erpSshJson": "FORBIDDEN",
+    "dshLabMockEndpoint": "FORBIDDEN",
+    "nodeTlsRejectUnauthorizedZero": "FORBIDDEN",
+    "m4PassClaimed": false,
+    "admissionClaimed": false,
+    "fullVerificationClaimed": false,
+    "realLlmClaimed": false
+  }
+}
