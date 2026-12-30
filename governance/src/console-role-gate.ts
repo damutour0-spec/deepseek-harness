@@ -117,6 +117,8 @@ export const CONSOLE_ROLE_GATE_EXEMPT_EXACT_PATHS: ReadonlySet<string> = Object.
   '/healthz',
   '/auth/me',
   '/auth/tenants',
+  '/auth/wecom/login',
+  '/auth/wecom/callback',
   '/api/v1/approvals/expiry/sweep',
   '/api/v1/leases/sweep',
   '/api/v1/task-runs/offline-sweep',
@@ -124,7 +126,6 @@ export const CONSOLE_ROLE_GATE_EXEMPT_EXACT_PATHS: ReadonlySet<string> = Object.
 ]));
 
 export const CONSOLE_ROLE_GATE_EXEMPT_PREFIXES: readonly string[] = Object.freeze([
-  '/auth/wecom/',
   '/api/v1/pad/',
   '/api/v1/embed/',
   '/embed/',

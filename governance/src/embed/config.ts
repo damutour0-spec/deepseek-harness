@@ -11,12 +11,22 @@
 export type EmbedEnv = Record<string, string | undefined>;
 
 export const EMBED_ENABLED_ENV = 'EMBED_ENABLED';
+export const EMBED_KILL_SWITCH_ENV = 'EMBED_KILL_SWITCH';
+export const EMBED_PORTAL_HOST_ENABLED_ENV = 'EMBED_PORTAL_HOST_ENABLED';
 export const EMBED_TICKET_TTL_SECONDS = 30;
 export const EMBED_SESSION_TTL_SECONDS = 900;
 export const EMBED_SESSION_MAX_TTL_SECONDS = 3600;
 
 export function isEmbedEnabled(env: EmbedEnv = process.env): boolean {
+  if (String(env[EMBED_KILL_SWITCH_ENV] ?? 'false').trim().toLowerCase() === 'true') {
+    return false;
+  }
   return String(env[EMBED_ENABLED_ENV] ?? 'false').trim().toLowerCase() === 'true';
+}
+
+/** PR-B Phase 2：OA/MES/BI 门户宿主集成增强开关（默认 OFF；关闭立即回落基础态）。 */
+export function isEmbedPortalHostEnabled(env: EmbedEnv = process.env): boolean {
+  return isEmbedEnabled(env) && String(env[EMBED_PORTAL_HOST_ENABLED_ENV] ?? 'false').trim().toLowerCase() === 'true';
 }
 
 export function normalizeStrictHttpsOrigin(raw: unknown): string | null {
@@ -84,6 +94,29 @@ export function resolveTenantEmbedOrigins(tenantId: string, env: EmbedEnv = proc
     if (!normalized.includes(origin)) normalized.push(origin);
   }
   return normalized;
+}
+
+/**
+ * 仅用于 CORS OPTIONS 预检判定请求 Origin 是否命中任一合法租户配置；
+ * 正式 GET/POST 请求严禁使用并集，必须按当前 ticket/session 单一租户精确校验。
+ */
+export function isConfiguredTenantEmbedOrigin(origin: string, env: EmbedEnv = process.env): boolean {
+  const normalized = normalizeStrictHttpsOrigin(origin);
+  if (!normalized) return false;
+  const raw = String(env.EMBED_TENANT_ORIGINS_JSON ?? '').trim();
+  if (!raw) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  for (const tenantId of Object.keys(parsed as Record<string, unknown>)) {
+    const origins = resolveTenantEmbedOrigins(tenantId, env);
+    if (origins.includes(normalized)) return true;
+  }
+  return false;
 }
 
 /**

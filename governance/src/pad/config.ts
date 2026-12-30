@@ -7,6 +7,7 @@ import type { PadQrSigningKeyConfig, PadQrTrustedPublicKey } from './types.js';
 export type PadEnv = Record<string, string | undefined>;
 
 export const PAD_ENABLED_ENV = 'PAD_ENABLED';
+export const PAD_WORKSTATION_ENHANCED_ENV = 'PAD_WORKSTATION_ENHANCED_ENABLED';
 export const PAD_SESSION_MAX_TTL_SECONDS = 8 * 3600; // 8h 硬上限
 export const PAD_SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60; // 30m 空闲超时
 export const PAD_QR_DEFAULT_TTL_SECONDS = 300;
@@ -18,6 +19,11 @@ export const PAD_IDEMPOTENCY_TTL_SECONDS = 30;
 
 export function isPadEnabled(env: PadEnv = process.env): boolean {
   return String(env[PAD_ENABLED_ENV] ?? 'false').trim().toLowerCase() === 'true';
+}
+
+/** PR-B Phase 2：/pad 工位交互增强独立开关（默认 OFF；关闭立即回落 Phase 1 基础工位态）。 */
+export function isPadWorkstationEnhancedEnabled(env: PadEnv = process.env): boolean {
+  return isPadEnabled(env) && String(env[PAD_WORKSTATION_ENHANCED_ENV] ?? 'false').trim().toLowerCase() === 'true';
 }
 
 export function padDagEngine(env: PadEnv = process.env): 'builtin' | 'pr-a' {

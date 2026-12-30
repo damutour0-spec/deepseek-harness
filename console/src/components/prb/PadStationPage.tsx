@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, LogOut, QrCode, Search, ShieldAlert, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, History, LogOut, QrCode, RefreshCw, Search, ShieldAlert, XCircle } from 'lucide-react'
 import { ApiError } from '@/api'
 
 export interface PadSessionInfo {
@@ -9,7 +9,33 @@ export interface PadSessionInfo {
   stationName?: string
   userId: string
   expiresAt: string
+  idleTimeoutSeconds?: number
+  /** PR-B Phase 2：受服务端 PAD_WORKSTATION_ENHANCED_ENABLED（默认 OFF）控制的工位交互增强开关 */
+  enhancedUxEnabled?: boolean
 }
+
+interface RecentScanEntry {
+  input: string
+  queryKind: PadQueryKind
+  status: PadStationQueryResult['status']
+  at: string
+}
+
+const PAD_ERROR_GUIDANCE: Readonly<Record<string, string>> = Object.freeze({
+  PAD_DISABLED: '工位查询面已由 Kill-Switch 关闭，请联系管理员确认维护窗口。',
+  PAD_WECOM_SSO_REQUIRED: '当前环境要求使用企业微信 SSO 真人登录态换取工位会话，请重新登录后重试。',
+  PAD_STATION_NOT_REGISTERED: '该工位号未登记或已停用，请核对工位铭牌或联系班组长登记。',
+  PAD_STATION_MISMATCH: '扫码载荷绑定的工位与当前登录工位不一致，请切换对应工位后再试。',
+  PAD_SESSION_IDLE_EXPIRED: '工位会话已超过 30 分钟空闲超时并自动清理，请重新绑定工位。',
+  PAD_SESSION_EXPIRED: '工位会话已达 8 小时上限，请重新通过企业微信 SSO 绑定工位。',
+  PAD_SESSION_REVOKED: '当前工位会话已被吊销，请重新登录。',
+})
+
+const QUERY_KIND_OPTIONS: ReadonlyArray<{ value: PadQueryKind; label: string; shortLabel: string }> = Object.freeze([
+  { value: 'work_order_kitting_rework', label: '工单查齐套 + 查返修', shortLabel: '齐套 + 返修' },
+  { value: 'kitting_check', label: '仅查齐套（ERP 只读）', shortLabel: '仅查齐套' },
+  { value: 'rework_history', label: '仅查返修/质量（QMS 只读）', shortLabel: '仅查返修' },
+])
 
 export interface PadStationQueryResult {
   schemaVersion: 'eaagp.pad-station-result/v1'
@@ -98,6 +124,8 @@ export default function PadStationPage() {
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<PadStationQueryResult | null>(null)
   const [errorState, setErrorState] = useState<{ code: string; message: string } | null>(null)
+  const [recentScans, setRecentScans] = useState<RecentScanEntry[]>([])
+  const [lastQueryInput, setLastQueryInput] = useState<string | null>(null)
   const scanInputRef = useRef<HTMLInputElement>(null)
 
   const loadSession = useCallback(async () => {
@@ -142,19 +170,19 @@ export default function PadStationPage() {
     }
   }
 
-  const executeScan = async (event: React.FormEvent) => {
-    event.preventDefault()
-    const raw = scanInput.trim()
+  const runQuery = async (rawInput: string, targetKind: PadQueryKind = queryKind) => {
+    const raw = rawInput.trim()
     if (!raw || !session) return
     setSubmitting(true)
     setErrorState(null)
+    setLastQueryInput(raw)
 
     const isSignedQr = raw.startsWith('eaagp://pad/v1?p=')
     const payload = isSignedQr
-      ? { queryKind, scanSource: 'signed_qr', signedQrToken: raw, stationId: session.stationId }
-      : queryKind === 'rework_history'
-        ? { queryKind, scanSource: 'physical_barcode', productNo: raw, stationId: session.stationId }
-        : { queryKind, scanSource: 'physical_barcode', workOrderNo: raw, stationId: session.stationId }
+      ? { queryKind: targetKind, scanSource: 'signed_qr', signedQrToken: raw, stationId: session.stationId }
+      : targetKind === 'rework_history'
+        ? { queryKind: targetKind, scanSource: 'physical_barcode', productNo: raw, stationId: session.stationId }
+        : { queryKind: targetKind, scanSource: 'physical_barcode', workOrderNo: raw, stationId: session.stationId }
 
     try {
       const data = await padRequest<PadStationQueryResult>('/api/v1/pad/station-queries/execute', {
@@ -164,11 +192,19 @@ export default function PadStationPage() {
       })
       setResult(data)
       setScanInput('')
+      if (!isSignedQr) {
+        setRecentScans((prev) => [
+          { input: raw, queryKind: targetKind, status: data.status, at: new Date().toLocaleTimeString('zh-CN', { hour12: false }) },
+          ...prev.filter((item) => !(item.input === raw && item.queryKind === targetKind)),
+        ].slice(0, 5))
+      }
     } catch (err) {
       setResult(null)
       if (err instanceof ApiError) {
         if (err.code === 'PAD_SESSION_IDLE_EXPIRED' || err.code === 'PAD_SESSION_EXPIRED' || err.code === 'PAD_SESSION_REVOKED') {
           setSession(null)
+          setRecentScans([])
+          setLastQueryInput(null)
           try { window.sessionStorage.clear() } catch { /* ignore */ }
         }
         setErrorState({ code: err.code, message: err.message })
@@ -181,6 +217,11 @@ export default function PadStationPage() {
     }
   }
 
+  const executeScan = async (event: React.FormEvent) => {
+    event.preventDefault()
+    await runQuery(scanInput, queryKind)
+  }
+
   const handleLogout = async () => {
     try {
       await padRequest('/api/v1/pad/logout', { method: 'POST', body: '{}' })
@@ -190,6 +231,8 @@ export default function PadStationPage() {
     setSession(null)
     setResult(null)
     setScanInput('')
+    setRecentScans([])
+    setLastQueryInput(null)
     setErrorState(null)
     try { window.sessionStorage.clear() } catch { /* ignore */ }
   }
@@ -197,6 +240,8 @@ export default function PadStationPage() {
   const isMock = result
     ? result.sources.erp.adapterMode === 'mock' || result.sources.qms.adapterMode === 'mock'
     : false
+  const enhancedUx = session?.enhancedUxEnabled === true
+  const errorHint = errorState ? PAD_ERROR_GUIDANCE[errorState.code] ?? null : null
 
   return (
     <div data-surface="pad" style={{ minHeight: '100vh', background: '#f8fafc', color: '#0f172a', padding: '16px', fontFamily: 'system-ui, sans-serif' }}>
@@ -228,11 +273,29 @@ export default function PadStationPage() {
       )}
 
       {errorState && (
-        <div role="alert" data-testid="pad-error-banner" style={{ background: '#fee2e2', border: '1px solid #ef4444', color: '#991b1b', padding: '12px 16px', borderRadius: '8px', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <ShieldAlert size={20} />
-          <div>
-            <strong>{errorState.code}</strong>：{errorState.message}
+        <div role="alert" data-testid="pad-error-banner" style={{ background: '#fee2e2', border: '1px solid #ef4444', color: '#991b1b', padding: '12px 16px', borderRadius: '8px', marginBottom: '14px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+            <ShieldAlert size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <div><strong>{errorState.code}</strong>：{errorState.message}</div>
+              {errorHint && (
+                <div data-testid="pad-error-guidance" style={{ fontSize: '13px', marginTop: '4px', color: '#7f1d1d' }}>
+                  处理建议：{errorHint}
+                </div>
+              )}
+            </div>
           </div>
+          {enhancedUx && session && lastQueryInput && (
+            <button
+              type="button"
+              data-testid="pad-error-retry-btn"
+              disabled={submitting}
+              onClick={() => void runQuery(lastQueryInput, queryKind)}
+              style={{ display: 'flex', alignItems: 'center', gap: '4px', background: '#991b1b', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 12px', cursor: 'pointer', fontWeight: 600, flexShrink: 0 }}
+            >
+              <RefreshCw size={14} /> 重试上次查询
+            </button>
+          )}
         </div>
       )}
 
@@ -259,6 +322,44 @@ export default function PadStationPage() {
         </form>
       ) : (
         <div>
+          {enhancedUx && (
+            <div data-testid="pad-enhanced-bar" style={{ display: 'grid', gap: '10px', marginBottom: '14px' }}>
+              <div data-testid="pad-session-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', padding: '10px 14px', borderRadius: '8px', fontSize: '13px' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                  <Clock size={15} /> 会话有效至：{session.expiresAt} · 空闲超时：{Math.round((session.idleTimeoutSeconds ?? 1800) / 60)} 分钟
+                </span>
+                <span>只读工位增强态 · 严格遵守 mfg-pad-ro 零写权限边界</span>
+              </div>
+              <div data-testid="pad-touch-mode-bar" role="group" aria-label="触控快捷模式切换" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {QUERY_KIND_OPTIONS.map((opt) => {
+                  const selected = queryKind === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`pad-mode-pill-${opt.value}`}
+                      aria-pressed={selected}
+                      onClick={() => setQueryKind(opt.value)}
+                      style={{
+                        minHeight: '48px',
+                        padding: '10px 18px',
+                        borderRadius: '10px',
+                        border: selected ? '2px solid #0f766e' : '1px solid #cbd5e1',
+                        background: selected ? '#ccfbf1' : '#fff',
+                        color: selected ? '#115e59' : '#334155',
+                        fontWeight: 700,
+                        fontSize: '15px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           <form onSubmit={executeScan} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', background: '#fff', padding: '16px', borderRadius: '10px', marginBottom: '16px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
             <select
               value={queryKind}
@@ -266,9 +367,9 @@ export default function PadStationPage() {
               aria-label="查询类型"
               style={{ padding: '12px', fontSize: '15px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
             >
-              <option value="work_order_kitting_rework">工单查齐套 + 查返修</option>
-              <option value="kitting_check">仅查齐套（ERP 只读）</option>
-              <option value="rework_history">仅查返修/质量（QMS 只读）</option>
+              {QUERY_KIND_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
             <input
               ref={scanInputRef}
@@ -283,11 +384,34 @@ export default function PadStationPage() {
             <button
               type="submit"
               disabled={submitting}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '12px 20px', fontSize: '16px', fontWeight: 700, background: '#0f766e', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '12px 20px', fontSize: '16px', fontWeight: 700, background: '#0f766e', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', minHeight: '48px' }}
             >
               <Search size={18} /> {submitting ? '查询中…' : '立即查询'}
             </button>
           </form>
+
+          {enhancedUx && recentScans.length > 0 && (
+            <div data-testid="pad-recent-scans" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '14px', padding: '10px 14px', background: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: 600, color: '#475569' }}>
+                <History size={15} /> 最近扫码（仅内存，退出即清）：
+              </span>
+              {recentScans.map((entry) => (
+                <button
+                  key={`${entry.queryKind}-${entry.input}`}
+                  type="button"
+                  data-testid={`pad-recent-item-${entry.input}`}
+                  disabled={submitting}
+                  onClick={() => {
+                    setQueryKind(entry.queryKind)
+                    void runQuery(entry.input, entry.queryKind)
+                  }}
+                  style={{ padding: '6px 12px', borderRadius: '999px', border: '1px solid #94a3b8', background: '#f8fafc', color: '#0f172a', fontSize: '13px', cursor: 'pointer', fontWeight: 600 }}
+                >
+                  {entry.input} ({entry.status})
+                </button>
+              ))}
+            </div>
+          )}
 
           {result && (
             <div data-testid="pad-query-result" style={{ display: 'grid', gap: '14px' }}>

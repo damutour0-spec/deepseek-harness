@@ -37,6 +37,7 @@ export interface BaseImAdapterOptions {
   apiBaseUrl?: string;
   timeoutMs?: number;
   maxRetries?: number;
+  enabled?: boolean;
   gatewayPolicy?: GatewayPolicy;
   dnsLookup?: DnsLookupFn;
   fetchLike?: ImFetchLike;
@@ -101,10 +102,12 @@ export class WeComImAdapter implements ImAdapter {
   private readonly dnsLookup?: DnsLookupFn;
   private readonly fetchLike: ImFetchLike;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly explicitlyDisabled: boolean;
 
   constructor(options: WeComAdapterOptions) {
     const env = options.env ?? process.env;
     this.env = env;
+    this.explicitlyDisabled = options.enabled === false;
     this.corpId = (options.corpId ?? env.WECOM_CORP_ID ?? '').trim();
     this.corpSecret = (options.corpSecret ?? env.WECOM_CORP_SECRET ?? '').trim();
     this.agentId = (options.agentId ?? env.WECOM_AGENT_ID ?? '').trim();
@@ -161,6 +164,23 @@ export class WeComImAdapter implements ImAdapter {
 
   async sendSummary(recipient: ImRecipient, payload: ImSafeNotificationPayload): Promise<ImSendResult> {
     const started = Date.now();
+    if (
+      this.explicitlyDisabled
+      || String(this.env.IM_WECOM_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true'
+      || (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false')
+    ) {
+      const redacted = assertImResponseRedacted({ providerDisabled: true });
+      return {
+        ok: false,
+        provider: this.provider,
+        deliveryKey: String((payload as { deliveryKey?: string })?.deliveryKey ?? ''),
+        providerMessageId: null,
+        errorCode: redacted.errorCode,
+        retryable: redacted.retryable,
+        latencyMs: Date.now() - started,
+      };
+    }
+
     let safePayload: ImSafeNotificationPayload;
     try {
       safePayload = assertImPayloadSafe(payload, this.internalBaseUrl);
@@ -300,14 +320,15 @@ export class WeComImAdapter implements ImAdapter {
 }
 
 /**
- * 2. 钉钉适配器契约骨架（Phase 2 暂定第二优先 · 遵循 OQ-08 修订）。
- * 保持同一 ImAdapter 安全契约（白名单脱敏卡片 + SSRF/Egress + 响应脱敏）；
- * 完整 OAuth 与生产联调归属 Phase 2。
+ * 2. 钉钉适配器（Phase 2 第二优先 · 遵循 OQ-08 修订）。
+ * 严格遵守 Mode A（仅非涉密摘要 + 内网受认证链接），零公网回调（signedInteractiveCallback=false），
+ * 独立默认 OFF 开关（IM_DINGTALK_ENABLED）与 Kill-Switch（IM_DINGTALK_KILL_SWITCH），
+ * 两步离线可测通道：/gettoken -> /topapi/message/corpconversation/asyncsend_v2。
  */
 export class DingTalkImAdapter implements ImAdapter {
   readonly provider: ImProviderId = 'dingtalk';
   readonly priority = 2;
-  readonly phaseStatus = 'phase2-contract-skeleton' as const;
+  readonly phaseStatus = 'phase2-full' as const;
   readonly capabilities: ImCapabilities = Object.freeze({
     sendSummaryCard: true,
     deepLinkAuthRedirect: true,
@@ -324,19 +345,21 @@ export class DingTalkImAdapter implements ImAdapter {
   private readonly internalBaseUrl: string;
   private readonly gatewayPolicy?: GatewayPolicy;
   private readonly dnsLookup?: DnsLookupFn;
-  private readonly fetchLike?: ImFetchLike;
+  private readonly fetchLike: ImFetchLike;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly explicitlyDisabled: boolean;
 
   constructor(options: DingTalkAdapterOptions) {
     const env = options.env ?? process.env;
     this.env = env;
+    this.explicitlyDisabled = options.enabled === false;
     this.appKey = (options.appKey ?? env.DINGTALK_APP_KEY ?? '').trim();
     this.appSecret = (options.appSecret ?? env.DINGTALK_APP_SECRET ?? '').trim();
     this.agentId = (options.agentId ?? env.DINGTALK_AGENT_ID ?? '').trim();
     this.internalBaseUrl = options.internalBaseUrl;
     this.gatewayPolicy = options.gatewayPolicy;
     this.dnsLookup = options.dnsLookup;
-    this.fetchLike = options.fetchLike;
+    this.fetchLike = options.fetchLike ?? (globalThis.fetch as unknown as ImFetchLike);
     const allowedApiBaseUrl = (options.apiBaseUrl ?? env.DINGTALK_API_BASE_URL ?? 'https://oapi.dingtalk.com')
       .trim()
       .replace(/\/+$/, '');
@@ -347,10 +370,21 @@ export class DingTalkImAdapter implements ImAdapter {
     });
   }
 
+  private isKilledOrDisabled(): boolean {
+    if (this.explicitlyDisabled) return true;
+    if (String(this.env.IM_DINGTALK_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true') return true;
+    if (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false') return true;
+    if (this.env.IM_DINGTALK_ENABLED !== undefined && String(this.env.IM_DINGTALK_ENABLED).trim().toLowerCase() !== 'true') return true;
+    return false;
+  }
+
   async healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }> {
+    if (this.isKilledOrDisabled()) {
+      return { configured: false, reachable: null, reason: 'IM_PROVIDER_DISABLED' };
+    }
     const configured = Boolean(this.appKey && this.appSecret && this.agentId);
     if (!configured) {
-      return { configured: false, reachable: null, reason: 'DINGTALK_PHASE2_SKELETON_UNCONFIGURED' };
+      return { configured: false, reachable: null, reason: 'DINGTALK_CREDENTIALS_INCOMPLETE' };
     }
     const egress = await validateImEgressUrl(this.transportPolicy.allowedApiBaseUrl, {
       policy: this.gatewayPolicy,
@@ -361,6 +395,13 @@ export class DingTalkImAdapter implements ImAdapter {
   }
 
   buildActionCardBody(recipient: ImRecipient, safePayload: ImSafeNotificationPayload): Record<string, unknown> {
+    const lines = [
+      safePayload.safeTitle,
+      `租户：${safePayload.tenantLabel}`,
+      `进度：${safePayload.progressLabel}`,
+      safePayload.expiresAt ? `截止：${safePayload.expiresAt}` : null,
+      `单号：${safePayload.approvalId}`,
+    ].filter(Boolean);
     return {
       agent_id: this.agentId,
       userid_list: recipient.externalUserId,
@@ -368,7 +409,7 @@ export class DingTalkImAdapter implements ImAdapter {
         msgtype: 'action_card',
         action_card: {
           title: safePayload.safeTitle,
-          markdown: `${safePayload.safeTitle}\n\n租户：${safePayload.tenantLabel}\n进度：${safePayload.progressLabel}`,
+          markdown: lines.join('\n\n'),
           single_title: '内网打开确认',
           single_url: safePayload.authenticatedLink,
         },
@@ -378,6 +419,19 @@ export class DingTalkImAdapter implements ImAdapter {
 
   async sendSummary(recipient: ImRecipient, payload: ImSafeNotificationPayload): Promise<ImSendResult> {
     const started = Date.now();
+    if (this.isKilledOrDisabled()) {
+      const redacted = assertImResponseRedacted({ providerDisabled: true });
+      return {
+        ok: false,
+        provider: this.provider,
+        deliveryKey: String((payload as { deliveryKey?: string })?.deliveryKey ?? ''),
+        providerMessageId: null,
+        errorCode: redacted.errorCode,
+        retryable: redacted.retryable,
+        latencyMs: Date.now() - started,
+      };
+    }
+
     let safePayload: ImSafeNotificationPayload;
     try {
       safePayload = assertImPayloadSafe(payload, this.internalBaseUrl);
@@ -394,13 +448,32 @@ export class DingTalkImAdapter implements ImAdapter {
       };
     }
 
-    const endpoint = `${this.transportPolicy.allowedApiBaseUrl}/topapi/message/corpconversation/asyncsend_v2`;
-    const egress = await validateImEgressUrl(endpoint, {
+    if (!this.appKey || !this.appSecret || !this.agentId) {
+      const redacted = assertImResponseRedacted({ notConfigured: true });
+      return {
+        ok: false,
+        provider: this.provider,
+        deliveryKey: safePayload.deliveryKey,
+        providerMessageId: null,
+        errorCode: redacted.errorCode,
+        retryable: false,
+        latencyMs: Date.now() - started,
+      };
+    }
+
+    const tokenEndpoint = `${this.transportPolicy.allowedApiBaseUrl}/gettoken`;
+    const sendEndpoint = `${this.transportPolicy.allowedApiBaseUrl}/topapi/message/corpconversation/asyncsend_v2`;
+    const tokenEgress = await validateImEgressUrl(tokenEndpoint, {
       policy: this.gatewayPolicy,
       env: this.env,
       dnsLookup: this.dnsLookup,
     });
-    if (!egress.allowed) {
+    const sendEgress = await validateImEgressUrl(sendEndpoint, {
+      policy: this.gatewayPolicy,
+      env: this.env,
+      dnsLookup: this.dnsLookup,
+    });
+    if (!tokenEgress.allowed || !sendEgress.allowed) {
       const redacted = assertImResponseRedacted({ egressDenied: true });
       return {
         ok: false,
@@ -413,25 +486,39 @@ export class DingTalkImAdapter implements ImAdapter {
       };
     }
 
-    // Phase 1 仅提供契约骨架；仅当单测显式注入 fetchLike 时执行离线契约联调，生产默认 fail-closed。
-    if (!this.fetchLike || !this.appKey || !this.appSecret || !this.agentId) {
-      const redacted = assertImResponseRedacted({ notImplemented: !this.fetchLike, notConfigured: Boolean(this.fetchLike) });
-      return {
-        ok: false,
-        provider: this.provider,
-        deliveryKey: safePayload.deliveryKey,
-        providerMessageId: null,
-        errorCode: redacted.errorCode,
-        retryable: false,
-        latencyMs: Date.now() - started,
-      };
-    }
-
     try {
+      const tokenUrl = `${tokenEndpoint}?appkey=${encodeURIComponent(this.appKey)}&appsecret=${encodeURIComponent(this.appSecret)}`;
+      const tokenRes = await fetchWithTimeout(this.fetchLike, tokenUrl, { method: 'GET' }, this.transportPolicy.timeoutMs);
+      if (!tokenRes.ok) {
+        const redacted = assertImResponseRedacted({ status: tokenRes.status });
+        return {
+          ok: false,
+          provider: this.provider,
+          deliveryKey: safePayload.deliveryKey,
+          providerMessageId: null,
+          errorCode: redacted.errorCode,
+          retryable: redacted.retryable,
+          latencyMs: Date.now() - started,
+        };
+      }
+      const tokenData = (await tokenRes.json?.()) as { errcode?: number; access_token?: string } | undefined;
+      if ((tokenData?.errcode !== undefined && tokenData.errcode !== 0) || !tokenData?.access_token) {
+        const redacted = assertImResponseRedacted({ status: 401 });
+        return {
+          ok: false,
+          provider: this.provider,
+          deliveryKey: safePayload.deliveryKey,
+          providerMessageId: null,
+          errorCode: redacted.errorCode,
+          retryable: redacted.retryable,
+          latencyMs: Date.now() - started,
+        };
+      }
+
       const body = this.buildActionCardBody(recipient, safePayload);
       const res = await fetchWithTimeout(
         this.fetchLike,
-        endpoint,
+        `${sendEndpoint}?access_token=${encodeURIComponent(tokenData.access_token)}`,
         { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
         this.transportPolicy.timeoutMs,
       );
@@ -485,12 +572,15 @@ export class DingTalkImAdapter implements ImAdapter {
 }
 
 /**
- * 3. 飞书适配器契约骨架（Phase 2 暂定第三优先 · 遵循 OQ-08 修订）。
+ * 3. 飞书适配器（Phase 2 第三优先 · 遵循 OQ-08 修订）。
+ * 严格遵守 Mode A（仅非涉密摘要 + 内网受认证链接），零公网回调（signedInteractiveCallback=false），
+ * 独立默认 OFF 开关（IM_FEISHU_ENABLED）与 Kill-Switch（IM_FEISHU_KILL_SWITCH），
+ * 两步离线可测通道：/open-apis/auth/v3/tenant_access_token/internal -> /open-apis/im/v1/messages。
  */
 export class FeishuImAdapter implements ImAdapter {
   readonly provider: ImProviderId = 'feishu';
   readonly priority = 3;
-  readonly phaseStatus = 'phase2-contract-skeleton' as const;
+  readonly phaseStatus = 'phase2-full' as const;
   readonly capabilities: ImCapabilities = Object.freeze({
     sendSummaryCard: true,
     deepLinkAuthRedirect: true,
@@ -506,18 +596,20 @@ export class FeishuImAdapter implements ImAdapter {
   private readonly internalBaseUrl: string;
   private readonly gatewayPolicy?: GatewayPolicy;
   private readonly dnsLookup?: DnsLookupFn;
-  private readonly fetchLike?: ImFetchLike;
+  private readonly fetchLike: ImFetchLike;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly explicitlyDisabled: boolean;
 
   constructor(options: FeishuAdapterOptions) {
     const env = options.env ?? process.env;
     this.env = env;
+    this.explicitlyDisabled = options.enabled === false;
     this.appId = (options.appId ?? env.FEISHU_APP_ID ?? '').trim();
     this.appSecret = (options.appSecret ?? env.FEISHU_APP_SECRET ?? '').trim();
     this.internalBaseUrl = options.internalBaseUrl;
     this.gatewayPolicy = options.gatewayPolicy;
     this.dnsLookup = options.dnsLookup;
-    this.fetchLike = options.fetchLike;
+    this.fetchLike = options.fetchLike ?? (globalThis.fetch as unknown as ImFetchLike);
     const allowedApiBaseUrl = (options.apiBaseUrl ?? env.FEISHU_API_BASE_URL ?? 'https://open.feishu.cn')
       .trim()
       .replace(/\/+$/, '');
@@ -528,10 +620,21 @@ export class FeishuImAdapter implements ImAdapter {
     });
   }
 
+  private isKilledOrDisabled(): boolean {
+    if (this.explicitlyDisabled) return true;
+    if (String(this.env.IM_FEISHU_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true') return true;
+    if (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false') return true;
+    if (this.env.IM_FEISHU_ENABLED !== undefined && String(this.env.IM_FEISHU_ENABLED).trim().toLowerCase() !== 'true') return true;
+    return false;
+  }
+
   async healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }> {
+    if (this.isKilledOrDisabled()) {
+      return { configured: false, reachable: null, reason: 'IM_PROVIDER_DISABLED' };
+    }
     const configured = Boolean(this.appId && this.appSecret);
     if (!configured) {
-      return { configured: false, reachable: null, reason: 'FEISHU_PHASE2_SKELETON_UNCONFIGURED' };
+      return { configured: false, reachable: null, reason: 'FEISHU_CREDENTIALS_INCOMPLETE' };
     }
     const egress = await validateImEgressUrl(this.transportPolicy.allowedApiBaseUrl, {
       policy: this.gatewayPolicy,
@@ -542,6 +645,12 @@ export class FeishuImAdapter implements ImAdapter {
   }
 
   buildInteractiveCardBody(recipient: ImRecipient, safePayload: ImSafeNotificationPayload): Record<string, unknown> {
+    const summaryLine = [
+      `租户：${safePayload.tenantLabel}`,
+      `进度：${safePayload.progressLabel}`,
+      safePayload.expiresAt ? `截止：${safePayload.expiresAt}` : null,
+      `单号：${safePayload.approvalId}`,
+    ].filter(Boolean).join(' | ');
     return {
       receive_id: recipient.externalUserId,
       msg_type: 'interactive',
@@ -550,7 +659,7 @@ export class FeishuImAdapter implements ImAdapter {
         header: { title: { tag: 'plain_text', content: safePayload.safeTitle } },
         body: {
           elements: [
-            { tag: 'plain_text', content: `租户：${safePayload.tenantLabel} | 进度：${safePayload.progressLabel}` },
+            { tag: 'plain_text', content: summaryLine },
             {
               tag: 'button',
               text: { tag: 'plain_text', content: '内网打开确认' },
@@ -564,6 +673,19 @@ export class FeishuImAdapter implements ImAdapter {
 
   async sendSummary(recipient: ImRecipient, payload: ImSafeNotificationPayload): Promise<ImSendResult> {
     const started = Date.now();
+    if (this.isKilledOrDisabled()) {
+      const redacted = assertImResponseRedacted({ providerDisabled: true });
+      return {
+        ok: false,
+        provider: this.provider,
+        deliveryKey: String((payload as { deliveryKey?: string })?.deliveryKey ?? ''),
+        providerMessageId: null,
+        errorCode: redacted.errorCode,
+        retryable: redacted.retryable,
+        latencyMs: Date.now() - started,
+      };
+    }
+
     let safePayload: ImSafeNotificationPayload;
     try {
       safePayload = assertImPayloadSafe(payload, this.internalBaseUrl);
@@ -580,13 +702,32 @@ export class FeishuImAdapter implements ImAdapter {
       };
     }
 
-    const endpoint = `${this.transportPolicy.allowedApiBaseUrl}/open-apis/im/v1/messages`;
-    const egress = await validateImEgressUrl(endpoint, {
+    if (!this.appId || !this.appSecret) {
+      const redacted = assertImResponseRedacted({ notConfigured: true });
+      return {
+        ok: false,
+        provider: this.provider,
+        deliveryKey: safePayload.deliveryKey,
+        providerMessageId: null,
+        errorCode: redacted.errorCode,
+        retryable: false,
+        latencyMs: Date.now() - started,
+      };
+    }
+
+    const tokenEndpoint = `${this.transportPolicy.allowedApiBaseUrl}/open-apis/auth/v3/tenant_access_token/internal`;
+    const sendEndpoint = `${this.transportPolicy.allowedApiBaseUrl}/open-apis/im/v1/messages`;
+    const tokenEgress = await validateImEgressUrl(tokenEndpoint, {
       policy: this.gatewayPolicy,
       env: this.env,
       dnsLookup: this.dnsLookup,
     });
-    if (!egress.allowed) {
+    const sendEgress = await validateImEgressUrl(sendEndpoint, {
+      policy: this.gatewayPolicy,
+      env: this.env,
+      dnsLookup: this.dnsLookup,
+    });
+    if (!tokenEgress.allowed || !sendEgress.allowed) {
       const redacted = assertImResponseRedacted({ egressDenied: true });
       return {
         ok: false,
@@ -599,25 +740,55 @@ export class FeishuImAdapter implements ImAdapter {
       };
     }
 
-    if (!this.fetchLike || !this.appId || !this.appSecret) {
-      const redacted = assertImResponseRedacted({ notImplemented: !this.fetchLike, notConfigured: Boolean(this.fetchLike) });
-      return {
-        ok: false,
-        provider: this.provider,
-        deliveryKey: safePayload.deliveryKey,
-        providerMessageId: null,
-        errorCode: redacted.errorCode,
-        retryable: false,
-        latencyMs: Date.now() - started,
-      };
-    }
-
     try {
+      const tokenRes = await fetchWithTimeout(
+        this.fetchLike,
+        tokenEndpoint,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ app_id: this.appId, app_secret: this.appSecret }),
+        },
+        this.transportPolicy.timeoutMs,
+      );
+      if (!tokenRes.ok) {
+        const redacted = assertImResponseRedacted({ status: tokenRes.status });
+        return {
+          ok: false,
+          provider: this.provider,
+          deliveryKey: safePayload.deliveryKey,
+          providerMessageId: null,
+          errorCode: redacted.errorCode,
+          retryable: redacted.retryable,
+          latencyMs: Date.now() - started,
+        };
+      }
+      const tokenData = (await tokenRes.json?.()) as { code?: number; tenant_access_token?: string } | undefined;
+      if ((tokenData?.code !== undefined && tokenData.code !== 0) || !tokenData?.tenant_access_token) {
+        const redacted = assertImResponseRedacted({ status: 401 });
+        return {
+          ok: false,
+          provider: this.provider,
+          deliveryKey: safePayload.deliveryKey,
+          providerMessageId: null,
+          errorCode: redacted.errorCode,
+          retryable: redacted.retryable,
+          latencyMs: Date.now() - started,
+        };
+      }
+
       const body = this.buildInteractiveCardBody(recipient, safePayload);
       const res = await fetchWithTimeout(
         this.fetchLike,
-        endpoint,
-        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+        `${sendEndpoint}?receive_id_type=user_id`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${tokenData.tenant_access_token}`,
+          },
+          body: JSON.stringify(body),
+        },
         this.transportPolicy.timeoutMs,
       );
       if (!res.ok) {

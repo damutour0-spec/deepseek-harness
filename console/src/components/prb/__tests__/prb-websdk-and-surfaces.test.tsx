@@ -4,10 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router'
 import App from '@/App'
 import {
+  createPortalEmbedHost,
   EMBED_IFRAME_SANDBOX,
   EMBED_PROTOCOL_VERSION,
   generateChannelNonce,
   mountEaagpEmbed,
+  PORTAL_EMBED_PRESETS,
   validateIncomingEmbedMessage,
   validateInternalTargetUrl,
 } from '../../../../../packages/embed-sdk/src/index'
@@ -384,6 +386,201 @@ describe('PR-B Phase 1 UI Surfaces (UI-B-01..04)', () => {
     fireEvent.click(screen.getByRole('button', { name: /退出登录/ }))
     await waitFor(() => {
       expect(screen.getByText(/绑定已登记工位/)).toBeInTheDocument()
+    })
+  })
+})
+
+describe('PR-B Phase 2 WebSDK OA/MES/BI Portal Host & /pad Workstation Enhancements', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('Portal Host defaults OFF (zero iframes), enforces independent embedOrigin & portal widget allowlist, degrades on timeout, and tears down cleanly on Kill-Switch', () => {
+    expect(Object.keys(PORTAL_EMBED_PRESETS).sort()).toEqual(['bi', 'mes', 'oa'])
+
+    // Rejects same-origin, HTTP, and wildcard origins
+    expect(() =>
+      createPortalEmbedHost({
+        portal: 'oa',
+        embedOrigin: 'https://eaagp.corp',
+        internalConsoleOrigin: 'https://eaagp.corp',
+        tenantId: 'tenant-a',
+      }),
+    ).toThrow(/EMBED_SAME_ORIGIN_FORBIDDEN/)
+
+    expect(() =>
+      createPortalEmbedHost({
+        portal: 'mes',
+        embedOrigin: 'https://*.eaagp.corp',
+        internalConsoleOrigin: 'https://eaagp.corp',
+        tenantId: 'tenant-a',
+      }),
+    ).toThrow(/EMBED_ORIGIN_INVALID/)
+
+    // Default OFF (enabled omitted): creates ZERO iframes and renders safe disabled placeholder
+    const slotDefault = document.createElement('div')
+    document.body.appendChild(slotDefault)
+    const hostOff = createPortalEmbedHost({
+      portal: 'oa',
+      embedOrigin: 'https://embed.eaagp.corp',
+      internalConsoleOrigin: 'https://eaagp.corp',
+      tenantId: 'tenant-a',
+    })
+    expect(hostOff.isEnabled()).toBe(false)
+    const disabledHandle = hostOff.mount('oa-badge', { container: slotDefault })
+    expect(disabledHandle.status).toBe('disabled')
+    expect(disabledHandle.mounted).toBeNull()
+    expect(slotDefault.querySelector('iframe')).toBeNull()
+    expect(slotDefault.querySelector('[data-eaagp-embed-state="disabled"]')).not.toBeNull()
+    hostOff.destroyAll()
+    slotDefault.remove()
+
+    // Enabled MES portal host: mounts kitting-summary, rejects disallowed widget, updates context, degrades on timeout, Kill-Switch removes all iframes
+    vi.useFakeTimers()
+    const slotMes = document.createElement('div')
+    document.body.appendChild(slotMes)
+    const states: Array<{ slotId: string; status: string; safeCode?: string }> = []
+    const hostMes = createPortalEmbedHost({
+      portal: 'mes',
+      embedOrigin: 'https://embed.eaagp.corp',
+      internalConsoleOrigin: 'https://eaagp.corp',
+      tenantId: 'tenant-a',
+      enabled: true,
+      timeoutMs: 1000,
+      onSlotStateChange: (slotId, state) => states.push({ slotId, ...state }),
+    })
+    expect(() =>
+      hostMes.mount('bad-widget', { container: slotMes, widgetId: 'my-approval-badge' }),
+    ).toThrow(/EMBED_WIDGET_NOT_ALLOWED_FOR_PORTAL/)
+
+    const mesHandle = hostMes.mount('mes-kit', {
+      container: slotMes,
+      ticket: 'one-time-mes-ticket',
+      initialContext: { workOrderNo: 'WO-001' },
+    })
+    expect(mesHandle.widgetId).toBe('kitting-summary')
+    expect(hostMes.listMountedSlots()).toEqual(['mes-kit'])
+    expect(slotMes.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin')
+
+    // Timeout degrades gracefully to safe placeholder without throwing
+    vi.advanceTimersByTime(1100)
+    expect(hostMes.getStatus('mes-kit').status).toBe('degraded')
+    expect(slotMes.querySelector('iframe')).toBeNull()
+    expect(slotMes.querySelector('[data-eaagp-embed-state="degraded"]')).not.toBeNull()
+
+    // Re-mount & activateKillSwitch immediately disables and removes iframe
+    hostMes.mount('mes-kit', { container: slotMes, widgetId: 'quality-records' })
+    expect(slotMes.querySelector('iframe')).not.toBeNull()
+    hostMes.activateKillSwitch()
+    expect(hostMes.isEnabled()).toBe(false)
+    expect(hostMes.listMountedSlots()).toEqual([])
+    expect(slotMes.querySelector('iframe')).toBeNull()
+    expect(slotMes.querySelector('[data-eaagp-embed-state="disabled"]')).not.toBeNull()
+    expect(states.some((s) => s.status === 'disabled')).toBe(true)
+
+    hostMes.destroyAll()
+    slotMes.remove()
+  })
+
+  it('/pad workstation enhancements stay OFF by default and activate touch pills, in-memory recent scans (cleared on logout), and actionable error recovery when enhancedUxEnabled=true', async () => {
+    let queryCount = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/v1/pad/session' && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            sessionId: 'pads_p2',
+            tenantId: 'tenant-a',
+            stationId: 'LINE1-ST01',
+            userId: 'pad-op',
+            expiresAt: '2026-12-30T23:59:59Z',
+            idleTimeoutSeconds: 1800,
+            enhancedUxEnabled: true,
+          }),
+          { status: 200 },
+        )
+      }
+      if (url === '/api/v1/pad/station-queries/execute') {
+        queryCount += 1
+        if (queryCount === 2) {
+          return new Response(
+            JSON.stringify({ error: { code: 'PAD_STATION_MISMATCH', message: 'station mismatch' } }),
+            { status: 403 },
+          )
+        }
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 'eaagp.pad-station-result/v1',
+            requestId: `req-pad-p2-${queryCount}`,
+            stationId: 'LINE1-ST01',
+            executionEngine: 'builtin-readonly-orchestrator',
+            durationMs: 8,
+            sources: { erp: { adapterMode: 'mock', fixture: 'kitted' }, qms: { adapterMode: 'mock' } },
+            status: 'OK',
+            degradedReasons: [],
+            kitting: {
+              workOrderNo: 'WO-MOCK-KITTED-001',
+              productCode: 'FG-1000',
+              workOrderStatus: '1',
+              line: 'L1',
+              qty: 50,
+              materialListGenerated: true,
+              kitted: true,
+              totals: { requiredQty: 50, availableQty: 50, shortQty: 0 },
+              shortages: [],
+            },
+            rework: null,
+            auditTrace: { requestId: `req-pad-p2-${queryCount}`, routeDecisionId: null, runtimeActor: null, toolDecisions: [] },
+          }),
+          { status: 200 },
+        )
+      }
+      if (url === '/api/v1/pad/logout') {
+        return new Response(JSON.stringify({ loggedOut: true }), { status: 200 })
+      }
+      return new Response('{}', { status: 404 })
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/pad']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pad-enhanced-bar')).toBeInTheDocument()
+    })
+    expect(screen.getByTestId('pad-touch-mode-bar')).toBeInTheDocument()
+    expect(screen.getByTestId('pad-session-meta')).toBeInTheDocument()
+
+    // Tap touch pill for kitting_check
+    fireEvent.click(screen.getByTestId('pad-mode-pill-kitting_check'))
+    expect(screen.getByTestId('pad-mode-pill-kitting_check')).toHaveAttribute('aria-pressed', 'true')
+
+    // Execute query -> appears in in-memory recent scans strip
+    const input = screen.getByPlaceholderText(/扫描工单条码/)
+    fireEvent.change(input, { target: { value: 'WO-MOCK-KITTED-001' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('pad-recent-scans')).toBeInTheDocument()
+    })
+    expect(screen.getByTestId('pad-recent-item-WO-MOCK-KITTED-001')).toBeInTheDocument()
+
+    // Second query triggers error -> actionable guidance & retry button rendered
+    fireEvent.click(screen.getByTestId('pad-recent-item-WO-MOCK-KITTED-001'))
+    await waitFor(() => {
+      expect(screen.getByTestId('pad-error-guidance')).toBeInTheDocument()
+    })
+    expect(screen.getByTestId('pad-error-retry-btn')).toBeInTheDocument()
+
+    // Logout clears recent scans & session cleanly
+    fireEvent.click(screen.getByRole('button', { name: /退出登录/ }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('pad-recent-scans')).toBeNull()
     })
   })
 })

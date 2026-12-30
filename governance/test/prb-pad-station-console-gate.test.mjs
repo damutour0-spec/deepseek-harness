@@ -14,13 +14,15 @@ import { Pool } from 'pg';
 import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { ensureEaagpAppRole, migrations } from '../db/migrations.mjs';
 import { buildGovernanceApp } from '../src/index.ts';
-import { issueToken } from '../src/auth-tokens.ts';
+import { cookieSecureSuffix, issueToken } from '../src/auth-tokens.ts';
 import {
   CONSOLE_EXCLUDED_PHASE1_ROLES,
   evaluateSurfaceAccess,
   isConsoleRoleGateExemptRoute,
+  registerConsoleRoleGate,
 } from '../src/console-role-gate.ts';
-import { registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts';
+import { isPublicAuthPath, PUBLIC_PREFIXES, registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts';
+import { isPadWorkstationEnhancedEnabled } from '../src/pad/config.ts';
 import {
   PAD_QR_DOMAIN_PREFIX,
   PAD_QR_SCHEME_PREFIX,
@@ -766,5 +768,155 @@ test('Obs #8 & Obs #9: readonly-facade forbids ERP/QMS mock in production; /pad/
   } finally {
     if (prevReqWecom === undefined) delete process.env.PAD_REQUIRE_WECOM_SSO;
     else process.env.PAD_REQUIRE_WECOM_SSO = prevReqWecom;
+  }
+});
+
+test('Phase 2 QA Obs #1: Unified Secure cookie policy honors NODE_ENV=production, DEPLOYMENT_ENV=production, HTTPS proxy, and aligns auth/console/pad cookies', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevDeployEnv = process.env.DEPLOYMENT_ENV;
+  const prevCookieSecure = process.env.AUTH_COOKIE_SECURE;
+  const prevCorpId = process.env.WECOM_CORP_ID;
+  const prevCorpSecret = process.env.WECOM_CORP_SECRET;
+  const prevRedirectUri = process.env.AUTH_REDIRECT_URI;
+  try {
+    // 1) Pure helper contract: NODE_ENV=production & DEPLOYMENT_ENV=production & HTTPS proxy ALL force '; Secure'
+    assert.equal(cookieSecureSuffix({}), '; Secure');
+    assert.equal(cookieSecureSuffix({ AUTH_COOKIE_SECURE: 'false' }), '');
+    assert.equal(cookieSecureSuffix({ NODE_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }), '; Secure');
+    assert.equal(cookieSecureSuffix({ DEPLOYMENT_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }), '; Secure');
+    assert.equal(
+      cookieSecureSuffix({ AUTH_COOKIE_SECURE: 'false' }, { headers: { 'x-forwarded-proto': 'https' } }),
+      '; Secure',
+    );
+    assert.equal(
+      padCookieSecureSuffix({ NODE_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }),
+      '; Secure',
+    );
+
+    // 2) Live /auth/wecom/login cookie uses unified policy: default unset -> Secure; NODE_ENV=production + false -> Secure!
+    process.env.WECOM_CORP_ID = 'corp-p2';
+    process.env.WECOM_CORP_SECRET = 'sec-p2';
+    process.env.AUTH_REDIRECT_URI = 'https://eaagp.corp/auth/wecom/callback';
+    delete process.env.AUTH_COOKIE_SECURE;
+    delete process.env.DEPLOYMENT_ENV;
+    delete process.env.NODE_ENV;
+    const loginDefault = await app.inject({ method: 'GET', url: '/auth/wecom/login' });
+    assert.equal(loginDefault.statusCode, 302);
+    assert.match(String(loginDefault.headers['set-cookie']), /;\s*Secure/, 'auth login default must include Secure');
+
+    process.env.NODE_ENV = 'production';
+    process.env.AUTH_COOKIE_SECURE = 'false';
+    const loginProdNodeEnv = await app.inject({ method: 'GET', url: '/auth/wecom/login' });
+    assert.equal(loginProdNodeEnv.statusCode, 302);
+    assert.match(String(loginProdNodeEnv.headers['set-cookie']), /;\s*Secure/, 'NODE_ENV=production must force Secure even if AUTH_COOKIE_SECURE=false');
+
+    // Non-prod with x-forwarded-proto: https also forces Secure
+    process.env.NODE_ENV = 'development';
+    process.env.AUTH_COOKIE_SECURE = 'false';
+    const loginProxyHttps = await app.inject({
+      method: 'GET',
+      url: '/auth/wecom/login',
+      headers: { 'x-forwarded-proto': 'https' },
+    });
+    assert.equal(loginProxyHttps.statusCode, 302);
+    assert.match(String(loginProxyHttps.headers['set-cookie']), /;\s*Secure/, 'x-forwarded-proto: https must force Secure');
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+    if (prevDeployEnv === undefined) delete process.env.DEPLOYMENT_ENV; else process.env.DEPLOYMENT_ENV = prevDeployEnv;
+    if (prevCookieSecure === undefined) delete process.env.AUTH_COOKIE_SECURE; else process.env.AUTH_COOKIE_SECURE = prevCookieSecure;
+    if (prevCorpId === undefined) delete process.env.WECOM_CORP_ID; else process.env.WECOM_CORP_ID = prevCorpId;
+    if (prevCorpSecret === undefined) delete process.env.WECOM_CORP_SECRET; else process.env.WECOM_CORP_SECRET = prevCorpSecret;
+    if (prevRedirectUri === undefined) delete process.env.AUTH_REDIRECT_URI; else process.env.AUTH_REDIRECT_URI = prevRedirectUri;
+  }
+});
+
+test('Phase 2 QA Obs #2: /admin removed from PUBLIC_PREFIXES, exact public path matching enforced, and /admin aligned with console-role-gate', async () => {
+  assert.equal(PUBLIC_PREFIXES.includes('/admin'), false, '/admin must NOT be in PUBLIC_PREFIXES');
+  assert.equal(isPublicAuthPath('/admin'), false);
+  assert.equal(isPublicAuthPath('/admin/settings'), false);
+  assert.equal(isPublicAuthPath('/healthz'), true);
+  assert.equal(isPublicAuthPath('/healthz/evil'), false, 'exact path match prevents prefix spoofing');
+  assert.equal(isPublicAuthPath('/auth/wecom/login'), true);
+  assert.equal(isPublicAuthPath('/auth/wecom/login-evil'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('GET', '/admin'), false);
+  assert.equal(isConsoleRoleGateExemptRoute('GET', '/admin/anything'), false);
+
+  // Unauthenticated request to /admin must be rejected 401 by global auth gate (never bypass auth!)
+  const unauthAdminGet = await app.inject({ method: 'GET', url: '/admin' });
+  assert.equal(unauthAdminGet.statusCode, 401);
+  const unauthAdminPost = await app.inject({ method: 'POST', url: '/admin', payload: {} });
+  assert.equal(unauthAdminPost.statusCode, 401);
+
+  // Even on a mounted /admin route, CONSOLE_ROLE_GATE_ENABLED=true blocks non-console humans with 403 CONSOLE_ACCESS_DENIED
+  const adminTestApp = Fastify({ logger: false });
+  registerGlobalRuntimeIdentityGate(adminTestApp, pool);
+  registerConsoleRoleGate(adminTestApp, pool);
+  adminTestApp.get('/admin', async () => ({ ok: true }));
+  await adminTestApp.ready();
+  const prevGate = process.env.CONSOLE_ROLE_GATE_ENABLED;
+  process.env.CONSOLE_ROLE_GATE_ENABLED = 'true';
+  try {
+    const anon = await adminTestApp.inject({ method: 'GET', url: '/admin' });
+    assert.equal(anon.statusCode, 401);
+
+    const padOpDenied = await adminTestApp.inject({
+      method: 'GET',
+      url: '/admin',
+      headers: { authorization: `Bearer ${issueToken('pad-op')}` },
+    });
+    assert.equal(padOpDenied.statusCode, 403);
+    assert.equal(padOpDenied.json().error.code, 'CONSOLE_ACCESS_DENIED');
+
+    const itAdminAllowed = await adminTestApp.inject({
+      method: 'GET',
+      url: '/admin',
+      headers: { authorization: `Bearer ${issueToken('it-admin')}` },
+    });
+    assert.equal(itAdminAllowed.statusCode, 200);
+  } finally {
+    if (prevGate === undefined) delete process.env.CONSOLE_ROLE_GATE_ENABLED;
+    else process.env.CONSOLE_ROLE_GATE_ENABLED = prevGate;
+    await adminTestApp.close();
+  }
+});
+
+test('Phase 2 /pad Workstation Enhancement Flag: defaults OFF and supports one-click Kill-Switch rollback to Phase 1', async () => {
+  const prevEnh = process.env.PAD_WORKSTATION_ENHANCED_ENABLED;
+  try {
+    delete process.env.PAD_WORKSTATION_ENHANCED_ENABLED;
+    assert.equal(isPadWorkstationEnhancedEnabled({ PAD_ENABLED: 'true' }), false);
+
+    const sDefault = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pad/session',
+      headers: { authorization: `Bearer ${issueToken('pad-op')}` },
+      payload: { stationId: 'LINE1-ST01' },
+    });
+    assert.equal(sDefault.statusCode, 200);
+    assert.equal(sDefault.json().enhancedUxEnabled, false);
+    const padToken = String(sDefault.headers['set-cookie']).match(/mfg_pad_ro=([^;]+)/)[1];
+
+    // Turn ON -> enhancedUxEnabled=true
+    process.env.PAD_WORKSTATION_ENHANCED_ENABLED = 'true';
+    const sOn = await app.inject({
+      method: 'GET',
+      url: '/api/v1/pad/session',
+      headers: { cookie: `mfg_pad_ro=${padToken}` },
+    });
+    assert.equal(sOn.statusCode, 200);
+    assert.equal(sOn.json().enhancedUxEnabled, true);
+
+    // One-click rollback OFF -> enhancedUxEnabled=false immediately
+    process.env.PAD_WORKSTATION_ENHANCED_ENABLED = 'false';
+    const sOff = await app.inject({
+      method: 'GET',
+      url: '/api/v1/pad/session',
+      headers: { cookie: `mfg_pad_ro=${padToken}` },
+    });
+    assert.equal(sOff.statusCode, 200);
+    assert.equal(sOff.json().enhancedUxEnabled, false);
+  } finally {
+    if (prevEnh === undefined) delete process.env.PAD_WORKSTATION_ENHANCED_ENABLED;
+    else process.env.PAD_WORKSTATION_ENHANCED_ENABLED = prevEnh;
   }
 });

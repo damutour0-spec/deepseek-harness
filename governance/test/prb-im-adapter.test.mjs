@@ -107,9 +107,21 @@ test('E1-IM-02: IM_ADAPTER_ENABLED=true fails closed when keys missing or intern
     }),
     /IM_UID_BINDING_KEYS_FILE/,
   );
+  const defaultOnlyWecom = resolveAndAssertImConfig({
+    IM_ADAPTER_ENABLED: 'true',
+    IM_PROVIDERS_ENABLED: 'feishu,wecom,dingtalk',
+    IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
+    IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
+    IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
+  });
+  // Phase 2 default OFF: DingTalk & Feishu stay OFF until IM_DINGTALK_ENABLED / IM_FEISHU_ENABLED are explicitly true
+  assert.deepEqual(defaultOnlyWecom.enabledProviders, ['wecom']);
+
   const ok = resolveAndAssertImConfig({
     IM_ADAPTER_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'feishu,wecom,dingtalk',
+    IM_DINGTALK_ENABLED: 'true',
+    IM_FEISHU_ENABLED: 'true',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
     IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
     IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
@@ -531,11 +543,15 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
     sentBodies.push({ provider: 'wecom', body: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ errcode: 0, msgid: 'wc-msg-1' }) };
   };
-  const dingFetch = async (_url, init) => {
+  const dingFetch = async (url, init) => {
+    const s = String(url);
+    if (s.includes('/gettoken')) return { ok: true, status: 200, json: async () => ({ errcode: 0, access_token: 'dt-at' }) };
     sentBodies.push({ provider: 'dingtalk', body: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ errcode: 0, task_id: 'dt-task-1' }) };
   };
-  const feishuFetch = async (_url, init) => {
+  const feishuFetch = async (url, init) => {
+    const s = String(url);
+    if (s.includes('/tenant_access_token/internal')) return { ok: true, status: 200, json: async () => ({ code: 0, tenant_access_token: 'fs-at' }) };
     sentBodies.push({ provider: 'feishu', body: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ code: 0, data: { message_id: 'fs-msg-1' } }) };
   };
@@ -554,8 +570,8 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   const ordered = registry.listByPriority();
   assert.deepEqual(ordered.map((a) => a.provider), ['wecom', 'dingtalk', 'feishu']);
   assert.equal(ordered[0].phaseStatus, 'phase1-full');
-  assert.equal(ordered[1].phaseStatus, 'phase2-contract-skeleton');
-  assert.equal(ordered[2].phaseStatus, 'phase2-contract-skeleton');
+  assert.equal(ordered[1].phaseStatus, 'phase2-full');
+  assert.equal(ordered[2].phaseStatus, 'phase2-full');
   for (const adapter of ordered) {
     assert.equal(adapter.capabilities.signedInteractiveCallback, false, 'Mode B must remain false');
   }
@@ -605,7 +621,7 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   assert.equal(deliveryLogs.length, 1);
   assert.equal(deliveryLogs[0][5], 'SENT');
 
-  // Also verify DingTalk & Feishu contract skeletons work with injected offline stub & reject unconfigured production calls
+  // Also verify DingTalk & Feishu reject unconfigured calls fail-closed without external network access
   const dingUnconfigured = new DingTalkImAdapter({ internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, env: {} });
   const feishuUnconfigured = new FeishuImAdapter({ internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, env: {} });
   const sampleSafe = projectOutboxEventToImPayload({
@@ -616,10 +632,10 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   });
   const dRes = await dingUnconfigured.sendSummary({ userId: 'u1', externalUserId: 'eu1', tenantId: 't1' }, sampleSafe);
   assert.equal(dRes.ok, false);
-  assert.equal(dRes.errorCode, 'IM_PROVIDER_NOT_IMPLEMENTED');
+  assert.equal(dRes.errorCode, 'IM_PROVIDER_NOT_CONFIGURED');
   const fRes = await feishuUnconfigured.sendSummary({ userId: 'u1', externalUserId: 'eu1', tenantId: 't1' }, sampleSafe);
   assert.equal(fRes.ok, false);
-  assert.equal(fRes.errorCode, 'IM_PROVIDER_NOT_IMPLEMENTED');
+  assert.equal(fRes.errorCode, 'IM_PROVIDER_NOT_CONFIGURED');
 });
 
 test('E1-IM-10: IM egress SSRF (private IP, IPv4-mapped IPv6), response redaction, and timeout', async () => {
