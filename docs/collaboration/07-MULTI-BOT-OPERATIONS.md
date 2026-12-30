@@ -1,7 +1,7 @@
 # 可扩展多 Bot 运行与人机协同契约（EAAGP-HAS 2.1 / N-Bot Ops）
 
 - 版本：EAAGP-HAS 2.1（Multi-Bot Operations 1.0）
-- 状态：项目协作运行态增量契约（依 Owner 2026-12-30 任务总控 item 295 event e4722 拍板定案起草，经独立复核与 L1 批准后合入）
+- 状态：项目协作运行态增量契约（依 Owner 2026-12-30 任务总控 item 295 event e4722 / e4732 拍板定案起草，经独立复核与 L1 批准后合入）
 - 适用范围：EAAGP 项目在多 Bot（N-Bot）并行运行时的组织拓扑、对人出口、自治分级、合批节奏、互斥锁仲裁、防停摆纪律与总览板数据契约
 - 上游基线：[01-COLLABORATION-STANDARD.md](./01-COLLABORATION-STANDARD.md)、[02-AGENT-ROLE-DEFINITION.md](./02-AGENT-ROLE-DEFINITION.md)、[03-TASK-ORDER-STANDARD.md](./03-TASK-ORDER-STANDARD.md)、[04-DELIVERY-AND-ACCEPTANCE.md](./04-DELIVERY-AND-ACCEPTANCE.md)、[05-CROSS-PLATFORM-EXECUTION.md](./05-CROSS-PLATFORM-EXECUTION.md)、[06-DESIGN-COLLABORATION.md](./06-DESIGN-COLLABORATION.md)
 - 权威名录：[BOT-REGISTRY.md](./BOT-REGISTRY.md)
@@ -29,7 +29,7 @@
 | `Manager Agent`（统筹、排期、锁、状态、集成跟踪） | **Control Plane**（指挥与防停摆面，单主控） | 保留唯一主控与单集成协调，不改业务代码、不代审批、不代复核 |
 | `Manager Agent`（决策转译、Human 呈报、Decision Log） | **Decision Plane**（决策与治理参谋面，单审批出口） | 严格落实 `06 §5` 八要素业务化转译与 `06 §7` Decision Log |
 | `Full-stack Developer Agent`（端到端业务交付） | **Execution Plane**（领域执行面，水平扩展 `N` 个 Bot） | 每个任务仍仅 1 个执行 Bot 主责，独占写域与独立分支/Worktree |
-| `QA / Reviewer Agent`（独立质量复核） | **Assurance Plane**（独立质量与合规复核面，扩展 `M` 个独立 Bot） | 独立上下文、与执行 Bot 隔离；无需 Human 每次手动启动 Orca QA 会话 |
+| `QA / Reviewer Agent`（独立质量复核） | **Assurance Plane**（独立质量与合规复核面，扩展 `M` 个独立 Bot） | 独立上下文、与执行 Bot 隔离；彻底剥离编码执行权，拉异构 QA worker 执行 A2；**废止执行方自管 QA 与 Human 手动启动 Orca QA 会话旧口径** |
 | `Product Designer / Architect / Specialist` | **Design/Specialist Plane**（按需设计与专家面，弹性挂载 `K` 个） | 按 `06` 产出冻结设计包或专项诊断，不形成第二指挥链 |
 | 平台绑定表（早期单 Kimi Manager 过渡假设） | 平面与实例解耦，在役实例统一登记于 [BOT-REGISTRY.md](./BOT-REGISTRY.md) | 契约机制不写死 Bot 数量或具体实例名 |
 
@@ -69,11 +69,27 @@
 
 | 平面 | 基数 | 核心职责（MUST） | 刚性禁区（MUST NOT） | 当前在役映射与扩展方向（详见 `BOT-REGISTRY.md`） |
 |---|---|---|---|---|
-| **Control Plane**（指挥与防停摆面） | 单主控（`1`） | 维护全局总台账、里程碑与持续覆写总览板；跨线依赖路由；互斥资源锁串行仲裁；全舰队唯一低频防停摆巡查与唤醒；协调 P0 窗口让位 | 不改业务代码；不代 Owner 审批 L1/L2 决策；不替代 Assurance Plane 出具技术 QA 结论 | 见 `BOT-REGISTRY.md` 在役 Control Plane 条目（单主控不并行分叉） |
-| **Decision Plane**（决策与治理参谋面） | 单审批出口（`1`） | 将技术问题转译为业务语言 8 要素；维护 Needs-Human 待决队列（上限 `≤ 3`）；按 `09:30 / 20:30 CST` 执行 L1 合批呈报；维护集中 Decision Log 并向全舰队广播裁决；处理 L2 立即唤醒 | 不直接改代码；不代替 Human 拍板业务/风险裁决；不越权向执行 Bot 下达替代指挥链 | 见 `BOT-REGISTRY.md` 在役 Decision Plane 条目（单审批出口） |
-| **Execution Plane**（领域执行面） | 水平扩展（`N`） | 按已批准目标/Task Order 端到端交付业务切片（UI/API/Service/DB/测试/文档/PR）；在注册表声明独占写域与锁边界；执行 L0 内部返工闭环 | 不越界修改他域独占目录或未授锁共享核心文件；不绕过独立 QA；不直接刷屏 Owner；不擅自合并主干或触碰生产 | 见 `BOT-REGISTRY.md`（当前已有在役执行实例，未来可水平扩展 DAG/Runtime、IM/WebSDK、Market、Ops/SRE 等产线 Bot） |
-| **Assurance Plane**（独立质量与合规复核面） | 水平扩展（`M`） | 在与执行 Bot 严格隔离的独立上下文中复核代码、契约、权限、测试、证据分级与文档；**唯一签发技术 `PASS / CONDITIONAL PASS / FAIL`** | 不修改被测业务实现分支；不得由同一任务的执行 Bot 自审替代；不单方面代替 Owner 豁免 `CONDITIONAL PASS` 或残余风险 | 见 `BOT-REGISTRY.md`（当前已有独立复核实例，未来可扩展安全审计、UI-E2E、压测 QA 等独立复核 Bot） |
-| **Design/Specialist Plane**（按需设计与专家面） | 弹性挂载（`K`） | 按 `06-DESIGN-COLLABORATION.md` 产出 D2/D3 冻结设计包（Product Designer / Architect）或开展 DB/Security/Performance 专项诊断 | 按需挂载、任务完结即归档；**不形成第二指挥链**；未经单独授权与锁仲裁不直接写入生产代码 | 按需挂载，启用前须在 `BOT-REGISTRY.md` 登记 |
+| **Control Plane**（指挥与防停摆面） | 单主控（`1`） | 维护全局总台账、里程碑与持续覆写总览板；任务拆解下发与跨线依赖路由；互斥资源锁串行仲裁；全舰队唯一低频防停摆巡查与唤醒；协调 P0 窗口让位 | 绝不写业务代码；不代 Owner 审批 L1/L2 决策；不替代 Assurance Plane 出具技术 QA 结论 | 起步 `1`（见 `BOT-REGISTRY.md` 在役 Control Plane 条目，单主控不并行分叉） |
+| **Decision Plane**（决策与治理参谋面） | 单审批出口（`1`） | 将技术问题转译为业务语言 8 要素；维护 Needs-Human 待决队列（上限 `≤ 3`）；按 `09:30 / 20:30 CST` 执行 L1 合批呈报；维护集中 Decision Log 并向全舰队广播裁决；处理 L2 立即唤醒 | 不直接改代码；不代替 Human 拍板业务/风险裁决；不越权向执行 Bot 下达替代指挥链 | 起步 `1`（见 `BOT-REGISTRY.md` 在役 Decision Plane 条目，唯一审批与合批出口） |
+| **Execution Plane**（领域执行面） | 水平扩展（`N`，起步 `N=3`） | 按已批准目标/Task Order 端到端交付所属业务域切片（UI/API/Service/DB/A1 自测/文档/PR）；在注册表声明独占写域与锁边界；执行 L0 内部返工闭环 | 不越界修改他域独占目录或未授锁共享核心文件；**严禁自管/自签 QA**；不直接刷屏 Owner；不擅自合并主干或触碰生产 | 起步 `N=3` 条完全解耦领域执行线（B 线+平台运维、A+C 线、RUN 线），未来可继续水平扩展 `N=4+`，详见 `BOT-REGISTRY.md` |
+| **Assurance Plane**（独立质量与合规复核面） | 水平扩展（`M`，起步 `M=1`） | 在与执行 Bot 严格隔离的独立上下文中拉起异构 QA worker 复核代码、架构合规、契约、权限、测试、证据分级与文档；**唯一签发技术 `PASS / CONDITIONAL PASS / FAIL`** | **彻底剥离编码执行权**（不修改被测业务实现分支）；严禁自执行自复核；不单方面代替 Owner 豁免 `CONDITIONAL PASS` 或残余风险 | 起步 `M=1` 专职复核总官（对全部领域执行 Bot 统一把关），未来可横向扩展 `M=2+`（如安全审计、UI-E2E、压测 QA 等），详见 `BOT-REGISTRY.md` |
+| **Design/Specialist Plane**（按需设计与专家面） | 弹性挂载（`K`，起步 `K=0`） | 按 `06-DESIGN-COLLABORATION.md` 产出 D2/D3 冻结设计包（Product Designer / Architect）或开展 DB/Security/Performance 专项诊断 | 初期不设常驻闲置 Bot，按需拉起 worker，高频化后再经注册表升格 `K≥1` 常驻 Bot；**绝不形成第二指挥链**；未经单独授权与锁仲裁不直接写入生产代码 | 起步 `K=0`（由 Control Plane 按 D2/D3 任务临时拉起 worker；升格常驻前须登记 `BOT-REGISTRY.md`） |
+
+### 2.2 起步常驻舰队基线：`1 + 1 + 3 + 1 + 0`（6 常驻 Bot，执行与裁判彻底解耦）
+
+依据 Owner 2026-12-30 `item 295 event e4732` 终版裁决，本拓扑在落地上以 **`1 + 1 + 3 + 1 + 0`（6 个常驻 Bot + 按需弹性 Design/Specialist worker）** 起步，同时保持 `N / M / K` 水平扩展能力（绝不写死为旧 4 Bot 拓扑，也不把 6 Bot 设为永久上限）：
+
+- **Control（`1`）**：单主控负责全局总台账、任务拆解下发、互斥锁仲裁、唯一低频防停摆巡查与看板（绝不写代码 / 不代批 / 不代复核）。
+- **Decision（`1`）**：唯一审批与合批出口，负责 8 要素业务转译、每日 `09:30 / 20:30 CST` L1 合批（待决上限 `≤ 3`）、L2 急报、全局 Decision Log 与裁决广播。
+- **Execution（起步 `N=3`，可继续扩展 `N=4+`）**：3 条完全解耦的领域执行线，严格按独占写域交付并禁止自管 QA：
+  1. **B 线 + 平台运维/基础设施域**（SEC / 权限 PDP-PEP / 网关 GW / 审计 Audit + 隔离 LAB / 生产窗基础设施）；
+  2. **A + C 线域**（A 线：资产 / 发布 / 本体知识 + C 线：市场 / Console / IM / WebSDK / `/pad` 交互交付；Phase B 承接原复核侧剥离出的 A/C 执行权）；
+  3. **RUN 线域**（边缘节点舰队 / DAG Runner / DSH 执行引擎；Phase B 承接原复核侧剥离出的 RUN 执行权）。
+- **Assurance（起步 `M=1`，可横向扩展 `M=2+`）**：1 个专职独立架构合规与 QA 复核总官，**彻底剥离 A/C/RUN 编码执行权**，对 B / A+C / RUN 全部执行 Bot 拥有唯一第三方技术 `PASS / CONDITIONAL PASS / FAIL` 签发权，严禁自执行自复核。
+- **Design/Specialist（起步 `K=0`，按需弹性）**：初期不设常驻闲置 Bot，需要时由 Control Plane 按 D2/D3 任务临时拉起 `Product Designer / Architect / Specialist` worker；待高频化后再按 `BOT-REGISTRY.md` 升格常驻 Bot（`K ≥ 1`）。
+- **旧闲置过渡实例处置**：早期未启用的单 Manager 过渡实例在 `BOT-REGISTRY.md` 标为 `ARCHIVED / REUSABLE`（归档或待 Phase B 按需复用改造为新执行 Bot）。
+
+> 具体在役与计划建制实例名、状态（`ACTIVE` / `PLANNED_POST_CONTRACT` / `ARCHIVED / REUSABLE`）及 6 项准入字段统一见 [BOT-REGISTRY.md](./BOT-REGISTRY.md)。
 
 ---
 
@@ -295,41 +311,60 @@ Bot 在进入等待态、主动让位（如 P0 窗口前收口）、挂起或任
 
 ---
 
-## 9. 典型运行态流程
+## 9. 单任务卡（Task Order）在 `1+1+N+M+K` 下的标准接力流
 
-### 9.1 L0 静默交付与独立 QA 闭环
+为兼顾 `03-TASK-ORDER-STANDARD.md` 的需求可追溯性与 `07` 的“执行 vs 复核”彻底隔离，全舰队保持**单任务 1 张权威 Task Order（单任务卡）贯通全生命周期**，**绝不拆碎 Task ID**；按 `06 §3` 设计分级强制执行如下接力流：
 
-```text
-Control Plane 按已批目标路由任务（含独占写域/分支/锁）
-→ Execution Plane Bot 独立分支开发、自测、开非合并 PR（全程 L0，不打扰 Owner）
-→ Control Plane 或交接事件触发 Assurance Plane 独立复核 Bot（隔离上下文）
-→ 若 FAIL：Assurance 直接打回 Execution 返工并复验（全程 L0 静默闭环）
-→ 若 PASS 且需合入主干：进入 Decision Plane L1 待决队列，等待 09:30 / 20:30 CST 合批
-→ 若无需合入（如纯调研/文档草稿留档）：Control Plane 覆写总览板，主责方单次回报结论
-```
-
-### 9.2 Needs-Human 队列满额背压切换
+### 9.1 D1 简单任务（两段接力：N 执行 → M 独立异构 QA）
 
 ```text
-Decision Plane 确认 needs_human_count == 3（队列满额）
-→ Control Plane 广播背压信号，暂停接收非紧急 L1 新增项
-→ Execution Plane Bot 留存当前项 Resume Card，自动切换至 l0_pool[] 预批准任务
-→ 下一 09:30 / 20:30 CST 合批消化待决项后，Control Plane 按优先级唤醒排队项
+Control Plane（1）按域派发对应领域执行 Bot（N，关联唯一 Task Order）
+→ Execution Plane Bot（N）拉 worker 完成简要方案、端到端开发、A1 自测与开非合并 PR（全程 L0 静默自治，严禁自管/自签 QA）
+→ 强制移交 Assurance Plane（M）独立上下文拉起异构 QA worker 执行独立复核（A2）
+   ├─ 若 FAIL：M 直接打回 N 返工并复验（全程 L0 静默闭环，不打扰 Owner）
+   └─ 若 PASS：进入 Decision Plane（1）L1 定时合批审批合并（若触红线或 CONDITIONAL PASS 走 L2 强阻断）
 ```
 
-### 9.3 P0 窗口让位与 L2 强阻断
+### 9.2 D2 / D3 复杂任务（三段接力：K 设计冻结 → N 开发 A1 → M 独立异构 QA A2）
 
 ```text
-临近 P0 窗口（如 12:20 CST 让位 12:30 窗口）或触发 L2 红线：
-→ 非 P0 执行 Bot 立即停止长时操作、释放互斥锁、注销过渡提醒、输出 ≤15 行 Resume Card
-→ Control Plane 回收锁并切入 P0 窗口保障；L2 事项由 Decision Plane 按 8 要素转译后立即唤醒 Owner
-→ Owner 书面裁决后，Decision Plane 更新 Decision Log 并广播生效
+① 设计段（K）：Control Plane 按需拉起临时 Product Designer / Architect / Specialist worker（起步 K=0；未来高频化后可由 K≥1 常驻 Bot 承接）
+   → 按 06 六阶段产出完整设计包
+   → Assurance Plane（M）复核可测试性与架构合规 + Decision Plane 8 要素转译呈报 Owner 确认 → 设计基线冻结
+② 开发段（N）：沿用同一张权威 Task Order，按已冻结设计基线派发对应领域执行 Bot（N）完成开发、A1 自测与开非合并 PR
+   → 涉及跨领域（如跨 B / A+C / RUN）时，由 Control Plane 在同一 Task Order 下拆领域子切片，并统一仲裁共享核心文件的串行互斥锁
+③ 独立 QA 段（M）：强制移交 Assurance Plane（M）在严格隔离的独立上下文中拉起异构 QA worker 完成 A2 独立复验，签发最终技术 PASS / CONDITIONAL PASS / FAIL
+   → 进入 Decision Plane（1）L1 定时合批合并或 L2 强阻断上线审批
 ```
+
+### 9.3 明确废止的旧口径
+
+自本契约生效起，下列旧协作口径正式**废止**（已在 `01 / 02 / 05` 同步标明兼容修订）：
+
+1. **废止“执行方自管 QA”**：Execution Plane Bot（`N`）仅负责 A1 开发自测与返工闭环，严禁自行组织或签发 A2 独立 QA 结论；任何 A2 技术复核必须交由剥离编码权的 Assurance Plane（`M`）独立拉起异构 QA worker 完成。
+2. **废止“Human 手动启动独立 QA 会话”**（原 `01 §3` 残留口径）：Orca 多 Bot 环境下，A2 独立 QA 由 Control Plane / 交接流直接触发 Assurance Plane（`M`）自动隔离执行（L0 闭环），无需 Owner 每次手动介入启动 QA 会话；仅非 Orca 外部手工平台保留 Human 按启动包启动的兜底例外。
+
+### 9.4 背压切换与 P0 窗口让位流
+
+- **Needs-Human 队列满额背压切换**：当 Decision Plane 确认 `needs_human_count == 3` 时，Control Plane 广播背压信号暂停接收非紧急 L1 新增项；Execution Plane Bot 留存当前项 ≤ 15 行 Resume Card 后自动切换至 `l0_pool[]` 预批准任务，待 `09:30 / 20:30 CST` 合批消化后再按优先级唤醒。
+- **P0 窗口让位与 L2 强阻断**：临近 P0 窗口（如窗口前 10 分钟，例如 `12:20 CST` 让位 `12:30` 窗口）或触发 L2 红线时，非 P0 执行 Bot MUST 立即停止长时操作、释放互斥锁、注销过渡提醒、输出 ≤ 15 行 Resume Card；Control Plane 回收锁保障 P0 窗口，L2 事项由 Decision Plane 按 8 要素转译立即唤醒 Owner，裁决落盘 Decision Log 后广播生效。
 
 ---
 
-## 10. 契约生效与变更
+## 10. 分阶段落地节奏（先契约、后建 Bot、再定看板）
+
+依据 Owner 2026-12-30 `item 295 event e4732` 裁决，本契约及 `1 + 1 + 3 + 1 + 0` 舰队编排严格按三阶段顺序落地，严禁跳步：
+
+| 阶段 | 目标与交付边界 | 准出/完成门禁 |
+|---|---|---|
+| **Phase A（当前 — 契约冻结与合干）** | 完成 `07-MULTI-BOT-OPERATIONS.md`、`BOT-REGISTRY.md` 及 `AGENTS.md / 01 / 02 / 05` 等纯文档 PR（PR #202），固化五平面拓扑、`1+1+3+1+0` 编排、单卡三段接力与看板数据契约字段 | Assurance Plane（`manager agent 2`）独立复核 `PASS` + CI 全绿 + Owner / L1 书面批复合入 `feat/eaagp001-ontology-skill` |
+| **Phase B（合入后 — 舰队建制与执行/复核彻底剥离）** | 统一在 Orca 创建 `ac-line` 与 `run-line`（或复用改造标为 `ARCHIVED / REUSABLE` 的旧 `manager agent`）；正式剥离 `manager agent 2` 的 A/C/RUN 编码执行权；同步刷新全部 6 个常驻 Bot 的 `SOUL.md` 与 `BOT-REGISTRY.md` 实装状态（过渡期结束前，`BOT-REGISTRY.md` 须明确标注 `ac-line` / `run-line` 为 `PLANNED_POST_CONTRACT`） | 6 个常驻 Bot 实装就绪、小任务探针通过、执行与复核权限隔离验证完成、`BOT-REGISTRY.md` 状态切为 `ACTIVE` |
+| **Phase C（契约与注册表落稳后 — 全局可视化看板落地）** | 基于本契约 `§8` 权威看板数据契约字段，由 Control Plane（`任务总控`）与 Owner 共同确定并启用全局单一持续覆写可视化看板 | Owner 确认看板视图与刷新节奏，正式进入多 Bot 稳定态运行 |
+
+---
+
+## 11. 契约生效与变更
 
 - 本契约及 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 遵循“文档即代码”原则，变更须通过独立文档 PR、CI 检查与 Assurance Plane 独立复核。
 - **常规条款微调或非敏感 Bot 入列**（不涉及对人出口、生产锁或放宽红线）：走 **L1 合批审批**。
-- **放宽双出口收敛、放宽 L2 强阻断范围、削弱独立 QA 或 E0–E3/A1–A4 底线**：强制走 **L2 审批**，未经 Owner 明确书面批准严禁合入。
+- **放宽双出口收敛、放宽 L2 强阻断范围、削弱独立 QA / 执行复核隔离或 E0–E3/A1–A4 底线**：强制走 **L2 审批**，未经 Owner 明确书面批准严禁合入。

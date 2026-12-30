@@ -4,7 +4,7 @@
 
 Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Developer 角色。平台能力可以不同，但 Task Order、项目规范、DoD、测试、交付报告、证据和 Git 门禁 MUST 相同。
 
-初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。随着舰队按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 向五平面 N-Bot 拓扑水平扩展（`N` 个 Execution Bot、`M` 个 Assurance Bot），每个 Bot 须在 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 登记独占写域与锁边界；共享互斥资源（含单生产窗、隔离 LAB 窗与核心共享文件）统一由 Control Plane 串行仲裁，并受每日 `09:30 / 20:30 CST` L1 合批与 Needs-Human `≤ 3` 队列上限约束。
+初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。随着舰队按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 向五平面 `1+1+N+M+K` 拓扑水平扩展（起步常驻 `1+1+3+1+0`：3 条完全解耦领域执行线 + 1 个剥离编码权的专职复核总官 + `K=0` 按需设计专家），每个 Bot 须在 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 登记独占写域与锁边界；跨领域任务由 Control Plane 在同一 Task Order 下拆分领域子切片并统一仲裁共享互斥资源（单生产窗、隔离 LAB 窗与核心共享文件）的串行锁，并受每日 `09:30 / 20:30 CST` L1 合批与 Needs-Human `≤ 3` 队列上限约束。
 
 ## 2. 工作区与分支
 
@@ -58,7 +58,8 @@ Developer 启动后先核对现状并反馈实际平台、实例、工作目录�
 
 ### 交付与集成
 
-- Execution Plane Bot 提交非合并 PR 与完成报告后，由隔离上下文的 Assurance Plane 独立 QA Bot 复验；发现问题在 L0 静默自治内直接打回返工闭环，无需 Human 逐次手动介入。
+- 单任务沿用 1 张权威 Task Order 贯通全生命周期（D1：`N` 执行开发与 A1 自测 → `M` 独立异构 QA；D2/D3：`K` 设计冻结 → `N` 开发 A1 → `M` 独立异构 QA）；**正式废止“执行方自管 QA”与“Human 手动启动独立 QA 会话”旧口径**。
+- Execution Plane Bot 提交非合并 PR 与完成报告后，强制移交剥离编码权的 Assurance Plane（`M`）在隔离上下文拉起异构 QA worker 完成 A2 独立复验；发现问题在 L0 静默自治内直接打回返工闭环，无需 Human 逐次手动介入。
 - Control Plane 按依赖顺序协调集成，常规合入主干经 Decision Plane L1 合批审批，解决冲突时保留契约和历史事实，不允许后合并者静默覆盖。
 - CI 失败由引入失败的任务修复；完整 `npm test` 是集成门禁。
 - 安全、数据迁移、发布协议和运行时边界变化需要对应专项审查，并触发 L2 强阻断审批。

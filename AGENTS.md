@@ -4,9 +4,10 @@
 
 ## 多 Bot 协同红线（N-Bot 运行契约）
 
-多 Bot 运行统一遵循 [可扩展多 Bot 运行与人机协同契约](docs/collaboration/07-MULTI-BOT-OPERATIONS.md) 与 [Bot 注册表](docs/collaboration/BOT-REGISTRY.md)（按 Control / Decision / Execution / Assurance / Design-Specialist 五平面水平扩展，不写死 Bot 数量或实例名）：
+多 Bot 运行统一遵循 [可扩展多 Bot 运行与人机协同契约](docs/collaboration/07-MULTI-BOT-OPERATIONS.md) 与 [Bot 注册表](docs/collaboration/BOT-REGISTRY.md)（按 Control / Decision / Execution / Assurance / Design-Specialist 五平面水平扩展 `1+1+N+M+K`，起步常驻编排 `1+1+3+1+0`：Control `任务总控`、Decision `决策助理`、Execution `b-line-m4` + `ac-line` + `run-line`、Assurance `manager agent 2` 专职复核剥离编码、Design `K=0` 按需弹性；不把当前数量写死为上限）：
 
 - **O(1) 双出口收敛**：面向 Owner 的常规沟通严格收敛为 **Control Plane（进度/看板/防停摆）** 与 **Decision Plane（决策/审批合批）** 两个标准出口；其余执行、复核与专家 Bot **严禁直接刷屏 Owner**（仅 L2 紧急 P0 事故可经决策/应急通道触达）。
+- **单 Task Order 三段接力与执行/复核彻底隔离**：单任务保持 1 张权威 Task Order 贯通全生命周期（D1：`N` 开发 A1 → `M` 独立异构 QA A2 → L1；D2/D3：`K` 按需设计 + `M` 复核与 Owner 冻结 → `N` 开发 A1 → `M` 独立异构 QA A2 → L1/L2）；**彻底废止“执行方自管 QA”与“Human 手动启动独立 QA 会话”旧口径**，严禁自执行自复核。
 - **风险分级自治（L0 / L1 / L2）**：`L0` 授权范围内离线调研、独立分支开发/单测、开非合并 PR、独立 QA 返工闭环与预批准 Backlog 顺延推进静默自治；`L1` 常规合干与 LAB 排期按 **早 09:30 / 晚 20:30 CST** 定时合批，全局 Needs-Human 待决队列硬上限 **≤ 3 项**（满额自动转入预批准 L0 自治池）；`L2` 生产部署/写入/迁移/开关切换、权限与安全红线、冻结架构/ADR 变更与残余风险豁免立即强阻断并随时唤醒 Owner。
 - **两层表达与静默默认（Silence-by-Default）**：对人通道硬限 **3–5 行人话结论 + A/B 决策选项**，SHA、日志、diff 与免责清单全部下沉仓内；Bot 间禁发无信息增量的“收到/谢谢/重复状态”，同一里程碑仅主责方报 1 次；等待、让位或交接前须留 **≤ 15 行 Resume Card** 并按单归属原则同步注销过渡提醒。
 

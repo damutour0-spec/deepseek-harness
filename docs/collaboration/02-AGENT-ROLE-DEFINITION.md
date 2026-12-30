@@ -146,14 +146,14 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 
 ## 10. 角色、五平面映射与实例登记（多 Bot 运行环境）
 
-多 Bot 协作升级后，不再采用早期单 Kimi Manager 与固定平台的硬绑定假设；角色职责与具体平台/实例彻底解耦，按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 的五平面拓扑运行，当前在役实例、独占写域、互斥锁权限、默认自治级别、上下游交接与对人出口权限统一以 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 为唯一权威名录：
+多 Bot 协作升级后，不再采用早期单 Kimi Manager 与固定平台的硬绑定假设，同时**正式废止“执行方自管 QA”与“Human 手动启动独立 QA 会话”旧口径**。角色职责与具体平台/实例彻底解耦，按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 的 `1 + 1 + N + M + K` 五平面拓扑运行（起步常驻编排 `1 + 1 + 3 + 1 + 0`，未来可继续水平扩展），当前在役实例、计划建制（`PLANNED_POST_CONTRACT`）、历史归档复用位（`ARCHIVED / REUSABLE`）及 6 项准入字段统一以 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 为唯一权威名录：
 
 | 逻辑角色 | 多 Bot 对应平面 | 隔离与验证要求 |
 |---|---|---|
-| Manager（统筹、台账、锁仲裁、防停摆） | Control Plane（单主控 `1`） | 不改业务代码、不代审批、不代复核；对人标准出口 #1 |
-| 决策参谋 / 审批转译（原 Reviewer/顾问扩展） | Decision Plane（单审批出口 `1`） | 8 要素业务转译、09:30/20:30 L1 合批、Decision Log 与 L2 唤醒；对人标准出口 #2 |
-| Full-stack Developer | Execution Plane（水平扩展 `N`） | 独立分支/Worktree 与独占写域；禁止直连刷屏 Owner |
-| QA / Reviewer | Assurance Plane（水平扩展 `M`） | 与同一任务的 Execution Bot 严格隔离上下文（不得自审自签）；唯一签发技术 `PASS / CONDITIONAL PASS / FAIL` |
-| Product Designer / Architect / Specialist | Design/Specialist Plane（弹性挂载 `K`） | 按 `06` 产出冻结设计包或专项诊断，不形成第二指挥链 |
+| Manager（统筹、台账、任务拆解、锁仲裁、防停摆） | Control Plane（单主控 `1`） | 绝不写业务代码、不代审批、不代复核；对人标准出口 #1 |
+| 决策参谋 / 审批转译（原 Reviewer/顾问扩展） | Decision Plane（单审批出口 `1`） | 8 要素业务转译、09:30/20:30 L1 合批（≤3 项）、Decision Log 与 L2 唤醒；对人标准出口 #2 |
+| Full-stack Developer | Execution Plane（水平扩展 `N`，起步 `N=3`：B 线+平台运维、A+C 线、RUN 线） | 独立分支/Worktree 与独占写域；仅负责 A1 开发自测与返工，**严禁自管/自签 QA**；禁止直连刷屏 Owner |
+| QA / Reviewer | Assurance Plane（水平扩展 `M`，起步 `M=1` 专职复核总官） | **彻底剥离编码执行权**，在独立上下文拉起异构 QA worker 执行 A2 独立复核（严禁自执行自复核）；唯一签发技术 `PASS / CONDITIONAL PASS / FAIL` |
+| Product Designer / Architect / Specialist | Design/Specialist Plane（弹性挂载 `K`，起步 `K=0`） | 初期按 D2/D3 任务由 Control Plane 临时拉起 worker 产出冻结设计包，高频化后再升格 `K≥1` 常驻 Bot；绝不形成第二指挥链 |
 
-角色登记不代表底层平台或环境能力已验证，新 Bot 入列或首次派活前仍需完成注册表 6 项准入核查与小任务探针验证。
+角色登记不代表底层平台或环境能力已验证，新 Bot 入列、Phase B 建制激活或首次派活前仍需完成注册表 6 项准入核查、权限隔离确认与小任务探针验证。

@@ -25,7 +25,7 @@
 4. [交付与验收](./collaboration/04-DELIVERY-AND-ACCEPTANCE.md)：DoD、A1–A4 验收、E0–E3 证据和缺陷等级。
 5. [跨平台执行](./collaboration/05-CROSS-PLATFORM-EXECUTION.md)：分支、Worktree、并行规则和唯一集成。
 6. [架构与方案设计协作规范](./collaboration/06-DESIGN-COLLABORATION.md)：Product Designer 角色、设计分级、六阶段设计流程、Decision Log 和设计完成标准。
-7. [可扩展多 Bot 运行与人机协同契约](./collaboration/07-MULTI-BOT-OPERATIONS.md)：五平面可扩展 N-Bot 拓扑、O(1) 双出口收敛、L0/L1/L2 风险分级自治、09:30/20:30 合批与 ≤3 待决上限、互斥锁/防停摆/15 行 Resume Card、两层表达与总览板数据契约。
+7. [可扩展多 Bot 运行与人机协同契约](./collaboration/07-MULTI-BOT-OPERATIONS.md)：五平面可扩展 `1+1+N+M+K` 拓扑（起步 `1+1+3+1+0`）、O(1) 双出口收敛、L0/L1/L2 风险分级自治、09:30/20:30 合批与 ≤3 待决上限、单 Task Order 三段接力、互斥锁/防停摆/15 行 Resume Card、两层表达、总览板数据契约及 Phase A/B/C 落地节奏。
 
 配套位置：
 
