@@ -58,15 +58,15 @@ Human 需求输入
 → Manager 登记 Assignment，执行 Agent 核对环境并独立交付
 → 开发、自测、联调、文档和 Demo（设计阶段六）
 → Task Completion Report
-→ Human 启动独立 QA 会话，QA 独立验收
-→ Manager 集成与完整回归
+→ Assurance Plane（M）独立 QA 复核（强制由剥离编码权的独立复核 Bot 在隔离上下文拉异构 QA worker 执行 A2；**正式废止“执行方自管 QA”与原“Human 手动启动独立 QA 会话”旧口径**，仅非 Orca 外部手工平台保留 Human 手动启动兜底）
+→ Manager / Control Plane 集成协调与完整回归（常规合干经 Decision Plane L1 合批，生产/高风险走 L2 强阻断）
 → Human 最终业务验收
 → 归档任务、证据和未覆盖项
 ```
 
 设计阶段一至六、D1／D2／D3 设计分级、Human 评审点、Decision Log、设计变更和 Definition of Design Done 见 [架构与方案设计协作规范](./06-DESIGN-COLLABORATION.md)。D1 简单任务可按实际复杂度简化；D2／D3 以及涉及核心数据模型、公共接口、权限体系或跨模块依赖时，必须完成分阶段设计与 Human 确认后才能进入 Task Order 与开发。
 
-Manager MUST 提供完整、可复制的会话启动包。Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent；外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human，启动顺序与实际并行度亦由 Human 决定。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。
+Manager MUST 提供完整、可复制的会话启动包。Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent；外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human，启动顺序与实际并行度亦由 Human 决定。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。在多 Bot 运行态下，`Manager` 的调度/锁仲裁/防停摆职责映射到 **Control Plane**，8 要素决策转译/L1 定时合批/Decision Log 职责映射到 **Decision Plane**，独立复核映射到 **Assurance Plane（专职复核、剥离编码权）**；单任务保持 1 张权威 Task Order，按 D1（`N → M` 异构 QA）或 D2/D3 三段接力（`K` 设计冻结 → `N` 开发 A1 → `M` 独立异构 QA A2）流转，废止执行方自管 QA 与 Human 手动启动 Orca QA 旧口径（详见 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 与 [BOT-REGISTRY.md](./BOT-REGISTRY.md)）。
 
 需求条目是“为什么做、做什么、如何判定”的基线；Task Order 是“本轮由谁在什么边界内交付”的执行合同。两者 MUST 通过 ID 双向关联，不能用开发计划代替需求验收标准。
 
@@ -116,4 +116,4 @@ Manager 更新需求及 Task Order，Human 决定是否批准。未经批准，�
 - 当前完成度：最新 `docs/项目归档-*.md`，历史归档不得改写成新事实。
 - Orca Items 是任务进度的实时镜像，供 Human 查看与决策；正式档案以仓内 `.tasks/` 与 `docs/` 为准，二者冲突时以仓内为准。
 
-配套规范见本目录第 02–05 文档。若历史文档与本基线冲突，以本目录、根 `AGENTS.md` 和已批准 ADR 为准，并在发现时统一修订，不保留双重口径。
+配套规范见本目录第 02–07 文档及 [BOT-REGISTRY.md](./BOT-REGISTRY.md)。若历史文档与本基线冲突，以本目录、根 `AGENTS.md` 和已批准 ADR 为准，并在发现时统一修订，不保留双重口径。

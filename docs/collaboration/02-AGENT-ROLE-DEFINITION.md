@@ -12,7 +12,7 @@ Human（业务与最终决策）
     └── QA / Reviewer Agent（独立质量验收）
 ```
 
-Agent Role 与 Agent Instance 解耦。不同平台或同平台的不同会话都可以承担同一角色，但每个实例 MUST 有独立任务上下文和执行范围；涉及生产代码或既有文件写入时使用独立分支或 Worktree。共用只读基线的文档评审实例可在 Manager 指定的互不重叠路径分别新增报告，不因此获得共享文件写入权。角色名称不代表平台能力已验证，分配前仍需检查环境。
+Agent Role 与 Agent Instance 解耦。不同平台或同平台的不同会话都可以承担同一角色，但每个实例 MUST 有独立任务上下文和执行范围；涉及生产代码或既有文件写入时使用独立分支或 Worktree。共用只读基线的文档评审实例可在 Manager 指定的互不重叠路径分别新增报告，不因此获得共享文件写入权。角色名称不代表平台能力已验证，分配前仍需检查环境。在多 Bot 运行态下，上述逻辑角色映射到 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 的五平面可扩展拓扑（Control / Decision / Execution / Assurance / Design-Specialist，其中原单 `Manager Agent` 职责按指挥防停摆与决策审批拆分为 Control Plane 与 Decision Plane，不形成第二指挥链），具体在役实例与权限以 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 为准。
 
 ## 2. Human
 
@@ -144,16 +144,16 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 | 时间不足无法完成强制项 | 保持未完成并披露，申请范围变更，不擅自降级 |
 | 多平台结果冲突 | Manager 依据契约、测试和集成结果收口，不允许后合并者静默覆盖 |
 
-## 10. 角色与默认平台绑定（Orca 执行环境）
+## 10. 角色、五平面映射与实例登记（多 Bot 运行环境）
 
-协作管理迁移到 Orca 平台后，角色与执行平台的默认绑定如下：
+多 Bot 协作升级后，不再采用早期单 Kimi Manager 与固定平台的硬绑定假设，同时**正式废止“执行方自管 QA”与“Human 手动启动独立 QA 会话”旧口径**。角色职责与具体平台/实例彻底解耦，按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 的 `1 + 1 + N + M + K` 五平面拓扑运行（起步常驻编排 `1 + 1 + 3 + 1 + 0`，未来可继续水平扩展），当前在役实例、计划建制（`PLANNED_POST_CONTRACT`）、历史归档复用位（`ARCHIVED / REUSABLE`）及 6 项准入字段统一以 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 为唯一权威名录：
 
-| 角色 | 默认平台绑定 |
-|---|---|
-| Manager | Kimi（Orca 常驻） |
-| Product Designer / Architect | DSH 或 Grok |
-| Full-stack Developer | DSH 或 Grok |
-| QA | DSH 或 Grok；同一任务的 Developer 与 QA 不得为同一平台（交叉验收） |
-| Reviewer / 决策顾问 | Codex；其输出为评审意见层，不替代 Human 决策与 Manager 集成 |
+| 逻辑角色 | 多 Bot 对应平面 | 隔离与验证要求 |
+|---|---|---|
+| Manager（统筹、台账、任务拆解、锁仲裁、防停摆） | Control Plane（单主控 `1`） | 绝不写业务代码、不代审批、不代复核；对人标准出口 #1 |
+| 决策参谋 / 审批转译（原 Reviewer/顾问扩展） | Decision Plane（单审批出口 `1`） | 8 要素业务转译、09:30/20:30 L1 合批（≤3 项）、Decision Log 与 L2 唤醒；对人标准出口 #2 |
+| Full-stack Developer | Execution Plane（水平扩展 `N`，起步 `N=3`：B 线+平台运维、A+C 线、RUN 线） | 独立分支/Worktree 与独占写域；仅负责 A1 开发自测与返工，**严禁自管/自签 QA**；禁止直连刷屏 Owner |
+| QA / Reviewer | Assurance Plane（水平扩展 `M`，起步 `M=1` 专职复核总官） | **彻底剥离编码执行权**，在独立上下文拉起异构 QA worker 执行 A2 独立复核（严禁自执行自复核）；唯一签发技术 `PASS / CONDITIONAL PASS / FAIL` |
+| Product Designer / Architect / Specialist | Design/Specialist Plane（弹性挂载 `K`，起步 `K=0`） | 初期按 D2/D3 任务由 Control Plane 临时拉起 worker 产出冻结设计包，高频化后再升格 `K≥1` 常驻 Bot；绝不形成第二指挥链 |
 
-角色绑定不代表平台能力已验证，首次派活前需以小任务探针验证。
+角色登记不代表底层平台或环境能力已验证，新 Bot 入列、Phase B 建制激活或首次派活前仍需完成注册表 6 项准入核查、权限隔离确认与小任务探针验证。

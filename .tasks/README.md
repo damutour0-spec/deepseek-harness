@@ -34,6 +34,8 @@
 
 > **2026-12-04 设计处置**：EAAGP-004（v1）已标 SUPERSEDED（被 EAAGP-004-v2 取代），见 [SUPERSEDED.md](./review/EAAGP-004/SUPERSEDED.md)；EAAGP-001～003 待按 Dev U/C 清单 rebase 后修订冻结，修正清单见 [dsh-u01-u12-correction-list.md](./review/dsh-u01-u12-correction-list.md)，处置意见见 [dsh-advisory-opinion-2026-12-04.md](./review/dsh-advisory-opinion-2026-12-04.md)。已结项单移出可分配队列的登记见意见附录。
 
+> **2026-12-30 多 Bot 协作契约升级与旧草案替代声明**：未合入主干的历史草案 `ADR-0013` 与 `ORCA-PILOT-001` 已正式标记为 **`superseded`**，由 [07-MULTI-BOT-OPERATIONS.md](../docs/collaboration/07-MULTI-BOT-OPERATIONS.md) 与 [BOT-REGISTRY.md](../docs/collaboration/BOT-REGISTRY.md) 替代（不修改历史草案内容）。多 Bot 运行态的五平面分工、L0/L1/L2 自治、≤15 行 Resume Card 与总览板字段均以 `07` 为准；本目录任务归档与 `01–06` 基线底线维持不变。
+
 ## 使用规则
 
 1. 每个任务建立 `<Task-ID>/task-order.md`，Task ID 建议使用 `EAAGP-NNN`，全项目唯一且不复用。

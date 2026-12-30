@@ -64,8 +64,8 @@ npm test
 
 - `AGENTS.md`：Agent 执行入口、Full-stack 交付责任、修改边界和证据门禁。
 - `CONTRIBUTING.md`：Task Order、分支、验证、审查和集成流程。
-- `docs/collaboration/`：五份协作规范，覆盖角色、任务订单、交付验收和跨平台执行。
+- `docs/collaboration/`：七份协作规范（`01–07`）与 `BOT-REGISTRY.md`，覆盖角色、任务订单、交付验收、跨平台执行、六阶段设计协作及可扩展多 Bot 运行契约。
 - `docs/requirements/`：需求拆分与追踪；`.tasks/`：具体任务执行和验收记录。
 - `docs/多Agent协作与项目治理.md`：治理摘要与规范入口。
 
-当前采用 **Human 决策、Manager 统筹与唯一集成、Full-stack Developer 端到端交付、QA 独立验收**。最多建议 2–3 个独立工作流并行，跨模块契约和最终合并由唯一集成负责人收口。
+当前采用 **Human 决策、五平面可扩展 N-Bot 协同（Control / Decision / Execution / Assurance / Design-Specialist）、Full-stack Developer 端到端交付、QA 独立验收**；对 Human 常规沟通严格收敛为双出口，共享互斥资源与最终合并由唯一控制面与授权门禁收口（详见 `docs/collaboration/07-MULTI-BOT-OPERATIONS.md` 与 `docs/collaboration/BOT-REGISTRY.md`）。
