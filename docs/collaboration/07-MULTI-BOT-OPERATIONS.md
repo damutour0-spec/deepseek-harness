@@ -1,7 +1,7 @@
 # 可扩展多 Bot 运行与人机协同契约（EAAGP-HAS 2.1 / N-Bot Ops）
 
-- 版本：EAAGP-HAS 2.1（Multi-Bot Operations 1.0）
-- 状态：项目协作运行态增量契约（依 Owner 2026-12-30 任务总控 item 295 event e4722 / e4732 拍板定案起草，经独立复核与 L1 批准后合入）
+- 版本：EAAGP-HAS 2.1（Multi-Bot Operations 1.1 — Phase B/C 实装与 PR #202 观察收口）
+- 状态：项目协作运行态增量契约（Phase A 已随 PR `#202` 合入 `ad90e082`；Phase B 已依 Owner `item 295 event e4722 / e4732 / e4772` 与 `item 297 event e4753` 实装闭环；Phase C 定时看板与仓内单一滚动总览板 [CURRENT-BOARD.md](../ops/CURRENT-BOARD.md) 已落地）
 - 适用范围：EAAGP 项目在多 Bot（N-Bot）并行运行时的组织拓扑、对人出口、自治分级、合批节奏、互斥锁仲裁、防停摆纪律与总览板数据契约
 - 上游基线：[01-COLLABORATION-STANDARD.md](./01-COLLABORATION-STANDARD.md)、[02-AGENT-ROLE-DEFINITION.md](./02-AGENT-ROLE-DEFINITION.md)、[03-TASK-ORDER-STANDARD.md](./03-TASK-ORDER-STANDARD.md)、[04-DELIVERY-AND-ACCEPTANCE.md](./04-DELIVERY-AND-ACCEPTANCE.md)、[05-CROSS-PLATFORM-EXECUTION.md](./05-CROSS-PLATFORM-EXECUTION.md)、[06-DESIGN-COLLABORATION.md](./06-DESIGN-COLLABORATION.md)
 - 权威名录：[BOT-REGISTRY.md](./BOT-REGISTRY.md)
@@ -28,10 +28,10 @@
 |---|---|---|
 | `Manager Agent`（统筹、排期、锁、状态、集成跟踪） | **Control Plane**（指挥与防停摆面，单主控） | 保留唯一主控与单集成协调，不改业务代码、不代审批、不代复核 |
 | `Manager Agent`（决策转译、Human 呈报、Decision Log） | **Decision Plane**（决策与治理参谋面，单审批出口） | 严格落实 `06 §5` 八要素业务化转译与 `06 §7` Decision Log |
-| `Full-stack Developer Agent`（端到端业务交付） | **Execution Plane**（领域执行面，水平扩展 `N` 个 Bot） | 每个任务仍仅 1 个执行 Bot 主责，独占写域与独立分支/Worktree |
+| `Full-stack Developer Agent`（端到端业务交付） | **Execution Plane**（领域执行面，水平扩展 `N` 个 Bot） | 单任务（含跨域单 Task Order）严格保持**单一主责（单切片唯一执行 Bot + 指挥面串行仲裁共享文件锁）**，独占写域与独立分支/Worktree |
 | `QA / Reviewer Agent`（独立质量复核） | **Assurance Plane**（独立质量与合规复核面，扩展 `M` 个独立 Bot） | 独立上下文、与执行 Bot 隔离；彻底剥离编码执行权，拉异构 QA worker 执行 A2；**废止执行方自管 QA 与 Human 手动启动 Orca QA 会话旧口径** |
 | `Product Designer / Architect / Specialist` | **Design/Specialist Plane**（按需设计与专家面，弹性挂载 `K` 个） | 按 `06` 产出冻结设计包或专项诊断，不形成第二指挥链 |
-| 平台绑定表（早期单 Kimi Manager 过渡假设） | 平面与实例解耦，在役实例统一登记于 [BOT-REGISTRY.md](./BOT-REGISTRY.md) | 契约机制不写死 Bot 数量或具体实例名 |
+| 平台绑定表（历史单 Kimi Manager 过渡假设，已退役） | 平面与实例解耦，在役实例统一登记于 [BOT-REGISTRY.md](./BOT-REGISTRY.md) | 契约机制不写死 Bot 数量或具体实例名；旧单 Manager 过渡口径已随 Phase B 完成全面退役 |
 
 ### 1.3 未合入历史草案替代声明（Superseded）
 
@@ -81,15 +81,15 @@
 
 - **Control（`1`）**：单主控负责全局总台账、任务拆解下发、互斥锁仲裁、唯一低频防停摆巡查与看板（绝不写代码 / 不代批 / 不代复核）。
 - **Decision（`1`）**：唯一审批与合批出口，负责 8 要素业务转译、每日 `09:30 / 20:30 CST` L1 合批（待决上限 `≤ 3`）、L2 急报、全局 Decision Log 与裁决广播。
-- **Execution（起步 `N=3`，可继续扩展 `N=4+`）**：3 条完全解耦的领域执行线，严格按独占写域交付并禁止自管 QA：
-  1. **B 线 + 平台运维/基础设施域**（SEC / 权限 PDP-PEP / 网关 GW / 审计 Audit + 隔离 LAB / 生产窗基础设施）；
-  2. **A + C 线域**（A 线：资产 / 发布 / 本体知识 + C 线：市场 / Console / IM / WebSDK / `/pad` 交互交付；Phase B 承接原复核侧剥离出的 A/C 执行权）；
-  3. **RUN 线域**（边缘节点舰队 / DAG Runner / DSH 执行引擎；Phase B 承接原复核侧剥离出的 RUN 执行权）。
-- **Assurance（起步 `M=1`，可横向扩展 `M=2+`）**：1 个专职独立架构合规与 QA 复核总官，**彻底剥离 A/C/RUN 编码执行权**，对 B / A+C / RUN 全部执行 Bot 拥有唯一第三方技术 `PASS / CONDITIONAL PASS / FAIL` 签发权，严禁自执行自复核。
+- **Execution（起步 `N=3`，可继续扩展 `N=4+`）**：3 条完全解耦的领域执行线均已于 Phase B 实装并处于 `ACTIVE` 态，严格按独占写域交付并禁止自管 QA：
+  1. **B 线 + 平台运维/基础设施域**（`b-line`，原 `b-line-m4`：SEC / 权限 PDP-PEP / 网关 GW / 审计 Audit + 隔离 LAB / 生产窗基础设施）；
+  2. **A + C 线域**（`ac-line`：A 线资产 / 发布 / 本体知识 + C 线市场 / Console / IM / WebSDK / `/pad` 交互交付；已正式接管原复核侧剥离出的 A/C 编码执行写域）；
+  3. **RUN 线域**（`run-line`：边缘节点舰队 / `node-agent` / DAG Runner / DSH 执行引擎；已正式接管原复核侧剥离出的 RUN 编码执行写域）。
+- **Assurance（起步 `M=1`，可横向扩展 `M=2+`）**：`独立QA总审`（原 `manager agent 2`）已于 Phase B 正式完成 `M=1` 专职转型并彻底剥离 A/C/RUN 编码执行权（`SOUL.md` sha256 `091d1820…`），对 `b-line` / `ac-line` / `run-line` 全部执行 Bot 拥有唯一第三方技术 `PASS / CONDITIONAL PASS / FAIL` 签发权，严禁自执行自复核。
 - **Design/Specialist（起步 `K=0`，按需弹性）**：初期不设常驻闲置 Bot，需要时由 Control Plane 按 D2/D3 任务临时拉起 `Product Designer / Architect / Specialist` worker；待高频化后再按 `BOT-REGISTRY.md` 升格常驻 Bot（`K ≥ 1`）。
-- **旧闲置过渡实例处置**：早期未启用的单 Manager 过渡实例在 `BOT-REGISTRY.md` 标为 `ARCHIVED / REUSABLE`（归档或待 Phase B 按需复用改造为新执行 Bot）。
+- **旧闲置过渡实例处置**：早期未启用的单 Manager 过渡实例 `manager agent` 在 `BOT-REGISTRY.md` 归档冻结为 `ARCHIVED_REUSABLE`。
 
-> 具体在役与计划建制实例名、状态（`ACTIVE` / `PLANNED_POST_CONTRACT` / `ARCHIVED / REUSABLE`）及 6 项准入字段统一见 [BOT-REGISTRY.md](./BOT-REGISTRY.md)。
+> 具体在役实例名、Bot ID、执行引擎、状态（`ACTIVE` / `ARCHIVED_REUSABLE`）及 6 项准入字段统一见 [BOT-REGISTRY.md](./BOT-REGISTRY.md)（6/6 常驻 Bot `SOUL.md` 已刷新对齐本契约）。
 
 ---
 
@@ -187,6 +187,7 @@
 
 - 每个待办事项、窗口或超时 SLA 在同一时刻仅允许存在 **1 个唯一提醒归属方**（单一 cron/schedule 所有者），严禁多个 Bot 对同一事项各自设立重复定时提醒；
 - 当事项完成、取消、降级或发生跨 Bot 交接时，交出方 **MUST 在交接完成的同一动作中同步注销所有过渡 cron/schedule**，并在交接回执或 Resume Card 中明确写明“过渡提醒已注销”。
+- **过渡例外过期闭环记录（PR `#202` Obs ①）**：2026-12-30 `12:30 CST` `node.win.1` 72h 一次性提醒的书面过渡例外已自然过期，全线现已全面执行本节单归属提醒机制（W3-C attempt1 已实证仅由 `b-line` 挂设唯一提醒，并于回滚后即时注销）。
 
 ### 6.6 标准唤醒快照（Resume Card，硬上限 ≤ 15 行）
 
@@ -226,7 +227,7 @@ Bot 在进入等待态、主动让位（如 P0 窗口前收口）、挂起或任
 
 ## 8. 单一持续覆写总览板规范（Overview Board Data Contract）
 
-为避免 Owner 在多条历史消息中拼凑全局现状，全舰队采用**单一持续覆写总览板**作为面向 Owner 的实时状态视图。总览板每次更新直接**覆写最新快照**（不以追加流水刷屏）；正式永久档案与审计证据仍以仓内 `.tasks/`、`docs/` 与 Git 历史为准（与 `01 §7` 一致，冲突时以仓内为准）。
+为避免 Owner 在多条历史消息中拼凑全局现状，全舰队采用**单一持续覆写总览板**作为面向 Owner 的实时状态视图（仓内落地权威文件为 [docs/ops/CURRENT-BOARD.md](../ops/CURRENT-BOARD.md)，持续覆写、不按日期分裂，依据 Owner `item 295 event e4772` 定案）。总览板每次更新直接**覆写最新快照**（不以追加流水刷屏）；正式永久档案与审计证据仍以仓内 `.tasks/`、`docs/` 与 Git 历史为准（与 `01 §7` 一致，冲突时以仓内为准）。
 
 ### 8.1 分区权威写入责任（Single Writer）
 
@@ -331,8 +332,7 @@ Control Plane（1）按域派发对应领域执行 Bot（N，关联唯一 Task O
 ① 设计段（K）：Control Plane 按需拉起临时 Product Designer / Architect / Specialist worker（起步 K=0；未来高频化后可由 K≥1 常驻 Bot 承接）
    → 按 06 六阶段产出完整设计包
    → Assurance Plane（M）复核可测试性与架构合规 + Decision Plane 8 要素转译呈报 Owner 确认 → 设计基线冻结
-② 开发段（N）：沿用同一张权威 Task Order，按已冻结设计基线派发对应领域执行 Bot（N）完成开发、A1 自测与开非合并 PR
-   → 涉及跨领域（如跨 B / A+C / RUN）时，由 Control Plane 在同一 Task Order 下拆领域子切片，并统一仲裁共享核心文件的串行互斥锁
+② 开发段（N）：沿用同一张权威 Task Order，严格执行**单一主责（单切片唯一执行 Bot + 指挥面串行仲裁共享文件锁）**：单域任务由对应领域执行 Bot（N）主责完成开发、A1 自测与开非合并 PR；涉及跨领域（如跨 B / A+C / RUN）时，由 Control Plane 在同一 Task Order 下拆分互不重叠的领域子切片，确保每个子切片仅有唯一执行 Bot 主责，并由指挥面串行仲裁共享核心文件的串行互斥锁，彻底消除多线协同与单点归责歧义
 ③ 独立 QA 段（M）：强制移交 Assurance Plane（M）在严格隔离的独立上下文中拉起异构 QA worker 完成 A2 独立复验，签发最终技术 PASS / CONDITIONAL PASS / FAIL
    → 进入 Decision Plane（1）L1 定时合批合并或 L2 强阻断上线审批
 ```
@@ -355,11 +355,11 @@ Control Plane（1）按域派发对应领域执行 Bot（N，关联唯一 Task O
 
 依据 Owner 2026-12-30 `item 295 event e4732` 裁决，本契约及 `1 + 1 + 3 + 1 + 0` 舰队编排严格按三阶段顺序落地，严禁跳步：
 
-| 阶段 | 目标与交付边界 | 准出/完成门禁 |
-|---|---|---|
-| **Phase A（当前 — 契约冻结与合干）** | 完成 `07-MULTI-BOT-OPERATIONS.md`、`BOT-REGISTRY.md` 及 `AGENTS.md / 01 / 02 / 05` 等纯文档 PR（PR #202），固化五平面拓扑、`1+1+3+1+0` 编排、单卡三段接力与看板数据契约字段 | Assurance Plane（`manager agent 2`）独立复核 `PASS` + CI 全绿 + Owner / L1 书面批复合入 `feat/eaagp001-ontology-skill` |
-| **Phase B（合入后 — 舰队建制与执行/复核彻底剥离）** | 统一在 Orca 创建 `ac-line` 与 `run-line`（或复用改造标为 `ARCHIVED / REUSABLE` 的旧 `manager agent`）；正式剥离 `manager agent 2` 的 A/C/RUN 编码执行权；同步刷新全部 6 个常驻 Bot 的 `SOUL.md` 与 `BOT-REGISTRY.md` 实装状态（过渡期结束前，`BOT-REGISTRY.md` 须明确标注 `ac-line` / `run-line` 为 `PLANNED_POST_CONTRACT`） | 6 个常驻 Bot 实装就绪、小任务探针通过、执行与复核权限隔离验证完成、`BOT-REGISTRY.md` 状态切为 `ACTIVE` |
-| **Phase C（契约与注册表落稳后 — 全局可视化看板落地）** | 基于本契约 `§8` 权威看板数据契约字段，由 Control Plane（`任务总控`）与 Owner 共同确定并启用全局单一持续覆写可视化看板 | Owner 确认看板视图与刷新节奏，正式进入多 Bot 稳定态运行 |
+| 阶段 | 状态 | 目标与交付边界 | 准出/完成门禁 |
+|---|---|---|---|
+| **Phase A（契约冻结与合干）** | **已完成（已合入）** | 完成 `07-MULTI-BOT-OPERATIONS.md`、`BOT-REGISTRY.md` 及 `AGENTS.md / 01 / 02 / 05` 等纯文档 PR（PR `#202` → `ad90e082`），固化五平面拓扑、`1+1+3+1+0` 编排、单卡三段接力与看板数据契约字段 | 原 `manager agent 2`（Assurance Plane）独立复核 `PASS WO`（ref `AC-PR202-COLLAB-07-DOCS-REVIEW-PASS-WO-20261230-eccd036e`）+ CI 全绿 + Owner L1 书面批复合入 `feat/eaagp001-ontology-skill` |
+| **Phase B（舰队建制与执行/复核彻底剥离）** | **已完成（实装闭环）** | 依据 Owner `item 295 event e4722 / e4732 / e4772` 与 `item 297 event e4753`：在 Orca 完成 `ac-line`、`run-line` 建置与 `b-line`（原 `b-line-m4`）正名；`独立QA总审`（原 `manager agent 2`）正式完成 `M=1` 专职转型并彻底剥离 A/C/RUN 编码执行权（`SOUL.md` sha256 `091d1820…`）；同步刷新 6/6 常驻 Bot `SOUL.md` 并将 `BOT-REGISTRY.md` 全部升格 `ACTIVE`；Legacy `manager agent` 维持 `ARCHIVED_REUSABLE` | 6/6 常驻 Bot `ACTIVE`、6/6 `SOUL.md` 对齐 `07`、执行与复核写域彻底隔离、`BOT-REGISTRY.md` 实装更新随本收口纯文档 PR 合入 |
+| **Phase C（全局单一滚动总览板落地）** | **已上线（随本 PR 仓内收口）** | 基于本契约 `§8` 权威看板数据契约字段，定时看板（`09:30 / 20:30 CST`）已上线；依 Owner `item 295 event e4772` 定案，仓内单一滚动总览板 [docs/ops/CURRENT-BOARD.md](../ops/CURRENT-BOARD.md)（持续覆写，不按日期分裂）随本收口纯文档 PR 落地并登记于 `docs/ops/README.md` | 独立 QA 复核 + CI 全绿 + Owner L1 批准合入，正式进入多 Bot 稳定态持续覆写运行 |
 
 ---
 
@@ -368,3 +368,10 @@ Control Plane（1）按域派发对应领域执行 Bot（N，关联唯一 Task O
 - 本契约及 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 遵循“文档即代码”原则，变更须通过独立文档 PR、CI 检查与 Assurance Plane 独立复核。
 - **常规条款微调或非敏感 Bot 入列**（不涉及对人出口、生产锁或放宽红线）：走 **L1 合批审批**。
 - **放宽双出口收敛、放宽 L2 强阻断范围、削弱独立 QA / 执行复核隔离或 E0–E3/A1–A4 底线**：强制走 **L2 审批**，未经 Owner 明确书面批准严禁合入。
+
+### 变更记录
+
+| 版本 | 日期（CST） | 依据 | 修订要点 |
+|---|---|---|---|
+| 1.0 | 2026-12-30 | Owner `item 295 event e4722 / e4732`；PR `#202`（`ad90e082`） | 首次冻结五平面可扩展 N-Bot 拓扑、`1+1+3+1+0` 编排、双出口收敛、L0/L1/L2、单卡三段接力与总览板数据契约 |
+| 1.1 | 2026-12-30 | A/C 复核 `AC-PR202-COLLAB-07-DOCS-REVIEW-PASS-WO-20261230-eccd036e`；Owner `item 295 e4772` & `item 297 e4753` | 闭环 PR `#202` 全部 4 项非阻断观察：① `§6.5` 记入 2026-12-30 `12:30 CST` `node.win.1` 72h 过渡例外自然过期与全线单归属实证；② `§1.2`/`§9.2` 明确跨域单 Task Order「单一主责（单切片唯一执行 Bot + 指挥面串行仲裁共享文件锁）」；③ `§2.2`/`§10` 切至 Phase B 实装完成态（`独立QA总审` 剥离 A/C/RUN 编码权、`b-line`/`ac-line`/`run-line` 均 `ACTIVE`）；④ 同步清理 `01`/`02`/`05` 残余旧单 Manager 过渡口径，并挂载仓内单一滚动总览板 `docs/ops/CURRENT-BOARD.md` |
