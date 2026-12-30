@@ -34,6 +34,18 @@ export const CONTEXT_VERSION_LABEL_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 
 export const CONTEXT_SOURCE_KINDS = Object.freeze(['request-facts', 'knowledge-snapshot', 'ragflow-index'] as const);
 export type ContextSourceKind = (typeof CONTEXT_SOURCE_KINDS)[number];
+export const RAGFLOW_INDEX_SCOPES = Object.freeze(['build', 'adopt'] as const);
+export type RagflowIndexScope = (typeof RAGFLOW_INDEX_SCOPES)[number];
+
+/** 校验可选的 `ragflow-index` 检索域（与 `ragflow-types.ts` `RagflowRetrieveInput['scope']` 对齐；非法值 fail-closed 422）。 */
+export function normalizeRagflowScope(raw: unknown): RagflowIndexScope | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || !(RAGFLOW_INDEX_SCOPES as readonly string[]).includes(raw)) {
+    throw contextError(422, CONTEXT_ERROR_CODES.DECLARATION_INVALID,
+      `config.scope must be one of ${RAGFLOW_INDEX_SCOPES.join('/')}`, { field: 'config.scope', scope: raw });
+  }
+  return raw as RagflowIndexScope;
+}
 
 export const CONTEXT_ERROR_CODES = Object.freeze({
   PROVIDER_NOT_FOUND: 'CONTEXT_PROVIDER_NOT_FOUND',
@@ -168,6 +180,8 @@ export function normalizeProviderDeclaration(input: any, options: { providerId?:
       }
       config.topK = topK;
     }
+    const scope = normalizeRagflowScope(rawConfig.scope);
+    if (scope !== undefined) config.scope = scope;
   }
   const required = input?.required === undefined ? true : input.required === true;
   return { sourceKind, supportedScopes, freshnessSeconds, authRequirements: { roles }, config, required };

@@ -1524,3 +1524,158 @@ test('请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQU
     assert.equal(failure.code, 'RT_REQUEST_INVALID');
   }
 });
+
+// ============================== OD-03：CONTEXT_RESOLVE ragflow-index scope='adopt' + topK/filters 透传 ==============================
+
+test('OD-03 Runtime Resolve CONTEXT_RESOLVE（ragflow-index）：scope=adopt 与 topK/filters 正向透传及默认兼容', async () => {
+  const ctxDatasetId = 'ds-p15-ctx-ragflow-adopt';
+  const ctxProviderId = 'cp.p15-ragflow-adopt';
+  const ctxAssetId = 'context.p15-ragflow-adopt';
+  const ctxVersion = '1.0.0';
+  const ctxVersionId = `${ctxAssetId}@${ctxVersion}`;
+  const ctxProviderRef = 'p15-ragflow-adopt@1.0.0';
+
+  defaultMock.registerAdoptedDataset({
+    engineDatasetId: ctxDatasetId,
+    name: 'Runtime Resolve Context Adopt 数据集',
+    tenantId: TENANT,
+    embeddingModel: 'bge-m3',
+    documents: [
+      {
+        engineDocumentId: 'rgdoc-ctx-1',
+        name: '质量异常处理流程.md',
+        chunkTexts: [
+          '质量异常处理步骤一：发现异常立即停机记录。',
+          '质量异常处理步骤二：通知质检员复核尺寸。',
+        ],
+      },
+      {
+        engineDocumentId: 'rgdoc-ctx-2',
+        name: '质检规程.md',
+        chunkTexts: [
+          '质量异常处理规程一：隔圈外观复检标准。',
+          '质量异常处理规程二：隔离单归档要求。',
+        ],
+      },
+    ],
+  });
+
+  const reg = await callJson(app, 'POST', '/api/v1/context-providers', {
+    id: ctxProviderId,
+    name: 'Runtime Resolve RAGFlow Adopt Context',
+    sourceKind: 'ragflow-index',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    config: {
+      engineDatasetId: ctxDatasetId,
+      indexBuildId: 'kib.p15.ctx.adopt',
+      scope: 'adopt',
+      topK: 3,
+    },
+    assetId: ctxAssetId,
+    assetVersion: ctxVersion,
+    providerRef: ctxProviderRef,
+    tenantId: TENANT,
+    publish: true,
+  });
+  assert.equal(reg.status, 200, JSON.stringify(reg.body));
+  const ctxAdoptDigest = (await client.query('SELECT content_digest FROM asset_version WHERE id=$1', [ctxVersionId])).rows[0].content_digest;
+
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'context.resolve',$3,'allow')`,
+    [NODE_ID, `context-provider:${ctxProviderRef}`, TENANT],
+  );
+
+  const sessionId = 'ses.p15.ctx.ragflow.adopt';
+  const grantId = 'grant.p15.ctx.ragflow.adopt';
+  await seedGrant(grantId, { knowledgeRefs: [] });
+  await makeSession({
+    sessionId,
+    grantId,
+    knowledgeRefs: [],
+    entries: [contextEntry({
+      ref: ctxAssetId,
+      assetId: ctxAssetId,
+      version: ctxVersion,
+      assetVersionId: ctxVersionId,
+      providerRef: ctxProviderRef,
+      digest: ctxAdoptDigest,
+      metadata: { schemaVersion: 'eaagp.context/v1', sourceKind: 'ragflow-index' },
+    })],
+  });
+  await client.query(
+    `INSERT INTO task_run (id, runtime_instance_id, status, session_id) VALUES ('task.p15.ctx.adopt','dsh-a1','running',$1)`,
+    [sessionId],
+  );
+
+  const token = await issueRit();
+  const capturedInputs = [];
+  const originalRetrieve = defaultMock.retrieve.bind(defaultMock);
+  defaultMock.retrieve = async (retrieveInput) => {
+    capturedInputs.push(retrieveInput);
+    return originalRetrieve(retrieveInput);
+  };
+  try {
+    // 1) 正向透传：request.topK + request.filters.documentIds + provider config.scope='adopt'
+    const filtered = await app.inject({
+      method: 'POST',
+      url: RUNTIME_RESOLVE_PATH,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        schemaVersion: 'eaagp.runtime-resolve/v1',
+        sessionId,
+        taskId: 'task.p15.ctx.adopt',
+        entryRef: ctxAssetId,
+        assetVersionId: ctxVersionId,
+        indexBuildId: null,
+        kind: 'CONTEXT_RESOLVE',
+        request: {
+          query: '质量异常处理',
+          topK: 1,
+          filters: { documentIds: ['rgdoc-ctx-2'] },
+        },
+      },
+    });
+    assert.equal(filtered.statusCode, 200, filtered.body);
+    const filteredBody = JSON.parse(filtered.body);
+    assert.equal(capturedInputs.length, 1);
+    assert.equal(capturedInputs[0].scope, 'adopt');
+    assert.equal(capturedInputs[0].topK, 1);
+    assert.deepEqual(capturedInputs[0].filterDocumentIds, ['rgdoc-ctx-2']);
+    assert.equal(filteredBody.dataComplete, true);
+    assert.equal(filteredBody.items.length, 1);
+    assert.equal(filteredBody.items[0].sourceRef, '质检规程.md');
+    assert.equal(filteredBody.items[0].locator.documentId, 'rgdoc-ctx-2');
+    assert.equal(filteredBody.items[0].assetVersionId, ctxVersionId);
+
+    // 2) 默认兼容：未传 topK/filters 时回退 provider config.topK=3 且不传 filterDocumentIds
+    const defaulted = await app.inject({
+      method: 'POST',
+      url: RUNTIME_RESOLVE_PATH,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        schemaVersion: 'eaagp.runtime-resolve/v1',
+        sessionId,
+        taskId: 'task.p15.ctx.adopt',
+        entryRef: ctxAssetId,
+        assetVersionId: ctxVersionId,
+        indexBuildId: null,
+        kind: 'CONTEXT_RESOLVE',
+        request: {
+          query: '质量异常处理',
+        },
+      },
+    });
+    assert.equal(defaulted.statusCode, 200, defaulted.body);
+    const defaultedBody = JSON.parse(defaulted.body);
+    assert.equal(capturedInputs.length, 2);
+    assert.equal(capturedInputs[1].scope, 'adopt');
+    assert.equal(capturedInputs[1].topK, 3);
+    assert.equal(capturedInputs[1].filterDocumentIds, undefined);
+    assert.equal(defaultedBody.dataComplete, true);
+    assert.equal(defaultedBody.items.length, 3);
+  } finally {
+    defaultMock.retrieve = originalRetrieve;
+  }
+});

@@ -17,6 +17,12 @@ import test, { after, before } from 'node:test';
 
 import { digestContent } from '../src/compiler.ts';
 import {
+  RAGFLOW_INDEX_SCOPES,
+  normalizeProviderDeclaration,
+  normalizeRagflowScope,
+} from '../src/context/context-provider-contract.ts';
+import { resolveRagflowIndexProvider } from '../src/context/context-ragflow-provider.ts';
+import {
   defaultRagFlowAdapter,
   resetRagFlowAdapterCache,
 } from '../src/integrations/ragflow-adapter.ts';
@@ -505,4 +511,237 @@ test('ContextForge 可选 Adapter：describe 标记不可用，resolve 503 fail-
     globalThis.fetch = originalFetch;
   }
   assert.equal(fetchCalls, 0, 'ContextForge adapter must not make network calls in P1');
+});
+
+test('RAGFlow Provider scope 契约校验：未传/build/adopt 合法，非法值 fail-closed 422（声明 + API + 运行时）', async () => {
+  assert.deepEqual([...RAGFLOW_INDEX_SCOPES], ['build', 'adopt']);
+  assert.equal(normalizeRagflowScope(undefined), undefined);
+  assert.equal(normalizeRagflowScope('build'), 'build');
+  assert.equal(normalizeRagflowScope('adopt'), 'adopt');
+
+  const base = {
+    sourceKind: 'ragflow-index',
+    freshnessSeconds: 30,
+    config: { engineDatasetId: 'ds-scope-check', indexBuildId: 'kib.scope.check' },
+  };
+  const omitted = normalizeProviderDeclaration(base);
+  assert.equal(Object.prototype.hasOwnProperty.call(omitted.config, 'scope'), false, 'omitted scope must not inject config.scope');
+  assert.equal(normalizeProviderDeclaration({ ...base, config: { ...base.config, scope: 'build' } }).config.scope, 'build');
+  assert.equal(normalizeProviderDeclaration({ ...base, config: { ...base.config, scope: 'adopt' } }).config.scope, 'adopt');
+
+  const invalidScopes = ['all', 'invalid', 'managed', '', '   ', 'ADOPT', ' adopt ', null, 123, true, {}, []];
+  for (const invalid of invalidScopes) {
+    assert.throws(
+      () => normalizeProviderDeclaration({ ...base, config: { ...base.config, scope: invalid } }),
+      (err) => err?.status === 422 && err?.code === 'CONTEXT_PROVIDER_DECLARATION_INVALID',
+      `expected 422 CONTEXT_PROVIDER_DECLARATION_INVALID for scope=${JSON.stringify(invalid)}`,
+    );
+  }
+
+  for (const invalid of ['all', '', 123]) {
+    const res = await registerProvider({
+      id: `cp.ragflow-invalid-scope-${typeof invalid}`,
+      sourceKind: 'ragflow-index',
+      supportedScopes: ['ctx.work'],
+      freshnessSeconds: 15,
+      authRequirements: { roles: [] },
+      config: { engineDatasetId: 'ds-invalid', indexBuildId: 'kib.invalid', scope: invalid },
+      assetId: `context.ragflow-invalid-${typeof invalid}`,
+      assetVersion: '1.0.0',
+      providerRef: `ragflow-invalid-${typeof invalid}@1.0.0`,
+      tenantId: TENANT,
+      publish: true,
+    });
+    assert.equal(res.status, 422, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'CONTEXT_PROVIDER_DECLARATION_INVALID');
+  }
+
+  // 运行时双层防御：即使绕过注册直接传入非法 scope，也在调用 adapter.retrieve 前 fail-closed 拒绝。
+  resetRagFlowAdapterCache();
+  const adapter = defaultRagFlowAdapter({ RAGFLOW_ADAPTER_MODE: 'mock' });
+  const callsBefore = adapter.calls.retrieve;
+  await assert.rejects(
+    () => resolveRagflowIndexProvider({
+      provider: { id: 'cp.tampered', config: { engineDatasetId: 'ds-x', indexBuildId: 'kib.x', scope: 'all' } },
+      binding: {
+        bound: true, assetId: 'context.tampered', assetVersionId: 'context.tampered@1.0.0',
+        providerRef: 'tampered@1.0.0', delivery: 'REFERENCE', lifecycleState: 'PUBLISHED',
+        contentDigest: sha('tampered'), schemaVersion: 'eaagp.context/v1', versionLabel: '1.0.0',
+        tenantId: TENANT, assetStatus: 'active', declaration: { provider: { config: {} } },
+      },
+      body: { query: 'test' },
+      principalTenantId: TENANT,
+    }),
+    (err) => err?.status === 422 && err?.code === 'CONTEXT_PROVIDER_DECLARATION_INVALID',
+  );
+  assert.equal(adapter.calls.retrieve, callsBefore, 'invalid scope must fail-closed before calling adapter.retrieve');
+});
+
+test('RAGFlow Provider scope=adopt 正向透传：透传 scope=adopt 到 adapter.retrieve 并零网络解析既有数据集', async () => {
+  resetRagFlowAdapterCache();
+  const adapter = defaultRagFlowAdapter({ RAGFLOW_ADAPTER_MODE: 'mock' });
+  const adoptedDatasetId = 'ds-adopt-ctx-od03';
+  const chunkText = '质量异常处理流程：发现异常立即在 QMS 登记并隔离不合格品。';
+  adapter.registerAdoptedDataset({
+    engineDatasetId: adoptedDatasetId,
+    name: 'OD-03 质量异常知识库',
+    tenantId: TENANT,
+    embeddingModel: 'bge-m3',
+    documents: [
+      { engineDocumentId: 'rgdoc-adopt-1', name: '质量异常处理流程.md', chunkTexts: [chunkText] },
+      { engineDocumentId: 'rgdoc-adopt-2', name: '设备点检规程.md', chunkTexts: ['质量异常处理协同：设备停机点检确认。'] },
+    ],
+  });
+
+  const registered = await registerProvider({
+    id: 'cp.ragflow-adopt-context',
+    sourceKind: 'ragflow-index',
+    supportedScopes: ['ctx.work'],
+    freshnessSeconds: 15,
+    authRequirements: { roles: [] },
+    config: {
+      engineDatasetId: adoptedDatasetId,
+      indexBuildId: 'kib.ctx.adopt.1',
+      scope: 'adopt',
+      topK: 4,
+    },
+    assetId: 'context.ragflow-adopt-context',
+    assetVersion: '1.0.0',
+    providerRef: 'ragflow-adopt-context@1.0.0',
+    tenantId: TENANT,
+    publish: true,
+  });
+  assert.equal(registered.status, 200, JSON.stringify(registered.body));
+  assert.equal(registered.body.config.scope, 'adopt');
+  const version = (await env.pool.query('SELECT schema FROM asset_version WHERE id=$1', ['context.ragflow-adopt-context@1.0.0'])).rows[0];
+  assert.equal(version.schema.provider.config.scope, 'adopt');
+
+  await seedPolicy(env, { resource: 'context-provider:ragflow-adopt-context@1.0.0', dataScope: TENANT });
+  await seedSessionAndGrant(env, { sessionId: 'ses.ctx.adopt', grantId: 'grant.ctx.adopt' });
+
+  const capturedInputs = [];
+  const originalRetrieve = adapter.retrieve.bind(adapter);
+  adapter.retrieve = async (retrieveInput) => {
+    capturedInputs.push(retrieveInput);
+    return originalRetrieve(retrieveInput);
+  };
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (...args) => {
+    fetchCalls += 1;
+    return originalFetch(...args);
+  };
+  try {
+    const resolved = await resolveProvider('cp.ragflow-adopt-context', {
+      principal: contextPrincipal(),
+      sessionId: 'ses.ctx.adopt',
+      taskId: 'task.ctx.adopt',
+      grantId: 'grant.ctx.adopt',
+      query: '质量异常处理',
+      topK: 2,
+      filters: { documentIds: ['rgdoc-adopt-1'] },
+    });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+    assert.equal(capturedInputs.length, 1);
+    assert.equal(capturedInputs[0].scope, 'adopt');
+    assert.equal(capturedInputs[0].topK, 2);
+    assert.deepEqual(capturedInputs[0].filterDocumentIds, ['rgdoc-adopt-1']);
+    assert.equal(resolved.body.contextItems.length, 1);
+    assert.equal(resolved.body.contextItems[0].text, chunkText);
+    assert.equal(resolved.body.contextItems[0].sourceRef, '质量异常处理流程.md');
+    assert.equal(resolved.body.contextItems[0].contentDigest, digestContent(chunkText));
+    assert.equal(resolved.body.contextItems[0].locator.engineDatasetId, adoptedDatasetId);
+    assert.equal(resolved.body.contextItems[0].locator.documentId, 'rgdoc-adopt-1');
+    assert.equal(resolved.body.contextItems[0].locator.assetVersionId, 'context.ragflow-adopt-context@1.0.0');
+  } finally {
+    adapter.retrieve = originalRetrieve;
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(fetchCalls, 0, 'offline ragflow-index scope=adopt test must make zero network calls');
+});
+
+test('RAGFlow Provider scope 向后兼容：未传与显式 build 保持原行为，且 body.scope 不得越权提权', async () => {
+  resetRagFlowAdapterCache();
+  const adapter = defaultRagFlowAdapter({ RAGFLOW_ADAPTER_MODE: 'mock' });
+  const documents = [{
+    documentId: 'doc-scope-compat', sourceId: 'ks.mfg-compat', sourceGeneration: 'gen-2', mimeType: 'application/pdf',
+    contentDigest: sha('doc-scope-compat'), chunkingDigest: sha('chunks-scope-compat'), chunkCount: 1, aclRef: 'acl.compat@v1',
+  }];
+  const dataset = await adapter.createDataset({
+    tenantId: TENANT,
+    assetId: 'knowledge.mfg-compat',
+    assetVersionId: 'knowledge.mfg-compat@1.0.0',
+    contentDigest: sha('compat-content'),
+    buildSpecDigest: sha('compat-build-spec'),
+    engineConfig: { engine: 'ragflow', embeddingModelRef: 'bge-m3', indexParams: { chunk_token_num: 128 }, similarityMetric: 'cosine', chunkTableSchemaVersion: 'v1' },
+  });
+  for (const document of documents) await adapter.uploadDocument({ engineDatasetId: dataset.engineDatasetId, document });
+  const started = await adapter.startIndexBuild({
+    engineDatasetId: dataset.engineDatasetId,
+    assetVersionId: 'knowledge.mfg-compat@1.0.0',
+    buildSpecDigest: sha('compat-build-spec'),
+    documents,
+    chunking: { strategy: 'paragraph', maxChars: 1200, overlapChars: 80, unit: 'CHAR' },
+  });
+
+  const providers = [
+    { id: 'cp.ragflow-scope-default', assetId: 'context.ragflow-scope-default', providerRef: 'ragflow-scope-default@1.0.0', aclRefs: ['acl.compat@v1'] },
+    { id: 'cp.ragflow-scope-build', assetId: 'context.ragflow-scope-build', providerRef: 'ragflow-scope-build@1.0.0', scope: 'build', aclRefs: ['acl.compat@v1'] },
+    { id: 'cp.ragflow-scope-build-acl-deny', assetId: 'context.ragflow-scope-build-deny', providerRef: 'ragflow-scope-build-deny@1.0.0', scope: 'build', aclRefs: ['acl.wrong@v1'] },
+  ];
+  for (const spec of providers) {
+    const reg = await registerProvider({
+      id: spec.id,
+      sourceKind: 'ragflow-index',
+      supportedScopes: ['ctx.work'],
+      freshnessSeconds: 15,
+      authRequirements: { roles: [] },
+      config: {
+        engineDatasetId: dataset.engineDatasetId,
+        indexBuildId: `kib.${spec.id}`,
+        engineIndexVersion: started.engineIndexVersion,
+        aclRefs: spec.aclRefs,
+        ...(spec.scope ? { scope: spec.scope } : {}),
+      },
+      assetId: spec.assetId,
+      assetVersion: '1.0.0',
+      providerRef: spec.providerRef,
+      tenantId: TENANT,
+      publish: true,
+    });
+    assert.equal(reg.status, 200, JSON.stringify(reg.body));
+    await seedPolicy(env, { resource: `context-provider:${spec.providerRef}`, dataScope: TENANT });
+  }
+
+  const capturedInputs = [];
+  const originalRetrieve = adapter.retrieve.bind(adapter);
+  adapter.retrieve = async (retrieveInput) => {
+    capturedInputs.push(retrieveInput);
+    return originalRetrieve(retrieveInput);
+  };
+  try {
+    const defaultRes = await resolveProvider('cp.ragflow-scope-default', {
+      principal: contextPrincipal(), query: 'doc-scope-compat',
+    });
+    assert.equal(defaultRes.status, 200, JSON.stringify(defaultRes.body));
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedInputs[0], 'scope'), false, 'omitted scope must not pass scope field');
+    assert.equal(defaultRes.body.contextItems.length, 1);
+
+    const buildRes = await resolveProvider('cp.ragflow-scope-build', {
+      principal: contextPrincipal(), query: 'doc-scope-compat',
+    });
+    assert.equal(buildRes.status, 200, JSON.stringify(buildRes.body));
+    assert.equal(capturedInputs[1].scope, 'build');
+    assert.equal(buildRes.body.contextItems.length, 1);
+
+    // 越权回归：调用方 body 传入 scope='adopt' 不得覆盖已冻结的 build 配置绕过逐文档 ACL。
+    const escalationRes = await resolveProvider('cp.ragflow-scope-build-acl-deny', {
+      principal: contextPrincipal(), query: 'doc-scope-compat', scope: 'adopt',
+    });
+    assert.equal(escalationRes.status, 403, JSON.stringify(escalationRes.body));
+    assert.equal(escalationRes.body.error.code, 'CONTEXT_PROVIDER_ACCESS_DENIED');
+    assert.equal(capturedInputs[2].scope, 'build');
+  } finally {
+    adapter.retrieve = originalRetrieve;
+  }
 });

@@ -610,6 +610,8 @@ async function resolveContextReference(
   const resolved = await resolveContextProvider(deps.pool as any, provider, {
     principal: deps.principal,
     query: body.request.query ?? undefined,
+    ...(body.request.topK !== null ? { topK: body.request.topK } : {}),
+    ...(body.request.documentIds ? { filters: { documentIds: body.request.documentIds } } : {}),
     ...(requestedFacts ? { facts: requestedFacts } : {}),
     ...(body.request.section ? { section: body.request.section } : {}),
   }, (body.request.section as any) ?? 'work');
