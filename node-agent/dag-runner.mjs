@@ -454,7 +454,63 @@ export async function executeDagTask({
     ? deps.stopFlagExists
     : (typeof deps.stopFlagPath === 'function' ? (id) => existsSync(deps.stopFlagPath(id)) : () => false);
   const isLeaseStopped = typeof deps.isLeaseStopped === 'function' ? deps.isLeaseStopped : () => false;
-  const isKillSwitchActive = typeof deps.isKillSwitchActive === 'function' ? deps.isKillSwitchActive : () => false;
+  let lastKillSwitchState = 'INACTIVE';
+
+  // Obs 1：Kill-Switch 即时检查封装——任何检查异常一律确定性 fail-closed（绝不 fail-open）。
+  const evaluateKillSwitchSafe = () => {
+    try {
+      if (typeof deps.evaluateKillSwitch === 'function') {
+        const res = deps.evaluateKillSwitch();
+        if (res && typeof res === 'object') {
+          lastKillSwitchState = typeof res.state === 'string' ? res.state : (res.active ? 'LATCHED' : 'INACTIVE');
+          return { active: Boolean(res.active), state: lastKillSwitchState, errorCode: res.errorCode ?? null };
+        }
+      }
+      if (typeof deps.isKillSwitchActive === 'function') {
+        const active = Boolean(deps.isKillSwitchActive());
+        lastKillSwitchState = active ? 'LATCHED' : 'INACTIVE';
+        return { active, state: lastKillSwitchState, errorCode: null };
+      }
+      return { active: false, state: 'INACTIVE', errorCode: null };
+    } catch (err) {
+      lastKillSwitchState = 'FS_ERROR_FAIL_CLOSED';
+      const errorCode = typeof err?.code === 'string' && err.code ? err.code : 'KILL_SWITCH_CHECK_ERROR';
+      console.warn(`[dag-runner] kill-switch check threw (${errorCode}); enforcing deterministic FAIL_CLOSED`);
+      if (typeof deps.onAudit === 'function') {
+        try {
+          deps.onAudit({
+            eventType: 'dag.kill_switch.fs_error_fail_closed',
+            task_run_id: task?.id ?? null,
+            kill_switch_state: lastKillSwitchState,
+            reason_code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+            error_code: errorCode,
+            occurred_at: new Date().toISOString(),
+          });
+        } catch {}
+      }
+      return { active: true, state: lastKillSwitchState, errorCode };
+    }
+  };
+
+  const observabilityContext = {
+    trigger_source: typeof deps.observability?.trigger_source === 'string'
+      ? deps.observability.trigger_source
+      : (typeof task?.dag_trigger_meta?.trigger_source === 'string' ? task.dag_trigger_meta.trigger_source : 'fleet_dispatch'),
+    // Obs 3：仅在已验签同租户投影时才透传 task_definition_id
+    task_definition_id: task?.frozen_task_spec_verified === true && typeof task?.task_definition_id === 'string'
+      ? task.task_definition_id
+      : (typeof deps.observability?.task_definition_id === 'string' ? deps.observability.task_definition_id : null),
+    frozen_spec_digest: validated.dagSpecDigest,
+    execution_mode: 'DAG_DETERMINISTIC',
+    lease_id: sessionContext?.leaseId ?? null,
+    correlation_id: typeof deps.observability?.correlation_id === 'string'
+      ? deps.observability.correlation_id
+      : (typeof task?.dag_trigger_meta?.correlation_id === 'string' ? task.dag_trigger_meta.correlation_id : null),
+  };
+
+  const currentPoolSnapshot = () => (
+    typeof deps.getPoolSnapshot === 'function' ? deps.getPoolSnapshot() : null
+  );
 
   const gatewayBaseUrl = deps.gatewayBaseUrl ?? deps.controlPlane ?? process.env.CONTROL_PLANE ?? 'http://localhost:3000';
   const erpEndpoint = deps.erpEndpoint ?? `${String(gatewayBaseUrl).replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '')}${ERP_MCP_PATH}`;
@@ -467,7 +523,17 @@ export async function executeDagTask({
     ?? ((opts) => postMcpToolCall({ ...opts, request: deps.request ?? transportRequest }));
   const recordDirectEvent = (payload) => {
     if (typeof deps.toolEvents?.recordDirectToolEvent === 'function') {
-      return deps.toolEvents.recordDirectToolEvent(payload);
+      const poolSnap = currentPoolSnapshot();
+      return deps.toolEvents.recordDirectToolEvent({
+        triggerSource: observabilityContext.trigger_source,
+        taskDefinitionId: observabilityContext.task_definition_id,
+        frozenSpecDigest: observabilityContext.frozen_spec_digest,
+        leaseId: observabilityContext.lease_id,
+        correlationId: observabilityContext.correlation_id,
+        killSwitchState: lastKillSwitchState,
+        ...(poolSnap ? { poolSlotsActive: poolSnap.pool_slots_active, poolSlotsMax: poolSnap.pool_slots_max } : {}),
+        ...payload,
+      });
     }
     return null;
   };
@@ -496,23 +562,41 @@ export async function executeDagTask({
     }
   };
 
-  const buildDagSummary = () => ({
-    dagId: frozenPlan.dagId,
-    dagVersion: frozenPlan.dagVersion,
-    dagSpecDigest: validated.dagSpecDigest,
-    executionSnapshotDigest,
-    dshSpawned: false,
-    usage: {
-      llmCalls: 0,
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      remoteToolCalls: remoteCallCount,
-      localTransformSteps,
-      elapsedMs: Date.now() - startedWallMs,
-    },
-    steps: stepSummaries,
-  });
+  const buildDagSummary = (outcome = 'SUCCEEDED', reasonCode = null) => {
+    const elapsedMs = Date.now() - startedWallMs;
+    const poolSnap = currentPoolSnapshot();
+    return {
+      dagId: frozenPlan.dagId,
+      dagVersion: frozenPlan.dagVersion,
+      dagSpecDigest: validated.dagSpecDigest,
+      executionSnapshotDigest,
+      dshSpawned: false,
+      observability: {
+        trigger_source: observabilityContext.trigger_source,
+        task_definition_id: observabilityContext.task_definition_id,
+        frozen_spec_digest: observabilityContext.frozen_spec_digest,
+        execution_mode: 'DAG_DETERMINISTIC',
+        pool_slots_active: poolSnap?.pool_slots_active ?? null,
+        pool_slots_max: poolSnap?.pool_slots_max ?? null,
+        kill_switch_state: lastKillSwitchState,
+        duration_ms: elapsedMs,
+        outcome,
+        reason_code: reasonCode,
+        lease_id: observabilityContext.lease_id,
+        correlation_id: observabilityContext.correlation_id,
+      },
+      usage: {
+        llmCalls: 0,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        remoteToolCalls: remoteCallCount,
+        localTransformSteps,
+        elapsedMs,
+      },
+      steps: stepSummaries,
+    };
+  };
 
   function createStepSignal(timeoutMs) {
     const stepAbort = new AbortController();
@@ -539,8 +623,9 @@ export async function executeDagTask({
   }
 
   function checkSafepoint() {
-    if (isKillSwitchActive()) {
-      return { hit: true, code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, safepoint: false };
+    const ks = evaluateKillSwitchSafe();
+    if (ks.active) {
+      return { hit: true, code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, safepoint: false, killSwitchState: ks.state };
     }
     if (controller.cancelRequested || stopFlagExists(task?.id)) {
       return { hit: true, code: DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED, safepoint: true };
@@ -565,11 +650,18 @@ export async function executeDagTask({
   }
 
   try {
+    // Obs 1：执行入口即时 Kill-Switch 检查（避免仅依赖陈旧轮询缓存）
+    const entrySp = checkSafepoint();
+    if (entrySp.hit) {
+      triggerFailFast(dagError(entrySp.code, entrySp.code, { killSwitchState: lastKillSwitchState }), { safepoint: entrySp.safepoint });
+    }
     for (const layer of validated.topologicalLayers) {
       if (abortError || dagAbort.signal.aborted) {
-        const sp = checkSafepoint();
-        if (!abortError && sp.hit) {
-          triggerFailFast(dagError(sp.code, sp.code), { safepoint: sp.safepoint });
+        if (!abortError) {
+          const sp = checkSafepoint();
+          if (sp.hit) {
+            triggerFailFast(dagError(sp.code, sp.code), { safepoint: sp.safepoint });
+          }
         }
         for (const step of layer) {
           recordStepSummary(step, 'SKIPPED', DAG_ERROR_CODES.DAG_UPSTREAM_ABORTED);
@@ -946,13 +1038,15 @@ export async function executeDagTask({
     }
 
     if (abortError) {
+      const isCancelled = cancelledBySafepoint || abortError.code === DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED;
+      const errCode = abortError.code ?? DAG_ERROR_CODES.DAG_STEP_FAILED;
       return {
         ok: false,
-        cancelled: cancelledBySafepoint || abortError.code === DAG_ERROR_CODES.DAG_SAFEPOINT_ABORTED,
-        errorCode: abortError.code ?? DAG_ERROR_CODES.DAG_STEP_FAILED,
+        cancelled: isCancelled,
+        errorCode: errCode,
         errorMessage: abortError.message,
         details: abortError.details ?? null,
-        dagSummary: buildDagSummary(),
+        dagSummary: buildDagSummary(isCancelled ? 'CANCELLED' : 'FAILED', errCode),
       };
     }
 
@@ -966,7 +1060,7 @@ export async function executeDagTask({
           errorCode: DAG_ERROR_CODES.DAG_OUTPUT_SCHEMA_INVALID,
           errorMessage: outCheck.message,
           details: outCheck.details,
-          dagSummary: buildDagSummary(),
+          dagSummary: buildDagSummary('FAILED', DAG_ERROR_CODES.DAG_OUTPUT_SCHEMA_INVALID),
         };
       }
     }
@@ -976,7 +1070,7 @@ export async function executeDagTask({
       ok: true,
       cancelled: false,
       output: redactedOutput,
-      dagSummary: buildDagSummary(),
+      dagSummary: buildDagSummary('SUCCEEDED', null),
     };
   } catch (unexpected) {
     const code = unexpected?.code ?? DAG_ERROR_CODES.DAG_ENGINE_INTERNAL_ERROR;
@@ -986,7 +1080,7 @@ export async function executeDagTask({
       errorCode: code,
       errorMessage: unexpected?.message ?? String(unexpected),
       details: unexpected?.details ?? null,
-      dagSummary: buildDagSummary(),
+      dagSummary: buildDagSummary('FAILED', code),
     };
   } finally {
     // R-07 & A/C Obs：外层 finally 完整资源清理清单（绝不停止共享 leaseRenewal！）

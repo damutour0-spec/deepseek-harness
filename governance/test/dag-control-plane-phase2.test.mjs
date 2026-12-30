@@ -1,0 +1,677 @@
+// PR-A Phase 2 治理控制面综合单测（纯离线、零 PG 依赖 + 真实 Fastify HTTP + buildGovernanceApp 全量装配校验）。
+// 覆盖：
+// 1) Feature Flag 默认 OFF（DAG_CONTROL_PLANE_ENABLED / DAG_SCHEDULER_ENABLED），Flag OFF 零定时器零回归；
+// 2) 控制面手动触发（POST /api/v1/dag/triggers）：冻结 ASSEMBLED TD 校验、实时 Grant 校验、有效 Lease 绑定、
+//    ExecutionPool <= 16 槽位门控（POOL_EXHAUSTED）、幂等去重、双端 __dagPlan 拒收 + 审计、跨租户隔离、PDP 拒绝；
+// 3) 确定性定时调度（createDagControlScheduler + /api/v1/dag/schedules*）：确定性时间桶幂等防抖、
+//    并发防重入（SCHEDULE_REENTRANT_SKIPPED）、暂停/恢复/Kill-Switch 联动与 dispose() 零定时器泄漏；
+// 4) Obs 1 控制面 Kill-Switch 文件哨兵与 FS 异常确定性 fail-closed；
+// 5) 标准化结构化可观测（GET /api/v1/dag/observability + sanitizeDagToolEventObservability 拒明文）与跨租户零泄漏；
+// 6) buildGovernanceApp 生产装配路由注册 + route-security + audience-registry 一次过绿。
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import Fastify from 'fastify';
+import { digestContent } from '../src/compiler.ts';
+import {
+  DAG_EXECUTION_POOL_HARD_MAX_SLOTS,
+  createDagControlKillSwitch,
+  createDagControlScheduler,
+  createDagObservabilityStore,
+  evaluateControlPlaneKillSwitch,
+  getRecordedDagTriggerMeta,
+  isDagControlPlaneEnabled,
+  isDagSchedulerEnabled,
+  registerDagControlPlaneRoutes,
+  resolveControlPlanePoolMaxSlots,
+  validateFrozenDagSpecForControlPlane,
+} from '../src/dag-control-plane.ts';
+import { sanitizeDagToolEventObservability } from '../src/flt-tool-events.ts';
+import { buildGovernanceApp } from '../src/index.ts';
+import {
+  TASK_DEFINITION_SCHEMA_VERSION,
+  buildAuthorizationSnapshot,
+  computeTaskDefinitionAssemblyDigest,
+} from '../src/task-definition.ts';
+
+const TENANT_A = 'tenant-p2-a';
+const TENANT_B = 'tenant-p2-b';
+const D = (c) => `sha256:${c.repeat(64)}`;
+
+const SAMPLE_DAG = {
+  schemaVersion: 'eaagp.dag-plan/v1',
+  dagId: 'mfg.erp.inventory-availability-lookup',
+  dagVersion: '1.0.0',
+  executionMode: 'DAG_DETERMINISTIC',
+  fallbackPolicy: 'FAIL_CLOSED',
+  budgets: { timeoutMs: 10000, maxStepConcurrency: 1, maxRemoteCalls: 2 },
+  steps: [
+    {
+      stepId: 'query_inventory',
+      nodeType: 'MCP_TOOL_CALL',
+      dependsOn: [],
+      timeoutMs: 5000,
+      mcpTool: {
+        server: 'erp',
+        tool: 'erp.query_inventory_availability',
+        accessMode: 'READ_ONLY',
+        arguments: { itemCode: { $ref: 'input.itemCode' } },
+      },
+    },
+  ],
+  outputBinding: { sourceStepId: 'query_inventory' },
+};
+
+function makeControlPlaneFixture(overrides = {}) {
+  const tenantId = overrides.tenantId ?? TENANT_A;
+  const policies = {};
+  const assignment = {
+    id: 'asg.p2.1',
+    runtime_instance_id: 'ri.p2.1',
+    role_id: 'role.p2.1',
+    desired_release_id: 'rel.p2.1',
+    observed_artifact_id: 'ba.p2.1',
+    observed_digest: D('1'),
+    state: 'ready',
+    accept_new_tasks: true,
+    observed_accept_new_tasks: true,
+    instance_status: 'ready',
+    instance_accept_new_tasks: true,
+    instance_runtime_type: 'dsh',
+    instance_runtime_version: '0.2.2-rc.1',
+    release_status: 'APPROVED',
+    artifact_id: 'ba.p2.1',
+    content_digest: D('1'),
+    role_package_id: 'rp.p2.1',
+    artifact_runtime_type: 'dsh',
+    artifact_runtime_version: '0.2.2-rc.1',
+    artifact_content_digest: D('1'),
+    assets: {},
+    policies,
+    role_package_content_digest: D('2'),
+    node_tenant_id: tenantId,
+    tenant_id: tenantId,
+    grant_id: 'agr.p2.1',
+    grant_revision_at_create: 1,
+    grant_epoch_at_create: 1,
+    release_id: 'rel.p2.1',
+    release_content_digest: D('1'),
+    subject_type: 'ORG_POSITION',
+    subject_id: 'pos.ops',
+    subject_digest: D('3'),
+    scope_digest: D('4'),
+    observed_grant_status: 'ACTIVE',
+    observed_grant_epoch: 1,
+    ...(overrides.assignment ?? {}),
+  };
+
+  const policySnapshot = {
+    schemaVersion: 'eaagp.task-definition.policy/v1',
+    rolePackageId: assignment.role_package_id,
+    roleId: assignment.role_id,
+    policies,
+    policyDigest: digestContent(policies),
+    snapshotRole: 'READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION',
+  };
+  const authSnapshot = buildAuthorizationSnapshot(assignment);
+  const taskSpec = overrides.taskSpec ?? { executionMode: 'DAG_DETERMINISTIC', dag: SAMPLE_DAG };
+  const td = {
+    id: 'td.p2.inv@v1',
+    task_definition_id: 'td.p2.inv',
+    version_label: 'v1',
+    tenant_id: tenantId,
+    status: 'ASSEMBLED',
+    assignment_id: assignment.id,
+    runtime_instance_id: assignment.runtime_instance_id,
+    role_id: assignment.role_id,
+    role_package_release_id: assignment.desired_release_id,
+    role_package_release_digest: assignment.content_digest,
+    role_package_id: assignment.role_package_id,
+    role_package_digest: assignment.role_package_content_digest,
+    artifact_id: assignment.artifact_id,
+    artifact_digest: assignment.artifact_content_digest,
+    resource_binding: { runtimeInstanceId: assignment.runtime_instance_id },
+    policy_snapshot: policySnapshot,
+    policy_snapshot_digest: digestContent(policySnapshot),
+    authorization_snapshot: authSnapshot,
+    authorization_snapshot_digest: digestContent(authSnapshot),
+    release_reference: { releaseId: assignment.desired_release_id },
+    task_spec: taskSpec,
+    assembly_digest: '',
+    ...(overrides.td ?? {}),
+  };
+  td.assembly_digest = overrides.assemblyDigest ?? computeTaskDefinitionAssemblyDigest({ ...td, schemaVersion: TASK_DEFINITION_SCHEMA_VERSION });
+
+  const grant = {
+    grant_id: assignment.grant_id,
+    tenant_id: tenantId,
+    status: 'ACTIVE',
+    revision: 1,
+    revocation_epoch: 1,
+    subject_type: 'ORG_POSITION',
+    subject_json: { type: 'ORG_POSITION', orgPositionIds: ['pos.ops'] },
+    subject_digest: D('3'),
+    role_package_id: assignment.role_package_id,
+    package_digest: D('2'),
+    release_id: assignment.desired_release_id,
+    release_content_digest: assignment.content_digest,
+    allowed_capabilities: { skills: [], tools: [], contexts: [], dataScopes: [] },
+    capability_digest: D('4'),
+    effective_at: new Date(Date.now() - 60_000).toISOString(),
+    expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    revoked_at: null,
+    ...(overrides.grant ?? {}),
+  };
+
+  const lease = {
+    lease_id: 'lease.p2.1',
+    tenant_id: tenantId,
+    session_id: 'ses.p2.1',
+    status: 'ACTIVE',
+    lease_generation: 1,
+    expired: false,
+    ...(overrides.lease ?? {}),
+  };
+
+  const session = {
+    session_id: 'ses.p2.1',
+    tenant_id: tenantId,
+    status: 'READY',
+    ...(overrides.session ?? {}),
+  };
+
+  const insertedTaskRuns = [];
+  const insertedBindings = [];
+  const authzLogs = [];
+  let activeSlotsCount = overrides.activeSlotsCount ?? 0;
+
+  const query = async (sql, params = []) => {
+    const normalized = String(sql).replace(/\s+/g, ' ').trim();
+    if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') return { rows: [] };
+    if (normalized.startsWith('INSERT INTO authz_log')) {
+      authzLogs.push({ actor: params[0], resource: params[1], action: params[2], dataScope: JSON.parse(String(params[3] ?? '{}')), allowed: params[4] });
+      return { rows: [] };
+    }
+    if (normalized.includes('FROM runtime_assignments a') && normalized.includes('JOIN package_release')) {
+      return { rows: params[0] === assignment.id ? [assignment] : [] };
+    }
+    if (normalized.includes('FROM market_grant') || normalized.includes('FROM market_usage_grant')) {
+      return { rows: params[0] === grant.grant_id ? [grant] : [] };
+    }
+    if (normalized.includes('FROM task_definition_version')) {
+      const matchId = params[0] === td.id;
+      const matchTenant = params.length < 2 || params[1] === td.tenant_id;
+      return { rows: matchId && matchTenant ? [td] : [] };
+    }
+    if (normalized.includes('FROM market_lease')) {
+      return { rows: params[0] === lease.lease_id ? [lease] : [] };
+    }
+    if (normalized.includes('FROM market_session')) {
+      return { rows: params[0] === session.session_id ? [session] : [] };
+    }
+    if (normalized.includes('SELECT count(*)::int AS n FROM task_run')) {
+      return { rows: [{ n: activeSlotsCount + insertedTaskRuns.filter((r) => r.status === 'DISPATCHING').length }] };
+    }
+    if (normalized.startsWith('INSERT INTO task_run_lease_binding')) {
+      insertedBindings.push({ bindingId: params[0], taskRunId: params[1], leaseId: params[2], tenantId: params[3], sessionId: params[4], generation: params[5] });
+      return { rows: [] };
+    }
+    if (normalized.startsWith('INSERT INTO task_run')) {
+      insertedTaskRuns.push({ id: params[0], instanceId: params[1], assignmentId: params[2], input: params[8], status: params[9], sessionId: params[10], tdVersionId: params[11] });
+      return { rows: [] };
+    }
+    if (normalized.includes('FROM flt_resource_tool_event')) {
+      return { rows: [{ total: 4, succeeded: 2, failed: 0, denied: 0, terminated: 0 }] };
+    }
+    if (normalized.includes('FROM policy')) {
+      return { rows: overrides.policyRows ?? [] };
+    }
+    if (normalized.startsWith('INSERT INTO authorization_decisions')) {
+      return { rows: [] };
+    }
+    if (normalized.startsWith('UPDATE runtime_assignments')) {
+      return { rows: [] };
+    }
+    return { rows: [] };
+  };
+
+  const client = { query, release: () => {} };
+  const pool = {
+    query,
+    connect: async () => client,
+  };
+
+  return {
+    pool,
+    assignment,
+    td,
+    grant,
+    lease,
+    session,
+    insertedTaskRuns,
+    insertedBindings,
+    authzLogs,
+    setActiveSlots: (n) => { activeSlotsCount = n; },
+  };
+}
+
+async function makeTestApp(pool, env, options = {}) {
+  const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (req) => {
+    if (req.headers['x-node']) {
+      req.auth = { nodeId: String(req.headers['x-node']), tenantId: TENANT_A, tenantIds: [TENANT_A] };
+    } else if (req.headers['x-user']) {
+      const roles = String(req.headers['x-roles'] ?? 'admin').split(',').filter(Boolean);
+      const tenants = String(req.headers['x-tenants'] ?? TENANT_A).split(',').filter(Boolean);
+      req.auth = { userId: String(req.headers['x-user']), roles, tenantIds: tenants, defaultTenantId: tenants[0] ?? null };
+    }
+  });
+  const cp = registerDagControlPlaneRoutes(app, pool, { env, ...options });
+  await app.ready();
+  return { app, cp };
+}
+
+test('Phase 2 Flags & Pool & Static Validation: 默认全 OFF、Pool <= 16 硬上限与静态拒绝写工具/环图', () => {
+  assert.equal(isDagControlPlaneEnabled({}), false);
+  assert.equal(isDagControlPlaneEnabled({ DAG_CONTROL_PLANE_ENABLED: 'false' }), false);
+  assert.equal(isDagControlPlaneEnabled({ DAG_CONTROL_PLANE_ENABLED: 'on' }), false);
+  assert.equal(isDagControlPlaneEnabled({ DAG_CONTROL_PLANE_ENABLED: 'true' }), true);
+  assert.equal(isDagControlPlaneEnabled({ DAG_CONTROL_PLANE_ENABLED: '1' }), true);
+
+  assert.equal(isDagSchedulerEnabled({}), false);
+  assert.equal(isDagSchedulerEnabled({ DAG_SCHEDULER_ENABLED: 'true' }), true);
+
+  assert.equal(DAG_EXECUTION_POOL_HARD_MAX_SLOTS, 16);
+  assert.equal(resolveControlPlanePoolMaxSlots({}, { warn: () => {} }), 8);
+  assert.equal(resolveControlPlanePoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '32' }, { warn: () => {} }), 16);
+  assert.throws(
+    () => resolveControlPlanePoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '17', DAG_EXECUTION_POOL_STRICT: 'true' }),
+    (err) => err?.code === 'POOL_CONFIG_EXCEEDS_MAX_SLOTS',
+  );
+
+  // 控制面静态校验：合法只读 DAG 通过；写工具 / 带环 / RUNTIME_RESOLVE 拒绝
+  assert.equal(validateFrozenDagSpecForControlPlane({ executionMode: 'DAG_DETERMINISTIC', dag: SAMPLE_DAG }).ok, true);
+  const writeDag = structuredClone(SAMPLE_DAG);
+  writeDag.steps[0].mcpTool.tool = 'erp.update_work_order_status';
+  assert.equal(validateFrozenDagSpecForControlPlane({ executionMode: 'DAG_DETERMINISTIC', dag: writeDag }).ok, false);
+  const cyclicDag = structuredClone(SAMPLE_DAG);
+  cyclicDag.steps[0].dependsOn = ['query_inventory'];
+  const cycRes = validateFrozenDagSpecForControlPlane({ executionMode: 'DAG_DETERMINISTIC', dag: cyclicDag });
+  assert.equal(cycRes.ok, false);
+  assert.equal(cycRes.code, 'DAG_CYCLE_DETECTED');
+});
+
+test('Phase 2 Obs 1 控制面 Kill-Switch: 文件哨兵存在/移除与 FS 异常确定性 fail-closed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dag-cp-ks-'));
+  const file = join(dir, 'cp.kill');
+  try {
+    assert.equal(evaluateControlPlaneKillSwitch({ killSwitchFile: file }).active, false);
+    writeFileSync(file, 'stop');
+    const hit = evaluateControlPlaneKillSwitch({ killSwitchFile: file });
+    assert.equal(hit.active, true);
+    assert.equal(hit.state, 'FILE_SENTINEL');
+    rmSync(file, { force: true });
+    assert.equal(evaluateControlPlaneKillSwitch({ killSwitchFile: file }).active, false);
+
+    // FS 异常确定性 fail-closed + 告警与审计
+    const warnings = [];
+    const audits = [];
+    const fsErr = evaluateControlPlaneKillSwitch({
+      killSwitchFile: file,
+      statFn: () => { const e = new Error('io err'); e.code = 'EIO'; throw e; },
+      warn: (m) => warnings.push(m),
+      onAudit: (a) => audits.push(a),
+    });
+    assert.equal(fsErr.active, true);
+    assert.equal(fsErr.state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(fsErr.reasonCode, 'DAG_KILL_SWITCH_ACTIVE');
+    assert.equal(warnings.length, 1);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].eventType, 'dag.kill_switch.fs_error_fail_closed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 2 控制面手动触发: Flag OFF 503、Flag ON 成功/幂等/禁 __dagPlan/禁跨租户/禁过期 Lease/禁撤权 Grant/POOL_EXHAUSTED', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+  const fx = makeControlPlaneFixture();
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'false', DAG_SCHEDULER_ENABLED: 'false', DAG_EXECUTION_POOL_MAX_SLOTS: '2' };
+  const { app } = await makeTestApp(fx.pool, env);
+  try {
+    const basePayload = {
+      assignmentId: fx.assignment.id,
+      taskDefinitionVersionId: fx.td.id,
+      leaseId: fx.lease.lease_id,
+      marketSessionId: fx.session.session_id,
+      input: { itemCode: 'MAT-001' },
+    };
+
+    // 1) Flag OFF → 503 DAG_CONTROL_PLANE_DISABLED（0 DB 写入）
+    const offRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: basePayload,
+    });
+    assert.equal(offRes.statusCode, 503);
+    assert.equal(offRes.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+    assert.equal(fx.insertedTaskRuns.length, 0);
+
+    // 2) 开启控制面 Flag：节点身份不得调用人类控制面路由 → 403 ACTION_DENIED
+    env.DAG_CONTROL_PLANE_ENABLED = 'true';
+    const nodeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-node': 'node-1' },
+      payload: basePayload,
+    });
+    assert.equal(nodeRes.statusCode, 403);
+
+    // 3) 严禁 input.__dagPlan 注入 → 400 DAG_INPUT_DAGPLAN_FORBIDDEN + authz_log DENY
+    const injRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { ...basePayload, input: { itemCode: 'MAT-001', __dagPlan: SAMPLE_DAG } },
+    });
+    assert.equal(injRes.statusCode, 400);
+    assert.equal(injRes.json().error.code, 'DAG_INPUT_DAGPLAN_FORBIDDEN');
+    assert.ok(fx.authzLogs.some((l) => l.allowed === false && l.dataScope?.reason_code === 'DAG_INPUT_DAGPLAN_FORBIDDEN'));
+
+    // 4) 跨租户调用 → 403 TENANT_ACCESS_DENIED，零泄漏
+    const crossRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.other', 'x-roles': 'admin', 'x-tenants': TENANT_B },
+      payload: basePayload,
+    });
+    assert.equal(crossRes.statusCode, 403);
+    assert.equal(JSON.stringify(crossRes.json()).includes('td.p2.inv'), false);
+
+    // 5) 正常控制面触发 + 幂等去重
+    const okRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A, 'idempotency-key': 'idem.manual.001' },
+      payload: basePayload,
+    });
+    assert.equal(okRes.statusCode, 200);
+    const body = okRes.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.deduplicated, false);
+    assert.equal(body.triggerSource, 'control_manual');
+    assert.equal(body.taskDefinitionId, 'td.p2.inv');
+    assert.equal(body.poolSlotsActive, 1);
+    assert.equal(body.poolSlotsMax, 2);
+    assert.equal(fx.insertedTaskRuns.length, 1);
+    assert.equal(fx.insertedBindings.length, 1);
+    assert.equal(getRecordedDagTriggerMeta(body.taskRunId)?.trigger_source, 'control_manual');
+
+    // 重复同一 Idempotency-Key → deduplicated=true，零重复插入
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A, 'idempotency-key': 'idem.manual.001' },
+      payload: basePayload,
+    });
+    assert.equal(dupRes.statusCode, 200);
+    assert.equal(dupRes.json().deduplicated, true);
+    assert.equal(dupRes.json().taskRunId, body.taskRunId);
+    assert.equal(fx.insertedTaskRuns.length, 1);
+
+    // 6) ExecutionPool 槽位耗尽（maxSlots=2，设置已占 2 槽）→ 确定性 409 POOL_EXHAUSTED
+    fx.setActiveSlots(2);
+    const fullRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A, 'idempotency-key': 'idem.manual.002' },
+      payload: basePayload,
+    });
+    assert.equal(fullRes.statusCode, 409);
+    assert.equal(fullRes.json().error.code, 'POOL_EXHAUSTED');
+
+    // 7) 过期 Lease 拒绝（零绕过）
+    fx.setActiveSlots(0);
+    fx.lease.expired = true;
+    const expLeaseRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A, 'idempotency-key': 'idem.manual.003' },
+      payload: basePayload,
+    });
+    assert.equal(expLeaseRes.statusCode, 409);
+    assert.equal(expLeaseRes.json().error.code, 'LEASE_EXPIRED');
+
+    // 8) 撤权 Grant 拒绝（零绕过）
+    fx.lease.expired = false;
+    fx.grant.status = 'REVOKED';
+    const revGrantRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A, 'idempotency-key': 'idem.manual.004' },
+      payload: basePayload,
+    });
+    assert.equal(revGrantRes.statusCode, 409);
+    assert.equal(revGrantRes.json().error.code, 'ASSIGNMENT_GRANT_REVOKED');
+  } finally {
+    await app.close();
+    if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = prevAuth;
+  }
+});
+
+test('Phase 2 确定性定时调度: 防重入/桶幂等去重/暂停恢复/Kill-Switch 止血与 dispose() 零定时器泄漏', async () => {
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_SCHEDULER_ENABLED: 'true' };
+  const ks = createDagControlKillSwitch({ env });
+  const obs = createDagObservabilityStore();
+  let fakeNow = 60_000;
+  let triggerCalls = 0;
+  let holdTrigger = null;
+
+  const scheduler = createDagControlScheduler({
+    env,
+    killSwitch: ks,
+    observability: obs,
+    nowMs: () => fakeNow,
+    trigger: async (req) => {
+      triggerCalls += 1;
+      if (holdTrigger) await holdTrigger;
+      return {
+        ok: true,
+        deduplicated: false,
+        taskRunId: `run.sched.${triggerCalls}`,
+        status: 'DISPATCHING',
+        triggerSource: req.triggerSource,
+        correlationId: req.correlationId ?? 'c',
+        taskDefinitionId: 'td.p2.inv',
+        taskDefinitionVersionId: req.taskDefinitionVersionId,
+        frozenSpecDigest: D('9'),
+        leaseId: req.leaseId,
+        sessionId: req.marketSessionId,
+        poolSlotsActive: 1,
+        poolSlotsMax: 8,
+        killSwitchState: 'INACTIVE',
+      };
+    },
+  });
+
+  try {
+    // 禁止 __dagPlan 注入到 schedule input
+    assert.throws(() => scheduler.registerSchedule({
+      scheduleId: 'sched.bad',
+      tenantId: TENANT_A,
+      assignmentId: 'asg.1',
+      taskDefinitionVersionId: 'td.p2.inv@v1',
+      leaseId: 'lease.1',
+      marketSessionId: 'ses.1',
+      intervalMs: 10_000,
+      input: { __dagPlan: SAMPLE_DAG },
+      createdBy: 'u.admin',
+      startTimer: false,
+    }), (e) => e?.code === 'DAG_INPUT_DAGPLAN_FORBIDDEN');
+
+    // 正常注册（启动真实定时器以验证 dispose 清理）
+    const view = scheduler.registerSchedule({
+      scheduleId: 'sched.inv.10s',
+      tenantId: TENANT_A,
+      assignmentId: 'asg.1',
+      taskDefinitionVersionId: 'td.p2.inv@v1',
+      leaseId: 'lease.1',
+      marketSessionId: 'ses.1',
+      intervalMs: 10_000,
+      input: { itemCode: 'MAT-01' },
+      createdBy: 'u.admin',
+      startTimer: true,
+    });
+    assert.equal(view.scheduleId, 'sched.inv.10s');
+    assert.equal(scheduler.activeTimerCount(), 1);
+
+    // 同时间桶内首次触发成功，第二次触发确定性去重
+    const f1 = await scheduler.fireSchedule('sched.inv.10s', { tenantId: TENANT_A, nowMs: 60_100 });
+    assert.equal(f1.fired, true);
+    assert.equal(f1.bucket, 6);
+    assert.equal(f1.idempotencyKey, 'sched:sched.inv.10s:6');
+    const f1Dup = await scheduler.fireSchedule('sched.inv.10s', { tenantId: TENANT_A, nowMs: 65_000 });
+    assert.equal(f1Dup.fired, false);
+    assert.equal(f1Dup.deduplicated, true);
+    assert.equal(triggerCalls, 1);
+
+    // 防重入验证：在途未完成时并发触发立即返回 SCHEDULE_REENTRANT_SKIPPED
+    let releaseHold;
+    holdTrigger = new Promise((r) => { releaseHold = r; });
+    const inFlightP = scheduler.fireSchedule('sched.inv.10s', { tenantId: TENANT_A, nowMs: 70_100 });
+    const reentrant = await scheduler.fireSchedule('sched.inv.10s', { tenantId: TENANT_A, nowMs: 70_200 });
+    assert.equal(reentrant.fired, false);
+    assert.equal(reentrant.skippedReason, 'SCHEDULE_REENTRANT_SKIPPED');
+    releaseHold();
+    holdTrigger = null;
+    await inFlightP;
+    assert.equal(triggerCalls, 2);
+
+    // Kill-Switch 启用后立即阻断 tick，且 pause/resume 受控
+    ks.engage('EMERGENCY');
+    const ksBlocked = await scheduler.fireSchedule('sched.inv.10s', { tenantId: TENANT_A, nowMs: 80_100 });
+    assert.equal(ksBlocked.fired, false);
+    assert.equal(ksBlocked.skippedReason, 'DAG_KILL_SWITCH_ACTIVE');
+    assert.equal(scheduler.pause('sched.inv.10s', TENANT_A).paused, true);
+    assert.equal(scheduler.activeTimerCount(), 0);
+    assert.throws(() => scheduler.resume('sched.inv.10s', TENANT_A), (e) => e?.code === 'DAG_KILL_SWITCH_ACTIVE');
+
+    ks.disengage();
+    assert.equal(scheduler.resume('sched.inv.10s', TENANT_A).paused, false);
+    assert.equal(scheduler.activeTimerCount(), 1);
+
+    // 跨租户不可访问/暂停该调度
+    assert.throws(() => scheduler.pause('sched.inv.10s', TENANT_B), (e) => e?.code === 'SCHEDULE_NOT_FOUND');
+    assert.equal(scheduler.listForTenants([TENANT_B]).length, 0);
+  } finally {
+    scheduler.dispose();
+    assert.equal(scheduler.activeTimerCount(), 0, 'dispose must clean 100% of timers');
+  }
+});
+
+test('Phase 2 可观测只读端点 & 租户隔离 & sanitizeDagToolEventObservability 拒明文 & buildGovernanceApp 装配门禁', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+  const fx = makeControlPlaneFixture();
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_SCHEDULER_ENABLED: 'true', DAG_EXECUTION_POOL_MAX_SLOTS: '12' };
+  const { app } = await makeTestApp(fx.pool, env);
+  try {
+    // 租户 A 触发一次
+    const trig = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: {
+        assignmentId: fx.assignment.id,
+        taskDefinitionVersionId: fx.td.id,
+        leaseId: fx.lease.lease_id,
+        marketSessionId: fx.session.session_id,
+        input: { itemCode: 'MAT-OBS' },
+      },
+    });
+    assert.equal(trig.statusCode, 200);
+
+    // 租户 A 读取可观测快照：包含指标与结构化事件
+    const obsA = await app.inject({
+      method: 'GET',
+      url: '/api/v1/dag/observability',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+    });
+    assert.equal(obsA.statusCode, 200);
+    const dataA = obsA.json();
+    assert.equal(dataA.pool.pool_slots_max, 12);
+    assert.equal(dataA.pool.pool_slots_hard_ceiling, 16);
+    assert.equal(dataA.metrics.triggers_succeeded, 1);
+    assert.equal(dataA.recentEvents.length, 1);
+    assert.equal(dataA.recentEvents[0].task_definition_id, 'td.p2.inv');
+
+    // 租户 B 读取可观测快照：零跨租户泄漏
+    const obsB = await app.inject({
+      method: 'GET',
+      url: '/api/v1/dag/observability',
+      headers: { 'x-user': 'u.b', 'x-roles': 'admin', 'x-tenants': TENANT_B },
+    });
+    assert.equal(obsB.statusCode, 200);
+    const dataB = obsB.json();
+    assert.equal(dataB.metrics.triggers_total, 0);
+    assert.equal(dataB.recentEvents.length, 0);
+    assert.equal(JSON.stringify(dataB).includes('td.p2.inv'), false);
+
+    // 控制面 Kill-Switch 端点触发与解除
+    const ksOn = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'engage', reason: 'drill' },
+    });
+    assert.equal(ksOn.statusCode, 200);
+    assert.equal(ksOn.json().killSwitch.active, true);
+
+    const ksOff = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'disengage' },
+    });
+    assert.equal(ksOff.statusCode, 200);
+    assert.equal(ksOff.json().killSwitch.active, false);
+
+    // sanitizeDagToolEventObservability 拒绝明文/密钥字段
+    assert.throws(
+      () => sanitizeDagToolEventObservability({ trigger_source: 'control_manual', token: 'leaked' }),
+      (e) => e?.code === 'TOOL_EVENT_PLAINTEXT_FORBIDDEN',
+    );
+    const clean = sanitizeDagToolEventObservability({
+      trigger_source: 'control_manual',
+      task_definition_id: 'td.p2.inv',
+      frozen_spec_digest: D('a'),
+      pool_slots_active: 1,
+      pool_slots_max: 8,
+      kill_switch_state: 'INACTIVE',
+      duration_ms: 42,
+      outcome: 'SUCCEEDED',
+      lease_id: 'lease.p2.1',
+      correlation_id: 'corr.1',
+    });
+    assert.equal(clean.trigger_source, 'control_manual');
+    assert.equal(clean.pool_slots_max, 8);
+  } finally {
+    await app.close();
+    if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = prevAuth;
+  }
+
+  // 全量生产装配门禁：buildGovernanceApp 启动通过 assertRouteSecurityRegistry + assertEndpointAudienceRegistry
+  const fullApp = buildGovernanceApp(fx.pool, Fastify({ logger: false }));
+  await fullApp.ready();
+  assert.equal(fullApp.hasRoute({ method: 'POST', url: '/api/v1/dag/triggers' }), true);
+  assert.equal(fullApp.hasRoute({ method: 'GET', url: '/api/v1/dag/observability' }), true);
+  assert.equal(fullApp.hasRoute({ method: 'POST', url: '/api/v1/dag/schedules' }), true);
+  assert.equal(fullApp.hasRoute({ method: 'POST', url: '/api/v1/dag/kill-switch' }), true);
+  await fullApp.close();
+});

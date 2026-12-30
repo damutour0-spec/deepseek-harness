@@ -118,8 +118,9 @@ test('OD-01 A: 历史无 task_definition_version_id 的 TaskRun 返回空投影�
   assert.deepEqual(projectFrozenTaskSpecForTaskRun(legacyTask, null, TENANT), {});
 });
 
-test('OD-01 A / P1-4: 篡改 task_spec、非 ASSEMBLED、租户/事实不匹配均不投递 task_spec 且节点 fail-closed（绝不回退 DSH）', () => {
+test('OD-01 A / P1-4 / PR #200 Obs 3: 篡改 task_spec、非 ASSEMBLED、租户/事实不匹配均不投递 task_spec、收敛 task_definition_id=null 且节点无条件 fail-closed', () => {
   const env = { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.inv@v1' };
+  const emptyAllowEnv = { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: '' };
 
   // 1) task_spec 在库中被篡改（assembly_digest 不匹配）
   const { td: tamperedTd, task: t1 } = makeAssembledTdAndTask();
@@ -127,22 +128,35 @@ test('OD-01 A / P1-4: 篡改 task_spec、非 ASSEMBLED、租户/事实不匹配�
   const p1 = projectFrozenTaskSpecForTaskRun(t1, tamperedTd, TENANT);
   assert.equal(p1.frozen_task_spec_verified, false);
   assert.equal(p1.task_spec, undefined);
+  assert.equal(p1.task_definition_id, null, 'Obs 3: unverified projection must NOT leak task_definition_id');
+  assert.equal(p1.frozen_task_spec_envelope.taskDefinitionId, null, 'Obs 3: envelope must NOT leak taskDefinitionId');
   const r1 = resolveDagRoute({ env, task: { ...t1, ...p1 } });
   assert.equal(r1.route, 'REJECTED');
   assert.equal(r1.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+  // Obs 2 联动：即使未命中 allowlist 也不回退 DSH
+  assert.equal(resolveDagRoute({ env: emptyAllowEnv, task: { ...t1, ...p1 } }).route, 'REJECTED');
 
   // 2) 非 ASSEMBLED 状态（DRAFT）
   const { td: draftTd, task: t2 } = makeAssembledTdAndTask({ td: { status: 'DRAFT' } });
   const p2 = projectFrozenTaskSpecForTaskRun(t2, draftTd, TENANT);
   assert.equal(p2.frozen_task_spec_verified, false);
   assert.equal(p2.task_spec, undefined);
+  assert.equal(p2.task_definition_id, null);
+  assert.equal(p2.frozen_task_spec_envelope.taskDefinitionId, null);
   assert.equal(resolveDagRoute({ env, task: { ...t2, ...p2 } }).route, 'REJECTED');
 
-  // 3) 跨租户
-  const { td: td3, task: t3 } = makeAssembledTdAndTask();
+  // 3) 跨租户（Obs 3 核心：绝不泄漏其他租户的 task_definition_id 与关联资产元数据）
+  const { td: td3, task: t3 } = makeAssembledTdAndTask({ td: { task_definition_id: 'td.secret.other-tenant' } });
   const p3 = projectFrozenTaskSpecForTaskRun(t3, td3, 'tenant-other');
   assert.equal(p3.frozen_task_spec_verified, false);
   assert.equal(p3.frozen_task_spec_error, 'TASK_DEFINITION_TENANT_MISMATCH');
+  assert.equal(p3.task_spec, undefined);
+  assert.equal(p3.task_definition_id, null);
+  assert.equal(p3.frozen_task_spec_envelope.taskDefinitionId, null);
+  assert.equal(JSON.stringify(p3).includes('td.secret.other-tenant'), false, 'Obs 3: zero cross-tenant task_definition_id leak');
+  const r3 = resolveDagRoute({ env: emptyAllowEnv, task: { ...t3, ...p3 } });
+  assert.equal(r3.route, 'REJECTED');
+  assert.equal(r3.decision.taskDefinitionId, null);
 
   // 4) TaskRun assembly_digest 与 TD 不一致
   const { td: td4, task: t4 } = makeAssembledTdAndTask();
@@ -150,5 +164,14 @@ test('OD-01 A / P1-4: 篡改 task_spec、非 ASSEMBLED、租户/事实不匹配�
   const p4 = projectFrozenTaskSpecForTaskRun(t4, td4, TENANT);
   assert.equal(p4.frozen_task_spec_verified, false);
   assert.equal(p4.frozen_task_spec_error, 'TASK_RUN_FROZEN_FACT_MISMATCH');
+  assert.equal(p4.task_definition_id, null);
+  assert.equal(p4.frozen_task_spec_envelope.taskDefinitionId, null);
   assert.equal(resolveDagRoute({ env, task: { ...t4, ...p4 } }).route, 'REJECTED');
+
+  // 5) TD 不存在（null）
+  const p5 = projectFrozenTaskSpecForTaskRun(t4, null, TENANT);
+  assert.equal(p5.frozen_task_spec_verified, false);
+  assert.equal(p5.frozen_task_spec_error, 'TASK_DEFINITION_NOT_FOUND');
+  assert.equal(p5.task_definition_id, null);
+  assert.equal(p5.frozen_task_spec_envelope.taskDefinitionId, null);
 });

@@ -50,8 +50,20 @@ import {
 } from './rit.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
-import { hasForbiddenInputDagPlan, isDagKillSwitchActive, isDagRunnerEnabled, resolveDagRoute } from './dag-router.mjs';
+import {
+  evaluateDagKillSwitch,
+  hasForbiddenInputDagPlan,
+  isDagKillSwitchActive,
+  isDagRunnerEnabled,
+  resolveDagKillSwitchPollMs,
+  resolveDagRoute,
+} from './dag-router.mjs';
 import { DAG_TASK_MEMORY_MB, createDagRunner } from './dag-runner.mjs';
+import {
+  EXECUTION_POOL_HARD_MAX_SLOTS,
+  createExecutionPool,
+  resolveExecutionPoolMaxSlotsFromEnv,
+} from './dag-execution-pool.mjs';
 
 export { assertNodeProductionConfig, nodeMtlsOptions } from './transport.mjs';
 
@@ -130,9 +142,10 @@ const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifact
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
 const STOP_FLAG_DIR = process.env.DSH_STOP_FLAG_DIR ?? join(ARTIFACT_ROOT, 'stopflags');
-// PR-A Phase 1（P1-5）：独立运行时 Kill-Switch（文件哨兵 + 内存开关，无需重启即可拒绝新 DAG 并中止在途 DAG）。
+// PR-A Phase 1（P1-5）+ Phase 2（Obs 1）：独立运行时 Kill-Switch（文件哨兵 + 内存开关 + FS 异常确定性 fail-closed + 有界轮询）。
 const DEFAULT_DAG_KILL_SWITCH_FILE = process.env.DAG_RUNNER_KILL_SWITCH_FILE ?? join(ARTIFACT_ROOT, 'dag-runner.kill');
 let dagKillSwitchLatched = false;
+let dagKillSwitchPollTimer = null;
 function abortInflightDagTasks(reason = 'DAG_KILL_SWITCH_ACTIVE') {
   let aborted = 0;
   for (const ctrl of activeControllers.values()) {
@@ -151,11 +164,16 @@ export const dagKillSwitch = {
       ? env.DAG_RUNNER_KILL_SWITCH_FILE.trim()
       : DEFAULT_DAG_KILL_SWITCH_FILE
   ),
-  isActive: (env = process.env) => isDagKillSwitchActive({
+  pollMs: (env = process.env, opts = {}) => resolveDagKillSwitchPollMs(env, opts),
+  evaluate: (env = process.env, opts = {}) => evaluateDagKillSwitch({
     env,
-    killSwitchFile: dagKillSwitch.filePath(env),
+    killSwitchFile: opts.killSwitchFile ?? dagKillSwitch.filePath(env),
     runtimeKillSwitch: dagKillSwitchLatched,
+    ...(opts.statFn ? { statFn: opts.statFn } : {}),
+    ...(opts.warn ? { warn: opts.warn } : {}),
+    ...(opts.onAudit ? { onAudit: opts.onAudit } : {}),
   }),
+  isActive: (env = process.env, opts = {}) => dagKillSwitch.evaluate(env, opts).active,
   engage: (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
     dagKillSwitchLatched = true;
     const aborted = abortInflightDagTasks(reason);
@@ -166,9 +184,27 @@ export const dagKillSwitch = {
     dagKillSwitchLatched = false;
     return { engaged: false };
   },
-  poll: (env = process.env) => {
-    if (dagKillSwitch.isActive(env)) return abortInflightDagTasks('DAG_KILL_SWITCH_ACTIVE');
+  poll: (env = process.env, opts = {}) => {
+    const state = dagKillSwitch.evaluate(env, opts);
+    if (state.active) return abortInflightDagTasks('DAG_KILL_SWITCH_ACTIVE');
     return 0;
+  },
+  startPolling: ({ env = process.env, intervalMs = undefined, statFn = undefined, onAudit = undefined } = {}) => {
+    if (dagKillSwitchPollTimer) return false;
+    const ms = intervalMs !== undefined
+      ? resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: String(intervalMs) })
+      : resolveDagKillSwitchPollMs(env);
+    dagKillSwitchPollTimer = setInterval(() => {
+      dagKillSwitch.poll(env, { statFn, onAudit });
+    }, ms);
+    if (typeof dagKillSwitchPollTimer.unref === 'function') dagKillSwitchPollTimer.unref();
+    return true;
+  },
+  stopPolling: () => {
+    if (!dagKillSwitchPollTimer) return false;
+    clearInterval(dagKillSwitchPollTimer);
+    dagKillSwitchPollTimer = null;
+    return true;
   },
 };
 // H-12 / TC-RUN-08：SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3。
@@ -1958,6 +1994,11 @@ function startAuxRuntimeLoops() {
   if (!ritRefreshTimer && RIT_CONFIG.enabled) {
     ritRefreshTimer = setInterval(() => { ritProvider.pulse().catch(() => {}); }, RIT_CONFIG.checkIntervalMs);
   }
+  // PR-A Phase 2（Obs 1）：仅在 DAG_RUNNER_ENABLED=true 时启动独立有界 Kill-Switch 文件哨兵轮询（<= 5000ms）；
+  // Flag OFF 时零额外定时器。
+  if (isDagRunnerEnabled()) {
+    dagKillSwitch.startPolling({ env: process.env });
+  }
   return Boolean(attestationLoopTimer && leaseRenewalLoopTimer);
 }
 
@@ -2227,17 +2268,59 @@ async function executeTask(task, deps = {}) {
     const qmsContext = needQmsContext ? mcpTaskContext : null;
     const erpContext = needErpContext ? mcpTaskContext : null;
 
-    // PR-A Phase 1（OD-01..08 / P1-3 / P1-4 / P1-5）：
+    // PR-A Phase 1（OD-01..08 / P1-3 / P1-4 / P1-5）+ Phase 2（Obs 1/2/3 & 标准化可观测）：
     // - 生产路径遇到 task.input.__dagPlan 一律 fail-closed 拒绝 DAG_INPUT_DAGPLAN_FORBIDDEN；
     // - Feature Flag 默认 OFF；仅当 DAG_RUNNER_ENABLED=true/1 且治理面可信冻结信封通过校验时走 DAG 直跑；
-    // - 独立运行时 Kill-Switch 生效时立即拒绝新 DAG 并中止在途 DAG（无需重启）。
+    // - 独立运行时 Kill-Switch 在 dispatch 入口即时评估且文件系统异常确定性 fail-closed（无需重启）。
     const effectiveEnv = deps.env ?? process.env;
     const killSwitchPath = deps.killSwitchFile ?? dagKillSwitch.filePath(effectiveEnv);
-    const killSwitchActive = () => (
-      typeof deps.isKillSwitchActive === 'function'
-        ? Boolean(deps.isKillSwitchActive())
-        : isDagKillSwitchActive({ env: effectiveEnv, killSwitchFile: killSwitchPath, runtimeKillSwitch: dagKillSwitchLatched })
-    );
+    const emitDagAudit = (auditEvent) => {
+      if (typeof deps.onDagAudit === 'function') {
+        try { deps.onDagAudit(auditEvent); } catch {}
+      }
+      if (auditEvent?.eventType === 'dag.kill_switch.fs_error_fail_closed') {
+        void report({
+          eventId: `evt.${task.id}.dag-killswitch-fs-error.${Date.now()}`,
+          eventType: 'dag.kill_switch.fs_error_fail_closed',
+          nodeId: NODE_ID,
+          runtimeInstanceId: INSTANCE_ID,
+          taskRunId: task.id,
+          reasonCode: auditEvent.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE',
+          killSwitchState: auditEvent.kill_switch_state ?? 'FS_ERROR_FAIL_CLOSED',
+          errorCode: auditEvent.error_code ?? null,
+          occurredAt: auditEvent.occurred_at ?? new Date().toISOString(),
+        }).catch(() => {});
+      }
+    };
+    const evaluateKillSwitchNow = () => {
+      if (typeof deps.evaluateKillSwitch === 'function') {
+        return deps.evaluateKillSwitch();
+      }
+      if (typeof deps.isKillSwitchActive === 'function') {
+        try {
+          const active = Boolean(deps.isKillSwitchActive());
+          return { active, state: active ? 'LATCHED' : 'INACTIVE', errorCode: null };
+        } catch (err) {
+          const errorCode = typeof err?.code === 'string' && err.code ? err.code : 'KILL_SWITCH_CHECK_ERROR';
+          emitDagAudit({
+            eventType: 'dag.kill_switch.fs_error_fail_closed',
+            kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+            reason_code: 'DAG_KILL_SWITCH_ACTIVE',
+            error_code: errorCode,
+            occurred_at: new Date().toISOString(),
+          });
+          return { active: true, state: 'FS_ERROR_FAIL_CLOSED', errorCode };
+        }
+      }
+      return evaluateDagKillSwitch({
+        env: effectiveEnv,
+        killSwitchFile: killSwitchPath,
+        runtimeKillSwitch: dagKillSwitchLatched,
+        ...(deps.killSwitchStatFn ? { statFn: deps.killSwitchStatFn } : {}),
+        onAudit: emitDagAudit,
+      });
+    };
+    const killSwitchActive = () => evaluateKillSwitchNow().active;
     const dagRouting = (hasForbiddenInputDagPlan(task) || isDagRunnerEnabled(effectiveEnv))
       ? resolveDagRoute({
         env: effectiveEnv,
@@ -2250,7 +2333,12 @@ async function executeTask(task, deps = {}) {
         },
         allowTestFixturePlan: false,
         killSwitchFile: killSwitchPath,
-        runtimeKillSwitch: killSwitchActive(),
+        runtimeKillSwitch: dagKillSwitchLatched,
+        ...(deps.killSwitchStatFn ? { statFn: deps.killSwitchStatFn } : {}),
+        ...(typeof deps.isKillSwitchActive === 'function' || typeof deps.evaluateKillSwitch === 'function'
+          ? { runtimeKillSwitch: evaluateKillSwitchNow().active }
+          : {}),
+        onAudit: emitDagAudit,
       })
       : { route: 'DSH_REASONING', ruleId: 'ROUTE_FLAG_OFF', reasonCode: 'DAG_FEATURE_DISABLED', decision: null };
 
@@ -2299,6 +2387,14 @@ async function executeTask(task, deps = {}) {
           toolEvents: deps.toolEvents ?? toolEvents(),
           stopFlagPath,
           isKillSwitchActive: killSwitchActive,
+          evaluateKillSwitch: evaluateKillSwitchNow,
+          onAudit: emitDagAudit,
+          getPoolSnapshot: deps.getPoolSnapshot ?? (() => taskScheduler.poolSnapshot()),
+          observability: {
+            trigger_source: dagRouting.decision?.triggerSource ?? 'fleet_dispatch',
+            task_definition_id: dagRouting.decision?.taskDefinitionId ?? null,
+            correlation_id: dagRouting.decision?.correlationId ?? null,
+          },
           isLeaseStopped: deps.isLeaseStopped ?? ((leaseId) => Boolean(leaseRenewal.leases.get(leaseId)?.stopped)),
           ...(deps.postGatewayMcpCheck ? { postGatewayMcpCheck: deps.postGatewayMcpCheck } : {}),
           ...(deps.postMcpToolCall ? { postMcpToolCall: deps.postMcpToolCall } : {}),
@@ -2418,41 +2514,83 @@ async function executeTask(task, deps = {}) {
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
 }
 
-// 并发调度器：按 limit 启动、去重、不阻塞 poll；支持可选的 DSH/DAG 共享总槽位与加权内存配额（OD-08）。
-export function createTaskScheduler({ limit, execute, classifyTask = null, freeMemoryBytes = null, configuredMax = MAX_TASK_CONCURRENCY }) {
+// 并发调度器：按 limit 启动、去重、不阻塞 poll；支持共享 ExecutionPool <= 16 总槽位与加权内存配额（OD-08 / Phase 2）。
+export function createTaskScheduler({
+  limit,
+  execute,
+  classifyTask = null,
+  freeMemoryBytes = null,
+  configuredMax = MAX_TASK_CONCURRENCY,
+  poolMode = 'clamp',
+  onPoolEvent = undefined,
+}) {
   const running = new Map();
-  const runningKind = new Map();
+  let lastRejection = null;
+  const pool = typeof classifyTask === 'function'
+    ? createExecutionPool({
+      maxSlots: Math.min(Number(configuredMax) || MAX_TASK_CONCURRENCY, EXECUTION_POOL_HARD_MAX_SLOTS),
+      mode: poolMode,
+      freeMemoryBytes: typeof freeMemoryBytes === 'function' ? freeMemoryBytes : () => freemem(),
+      enforceMemoryBudget: true,
+      onEvent: onPoolEvent,
+    })
+    : null;
+
   return {
     start(task) {
       if (!task?.id || running.has(task.id)) return false;
-      if (typeof classifyTask === 'function') {
+      let slotHandle = null;
+      if (pool) {
         const kind = classifyTask(task) === 'dag' ? 'dag' : 'dsh';
-        let runningDsh = 0;
-        let runningDag = 0;
-        for (const k of runningKind.values()) {
-          if (k === 'dag') runningDag += 1;
-          else runningDsh += 1;
-        }
-        const freeBytes = typeof freeMemoryBytes === 'function' ? freeMemoryBytes() : freemem();
-        if (!canAdmitWeightedTask({ runningDsh, runningDag, kind, freeBytes, configured: configuredMax, hardMax: MAX_TASK_CONCURRENCY })) {
+        const res = pool.tryAcquire({
+          taskId: task.id,
+          kind,
+          correlationId: task?.dag_trigger_meta?.correlation_id ?? task?.correlation_id ?? null,
+        });
+        if (!res.acquired) {
+          lastRejection = { taskId: task.id, code: res.code, snapshot: res.snapshot };
           return false;
         }
-        runningKind.set(task.id, kind);
+        slotHandle = res.handle;
       } else {
-        const max = typeof limit === 'function' ? limit() : limit;
-        if (running.size >= max) return false;
+        const max = Math.min(
+          typeof limit === 'function' ? limit() : limit,
+          EXECUTION_POOL_HARD_MAX_SLOTS,
+        );
+        if (running.size >= max) {
+          lastRejection = { taskId: task.id, code: 'POOL_EXHAUSTED' };
+          return false;
+        }
       }
       const promise = Promise.resolve()
         .then(() => execute(task))
         .catch((e) => console.error(`[node-agent] 任务执行异常（${task.id}）:`, e.message))
         .finally(() => {
           running.delete(task.id);
-          runningKind.delete(task.id);
+          if (slotHandle) slotHandle.release('COMPLETED');
         });
       running.set(task.id, promise);
       return true;
     },
     size: () => running.size,
+    poolSnapshot: () => (pool
+      ? pool.snapshot()
+      : Object.freeze({
+        pool_slots_active: running.size,
+        pool_slots_max: Math.min(typeof limit === 'function' ? limit() : (Number(configuredMax) || MAX_TASK_CONCURRENCY), EXECUTION_POOL_HARD_MAX_SLOTS),
+        pool_slots_dsh: running.size,
+        pool_slots_dag: 0,
+        pool_slots_available: Math.max(0, Math.min(typeof limit === 'function' ? limit() : (Number(configuredMax) || MAX_TASK_CONCURRENCY), EXECUTION_POOL_HARD_MAX_SLOTS) - running.size),
+        pool_queue_depth: 0,
+        pool_peak_active: running.size,
+        rejected_pool_exhausted: 0,
+        rejected_memory_exhausted: 0,
+        rejected_duplicate: 0,
+        total_acquired: running.size,
+        total_released: 0,
+        disposed: false,
+      })),
+    lastRejection: () => lastRejection,
     wait: () => Promise.all([...running.values()]),
   };
 }
@@ -2470,8 +2608,11 @@ const taskScheduler = createTaskScheduler({
         : 'dsh'
     )
     : null,
-  configuredMax: Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY),
+  configuredMax: isDagRunnerEnabled()
+    ? resolveExecutionPoolMaxSlotsFromEnv(process.env, { defaultSlots: MAX_TASK_CONCURRENCY })
+    : Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY),
 });
+export const nodeExecutionPoolSnapshot = () => taskScheduler.poolSnapshot();
 function startTask(task) { return taskScheduler.start(task); }
 // 测试缝：验证 /start 失败时 controller/flag 清理；生产由 scheduler 调用 executeTask。
 export const taskExecution = { run: (task, deps) => executeTask(task, deps) };
@@ -2540,6 +2681,7 @@ async function shutdown(signal) {
   for (const c of activeControllers.values()) { if (c.sp1Timer) clearTimeout(c.sp1Timer); }
   activeControllers.clear();
   if (registrationRetryTimer) clearTimeout(registrationRetryTimer);
+  dagKillSwitch.stopPolling();
   // task-51：SIGINT/SIGTERM 仍必须能正常退出；closeAllDsh 的应答等待有界，
   // 这里再兜一个总超时，避免保底定时器让进程在收到信号后无限期滞留。
   try {

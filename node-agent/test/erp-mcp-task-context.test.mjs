@@ -181,9 +181,11 @@ test('W4B-F7：缺失上下文 fail-closed 移除 ERP 行（双注册时同时�
 
 /* ==================== 离线真实 DSH 路径验证（无 DSH CLI 时显式 skip） ==================== */
 
+// PR #200 QA Obs 4：本文件最后 1 个真实 DSH 路径用例显式要求设置 W4B_F7_REAL_DSH_E2E=1 且本地具备兼容 DSH_CLI，
+// 在默认离线单测与无头 CI 中显式 skip（与 DAG Runner 0 DSH 执行无关）。
 const findCompatibleDshCli = () => {
   if (process.env.W4B_F7_REAL_DSH_E2E !== '1') {
-    return { cli: null, reason: 'set W4B_F7_REAL_DSH_E2E=1 with a 0.2.2-rc.1 DSH_CLI to run real-DSH binary e2e' };
+    return { cli: null, reason: 'SKIP(real-DSH opt-in prerequisite): set W4B_F7_REAL_DSH_E2E=1 with a 0.2.2-rc.1 DSH_CLI to run real-DSH binary e2e (1 case in erp-mcp-task-context.test.mjs)' };
   }
   const candidates = [
     process.env.DSH_CLI,
@@ -191,7 +193,7 @@ const findCompatibleDshCli = () => {
     process.env.ProgramFiles && join(process.env.ProgramFiles, 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd'),
   ].filter(Boolean);
   const found = candidates.find((candidate) => existsSync(candidate)) ?? null;
-  if (!found) return { cli: null, reason: 'DSH CLI not found (set DSH_CLI to run real-DSH 0.2.2 verification)' };
+  if (!found) return { cli: null, reason: 'SKIP(real-DSH prerequisite): DSH CLI binary not found (set DSH_CLI to run real-DSH 0.2.2 verification)' };
   return { cli: found, reason: false };
 };
 
