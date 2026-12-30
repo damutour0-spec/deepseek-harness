@@ -2,19 +2,20 @@
  * PR-A Phase 2：DAG Runner 控制面触发（manual trigger）、确定性定时调度（deterministic scheduler）、
  * 共享 ExecutionPool（<= 16）槽位对齐、标准化结构化可观测与独立 Kill-Switch（0 DB Migration）。
  *
- * 硬约束（Owner item 289 OD-01..OD-08 / PR #200 整改 / Phase 2 红线）：
- * - Feature Flag 默认 OFF：
+ * 硬约束（Owner item 289 OD-01..OD-08 / PR #200 整改 / PR #206 独立 QA L0 返工闭环）：
+ * - Feature Flag 默认 OFF（全部 8 条 `/api/v1/dag/*` 路由均受 `DAG_CONTROL_PLANE_ENABLED` 门控，默认 503）：
  *   - `DAG_CONTROL_PLANE_ENABLED` 默认 false（严格 `'true'` 或 `'1'` 才开启）；
  *   - `DAG_SCHEDULER_ENABLED` 默认 false（严格 `'true'` 或 `'1'` 才允许创建/运行定时任务）；
- * - 零 DB Migration（OD-06）：复用既有 `task_definition_version`、`runtime_assignments`、`market_session`、
- *   `market_lease`、`task_run`、`task_run_lease_binding`、`flt_resource_tool_event` 与 `authz_log`；
+ * - 零 DB Migration（OD-06）：复用既有 PG 表；定时调度与幂等去重表为**单实例进程内有界状态**（多实例持久化留 Phase 3）；
  * - 绝不绕过 EAAGP 治理底座：
  *   1) 严禁 `input.__dagPlan` 注入（控制面 + 节点双端 fail-closed + 审计）；
- *   2) 强制校验租户隔离、身份/PDP-PEP 授权、实时权威 Grant（撤权/过期即拒并置 DRAINING）；
+ *   2) 强制校验租户隔离、身份/逐租户 PDP-PEP 授权、实时权威 Grant（撤权/过期即拒并置 DRAINING）；
  *   3) 强制校验冻结 `ASSEMBLED` `task_definition_version`、`frozen_task_spec_verified === true` + 可信 digest；
  *   4) 强制绑定有效未过期 `market_lease` + 未终止 `market_session`；
  *   5) 共享 ExecutionPool 并发槽位硬上限 <= 16，超限返回确定性 `POOL_EXHAUSTED`；
- *   6) Kill-Switch 文件哨兵检查采用 `statSync` 确定性 fail-closed（FS 异常一律阻断 + 告警与审计）。
+ *   6) Kill-Switch 区分租户级（tenant-scoped，仅影响所属租户）与全局级（global，仅 platform-admin 可控；
+ *      宿主机文件哨兵 `statSync` 异常确定性 fail-closed 并触发结构化审计）；
+ *   7) 单次拒绝严格仅记录 1 条可观测事件、1 次指标计数与 1 条 `authz_log`（零双写）。
  */
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
@@ -32,9 +33,11 @@ import {
 import { singleTenant, tenantScope } from './fleet-auth.js';
 import { buildPrincipal, evaluateDecision } from './pdp.js';
 import {
+  PLATFORM_ADMIN_ROLES,
   ROUTE_SECURITY,
   authorizeRouteOrDeny,
   denyRoute,
+  hasAnyRole,
   routeActor,
   routeRequestId,
   writeRouteAudit,
@@ -57,11 +60,19 @@ export const DAG_EXECUTION_POOL_HARD_MAX_SLOTS = 16;
 export const DAG_EXECUTION_POOL_DEFAULT_MAX_SLOTS = 8;
 export const DAG_SCHEDULE_MIN_INTERVAL_MS = 1_000;
 export const DAG_SCHEDULE_MAX_INTERVAL_MS = 86_400_000; // 24h
+export const DAG_SCHEDULES_MAX_PER_TENANT = 64;
+export const DAG_SCHEDULES_MAX_TOTAL = 256;
 export const DAG_MAX_OBSERVABILITY_EVENTS = 500;
 export const DAG_IDEMPOTENCY_MAX_ENTRIES = 2_000;
 
 export type DagTriggerSource = 'control_manual' | 'control_schedule' | 'fleet_dispatch';
-export type DagKillSwitchState = 'INACTIVE' | 'ENV_ENABLED' | 'LATCHED' | 'FILE_SENTINEL' | 'FS_ERROR_FAIL_CLOSED';
+export type DagKillSwitchState =
+  | 'INACTIVE'
+  | 'ENV_ENABLED'
+  | 'LATCHED'
+  | 'TENANT_LATCHED'
+  | 'FILE_SENTINEL'
+  | 'FS_ERROR_FAIL_CLOSED';
 
 const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
 const SESSION_NOT_BINDABLE_STATUSES = ['TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED'];
@@ -122,7 +133,7 @@ export function hasForbiddenInputDagPlan(input: unknown): boolean {
 }
 
 /**
- * 解析控制面共享 ExecutionPool 并发槽位上限（硬上限 <= 16）。
+ * 解析控制面共享 ExecutionPool 并发槽位上限（默认 8，硬上限 <= 16）。
  * - strict=true 时配置 > 16 或非法直接抛错（fail-closed）；
  * - 默认 clamp 模式截断至 16 并记录告警。
  */
@@ -160,21 +171,25 @@ export function resolveControlPlanePoolMaxSlots(
 
 export interface ControlPlaneKillSwitchStatus {
   active: boolean;
+  scope: 'global' | 'tenant' | null;
+  tenantId?: string | null;
   state: DagKillSwitchState;
   reasonCode: string | null;
   errorCode: string | null;
 }
 
 /**
- * Obs 1 控制面同口径 Kill-Switch 判定器：
- * - 环境变量开关 / 内存锁存 / 文件哨兵任一命中 → active=true；
- * - 文件哨兵使用 `statSync` 检查：`ENOENT` 视为未触发，任何其他文件系统异常确定性 fail-closed
- *   （`FS_ERROR_FAIL_CLOSED`）并发出告警与审计事件。
+ * Obs 1 & L0-1 控制面 Kill-Switch 判定器：
+ * - 全局层：环境变量开关 / 全局内存锁存 / 宿主机文件哨兵（`statSync`：`ENOENT` 视为未触发，
+ *   任意其他 FS 异常确定性 fail-closed `FS_ERROR_FAIL_CLOSED` + 结构化告警与审计）；
+ * - 租户层：指定 `tenantId` 处于租户级 latch 时仅对该租户返回 `TENANT_LATCHED`，绝不影响其他租户。
  */
 export function evaluateControlPlaneKillSwitch(options: {
   env?: ControlPlaneEnv;
   killSwitchFile?: string | null;
   runtimeKillSwitch?: boolean;
+  tenantId?: string | null;
+  tenantLatched?: boolean;
   statFn?: (path: string) => unknown;
   warn?: (msg: string) => void;
   onAudit?: (event: Record<string, unknown>) => void;
@@ -185,6 +200,8 @@ export function evaluateControlPlaneKillSwitch(options: {
   if (envFlag === 'true' || envFlag === '1') {
     return Object.freeze({
       active: true,
+      scope: 'global',
+      tenantId: null,
       state: 'ENV_ENABLED',
       reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
       errorCode: null,
@@ -193,56 +210,85 @@ export function evaluateControlPlaneKillSwitch(options: {
   if (options.runtimeKillSwitch === true) {
     return Object.freeze({
       active: true,
+      scope: 'global',
+      tenantId: null,
       state: 'LATCHED',
       reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
       errorCode: null,
     });
   }
   const file = textOf(options.killSwitchFile) ?? textOf(env[DAG_CONTROL_PLANE_KILL_SWITCH_FILE_ENV]);
-  if (!file) {
-    return Object.freeze({ active: false, state: 'INACTIVE', reasonCode: null, errorCode: null });
+  if (file) {
+    const statFn = options.statFn ?? statSync;
+    try {
+      statFn(file);
+      return Object.freeze({
+        active: true,
+        scope: 'global',
+        tenantId: null,
+        state: 'FILE_SENTINEL',
+        reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
+        errorCode: null,
+      });
+    } catch (err: any) {
+      if (!err || err.code !== 'ENOENT') {
+        const errorCode = textOf(err?.code) ?? 'FS_STAT_ERROR';
+        const warn = options.warn ?? ((msg: string) => console.warn(msg));
+        warn(`[dag-control-plane] kill-switch filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
+        if (typeof options.onAudit === 'function') {
+          try {
+            options.onAudit({
+              eventType: 'dag.kill_switch.fs_error_fail_closed',
+              kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+              reason_code: 'DAG_KILL_SWITCH_ACTIVE',
+              error_code: errorCode,
+              tenant_id: textOf(options.tenantId),
+              occurred_at: (options.now ?? (() => new Date().toISOString()))(),
+            });
+          } catch {}
+        }
+        return Object.freeze({
+          active: true,
+          scope: 'global',
+          tenantId: null,
+          state: 'FS_ERROR_FAIL_CLOSED',
+          reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
+          errorCode,
+        });
+      }
+    }
   }
-  const statFn = options.statFn ?? statSync;
-  try {
-    statFn(file);
+  const tid = textOf(options.tenantId);
+  if (tid && options.tenantLatched === true) {
     return Object.freeze({
       active: true,
-      state: 'FILE_SENTINEL',
+      scope: 'tenant',
+      tenantId: tid,
+      state: 'TENANT_LATCHED',
       reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
       errorCode: null,
     });
-  } catch (err: any) {
-    if (err && err.code === 'ENOENT') {
-      return Object.freeze({ active: false, state: 'INACTIVE', reasonCode: null, errorCode: null });
-    }
-    const errorCode = textOf(err?.code) ?? 'FS_STAT_ERROR';
-    const warn = options.warn ?? ((msg: string) => console.warn(msg));
-    warn(`[dag-control-plane] kill-switch filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
-    if (typeof options.onAudit === 'function') {
-      try {
-        options.onAudit({
-          eventType: 'dag.kill_switch.fs_error_fail_closed',
-          kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
-          reason_code: 'DAG_KILL_SWITCH_ACTIVE',
-          error_code: errorCode,
-          occurred_at: (options.now ?? (() => new Date().toISOString()))(),
-        });
-      } catch {}
-    }
-    return Object.freeze({
-      active: true,
-      state: 'FS_ERROR_FAIL_CLOSED',
-      reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
-      errorCode,
-    });
   }
+  return Object.freeze({
+    active: false,
+    scope: null,
+    tenantId: tid,
+    state: 'INACTIVE',
+    reasonCode: null,
+    errorCode: null,
+  });
 }
 
 export interface DagControlKillSwitch {
-  evaluate: (overrideEnv?: ControlPlaneEnv) => ControlPlaneKillSwitchStatus;
-  isActive: (overrideEnv?: ControlPlaneEnv) => boolean;
-  engage: (reason?: string) => { engaged: true; reason: string };
-  disengage: () => { engaged: false };
+  evaluate: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => ControlPlaneKillSwitchStatus;
+  isActive: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => boolean;
+  engage: (reason?: string) => { engaged: true; scope: 'global'; reason: string };
+  disengage: () => { engaged: false; scope: 'global' };
+  engageGlobal: (reason?: string) => { engaged: true; scope: 'global'; reason: string };
+  disengageGlobal: () => { engaged: false; scope: 'global' };
+  engageTenant: (tenantId: string, reason?: string) => { engaged: true; scope: 'tenant'; tenantId: string; reason: string };
+  disengageTenant: (tenantId: string) => { engaged: false; scope: 'tenant'; tenantId: string };
+  isTenantLatched: (tenantId: string) => boolean;
 }
 
 export function createDagControlKillSwitch(options: {
@@ -252,32 +298,54 @@ export function createDagControlKillSwitch(options: {
   warn?: (msg: string) => void;
   onAudit?: (event: Record<string, unknown>) => void;
 } = {}): DagControlKillSwitch {
-  let latched = false;
+  let globalLatched = false;
+  const latchedTenants = new Set<string>();
+
+  const evalFn = (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => {
+    const tid = textOf(tenantId);
+    return evaluateControlPlaneKillSwitch({
+      env: overrideEnv ?? options.env ?? process.env,
+      killSwitchFile: options.killSwitchFile,
+      runtimeKillSwitch: globalLatched,
+      tenantId: tid,
+      tenantLatched: Boolean(tid && latchedTenants.has(tid)),
+      statFn: options.statFn,
+      warn: options.warn,
+      onAudit: options.onAudit,
+    });
+  };
+
+  const engageGlobal = (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
+    globalLatched = true;
+    return { engaged: true as const, scope: 'global' as const, reason };
+  };
+  const disengageGlobal = () => {
+    globalLatched = false;
+    return { engaged: false as const, scope: 'global' as const };
+  };
+  const engageTenant = (tenantId: string, reason = 'DAG_KILL_SWITCH_ACTIVE') => {
+    const tid = textOf(tenantId);
+    if (!tid) throw { status: 400, code: 'TENANT_REQUIRED', message: 'tenantId is required for tenant kill-switch' };
+    latchedTenants.add(tid);
+    return { engaged: true as const, scope: 'tenant' as const, tenantId: tid, reason };
+  };
+  const disengageTenant = (tenantId: string) => {
+    const tid = textOf(tenantId);
+    if (!tid) throw { status: 400, code: 'TENANT_REQUIRED', message: 'tenantId is required for tenant kill-switch' };
+    latchedTenants.delete(tid);
+    return { engaged: false as const, scope: 'tenant' as const, tenantId: tid };
+  };
+
   return {
-    evaluate: (overrideEnv?: ControlPlaneEnv) => evaluateControlPlaneKillSwitch({
-      env: overrideEnv ?? options.env ?? process.env,
-      killSwitchFile: options.killSwitchFile,
-      runtimeKillSwitch: latched,
-      statFn: options.statFn,
-      warn: options.warn,
-      onAudit: options.onAudit,
-    }),
-    isActive: (overrideEnv?: ControlPlaneEnv) => evaluateControlPlaneKillSwitch({
-      env: overrideEnv ?? options.env ?? process.env,
-      killSwitchFile: options.killSwitchFile,
-      runtimeKillSwitch: latched,
-      statFn: options.statFn,
-      warn: options.warn,
-      onAudit: options.onAudit,
-    }).active,
-    engage: (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
-      latched = true;
-      return { engaged: true, reason };
-    },
-    disengage: () => {
-      latched = false;
-      return { engaged: false };
-    },
+    evaluate: evalFn,
+    isActive: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => evalFn(overrideEnv, tenantId).active,
+    engage: engageGlobal,
+    disengage: disengageGlobal,
+    engageGlobal,
+    disengageGlobal,
+    engageTenant,
+    disengageTenant,
+    isTenantLatched: (tenantId: string) => Boolean(textOf(tenantId) && latchedTenants.has(textOf(tenantId)!)),
   };
 }
 
@@ -414,7 +482,7 @@ export interface DagTriggerMetadata {
   recorded_at: string;
 }
 
-// 进程内有界只读触发元信息索引（零 DB Migration，供 GET /api/v1/task-runs 附带只读 trigger_source / correlation_id）
+// 进程内有界只读触发元信息索引（单实例范围、零 DB Migration，供 GET /api/v1/task-runs 附带只读 trigger_source / correlation_id）
 const recordedTriggerMeta = new Map<string, DagTriggerMetadata>();
 
 export function recordDagTriggerMeta(taskRunId: string, meta: DagTriggerMetadata): void {
@@ -591,8 +659,9 @@ export function createDagControlPlaneOrchestrator(deps: DagControlPlaneOrchestra
   const killSwitch = deps.killSwitch ?? createDagControlKillSwitch({ env });
   const observability = deps.observability ?? createDagObservabilityStore();
   const nowMs = deps.nowMs ?? (() => Date.now());
-  // tenantId:idempotencyKey -> result
+  // 单实例进程内幂等缓存与并发同 key in-flight 去重锁（F7）
   const idempotencyCache = new Map<string, TriggerDagTaskRunResult>();
+  const inFlightIdempotency = new Map<string, Promise<TriggerDagTaskRunResult>>();
 
   const rememberIdempotency = (cacheKey: string, result: TriggerDagTaskRunResult) => {
     if (idempotencyCache.size >= DAG_IDEMPOTENCY_MAX_ENTRIES) {
@@ -626,6 +695,7 @@ export function createDagControlPlaneOrchestrator(deps: DagControlPlaneOrchestra
     const idempotencyKey = textOf(req.idempotencyKey);
     const maxSlots = resolveControlPlanePoolMaxSlots(runtimeEnv);
 
+    // L0-2：唯一权威拒绝记录点；抛出的错误强制打标 `_dagObserved = true`，确保 catch 绝不二次写入。
     const recordRejected = async (
       status: number,
       code: string,
@@ -666,7 +736,31 @@ export function createDagControlPlaneOrchestrator(deps: DagControlPlaneOrchestra
         lease_id: textOf(req.leaseId),
         schedule_id: textOf(req.scheduleId),
       });
-      throw { status, code, message, ...(extra.details ? { details: extra.details } : {}) };
+      const err: any = { status, code, message, _dagObserved: true, ...(extra.details ? { details: extra.details } : {}) };
+      throw err;
+    };
+
+    const recordDeduplicated = (cached: TriggerDagTaskRunResult, ksState: DagKillSwitchState): TriggerDagTaskRunResult => {
+      const durationMs = Math.max(0, nowMs() - startedAt);
+      observability.record({
+        event_type: 'dag.trigger',
+        tenant_id: req.tenantId,
+        trigger_source: req.triggerSource,
+        task_run_id: cached.taskRunId,
+        task_definition_id: cached.taskDefinitionId,
+        frozen_spec_digest: cached.frozenSpecDigest,
+        execution_mode: 'DAG_DETERMINISTIC',
+        pool_slots_active: cached.poolSlotsActive,
+        pool_slots_max: maxSlots,
+        kill_switch_state: ksState,
+        duration_ms: durationMs,
+        outcome: 'DEDUPLICATED',
+        reason_code: 'IDEMPOTENCY_REPLAY',
+        lease_id: cached.leaseId,
+        correlation_id: correlationId,
+        schedule_id: textOf(req.scheduleId),
+      });
+      return { ...cached, deduplicated: true, correlationId };
     };
 
     // 1) Feature Flag 默认 OFF
@@ -674,11 +768,11 @@ export function createDagControlPlaneOrchestrator(deps: DagControlPlaneOrchestra
       await recordRejected(503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane trigger is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)', 'INACTIVE');
     }
 
-    // 2) Obs 1 确定性 fail-closed Kill-Switch
-    const ks = killSwitch.evaluate(runtimeEnv);
+    // 2) Obs 1 & L0-1：按全局 + 租户级评估 Kill-Switch（租户 A latch 仅阻断租户 A）
+    const ks = killSwitch.evaluate(runtimeEnv, req.tenantId);
     if (ks.active) {
       await recordRejected(503, 'DAG_KILL_SWITCH_ACTIVE', 'DAG control-plane kill-switch is active', ks.state, {
-        details: { killSwitchState: ks.state, errorCode: ks.errorCode },
+        details: { killSwitchScope: ks.scope, killSwitchState: ks.state, errorCode: ks.errorCode },
       });
     }
 
@@ -699,317 +793,322 @@ export function createDagControlPlaneOrchestrator(deps: DagControlPlaneOrchestra
       await recordRejected(400, 'IDEMPOTENCY_KEY_INVALID', 'idempotencyKey must match ^[A-Za-z0-9._:@/-]{4,160}$', ks.state);
     }
 
-    // 4) 幂等去重命中
+    // 4) 幂等去重命中（含 F7 并发同 key in-flight 去重锁，防止并发竞态双发）
     const cacheKey = idempotencyKey ? `${req.tenantId}\u0000${idempotencyKey}` : null;
     if (cacheKey && idempotencyCache.has(cacheKey)) {
-      const cached = idempotencyCache.get(cacheKey)!;
-      const durationMs = Math.max(0, nowMs() - startedAt);
-      observability.record({
-        event_type: 'dag.trigger',
-        tenant_id: req.tenantId,
-        trigger_source: req.triggerSource,
-        task_run_id: cached.taskRunId,
-        task_definition_id: cached.taskDefinitionId,
-        frozen_spec_digest: cached.frozenSpecDigest,
-        execution_mode: 'DAG_DETERMINISTIC',
-        pool_slots_active: cached.poolSlotsActive,
-        pool_slots_max: maxSlots,
-        kill_switch_state: ks.state,
-        duration_ms: durationMs,
-        outcome: 'DEDUPLICATED',
-        reason_code: 'IDEMPOTENCY_REPLAY',
-        lease_id: cached.leaseId,
-        correlation_id: correlationId,
-        schedule_id: textOf(req.scheduleId),
-      });
-      return { ...cached, deduplicated: true, correlationId };
+      return recordDeduplicated(idempotencyCache.get(cacheKey)!, ks.state);
+    }
+    if (cacheKey && inFlightIdempotency.has(cacheKey)) {
+      const shared = await inFlightIdempotency.get(cacheKey)!;
+      return recordDeduplicated(shared, ks.state);
     }
 
-    const client = await deps.pool.connect();
-    let inTx = false;
-    try {
-      // 5) 回读 Assignment（强制同租户、Ready、含完整 Grant 快照）
-      const assignment = (await client.query(
-        `SELECT a.*, ri.status AS instance_status, ri.accept_new_tasks AS instance_accept_new_tasks,
-                ri.runtime_type AS instance_runtime_type, ri.runtime_version AS instance_runtime_version,
-                pr.status AS release_status, pr.artifact_id, pr.content_digest,
-                ba.role_package_id, ba.runtime_type AS artifact_runtime_type,
-                ba.runtime_version AS artifact_runtime_version, ba.content_digest AS artifact_content_digest,
-                rp.assets, rp.policies, rp.content_digest AS role_package_content_digest,
-                n.tenant_id AS node_tenant_id
-           FROM runtime_assignments a
-           JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
-           JOIN node n ON n.id = ri.node_id
-           JOIN package_release pr ON pr.id = a.desired_release_id
-           JOIN build_artifact ba ON ba.id = pr.artifact_id
-           JOIN role_package rp ON rp.id = ba.role_package_id
-          WHERE a.id = $1`,
-        [req.assignmentId.trim()],
-      )).rows[0];
-      if (!assignment) {
-        await recordRejected(404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found', ks.state);
-      }
-      const assignmentTenantId = String(assignment.node_tenant_id ?? assignment.tenant_id ?? '').trim();
-      if (!assignmentTenantId || assignmentTenantId !== req.tenantId) {
-        // 跨租户零泄漏：返回 404/403 且绝不透出 assignment 或 task_definition_id
-        await recordRejected(403, 'TENANT_ACCESS_DENIED', 'assignment belongs to another tenant', ks.state);
-      }
-      assertAssignmentGrantSnapshotComplete(assignment, 'DAG control-plane trigger');
-      if (assignment.release_id !== assignment.desired_release_id || assignment.release_content_digest !== assignment.content_digest) {
-        await recordRejected(409, 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH', 'assignment grant snapshot does not match desired release', ks.state);
-      }
-      if (!DEPLOYABLE_RELEASE_STATUSES.includes(assignment.release_status)) {
-        await recordRejected(409, 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', 'assignment release is not deployable', ks.state);
-      }
-      const observedMatches = assignment.observed_artifact_id === assignment.artifact_id
-        && assignment.observed_digest === assignment.content_digest
-        && assignment.observed_digest === assignment.release_content_digest;
-      if (!assignmentStateAcceptsNewTasks(assignment.state) || !observedMatches || !assignment.accept_new_tasks || !assignment.observed_accept_new_tasks) {
-        await recordRejected(409, 'ASSIGNMENT_NOT_READY', 'assignment is not ready to accept tasks', ks.state);
-      }
-      if (assignment.instance_status !== 'ready' || !assignment.instance_accept_new_tasks) {
-        await recordRejected(409, 'INSTANCE_NOT_READY', 'runtime instance is not ready to accept tasks', ks.state);
-      }
+    const executeTrigger = async (): Promise<TriggerDagTaskRunResult> => {
+      let client: any = null;
+      let inTx = false;
+      try {
+        // F9：pool.connect() 纳入 try 块，确保 DB 连接失败也能被结构化观测/metrics 单次记录且零泄漏
+        client = await deps.pool.connect();
 
-      // 6) 实时回读权威 Grant（撤权/过期即拒，不信任陈旧心跳投影）
-      await assertAssignmentGrantAuthoritativeForTask(client, assignment, assignmentTenantId, new Date(nowMs()));
+        // 5) 回读 Assignment（强制同租户、Ready、含完整 Grant 快照）
+        const assignment = (await client.query(
+          `SELECT a.*, ri.status AS instance_status, ri.accept_new_tasks AS instance_accept_new_tasks,
+                  ri.runtime_type AS instance_runtime_type, ri.runtime_version AS instance_runtime_version,
+                  pr.status AS release_status, pr.artifact_id, pr.content_digest,
+                  ba.role_package_id, ba.runtime_type AS artifact_runtime_type,
+                  ba.runtime_version AS artifact_runtime_version, ba.content_digest AS artifact_content_digest,
+                  rp.assets, rp.policies, rp.content_digest AS role_package_content_digest,
+                  n.tenant_id AS node_tenant_id
+             FROM runtime_assignments a
+             JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
+             JOIN node n ON n.id = ri.node_id
+             JOIN package_release pr ON pr.id = a.desired_release_id
+             JOIN build_artifact ba ON ba.id = pr.artifact_id
+             JOIN role_package rp ON rp.id = ba.role_package_id
+            WHERE a.id = $1`,
+          [req.assignmentId.trim()],
+        )).rows[0];
+        if (!assignment) {
+          await recordRejected(404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found', ks.state);
+        }
+        const assignmentTenantId = String(assignment.node_tenant_id ?? assignment.tenant_id ?? '').trim();
+        if (!assignmentTenantId || assignmentTenantId !== req.tenantId) {
+          await recordRejected(403, 'TENANT_ACCESS_DENIED', 'assignment belongs to another tenant', ks.state);
+        }
+        assertAssignmentGrantSnapshotComplete(assignment, 'DAG control-plane trigger');
+        if (assignment.release_id !== assignment.desired_release_id || assignment.release_content_digest !== assignment.content_digest) {
+          await recordRejected(409, 'ASSIGNMENT_GRANT_SNAPSHOT_MISMATCH', 'assignment grant snapshot does not match desired release', ks.state);
+        }
+        if (!DEPLOYABLE_RELEASE_STATUSES.includes(assignment.release_status)) {
+          await recordRejected(409, 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', 'assignment release is not deployable', ks.state);
+        }
+        const observedMatches = assignment.observed_artifact_id === assignment.artifact_id
+          && assignment.observed_digest === assignment.content_digest
+          && assignment.observed_digest === assignment.release_content_digest;
+        if (!assignmentStateAcceptsNewTasks(assignment.state) || !observedMatches || !assignment.accept_new_tasks || !assignment.observed_accept_new_tasks) {
+          await recordRejected(409, 'ASSIGNMENT_NOT_READY', 'assignment is not ready to accept tasks', ks.state);
+        }
+        if (assignment.instance_status !== 'ready' || !assignment.instance_accept_new_tasks) {
+          await recordRejected(409, 'INSTANCE_NOT_READY', 'runtime instance is not ready to accept tasks', ks.state);
+        }
 
-      // 7) 强制校验冻结 ASSEMBLED TaskDefinitionVersion + 静态 DAG 计划 + 可信投影
-      const td = await requireAssembledTaskDefinitionForTaskRun(client, {
-        taskDefinitionVersionId: req.taskDefinitionVersionId.trim(),
-        assignmentId: req.assignmentId.trim(),
-        assignment,
-      });
-      const taskId = `run.dag.${randomUUID()}`;
-      const projected = projectFrozenTaskSpecForTaskRun(
-        {
-          id: taskId,
-          task_definition_version_id: td.id,
-          assembly_digest: td.assembly_digest,
-          assignment_id: assignment.id,
-          runtime_instance_id: assignment.runtime_instance_id,
-          package_release_id: assignment.desired_release_id,
-          artifact_id: assignment.artifact_id,
-        },
-        td,
-        assignmentTenantId,
-      );
-      if (projected.frozen_task_spec_verified !== true || !isPlainObject(projected.frozen_task_spec_envelope)) {
-        await recordRejected(409, 'DAG_SNAPSHOT_TAMPERED', 'frozen task_spec failed server integrity projection', ks.state);
-      }
-      const planCheck = validateFrozenDagSpecForControlPlane(projected.task_spec);
-      if (!planCheck.ok) {
-        await recordRejected(409, planCheck.code, planCheck.message, ks.state, {
-          taskDefinitionId: td.task_definition_id,
+        // 6) 实时回读权威 Grant（撤权/过期即拒，不信任陈旧心跳投影）
+        await assertAssignmentGrantAuthoritativeForTask(client, assignment, assignmentTenantId, new Date(nowMs()));
+
+        // 7) 强制校验冻结 ASSEMBLED TaskDefinitionVersion + 静态 DAG 计划 + 可信投影
+        const td = await requireAssembledTaskDefinitionForTaskRun(client, {
+          taskDefinitionVersionId: req.taskDefinitionVersionId.trim(),
+          assignmentId: req.assignmentId.trim(),
+          assignment,
         });
-      }
-      const verifiedTaskDefId = String(td.task_definition_id);
-      const frozenSpecDigest = planCheck.ok ? planCheck.dagSpecDigest : td.assembly_digest;
+        const taskId = `run.dag.${randomUUID()}`;
+        const projected = projectFrozenTaskSpecForTaskRun(
+          {
+            id: taskId,
+            task_definition_version_id: td.id,
+            assembly_digest: td.assembly_digest,
+            assignment_id: assignment.id,
+            runtime_instance_id: assignment.runtime_instance_id,
+            package_release_id: assignment.desired_release_id,
+            artifact_id: assignment.artifact_id,
+          },
+          td,
+          assignmentTenantId,
+        );
+        if (projected.frozen_task_spec_verified !== true || !isPlainObject(projected.frozen_task_spec_envelope)) {
+          await recordRejected(409, 'DAG_SNAPSHOT_TAMPERED', 'frozen task_spec failed server integrity projection', ks.state);
+        }
+        const planCheck = validateFrozenDagSpecForControlPlane(projected.task_spec);
+        if (!planCheck.ok) {
+          await recordRejected(409, planCheck.code, planCheck.message, ks.state, {
+            taskDefinitionId: td.task_definition_id,
+          });
+        }
+        const verifiedTaskDefId = String(td.task_definition_id);
+        const frozenSpecDigest = planCheck.ok ? planCheck.dagSpecDigest : td.assembly_digest;
 
-      // 8) 原子事务：Grant 复核 + SessionLease 有效性/租户/未过期校验 + ExecutionPool <= 16 槽位检查 + 写 task_run & binding
-      await client.query('BEGIN');
-      inTx = true;
-      await assertAssignmentGrantAuthoritativeForTask(client, assignment, assignmentTenantId, new Date(nowMs()));
+        // 8) 原子事务：Grant 复核 + SessionLease 有效性/租户/未过期校验 + ExecutionPool <= 16 槽位检查 + 写 task_run & binding
+        await client.query('BEGIN');
+        inTx = true;
+        await assertAssignmentGrantAuthoritativeForTask(client, assignment, assignmentTenantId, new Date(nowMs()));
 
-      const lease = (await client.query(
-        `SELECT lease_id, tenant_id, session_id, status, lease_generation, (expires_at <= now()) AS expired
-           FROM market_lease WHERE lease_id = $1 FOR SHARE`,
-        [req.leaseId.trim()],
-      )).rows[0];
-      if (!lease) {
-        throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease not found' };
-      }
-      if (lease.tenant_id !== assignmentTenantId) {
-        throw { status: 403, code: 'LEASE_TENANT_MISMATCH', message: 'session lease belongs to another tenant' };
-      }
-      if (lease.session_id !== req.marketSessionId.trim()) {
-        throw { status: 409, code: 'LEASE_SESSION_MISMATCH', message: 'session lease does not belong to the requested market session' };
-      }
-      if (lease.status === 'EXPIRED' || lease.expired) {
-        throw { status: 409, code: 'LEASE_EXPIRED', message: 'session lease has expired' };
-      }
-      if (lease.status !== 'ACTIVE') {
-        throw { status: 409, code: 'LEASE_NOT_ACTIVE', message: `session lease status ${lease.status} is not ACTIVE` };
-      }
-      const session = (await client.query(
-        'SELECT status, tenant_id FROM market_session WHERE session_id = $1',
-        [req.marketSessionId.trim()],
-      )).rows[0];
-      if (!session || session.tenant_id !== assignmentTenantId) {
-        throw { status: 404, code: 'SESSION_NOT_FOUND', message: 'market session not found' };
-      }
-      if (SESSION_NOT_BINDABLE_STATUSES.includes(session.status)) {
-        throw { status: 409, code: 'SESSION_TERMINATED', message: `market session is ${session.status}` };
-      }
+        const lease = (await client.query(
+          `SELECT lease_id, tenant_id, session_id, status, lease_generation, (expires_at <= now()) AS expired
+             FROM market_lease WHERE lease_id = $1 FOR SHARE`,
+          [req.leaseId.trim()],
+        )).rows[0];
+        if (!lease) {
+          throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease not found' };
+        }
+        if (lease.tenant_id !== assignmentTenantId) {
+          throw { status: 403, code: 'LEASE_TENANT_MISMATCH', message: 'session lease belongs to another tenant' };
+        }
+        if (lease.session_id !== req.marketSessionId.trim()) {
+          throw { status: 409, code: 'LEASE_SESSION_MISMATCH', message: 'session lease does not belong to the requested market session' };
+        }
+        if (lease.status === 'EXPIRED' || lease.expired) {
+          throw { status: 409, code: 'LEASE_EXPIRED', message: 'session lease has expired' };
+        }
+        if (lease.status !== 'ACTIVE') {
+          throw { status: 409, code: 'LEASE_NOT_ACTIVE', message: `session lease status ${lease.status} is not ACTIVE` };
+        }
+        const session = (await client.query(
+          'SELECT status, tenant_id FROM market_session WHERE session_id = $1',
+          [req.marketSessionId.trim()],
+        )).rows[0];
+        if (!session || session.tenant_id !== assignmentTenantId) {
+          throw { status: 404, code: 'SESSION_NOT_FOUND', message: 'market session not found' };
+        }
+        if (SESSION_NOT_BINDABLE_STATUSES.includes(session.status)) {
+          throw { status: 409, code: 'SESSION_TERMINATED', message: `market session is ${session.status}` };
+        }
 
-      // 共享 ExecutionPool <= 16 槽位硬上限校验（按 runtime_instance_id 统计全部在途槽位占用任务）
-      const activeCountRes = await client.query(
-        `SELECT count(*)::int AS n FROM task_run
-          WHERE runtime_instance_id = $1 AND status = ANY($2::text[])`,
-        [assignment.runtime_instance_id, SLOT_OCCUPYING_STATUSES],
-      );
-      const activeSlots = Number(activeCountRes.rows[0]?.n ?? 0);
-      if (activeSlots >= maxSlots) {
-        throw {
-          status: 409,
-          code: 'POOL_EXHAUSTED',
-          message: `ExecutionPool exhausted on instance ${assignment.runtime_instance_id} (${activeSlots}/${maxSlots} slots active)`,
-          details: { pool_slots_active: activeSlots, pool_slots_max: maxSlots },
+        // 共享 ExecutionPool <= 16 槽位硬上限校验（按 runtime_instance_id 统计全部在途槽位占用任务）
+        const activeCountRes = await client.query(
+          `SELECT count(*)::int AS n FROM task_run
+            WHERE runtime_instance_id = $1 AND status = ANY($2::text[])`,
+          [assignment.runtime_instance_id, SLOT_OCCUPYING_STATUSES],
+        );
+        const activeSlots = Number(activeCountRes.rows[0]?.n ?? 0);
+        if (activeSlots >= maxSlots) {
+          throw {
+            status: 409,
+            code: 'POOL_EXHAUSTED',
+            message: `ExecutionPool exhausted on instance ${assignment.runtime_instance_id} (${activeSlots}/${maxSlots} slots active)`,
+            details: { pool_slots_active: activeSlots, pool_slots_max: maxSlots },
+          };
+        }
+
+        const initialStatus = req.autoDispatch === false ? 'PENDING' : 'DISPATCHING';
+        await client.query(
+          `INSERT INTO task_run
+             (id, runtime_instance_id, assignment_id, package_release_id, role_package_id, artifact_id,
+              runtime_type, runtime_version, input, status, context_delivery_required, output_target, session_id,
+              task_definition_version_id, role_package_release_digest, role_package_digest, artifact_digest,
+              policy_snapshot_digest, authorization_snapshot_digest, assembly_digest)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,NULL,$11,$12,$13,$14,$15,$16,$17,$18)`,
+          [
+            taskId,
+            assignment.runtime_instance_id,
+            assignment.id,
+            assignment.desired_release_id,
+            assignment.role_package_id,
+            assignment.artifact_id,
+            assignment.artifact_runtime_type ?? assignment.instance_runtime_type ?? 'dsh',
+            assignment.artifact_runtime_version ?? assignment.instance_runtime_version ?? '0.2.2-rc.1',
+            req.input,
+            initialStatus,
+            lease.session_id,
+            td.id,
+            td.role_package_release_digest,
+            td.role_package_digest,
+            td.artifact_digest,
+            td.policy_snapshot_digest,
+            td.authorization_snapshot_digest,
+            td.assembly_digest,
+          ],
+        );
+        await client.query(
+          `INSERT INTO task_run_lease_binding
+             (binding_id, task_run_id, lease_id, tenant_id, session_id, lease_generation, status)
+           VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')`,
+          [`trlb.${randomUUID()}`, taskId, lease.lease_id, assignmentTenantId, lease.session_id, Number(lease.lease_generation)],
+        );
+        await client.query('COMMIT');
+        inTx = false;
+
+        const postSlotsActive = initialStatus === 'DISPATCHING' ? activeSlots + 1 : activeSlots;
+        recordDagTriggerMeta(taskId, {
+          trigger_source: req.triggerSource,
+          correlation_id: correlationId,
+          schedule_id: textOf(req.scheduleId),
+          idempotency_key: idempotencyKey,
+          recorded_at: new Date(nowMs()).toISOString(),
+        });
+
+        const result: TriggerDagTaskRunResult = {
+          ok: true,
+          deduplicated: false,
+          taskRunId: taskId,
+          status: initialStatus,
+          triggerSource: req.triggerSource,
+          correlationId,
+          taskDefinitionId: verifiedTaskDefId,
+          taskDefinitionVersionId: td.id,
+          frozenSpecDigest,
+          leaseId: lease.lease_id,
+          sessionId: lease.session_id,
+          poolSlotsActive: postSlotsActive,
+          poolSlotsMax: maxSlots,
+          killSwitchState: ks.state,
         };
-      }
+        if (cacheKey) rememberIdempotency(cacheKey, result);
 
-      const initialStatus = req.autoDispatch === false ? 'PENDING' : 'DISPATCHING';
-      await client.query(
-        `INSERT INTO task_run
-           (id, runtime_instance_id, assignment_id, package_release_id, role_package_id, artifact_id,
-            runtime_type, runtime_version, input, status, context_delivery_required, output_target, session_id,
-            task_definition_version_id, role_package_release_digest, role_package_digest, artifact_digest,
-            policy_snapshot_digest, authorization_snapshot_digest, assembly_digest)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,NULL,$11,$12,$13,$14,$15,$16,$17,$18)`,
-        [
-          taskId,
-          assignment.runtime_instance_id,
-          assignment.id,
-          assignment.desired_release_id,
-          assignment.role_package_id,
-          assignment.artifact_id,
-          assignment.artifact_runtime_type ?? assignment.instance_runtime_type ?? 'dsh',
-          assignment.artifact_runtime_version ?? assignment.instance_runtime_version ?? '0.2.2-rc.1',
-          req.input,
-          initialStatus,
-          lease.session_id,
-          td.id,
-          td.role_package_release_digest,
-          td.role_package_digest,
-          td.artifact_digest,
-          td.policy_snapshot_digest,
-          td.authorization_snapshot_digest,
-          td.assembly_digest,
-        ],
-      );
-      await client.query(
-        `INSERT INTO task_run_lease_binding
-           (binding_id, task_run_id, lease_id, tenant_id, session_id, lease_generation, status)
-         VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')`,
-        [`trlb.${randomUUID()}`, taskId, lease.lease_id, assignmentTenantId, lease.session_id, Number(lease.lease_generation)],
-      );
-      await client.query('COMMIT');
-      inTx = false;
-
-      const postSlotsActive = initialStatus === 'DISPATCHING' ? activeSlots + 1 : activeSlots;
-      recordDagTriggerMeta(taskId, {
-        trigger_source: req.triggerSource,
-        correlation_id: correlationId,
-        schedule_id: textOf(req.scheduleId),
-        idempotency_key: idempotencyKey,
-        recorded_at: new Date(nowMs()).toISOString(),
-      });
-
-      const result: TriggerDagTaskRunResult = {
-        ok: true,
-        deduplicated: false,
-        taskRunId: taskId,
-        status: initialStatus,
-        triggerSource: req.triggerSource,
-        correlationId,
-        taskDefinitionId: verifiedTaskDefId,
-        taskDefinitionVersionId: td.id,
-        frozenSpecDigest,
-        leaseId: lease.lease_id,
-        sessionId: lease.session_id,
-        poolSlotsActive: postSlotsActive,
-        poolSlotsMax: maxSlots,
-        killSwitchState: ks.state,
-      };
-      if (cacheKey) rememberIdempotency(cacheKey, result);
-
-      const durationMs = Math.max(0, nowMs() - startedAt);
-      observability.record({
-        event_type: 'dag.trigger',
-        tenant_id: assignmentTenantId,
-        trigger_source: req.triggerSource,
-        task_run_id: taskId,
-        task_definition_id: verifiedTaskDefId,
-        frozen_spec_digest: frozenSpecDigest,
-        execution_mode: 'DAG_DETERMINISTIC',
-        pool_slots_active: postSlotsActive,
-        pool_slots_max: maxSlots,
-        kill_switch_state: ks.state,
-        duration_ms: durationMs,
-        outcome: 'ACCEPTED',
-        reason_code: null,
-        lease_id: lease.lease_id,
-        correlation_id: correlationId,
-        schedule_id: textOf(req.scheduleId),
-      });
-      await writeControlAudit(deps.pool, req.actor, `task-run:${taskId}`, 'run.task.create', true, {
-        trigger_source: req.triggerSource,
-        task_definition_id: verifiedTaskDefId,
-        frozen_spec_digest: frozenSpecDigest,
-        execution_mode: 'DAG_DETERMINISTIC',
-        pool_slots_active: postSlotsActive,
-        pool_slots_max: maxSlots,
-        kill_switch_state: ks.state,
-        duration_ms: durationMs,
-        outcome: 'ACCEPTED',
-        lease_id: lease.lease_id,
-        correlation_id: correlationId,
-        schedule_id: textOf(req.scheduleId),
-      });
-      return result;
-    } catch (err: any) {
-      if (inTx) await client.query('ROLLBACK').catch(() => {});
-      inTx = false;
-      if (isAssignmentGrantInvalidErrorCode(err?.code)) {
-        try {
-          const row = (await deps.pool.query(
-            `SELECT a.grant_id, n.tenant_id FROM runtime_assignments a
-               JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
-               JOIN node n ON n.id = ri.node_id
-              WHERE a.id = $1`,
-            [req.assignmentId],
-          )).rows[0];
-          if (row?.grant_id && row?.tenant_id) {
-            await drainAssignmentsForGrant(deps.pool, {
-              tenantId: String(row.tenant_id),
-              grantId: String(row.grant_id),
-              now: new Date(nowMs()),
-            });
-          }
-        } catch {}
-      }
-      // 若尚未由 recordRejected 记录（如 requireAssembledTaskDefinitionForTaskRun 或事务内抛出），在此补记可观测事件
-      if (err && typeof err.code === 'string' && !err._dagObserved) {
         const durationMs = Math.max(0, nowMs() - startedAt);
         observability.record({
           event_type: 'dag.trigger',
-          tenant_id: req.tenantId,
+          tenant_id: assignmentTenantId,
           trigger_source: req.triggerSource,
-          task_run_id: null,
-          task_definition_id: null,
-          frozen_spec_digest: null,
+          task_run_id: taskId,
+          task_definition_id: verifiedTaskDefId,
+          frozen_spec_digest: frozenSpecDigest,
           execution_mode: 'DAG_DETERMINISTIC',
-          pool_slots_active: typeof err?.details?.pool_slots_active === 'number' ? err.details.pool_slots_active : null,
+          pool_slots_active: postSlotsActive,
           pool_slots_max: maxSlots,
           kill_switch_state: ks.state,
           duration_ms: durationMs,
-          outcome: 'REJECTED',
-          reason_code: err.code,
-          lease_id: textOf(req.leaseId),
+          outcome: 'ACCEPTED',
+          reason_code: null,
+          lease_id: lease.lease_id,
           correlation_id: correlationId,
           schedule_id: textOf(req.scheduleId),
         });
-        await writeControlAudit(deps.pool, req.actor, `dag-trigger:${req.assignmentId || '*'}`, 'run.task.create', false, {
+        await writeControlAudit(deps.pool, req.actor, `task-run:${taskId}`, 'run.task.create', true, {
           trigger_source: req.triggerSource,
-          correlation_id: correlationId,
-          reason_code: err.code,
+          task_definition_id: verifiedTaskDefId,
+          frozen_spec_digest: frozenSpecDigest,
+          execution_mode: 'DAG_DETERMINISTIC',
+          pool_slots_active: postSlotsActive,
+          pool_slots_max: maxSlots,
           kill_switch_state: ks.state,
-          lease_id: textOf(req.leaseId),
+          duration_ms: durationMs,
+          outcome: 'ACCEPTED',
+          lease_id: lease.lease_id,
+          correlation_id: correlationId,
+          schedule_id: textOf(req.scheduleId),
         });
+        return result;
+      } catch (err: any) {
+        if (inTx && client) await client.query('ROLLBACK').catch(() => {});
+        inTx = false;
+        if (isAssignmentGrantInvalidErrorCode(err?.code)) {
+          try {
+            const row = (await deps.pool.query(
+              `SELECT a.grant_id, n.tenant_id FROM runtime_assignments a
+                 JOIN runtime_instance ri ON ri.id = a.runtime_instance_id
+                 JOIN node n ON n.id = ri.node_id
+                WHERE a.id = $1`,
+              [req.assignmentId],
+            )).rows[0];
+            if (row?.grant_id && row?.tenant_id) {
+              await drainAssignmentsForGrant(deps.pool, {
+                tenantId: String(row.tenant_id),
+                grantId: String(row.grant_id),
+                now: new Date(nowMs()),
+              });
+            }
+          } catch {}
+        }
+        // L0-2 & F9：仅对未经 recordRejected 记录的外部/事务/连接异常补记 1 次，并打标防二次写入
+        if (err && !err._dagObserved) {
+          const reasonCode = textOf(err?.code) ?? 'DAG_CONTROL_PLANE_DB_ERROR';
+          const durationMs = Math.max(0, nowMs() - startedAt);
+          observability.record({
+            event_type: 'dag.trigger',
+            tenant_id: req.tenantId,
+            trigger_source: req.triggerSource,
+            task_run_id: null,
+            task_definition_id: null,
+            frozen_spec_digest: null,
+            execution_mode: 'DAG_DETERMINISTIC',
+            pool_slots_active: typeof err?.details?.pool_slots_active === 'number' ? err.details.pool_slots_active : null,
+            pool_slots_max: maxSlots,
+            kill_switch_state: ks.state,
+            duration_ms: durationMs,
+            outcome: 'REJECTED',
+            reason_code: reasonCode,
+            lease_id: textOf(req.leaseId),
+            correlation_id: correlationId,
+            schedule_id: textOf(req.scheduleId),
+          });
+          await writeControlAudit(deps.pool, req.actor, `dag-trigger:${req.assignmentId || '*'}`, 'run.task.create', false, {
+            trigger_source: req.triggerSource,
+            correlation_id: correlationId,
+            reason_code: reasonCode,
+            kill_switch_state: ks.state,
+            pool_slots_max: maxSlots,
+            lease_id: textOf(req.leaseId),
+            schedule_id: textOf(req.scheduleId),
+          });
+          try { err._dagObserved = true; } catch {}
+        }
+        throw err;
+      } finally {
+        if (client) client.release();
       }
-      throw err;
+    };
+
+    if (!cacheKey) {
+      return executeTrigger();
+    }
+    const execPromise = executeTrigger();
+    inFlightIdempotency.set(cacheKey, execPromise);
+    try {
+      return await execPromise;
     } finally {
-      client.release();
+      if (inFlightIdempotency.get(cacheKey) === execPromise) {
+        inFlightIdempotency.delete(cacheKey);
+      }
     }
   }
 
@@ -1057,10 +1156,11 @@ export interface DagScheduleView {
 }
 
 /**
- * 确定性定时调度器（0 DB Migration）：
+ * 确定性定时调度器（单实例进程内有界状态，0 DB Migration）：
  * - 受 `DAG_SCHEDULER_ENABLED` 默认 OFF 管控；
+ * - F7：每租户上限（默认 64）+ 实例总上限（默认 256），超限确定性 429；
  * - 确定性防重入（`inFlight` 锁）+ 确定性时间桶防抖/幂等键（`sched:${scheduleId}:${bucket}`）；
- * - 受 Kill-Switch 与 pause/resume 控制；
+ * - L0-1：受租户级 + 全局级 Kill-Switch 控制，`pauseForTenant(tenantId)` 严格按租户隔离；
  * - 100% 干净 `stop()` / `dispose()` 清理全部定时器，零定时器泄漏。
  */
 export function createDagControlScheduler(options: {
@@ -1069,9 +1169,14 @@ export function createDagControlScheduler(options: {
   observability: ReturnType<typeof createDagObservabilityStore>;
   env?: ControlPlaneEnv;
   nowMs?: () => number;
+  maxSchedulesPerTenant?: number;
+  maxSchedulesTotal?: number;
 }) {
   const env = options.env ?? process.env;
   const nowMs = options.nowMs ?? (() => Date.now());
+  const maxPerTenant = Math.max(1, Number(options.maxSchedulesPerTenant ?? DAG_SCHEDULES_MAX_PER_TENANT) || DAG_SCHEDULES_MAX_PER_TENANT);
+  const maxTotal = Math.max(1, Number(options.maxSchedulesTotal ?? DAG_SCHEDULES_MAX_TOTAL) || DAG_SCHEDULES_MAX_TOTAL);
+
   const schedules = new Map<string, {
     spec: DagScheduleSpec;
     paused: boolean;
@@ -1145,6 +1250,27 @@ export function createDagControlScheduler(options: {
     if (schedules.has(spec.scheduleId)) {
       throw { status: 409, code: 'SCHEDULE_ALREADY_EXISTS', message: `schedule "${spec.scheduleId}" already exists` };
     }
+    // F7：实例总量与每租户调度表上限防内存耗尽
+    if (schedules.size >= maxTotal) {
+      throw {
+        status: 429,
+        code: 'SCHEDULE_CAPACITY_EXCEEDED',
+        message: `scheduler reached instance capacity limit (${maxTotal})`,
+        details: { maxSchedulesTotal: maxTotal },
+      };
+    }
+    let tenantCount = 0;
+    for (const existing of schedules.values()) {
+      if (existing.spec.tenantId === spec.tenantId) tenantCount += 1;
+    }
+    if (tenantCount >= maxPerTenant) {
+      throw {
+        status: 429,
+        code: 'SCHEDULE_TENANT_LIMIT_EXCEEDED',
+        message: `tenant "${spec.tenantId}" reached schedule limit (${maxPerTenant})`,
+        details: { maxSchedulesPerTenant: maxPerTenant },
+      };
+    }
     if (!Number.isInteger(spec.intervalMs) || spec.intervalMs < DAG_SCHEDULE_MIN_INTERVAL_MS || spec.intervalMs > DAG_SCHEDULE_MAX_INTERVAL_MS) {
       throw {
         status: 400,
@@ -1181,7 +1307,7 @@ export function createDagControlScheduler(options: {
 
   async function fireSchedule(
     scheduleId: string,
-    opts: { tenantId: string; nowMs?: number; actor?: string; runtimeEnv?: ControlPlaneEnv } ,
+    opts: { tenantId: string; nowMs?: number; actor?: string; runtimeEnv?: ControlPlaneEnv },
   ): Promise<{
     fired: boolean;
     deduplicated?: boolean;
@@ -1205,7 +1331,7 @@ export function createDagControlScheduler(options: {
     if (entry.paused) {
       return { fired: false, skippedReason: 'SCHEDULE_PAUSED', bucket, idempotencyKey };
     }
-    const ks = options.killSwitch.evaluate(runtimeEnv);
+    const ks = options.killSwitch.evaluate(runtimeEnv, entry.spec.tenantId);
     if (ks.active) {
       entry.lastOutcome = 'REJECTED';
       entry.lastErrorCode = 'DAG_KILL_SWITCH_ACTIVE';
@@ -1308,7 +1434,7 @@ export function createDagControlScheduler(options: {
     if (!entry || entry.spec.tenantId !== tenantId) {
       throw { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'schedule not found' };
     }
-    if (options.killSwitch.isActive(runtimeEnv)) {
+    if (options.killSwitch.isActive(runtimeEnv, tenantId)) {
       throw { status: 503, code: 'DAG_KILL_SWITCH_ACTIVE', message: 'cannot resume schedule while kill-switch is active' };
     }
     entry.paused = false;
@@ -1316,6 +1442,19 @@ export function createDagControlScheduler(options: {
     return toView(entry);
   }
 
+  /** L0-1：仅暂停指定租户的定时调度，绝不影响其他租户。 */
+  function pauseForTenant(tenantId: string): number {
+    let count = 0;
+    for (const entry of schedules.values()) {
+      if (entry.spec.tenantId !== tenantId) continue;
+      if (!entry.paused) count += 1;
+      entry.paused = true;
+      clearScheduleTimer(entry);
+    }
+    return count;
+  }
+
+  /** 全局 Kill-Switch 专用（仅 platform-admin 可调用）：暂停全部租户定时调度。 */
   function pauseAll(): number {
     let count = 0;
     for (const entry of schedules.values()) {
@@ -1343,6 +1482,15 @@ export function createDagControlScheduler(options: {
     return n;
   }
 
+  function activeTimerCountForTenants(tenantIds: readonly string[]): number {
+    const allowed = new Set(tenantIds.filter(Boolean));
+    let n = 0;
+    for (const entry of schedules.values()) {
+      if (allowed.has(entry.spec.tenantId) && entry.timer !== null) n += 1;
+    }
+    return n;
+  }
+
   function stop(): void {
     for (const entry of schedules.values()) {
       entry.paused = true;
@@ -1361,9 +1509,11 @@ export function createDagControlScheduler(options: {
     fireSchedule,
     pause,
     resume,
+    pauseForTenant,
     pauseAll,
     listForTenants,
     activeTimerCount,
+    activeTimerCountForTenants,
     stop,
     dispose,
   };
@@ -1372,12 +1522,29 @@ export function createDagControlScheduler(options: {
 export interface RegisterDagControlPlaneOptions {
   env?: ControlPlaneEnv;
   killSwitch?: DagControlKillSwitch;
+  killSwitchFile?: string | null;
+  killSwitchStatFn?: (path: string) => unknown;
+  onKillSwitchAudit?: (event: Record<string, unknown>) => void;
   observability?: ReturnType<typeof createDagObservabilityStore>;
   nowMs?: () => number;
+  maxSchedulesPerTenant?: number;
+  maxSchedulesTotal?: number;
 }
 
 function fail(reply: FastifyReply, status: number, code: string, message: string, details?: Record<string, unknown>) {
   return reply.code(status).send({ error: { code, message, ...(details ? { details } : {}) } });
+}
+
+function buildRouteRequestHash(entry: RouteSecurityEntry, req: FastifyRequest): string {
+  const query = { ...((req.query as Record<string, unknown>) ?? {}) };
+  for (const key of ['tenantId', 'tenant', 'user', 'actor', 'principal']) delete query[key];
+  return canonicalRequestHash({
+    method: req.method,
+    routeTemplate: entry.path,
+    pathParameters: (req.params as Record<string, unknown>) ?? {},
+    query,
+    body: req.method === 'GET' ? null : (req.body ?? null),
+  });
 }
 
 async function authorizeDagControlPdp(
@@ -1401,20 +1568,8 @@ async function authorizeDagControlPdp(
     }, { resource });
     return false;
   }
-  // 平台管理员 / 显式 PDP 策略放行；无允许策略则 fail-closed 403
-  const roles = Array.isArray((req as any).auth?.roles)
-    ? (req as any).auth.roles.map((r: unknown) => String(r).trim().toLowerCase())
-    : [];
-  if (roles.includes('admin')) return true;
-  const query = { ...((req.query as Record<string, unknown>) ?? {}) };
-  for (const key of ['tenantId', 'tenant', 'user', 'actor', 'principal']) delete query[key];
-  const requestHash = canonicalRequestHash({
-    method: req.method,
-    routeTemplate: entry.path,
-    pathParameters: (req.params as Record<string, unknown>) ?? {},
-    query,
-    body: req.method === 'GET' ? null : (req.body ?? null),
-  });
+  if (hasAnyRole((req as any).auth, PLATFORM_ADMIN_ROLES)) return true;
+  const requestHash = buildRouteRequestHash(entry, req);
   try {
     const evaluation = await evaluateDecision(pool, principal, {
       action: entry.security.action ?? 'run.task.read',
@@ -1445,8 +1600,96 @@ async function authorizeDagControlPdp(
 }
 
 /**
+ * F6：多租户 GET 端点逐租户 PDP 授权过滤。
+ * 绝不只对 `scope[0]` 调一次 PDP 就放行全部 membership 租户：
+ * 对候选集合中每一个 `tenantId` 单独调用 `evaluateDecision`，仅保留返回 `PERMIT` 的租户；
+ * 若显式指定了 `?tenantId=` 且被拒绝，或全部候选租户均被拒绝，则 fail-closed 返回 403。
+ */
+async function resolveAuthorizedDagTenants(
+  pool: Pool,
+  entry: RouteSecurityEntry,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  resourcePrefix: string,
+): Promise<string[] | null> {
+  const requestedTenant = textOf((req.query as any)?.tenantId);
+  let candidates: string[];
+  try {
+    candidates = tenantScope(req, requestedTenant ?? undefined);
+  } catch (err: any) {
+    fail(reply, err?.status ?? 403, err?.code ?? 'TENANT_ACCESS_DENIED', err?.message ?? 'tenant access denied');
+    return null;
+  }
+  const effectiveCandidates = candidates.length ? candidates : ['default'];
+  if (!(await authorizeRouteOrDeny(pool, entry, req, reply, {
+    resource: `${resourcePrefix}:${effectiveCandidates[0]}`,
+    targetTenantId: effectiveCandidates[0],
+  }))) {
+    return null;
+  }
+  if (process.env.AUTH_DISABLED === 'true' || hasAnyRole((req as any).auth, PLATFORM_ADMIN_ROLES)) {
+    return effectiveCandidates;
+  }
+
+  const requestHash = buildRouteRequestHash(entry, req);
+  const action = entry.security.action ?? 'run.task.read';
+  const permitted: string[] = [];
+  let lastReason = 'DEFAULT_DENY';
+  let lastDecisionId: string | null = null;
+  for (const tid of effectiveCandidates) {
+    const principal = buildPrincipal((req as any).auth, { requestedTenantId: tid });
+    if (!principal) {
+      await denyRoute(pool, entry, req, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: 'an authenticated principal is required',
+      }, { resource: `${resourcePrefix}:${tid}` });
+      return null;
+    }
+    try {
+      const evaluation = await evaluateDecision(pool, principal, {
+        action,
+        resource: `${resourcePrefix}:${tid}`,
+        requestHash,
+        selectedTenantId: tid,
+        scope: tid,
+      });
+      if (evaluation.decision.effect === 'PERMIT') {
+        permitted.push(tid);
+      } else {
+        lastReason = evaluation.decision.reasonCode;
+        lastDecisionId = evaluation.decision.decisionId;
+      }
+    } catch {
+      reply.code(503).send({
+        error: {
+          code: 'AUTHORIZATION_UNAVAILABLE',
+          message: 'policy decision point unavailable (fail-closed)',
+          requestId: routeRequestId(req),
+        },
+      });
+      return null;
+    }
+  }
+
+  if (permitted.length === 0) {
+    await denyRoute(pool, entry, req, reply, {
+      status: 403,
+      code: 'ACTION_DENIED',
+      message: `PDP denied ${action} on all requested tenants (${lastReason})`,
+    }, {
+      resource: `${resourcePrefix}:${requestedTenant ?? effectiveCandidates.join(',')}`,
+      dataScope: { decisionId: lastDecisionId, requestedTenant },
+    });
+    return null;
+  }
+  return permitted;
+}
+
+/**
  * 注册 PR-A Phase 2 控制面 DAG 触发、确定性定时调度、Kill-Switch 与可观测只读路由。
- * 所有写/触发路由均受 `DAG_CONTROL_PLANE_ENABLED`（默认 OFF）保护；定时调度另受 `DAG_SCHEDULER_ENABLED`（默认 OFF）保护。
+ * 全部 8 条路由均受 `DAG_CONTROL_PLANE_ENABLED`（默认 OFF → 503）保护；
+ * 定时调度另受 `DAG_SCHEDULER_ENABLED`（默认 OFF → 503）保护。
  */
 export function registerDagControlPlaneRoutes(
   app: FastifyInstance,
@@ -1454,8 +1697,53 @@ export function registerDagControlPlaneRoutes(
   options: RegisterDagControlPlaneOptions = {},
 ) {
   const getEnv = () => options.env ?? process.env;
-  const killSwitch = options.killSwitch ?? createDagControlKillSwitch({ env: options.env });
   const observability = options.observability ?? createDagObservabilityStore();
+
+  // F5：为控制面 Kill-Switch 接入结构化 onAudit 回调（FS 异常确定性 fail-closed 同步写可观测事件与 authz_log）
+  const emitKillSwitchAudit = (evt: Record<string, unknown>) => {
+    if (typeof options.onKillSwitchAudit === 'function') {
+      try { options.onKillSwitchAudit(evt); } catch {}
+    }
+    const auditTenant = textOf(evt.tenant_id) ?? '__global__';
+    observability.record({
+      event_type: String(evt.eventType ?? 'dag.kill_switch.fs_error_fail_closed'),
+      tenant_id: auditTenant,
+      trigger_source: 'control_schedule',
+      task_run_id: null,
+      task_definition_id: null,
+      frozen_spec_digest: null,
+      execution_mode: 'DAG_DETERMINISTIC',
+      pool_slots_active: null,
+      pool_slots_max: resolveControlPlanePoolMaxSlots(getEnv()),
+      kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+      duration_ms: 0,
+      outcome: 'REJECTED',
+      reason_code: String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
+      lease_id: null,
+      correlation_id: null,
+      schedule_id: null,
+    });
+    void writeRouteAudit(pool, {
+      actor: 'system:dag-kill-switch',
+      resource: 'dag-kill-switch:global',
+      action: 'run.task.control',
+      requestId: 'dag-kill-switch-audit',
+      reason: String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
+      allowed: false,
+      dataScope: {
+        eventType: evt.eventType ?? 'dag.kill_switch.fs_error_fail_closed',
+        kill_switch_state: evt.kill_switch_state ?? 'FS_ERROR_FAIL_CLOSED',
+        error_code: evt.error_code ?? null,
+      },
+    }).catch(() => {});
+  };
+
+  const killSwitch = options.killSwitch ?? createDagControlKillSwitch({
+    env: options.env,
+    killSwitchFile: options.killSwitchFile,
+    statFn: options.killSwitchStatFn,
+    onAudit: emitKillSwitchAudit,
+  });
   const orchestrator = createDagControlPlaneOrchestrator({
     pool,
     env: options.env,
@@ -1469,6 +1757,8 @@ export function registerDagControlPlaneRoutes(
     observability,
     env: options.env,
     nowMs: options.nowMs,
+    maxSchedulesPerTenant: options.maxSchedulesPerTenant,
+    maxSchedulesTotal: options.maxSchedulesTotal,
   });
 
   // 优雅停机：Fastify 关闭时 100% 清理全部定时调度器，零定时器泄漏
@@ -1513,26 +1803,22 @@ export function registerDagControlPlaneRoutes(
     }
   });
 
-  // 2) 查询本租户定时调度列表
+  // 2) 查询定时调度列表（F6：逐租户 PDP 过滤 + L0-1 Flag Gate）
   app.get('/api/v1/dag/schedules', async (req: any, reply: any) => {
     const runtimeEnv = getEnv();
-    let scope: string[];
-    try {
-      scope = tenantScope(req, req.query?.tenantId);
-    } catch (err: any) {
-      return fail(reply, err?.status ?? 403, err?.code ?? 'TENANT_ACCESS_DENIED', err?.message ?? 'tenant access denied');
-    }
-    const targetTenant = scope[0] ?? 'default';
-    if (!(await authorizeDagControlPdp(pool, ROUTE_SECURITY.dagScheduleList, req, reply, targetTenant, `dag-schedule:${targetTenant}`))) {
-      return;
-    }
+    const permittedTenants = await resolveAuthorizedDagTenants(pool, ROUTE_SECURITY.dagScheduleList, req, reply, 'dag-schedule');
+    if (!permittedTenants) return;
     if (!isDagControlPlaneEnabled(runtimeEnv)) {
       return fail(reply, 503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)');
     }
+    const primaryStatus = permittedTenants.length === 1
+      ? killSwitch.evaluate(runtimeEnv, permittedTenants[0])
+      : killSwitch.evaluate(runtimeEnv);
     return {
       schedulerEnabled: isDagSchedulerEnabled(runtimeEnv),
-      killSwitch: killSwitch.evaluate(runtimeEnv),
-      items: scheduler.listForTenants(scope.length ? scope : [targetTenant]),
+      killSwitch: primaryStatus,
+      tenantKillSwitches: Object.fromEntries(permittedTenants.map((tid) => [tid, killSwitch.evaluate(runtimeEnv, tid)])),
+      items: scheduler.listForTenants(permittedTenants),
     };
   });
 
@@ -1656,9 +1942,77 @@ export function registerDagControlPlaneRoutes(
     }
   });
 
-  // 5) 控制面独立 Kill-Switch（启用即立即暂停全部定时调度并阻断新触发）
+  // 5) 控制面独立 Kill-Switch（L0-1：Flag Gate 503 + 租户级隔离 / 全局级仅 platform-admin）
   app.post('/api/v1/dag/kill-switch', async (req: any, reply: any) => {
     const runtimeEnv = getEnv();
+    const body = isPlainObject(req.body) ? req.body : {};
+    const scopeRaw = body.scope === undefined || body.scope === null || body.scope === ''
+      ? 'tenant'
+      : String(body.scope).trim().toLowerCase();
+    if (scopeRaw !== 'tenant' && scopeRaw !== 'global') {
+      return fail(reply, 400, 'KILL_SWITCH_SCOPE_INVALID', 'scope must be "tenant" or "global"');
+    }
+    const action = String(body.action ?? '').trim().toLowerCase();
+
+    if (scopeRaw === 'global') {
+      // L0-1：全局 Kill-Switch 严格仅允许 platform-admin，普通租户主体即使有 PDP PERMIT 一律 403 fail-closed
+      if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.dagKillSwitchControl, req, reply, { resource: 'dag-kill-switch:global' }))) {
+        return;
+      }
+      if (process.env.AUTH_DISABLED !== 'true' && !hasAnyRole(req.auth, PLATFORM_ADMIN_ROLES)) {
+        await denyRoute(pool, ROUTE_SECURITY.dagKillSwitchControl, req, reply, {
+          status: 403,
+          code: 'ACTION_DENIED',
+          message: 'global DAG kill-switch requires a platform administrator role',
+        }, { resource: 'dag-kill-switch:global', dataScope: { requestedScope: 'global' } });
+        return;
+      }
+      if (!isDagControlPlaneEnabled(runtimeEnv)) {
+        return fail(reply, 503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)');
+      }
+      if (action !== 'engage' && action !== 'disengage') {
+        return fail(reply, 400, 'KILL_SWITCH_ACTION_INVALID', 'action must be "engage" or "disengage"');
+      }
+      let pausedSchedules = 0;
+      if (action === 'engage') {
+        killSwitch.engageGlobal(textOf(body.reason) ?? 'PLATFORM_ADMIN_ENGAGED');
+        pausedSchedules = scheduler.pauseAll();
+      } else {
+        killSwitch.disengageGlobal();
+      }
+      const status = killSwitch.evaluate(runtimeEnv);
+      const auditTenant = textOf(req.auth?.defaultTenantId) ?? '__global__';
+      observability.record({
+        event_type: 'dag.kill_switch.control',
+        tenant_id: auditTenant,
+        trigger_source: 'control_manual',
+        task_run_id: null,
+        task_definition_id: null,
+        frozen_spec_digest: null,
+        execution_mode: 'DAG_DETERMINISTIC',
+        pool_slots_active: null,
+        pool_slots_max: resolveControlPlanePoolMaxSlots(runtimeEnv),
+        kill_switch_state: status.state,
+        duration_ms: 0,
+        outcome: 'KILL_SWITCH_CHANGED',
+        reason_code: action === 'engage' ? 'DAG_KILL_SWITCH_ACTIVE' : 'DAG_KILL_SWITCH_DISENGAGED',
+        lease_id: null,
+        correlation_id: routeRequestId(req),
+        schedule_id: null,
+      });
+      await writeRouteAudit(pool, {
+        actor: routeActor(req.auth),
+        resource: 'dag-kill-switch:global',
+        action: 'run.task.control',
+        requestId: routeRequestId(req),
+        reason: action === 'engage' ? 'DAG_GLOBAL_KILL_SWITCH_ENGAGED' : 'DAG_GLOBAL_KILL_SWITCH_DISENGAGED',
+        allowed: true,
+        dataScope: { scope: 'global', action, pausedSchedules, state: status.state },
+      });
+      return { scope: 'global', killSwitch: status, pausedSchedules };
+    }
+
+    // 租户级 Kill-Switch（严格仅作用于 caller 所属单一租户，绝不影响或暴露其他租户）
     let tenantId: string;
     try {
       tenantId = singleTenant(req, req.query?.tenantId);
@@ -1668,19 +2022,20 @@ export function registerDagControlPlaneRoutes(
     if (!(await authorizeDagControlPdp(pool, ROUTE_SECURITY.dagKillSwitchControl, req, reply, tenantId, `dag-kill-switch:${tenantId}`))) {
       return;
     }
-    const body = isPlainObject(req.body) ? req.body : {};
-    const action = String(body.action ?? '').trim().toLowerCase();
+    if (!isDagControlPlaneEnabled(runtimeEnv)) {
+      return fail(reply, 503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)');
+    }
     if (action !== 'engage' && action !== 'disengage') {
       return fail(reply, 400, 'KILL_SWITCH_ACTION_INVALID', 'action must be "engage" or "disengage"');
     }
     let pausedSchedules = 0;
     if (action === 'engage') {
-      killSwitch.engage(textOf(body.reason) ?? 'OPERATOR_ENGAGED');
-      pausedSchedules = scheduler.pauseAll();
+      killSwitch.engageTenant(tenantId, textOf(body.reason) ?? 'TENANT_OPERATOR_ENGAGED');
+      pausedSchedules = scheduler.pauseForTenant(tenantId);
     } else {
-      killSwitch.disengage();
+      killSwitch.disengageTenant(tenantId);
     }
-    const status = killSwitch.evaluate(runtimeEnv);
+    const status = killSwitch.evaluate(runtimeEnv, tenantId);
     observability.record({
       event_type: 'dag.kill_switch.control',
       tenant_id: tenantId,
@@ -1704,32 +2059,26 @@ export function registerDagControlPlaneRoutes(
       resource: `dag-kill-switch:${tenantId}`,
       action: 'run.task.control',
       requestId: routeRequestId(req),
-      reason: action === 'engage' ? 'DAG_KILL_SWITCH_ENGAGED' : 'DAG_KILL_SWITCH_DISENGAGED',
+      reason: action === 'engage' ? 'DAG_TENANT_KILL_SWITCH_ENGAGED' : 'DAG_TENANT_KILL_SWITCH_DISENGAGED',
       allowed: true,
-      dataScope: { action, pausedSchedules, state: status.state },
+      dataScope: { scope: 'tenant', tenantId, action, pausedSchedules, state: status.state },
     });
-    return { killSwitch: status, pausedSchedules };
+    return { scope: 'tenant', tenantId, killSwitch: status, pausedSchedules };
   });
 
-  // 6) 只读结构化可观测快照（严格租户隔离，零明文凭证/零跨租户 task_definition_id 泄漏）
+  // 6) 只读结构化可观测快照（L0-1 Flag Gate 503 + F6 逐租户 PDP 过滤 + 零跨租户泄漏）
   app.get('/api/v1/dag/observability', async (req: any, reply: any) => {
     const runtimeEnv = getEnv();
-    let scope: string[];
-    try {
-      scope = tenantScope(req, req.query?.tenantId);
-    } catch (err: any) {
-      return fail(reply, err?.status ?? 403, err?.code ?? 'TENANT_ACCESS_DENIED', err?.message ?? 'tenant access denied');
+    const permittedTenants = await resolveAuthorizedDagTenants(pool, ROUTE_SECURITY.dagObservabilityRead, req, reply, 'dag-observability');
+    if (!permittedTenants) return;
+    if (!isDagControlPlaneEnabled(runtimeEnv)) {
+      return fail(reply, 503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)');
     }
-    const targetTenant = scope[0] ?? 'default';
-    if (!(await authorizeDagControlPdp(pool, ROUTE_SECURITY.dagObservabilityRead, req, reply, targetTenant, `dag-observability:${targetTenant}`))) {
-      return;
-    }
-    const effectiveScope = scope.length ? scope : [targetTenant];
     const limit = Math.max(1, Math.min(Number(req.query?.limit ?? 50) || 50, 200));
-    const snapshot = observability.snapshotForTenants(effectiveScope, limit);
+    const snapshot = observability.snapshotForTenants(permittedTenants, limit);
     const maxSlots = resolveControlPlanePoolMaxSlots(runtimeEnv);
 
-    // 聚合只读 DB 运行槽位与 DAG 工具事件统计（零写库）
+    // 聚合只读 DB 运行槽位与 DAG 工具事件统计（严格按 PDP 允许租户过滤，零写库）
     let activeSlots = 0;
     let dagToolEvents = { total: 0, succeeded: 0, failed: 0, denied: 0, terminated: 0 };
     try {
@@ -1738,7 +2087,7 @@ export function registerDagControlPlaneRoutes(
            JOIN runtime_instance ri ON ri.id = t.runtime_instance_id
            JOIN node n ON n.id = ri.node_id
           WHERE n.tenant_id = ANY($1::text[]) AND t.status = ANY($2::text[])`,
-        [effectiveScope, SLOT_OCCUPYING_STATUSES],
+        [permittedTenants, SLOT_OCCUPYING_STATUSES],
       );
       activeSlots = Number(slotRes.rows[0]?.n ?? 0);
       const evtRes = await pool.query(
@@ -1749,7 +2098,7 @@ export function registerDagControlPlaneRoutes(
                 count(*) FILTER (WHERE phase='FINISHED' AND result_code='TERMINATED')::int AS terminated
            FROM flt_resource_tool_event
           WHERE tenant_id = ANY($1::text[]) AND execution_mode = 'DAG_DETERMINISTIC'`,
-        [effectiveScope],
+        [permittedTenants],
       );
       const row = evtRes.rows[0];
       if (row) {
@@ -1765,18 +2114,24 @@ export function registerDagControlPlaneRoutes(
       // 只读汇总在最小桩 DB 单测中可优雅降级为内存快照
     }
 
+    const primaryKillSwitch = permittedTenants.length === 1
+      ? killSwitch.evaluate(runtimeEnv, permittedTenants[0])
+      : killSwitch.evaluate(runtimeEnv);
+
     return {
       controlPlaneEnabled: isDagControlPlaneEnabled(runtimeEnv),
       schedulerEnabled: isDagSchedulerEnabled(runtimeEnv),
-      killSwitch: killSwitch.evaluate(runtimeEnv),
+      permittedTenants,
+      killSwitch: primaryKillSwitch,
+      tenantKillSwitches: Object.fromEntries(permittedTenants.map((tid) => [tid, killSwitch.evaluate(runtimeEnv, tid)])),
       pool: {
         pool_slots_active: activeSlots,
         pool_slots_max: maxSlots,
         pool_slots_hard_ceiling: DAG_EXECUTION_POOL_HARD_MAX_SLOTS,
       },
       schedules: {
-        count: scheduler.listForTenants(effectiveScope).length,
-        activeTimers: scheduler.activeTimerCount(),
+        count: scheduler.listForTenants(permittedTenants).length,
+        activeTimers: scheduler.activeTimerCountForTenants(permittedTenants),
       },
       metrics: snapshot.metrics,
       toolEvents: dagToolEvents,

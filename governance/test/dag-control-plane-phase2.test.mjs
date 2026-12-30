@@ -18,6 +18,7 @@ import { digestContent } from '../src/compiler.ts';
 import {
   DAG_EXECUTION_POOL_HARD_MAX_SLOTS,
   createDagControlKillSwitch,
+  createDagControlPlaneOrchestrator,
   createDagControlScheduler,
   createDagObservabilityStore,
   evaluateControlPlaneKillSwitch,
@@ -28,6 +29,7 @@ import {
   resolveControlPlanePoolMaxSlots,
   validateFrozenDagSpecForControlPlane,
 } from '../src/dag-control-plane.ts';
+import { registerFleetV1 } from '../src/fleet-v1.ts';
 import { sanitizeDagToolEventObservability } from '../src/flt-tool-events.ts';
 import { buildGovernanceApp } from '../src/index.ts';
 import {
@@ -191,7 +193,8 @@ function makeControlPlaneFixture(overrides = {}) {
     const normalized = String(sql).replace(/\s+/g, ' ').trim();
     if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') return { rows: [] };
     if (normalized.startsWith('INSERT INTO authz_log')) {
-      authzLogs.push({ actor: params[0], resource: params[1], action: params[2], dataScope: JSON.parse(String(params[3] ?? '{}')), allowed: params[4] });
+      const allowedVal = params.length >= 5 ? params[4] : !normalized.toLowerCase().includes(',false)');
+      authzLogs.push({ actor: params[0], resource: params[1], action: params[2], dataScope: JSON.parse(String(params[3] ?? '{}')), allowed: allowedVal });
       return { rows: [] };
     }
     if (normalized.includes('FROM runtime_assignments a') && normalized.includes('JOIN package_release')) {
@@ -226,7 +229,24 @@ function makeControlPlaneFixture(overrides = {}) {
       return { rows: [{ total: 4, succeeded: 2, failed: 0, denied: 0, terminated: 0 }] };
     }
     if (normalized.includes('FROM policy')) {
-      return { rows: overrides.policyRows ?? [] };
+      const allPolicies = overrides.policyRows ?? [];
+      if (!normalized.includes('WHERE')) return { rows: allPolicies };
+      const subjects = Array.isArray(params[0]) ? params[0] : [];
+      const resource = String(params[1] ?? '');
+      const action = String(params[2] ?? '');
+      const scope = params[3] ?? null;
+      const likeMatch = (value, pattern) => {
+        const re = new RegExp(`^${String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+        return re.test(value);
+      };
+      return {
+        rows: allPolicies.filter((p) => (
+          subjects.includes(p.subject)
+          && likeMatch(resource, p.resource)
+          && (p.action === '*' || p.action === action)
+          && (p.data_scope === null || p.data_scope === undefined || p.data_scope === '*' || p.data_scope === scope)
+        )),
+      };
     }
     if (normalized.startsWith('INSERT INTO authorization_decisions')) {
       return { rows: [] };
@@ -622,7 +642,7 @@ test('Phase 2 可观测只读端点 & 租户隔离 & sanitizeDagToolEventObserva
     assert.equal(dataB.recentEvents.length, 0);
     assert.equal(JSON.stringify(dataB).includes('td.p2.inv'), false);
 
-    // 控制面 Kill-Switch 端点触发与解除
+    // 控制面 Kill-Switch 端点触发与解除（默认租户级 tenant scope）
     const ksOn = await app.inject({
       method: 'POST',
       url: '/api/v1/dag/kill-switch',
@@ -630,6 +650,8 @@ test('Phase 2 可观测只读端点 & 租户隔离 & sanitizeDagToolEventObserva
       payload: { action: 'engage', reason: 'drill' },
     });
     assert.equal(ksOn.statusCode, 200);
+    assert.equal(ksOn.json().scope, 'tenant');
+    assert.equal(ksOn.json().tenantId, TENANT_A);
     assert.equal(ksOn.json().killSwitch.active, true);
 
     const ksOff = await app.inject({
@@ -674,4 +696,528 @@ test('Phase 2 可观测只读端点 & 租户隔离 & sanitizeDagToolEventObserva
   assert.equal(fullApp.hasRoute({ method: 'POST', url: '/api/v1/dag/schedules' }), true);
   assert.equal(fullApp.hasRoute({ method: 'POST', url: '/api/v1/dag/kill-switch' }), true);
   await fullApp.close();
+});
+
+test('L0-1 (F1/F8): Flag OFF 503 门控（含 kill-switch & observability）+ 租户隔离 kill-switch vs platform-admin 全局 kill-switch', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+  const fx = makeControlPlaneFixture({
+    policyRows: [
+      { id: 1, subject: 'operator', resource: `dag-kill-switch:${TENANT_A}`, action: 'run.task.control', data_scope: TENANT_A, effect: 'allow' },
+      { id: 2, subject: 'operator', resource: 'dag-kill-switch:global', action: 'run.task.control', data_scope: null, effect: 'allow' },
+      { id: 3, subject: 'operator', resource: `dag-trigger:${TENANT_A}`, action: 'run.task.create', data_scope: TENANT_A, effect: 'allow' },
+      { id: 4, subject: 'operator', resource: `dag-schedule:${TENANT_A}`, action: 'run.task.create', data_scope: TENANT_A, effect: 'allow' },
+      { id: 5, subject: 'operator', resource: `dag-schedule:${TENANT_A}`, action: 'run.task.read', data_scope: TENANT_A, effect: 'allow' },
+    ],
+  });
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'false', DAG_SCHEDULER_ENABLED: 'false' };
+  const { app, cp } = await makeTestApp(fx.pool, env);
+  try {
+    // 1) Flags OFF：POST /kill-switch 与 GET /observability 与 GET /schedules 均返回 503，零 timer 启动
+    assert.equal(cp.scheduler.activeTimerCount(), 0);
+    const ksOffFlag = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'engage' },
+    });
+    assert.equal(ksOffFlag.statusCode, 503);
+    assert.equal(ksOffFlag.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+    const ksGlobalOffFlag = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'engage', scope: 'global' },
+    });
+    assert.equal(ksGlobalOffFlag.statusCode, 503);
+
+    const obsOffFlag = await app.inject({
+      method: 'GET',
+      url: '/api/v1/dag/observability',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+    });
+    assert.equal(obsOffFlag.statusCode, 503);
+    assert.equal(obsOffFlag.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+    // 2) Flags ON：分别注册租户 A 和租户 B 的 schedule
+    env.DAG_CONTROL_PLANE_ENABLED = 'true';
+    env.DAG_SCHEDULER_ENABLED = 'true';
+    cp.scheduler.registerSchedule({
+      scheduleId: 'sched.tenant-a.1',
+      tenantId: TENANT_A,
+      assignmentId: fx.assignment.id,
+      taskDefinitionVersionId: fx.td.id,
+      leaseId: fx.lease.lease_id,
+      marketSessionId: fx.session.session_id,
+      intervalMs: 10_000,
+      input: { itemCode: 'A-1' },
+      createdBy: 'u.a',
+      startTimer: false,
+    }, env);
+    cp.scheduler.registerSchedule({
+      scheduleId: 'sched.tenant-b.1',
+      tenantId: TENANT_B,
+      assignmentId: 'asg.b',
+      taskDefinitionVersionId: 'td.b@v1',
+      leaseId: 'lease.b',
+      marketSessionId: 'ses.b',
+      intervalMs: 10_000,
+      input: { itemCode: 'B-1' },
+      createdBy: 'u.b',
+      startTimer: false,
+    }, env);
+
+    // 3) 非平台管理员（即便有 PDP run.task.control PERMIT）请求 scope='global' → 403，绝不全局 latch，绝不暂停租户 B
+    const nonAdminGlobal = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.op', 'x-roles': 'operator', 'x-tenants': TENANT_A },
+      payload: { action: 'engage', scope: 'global' },
+    });
+    assert.equal(nonAdminGlobal.statusCode, 403);
+    assert.equal(cp.killSwitch.isActive(env), false);
+    assert.equal(cp.scheduler.listForTenants([TENANT_B])[0].paused, false);
+
+    // 4) 非平台管理员操作本租户 kill-switch → 200，仅暂停并阻断租户 A，租户 B 完全不受影响
+    const tenantAKs = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.op', 'x-roles': 'operator', 'x-tenants': TENANT_A },
+      payload: { action: 'engage' },
+    });
+    assert.equal(tenantAKs.statusCode, 200);
+    assert.equal(tenantAKs.json().scope, 'tenant');
+    assert.equal(tenantAKs.json().pausedSchedules, 1);
+    assert.equal(cp.killSwitch.isActive(env, TENANT_A), true);
+    assert.equal(cp.killSwitch.isActive(env, TENANT_B), false);
+    assert.equal(cp.scheduler.listForTenants([TENANT_A])[0].paused, true);
+    assert.equal(cp.scheduler.listForTenants([TENANT_B])[0].paused, false);
+
+    // 租户 A 触发被阻断 503
+    const blockedA = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/triggers',
+      headers: { 'x-user': 'u.op', 'x-roles': 'operator', 'x-tenants': TENANT_A },
+      payload: {
+        assignmentId: fx.assignment.id,
+        taskDefinitionVersionId: fx.td.id,
+        leaseId: fx.lease.lease_id,
+        marketSessionId: fx.session.session_id,
+        input: { itemCode: 'A-1' },
+      },
+    });
+    assert.equal(blockedA.statusCode, 503);
+    assert.equal(blockedA.json().error.code, 'DAG_KILL_SWITCH_ACTIVE');
+
+    // 解除租户 A 并恢复其 schedule，再用 platform-admin 触发全局 kill-switch → 暂停全部租户
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.op', 'x-roles': 'operator', 'x-tenants': TENANT_A },
+      payload: { action: 'disengage' },
+    });
+    cp.scheduler.resume('sched.tenant-a.1', TENANT_A, env);
+
+    const adminGlobal = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'engage', scope: 'global', reason: 'platform-drill' },
+    });
+    assert.equal(adminGlobal.statusCode, 200);
+    assert.equal(adminGlobal.json().scope, 'global');
+    assert.equal(adminGlobal.json().pausedSchedules, 2);
+    assert.equal(cp.killSwitch.isActive(env, TENANT_A), true);
+    assert.equal(cp.killSwitch.isActive(env, TENANT_B), true);
+    assert.equal(cp.scheduler.listForTenants([TENANT_A])[0].paused, true);
+    assert.equal(cp.scheduler.listForTenants([TENANT_B])[0].paused, true);
+  } finally {
+    await app.close();
+    if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = prevAuth;
+  }
+});
+
+test('L0-2 (F2) & F9: 所有拒绝路径（含 ASSIGNMENT_NOT_FOUND 与 pool.connect() 失败）严格仅记录 1 次事件/指标/authz_log', async () => {
+  const cases = [
+    {
+      name: 'pre-try: DAG_CONTROL_PLANE_DISABLED',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'false' },
+      inputOverrides: {},
+      expectedCode: 'DAG_CONTROL_PLANE_DISABLED',
+    },
+    {
+      name: 'pre-try: DAG_INPUT_DAGPLAN_FORBIDDEN',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+      inputOverrides: { input: { __dagPlan: SAMPLE_DAG } },
+      expectedCode: 'DAG_INPUT_DAGPLAN_FORBIDDEN',
+    },
+    {
+      name: 'in-try: ASSIGNMENT_NOT_FOUND',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+      inputOverrides: { assignmentId: 'asg.does.not.exist' },
+      expectedCode: 'ASSIGNMENT_NOT_FOUND',
+    },
+    {
+      name: 'in-try: TENANT_ACCESS_DENIED',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+      inputOverrides: { tenantId: TENANT_B },
+      expectedCode: 'TENANT_ACCESS_DENIED',
+    },
+    {
+      name: 'in-try: ASSIGNMENT_NOT_READY',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+      fixtureOverrides: { assignment: { state: 'drift' } },
+      inputOverrides: {},
+      expectedCode: 'ASSIGNMENT_NOT_READY',
+    },
+    {
+      name: 'in-try: LEASE_EXPIRED',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+      fixtureOverrides: { lease: { expired: true } },
+      inputOverrides: {},
+      expectedCode: 'LEASE_EXPIRED',
+    },
+    {
+      name: 'in-try: POOL_EXHAUSTED',
+      env: { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_EXECUTION_POOL_MAX_SLOTS: '1' },
+      fixtureOverrides: { activeSlotsCount: 1 },
+      inputOverrides: {},
+      expectedCode: 'POOL_EXHAUSTED',
+    },
+  ];
+
+  for (const c of cases) {
+    const fx = makeControlPlaneFixture(c.fixtureOverrides ?? {});
+    const obs = createDagObservabilityStore();
+    const orch = createDagControlPlaneOrchestrator({ pool: fx.pool, env: c.env, observability: obs });
+    const reqTenant = c.inputOverrides.tenantId ?? TENANT_A;
+    await assert.rejects(
+      () => orch.trigger({
+        tenantId: reqTenant,
+        actor: 'u.admin',
+        assignmentId: c.inputOverrides.assignmentId ?? fx.assignment.id,
+        taskDefinitionVersionId: fx.td.id,
+        leaseId: fx.lease.lease_id,
+        marketSessionId: fx.session.session_id,
+        input: c.inputOverrides.input ?? { itemCode: 'M-1' },
+        triggerSource: 'control_manual',
+      }),
+      (err) => err?.code === c.expectedCode,
+      `case ${c.name}`,
+    );
+    const snap = obs.snapshotForTenants([reqTenant]);
+    assert.equal(snap.recentEvents.length, 1, `${c.name}: recentEvents must be 1`);
+    assert.equal(snap.metrics.triggers_total, 1, `${c.name}: triggers_total must be 1`);
+    assert.equal(snap.metrics.triggers_rejected, 1, `${c.name}: triggers_rejected must be 1`);
+    assert.equal(fx.authzLogs.length, 1, `${c.name}: authz_log INSERT must be 1 (zero double-write)`);
+  }
+
+  // F9: pool.connect() 抛错时同样准确记录 1 次观测事件与 1 次指标且不崩溃
+  const fxConn = makeControlPlaneFixture();
+  fxConn.pool.connect = async () => {
+    const e = new Error('connect failed');
+    e.code = 'ECONNREFUSED';
+    throw e;
+  };
+  const obsConn = createDagObservabilityStore();
+  const orchConn = createDagControlPlaneOrchestrator({
+    pool: fxConn.pool,
+    env: { DAG_CONTROL_PLANE_ENABLED: 'true' },
+    observability: obsConn,
+  });
+  await assert.rejects(
+    () => orchConn.trigger({
+      tenantId: TENANT_A,
+      actor: 'u.admin',
+      assignmentId: fxConn.assignment.id,
+      taskDefinitionVersionId: fxConn.td.id,
+      leaseId: fxConn.lease.lease_id,
+      marketSessionId: fxConn.session.session_id,
+      input: { itemCode: 'M-1' },
+      triggerSource: 'control_manual',
+    }),
+    (err) => err?.code === 'ECONNREFUSED',
+  );
+  const snapConn = obsConn.snapshotForTenants([TENANT_A]);
+  assert.equal(snapConn.recentEvents.length, 1);
+  assert.equal(snapConn.metrics.triggers_total, 1);
+  assert.equal(snapConn.metrics.triggers_rejected, 1);
+  assert.equal(snapConn.recentEvents[0].reason_code, 'ECONNREFUSED');
+});
+
+test('F5 控制面 Kill-Switch 结构化 onAudit 回调 + F7 并发同 key 幂等锁与调度表上限', async () => {
+  // 1) F5: 控制面 Kill-Switch 遇 FS 异常写入结构化 onAudit + observability + authz_log
+  const fxAudit = makeControlPlaneFixture();
+  const envAudit = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_CONTROL_PLANE_KILL_SWITCH_FILE: '/sim/cp.kill' };
+  const auditCallbacks = [];
+  const { app: auditApp, cp: auditCp } = await makeTestApp(fxAudit.pool, envAudit, {
+    killSwitchStatFn: () => { const e = new Error('eacces'); e.code = 'EACCES'; throw e; },
+    onKillSwitchAudit: (evt) => auditCallbacks.push(evt),
+  });
+  try {
+    const st = auditCp.killSwitch.evaluate(envAudit, TENANT_A);
+    assert.equal(st.active, true);
+    assert.equal(st.state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(auditCallbacks.length, 1);
+    assert.equal(auditCallbacks[0].reason_code, 'DAG_KILL_SWITCH_ACTIVE');
+    const obsSnap = auditCp.observability.snapshotForTenants([TENANT_A]);
+    assert.ok(obsSnap.recentEvents.some((e) => e.event_type === 'dag.kill_switch.fs_error_fail_closed'));
+    await new Promise((r) => setImmediate(r));
+    assert.ok(fxAudit.authzLogs.some((l) => l.action === 'run.task.control' && l.dataScope?.dataScope?.error_code === 'EACCES'));
+  } finally {
+    await auditApp.close();
+  }
+
+  // 2) F7: 并发同 key 触发仅落库 1 次（in-flight 去重锁）
+  const fxRace = makeControlPlaneFixture();
+  const origConnect = fxRace.pool.connect;
+  fxRace.pool.connect = async () => {
+    await new Promise((r) => setTimeout(r, 25));
+    return origConnect();
+  };
+  const orchRace = createDagControlPlaneOrchestrator({ pool: fxRace.pool, env: { DAG_CONTROL_PLANE_ENABLED: 'true' } });
+  const reqBase = {
+    tenantId: TENANT_A,
+    actor: 'u.admin',
+    assignmentId: fxRace.assignment.id,
+    taskDefinitionVersionId: fxRace.td.id,
+    leaseId: fxRace.lease.lease_id,
+    marketSessionId: fxRace.session.session_id,
+    input: { itemCode: 'RACE-1' },
+    triggerSource: 'control_manual',
+    idempotencyKey: 'idem.race.001',
+  };
+  const [r1, r2] = await Promise.all([orchRace.trigger(reqBase), orchRace.trigger(reqBase)]);
+  assert.equal(fxRace.insertedTaskRuns.length, 1, 'concurrent same-key triggers must insert only once');
+  assert.equal(r1.taskRunId, r2.taskRunId);
+  assert.equal([r1.deduplicated, r2.deduplicated].sort().join(','), 'false,true');
+
+  // 3) F7: 调度表每租户上限与实例总量上限（429）
+  const envCap = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_SCHEDULER_ENABLED: 'true' };
+  const schedCap = createDagControlScheduler({
+    env: envCap,
+    killSwitch: createDagControlKillSwitch({ env: envCap }),
+    observability: createDagObservabilityStore(),
+    trigger: async () => { throw new Error('not called'); },
+    maxSchedulesPerTenant: 2,
+    maxSchedulesTotal: 3,
+  });
+  try {
+    const mkSpec = (scheduleId, tenantId) => ({
+      scheduleId,
+      tenantId,
+      assignmentId: 'asg.1',
+      taskDefinitionVersionId: 'td.1@v1',
+      leaseId: 'lease.1',
+      marketSessionId: 'ses.1',
+      intervalMs: 10_000,
+      input: { itemCode: 'X' },
+      createdBy: 'u.admin',
+      startTimer: false,
+    });
+    schedCap.registerSchedule(mkSpec('s.a.1', TENANT_A), envCap);
+    schedCap.registerSchedule(mkSpec('s.a.2', TENANT_A), envCap);
+    assert.throws(
+      () => schedCap.registerSchedule(mkSpec('s.a.3', TENANT_A), envCap),
+      (e) => e?.status === 429 && e?.code === 'SCHEDULE_TENANT_LIMIT_EXCEEDED',
+    );
+    schedCap.registerSchedule(mkSpec('s.b.1', TENANT_B), envCap);
+    assert.throws(
+      () => schedCap.registerSchedule(mkSpec('s.b.2', TENANT_B), envCap),
+      (e) => e?.status === 429 && e?.code === 'SCHEDULE_CAPACITY_EXCEEDED',
+    );
+  } finally {
+    schedCap.dispose();
+  }
+});
+
+test('F6 & F10: 多租户逐租户 PDP 授权过滤 + 非 admin 全 8 路由 PERMIT/DENY + schedules HTTP pause/resume/fire + fleet-v1 __dagPlan 负向', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  const prevCp = process.env.DAG_CONTROL_PLANE_ENABLED;
+  process.env.AUTH_DISABLED = 'false';
+
+  // 1) F6：多租户非 admin 调用者，PDP 仅放行 tenant-p2-a，拒绝 tenant-p2-b
+  const fxMulti = makeControlPlaneFixture({
+    policyRows: [
+      { id: 10, subject: 'multi-op', resource: `dag-schedule:${TENANT_A}`, action: 'run.task.read', data_scope: TENANT_A, effect: 'allow' },
+      { id: 11, subject: 'multi-op', resource: `dag-observability:${TENANT_A}`, action: 'run.evidence.read', data_scope: TENANT_A, effect: 'allow' },
+      { id: 12, subject: 'full-op', resource: `dag-trigger:${TENANT_A}`, action: 'run.task.create', data_scope: TENANT_A, effect: 'allow' },
+      { id: 13, subject: 'full-op', resource: `dag-schedule:${TENANT_A}`, action: 'run.task.read', data_scope: TENANT_A, effect: 'allow' },
+      { id: 14, subject: 'full-op', resource: `dag-schedule:${TENANT_A}`, action: 'run.task.create', data_scope: TENANT_A, effect: 'allow' },
+      { id: 15, subject: 'full-op', resource: 'dag-schedule:sched.http.1', action: 'run.task.control', data_scope: TENANT_A, effect: 'allow' },
+      { id: 16, subject: 'full-op', resource: 'dag-schedule:sched.http.1', action: 'run.task.create', data_scope: TENANT_A, effect: 'allow' },
+      { id: 17, subject: 'full-op', resource: `dag-kill-switch:${TENANT_A}`, action: 'run.task.control', data_scope: TENANT_A, effect: 'allow' },
+      { id: 18, subject: 'full-op', resource: `dag-observability:${TENANT_A}`, action: 'run.evidence.read', data_scope: TENANT_A, effect: 'allow' },
+    ],
+  });
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_SCHEDULER_ENABLED: 'true' };
+  const { app, cp } = await makeTestApp(fxMulti.pool, env);
+  try {
+    cp.scheduler.registerSchedule({
+      scheduleId: 'sched.f6.a',
+      tenantId: TENANT_A,
+      assignmentId: fxMulti.assignment.id,
+      taskDefinitionVersionId: fxMulti.td.id,
+      leaseId: fxMulti.lease.lease_id,
+      marketSessionId: fxMulti.session.session_id,
+      intervalMs: 10_000,
+      input: { itemCode: 'A' },
+      createdBy: 'u.a',
+      startTimer: false,
+    }, env);
+    cp.scheduler.registerSchedule({
+      scheduleId: 'sched.f6.b',
+      tenantId: TENANT_B,
+      assignmentId: 'asg.b',
+      taskDefinitionVersionId: 'td.b@v1',
+      leaseId: 'lease.b',
+      marketSessionId: 'ses.b',
+      intervalMs: 10_000,
+      input: { itemCode: 'B' },
+      createdBy: 'u.b',
+      startTimer: false,
+    }, env);
+    cp.observability.record({
+      event_type: 'dag.trigger',
+      tenant_id: TENANT_A,
+      trigger_source: 'control_manual',
+      task_run_id: 'run.a',
+      task_definition_id: 'td.a',
+      frozen_spec_digest: D('1'),
+      execution_mode: 'DAG_DETERMINISTIC',
+      pool_slots_active: 1,
+      pool_slots_max: 8,
+      kill_switch_state: 'INACTIVE',
+      duration_ms: 5,
+      outcome: 'ACCEPTED',
+      reason_code: null,
+      lease_id: 'lease.a',
+      correlation_id: 'corr.a',
+      schedule_id: null,
+    });
+    cp.observability.record({
+      event_type: 'dag.trigger',
+      tenant_id: TENANT_B,
+      trigger_source: 'control_manual',
+      task_run_id: 'run.b',
+      task_definition_id: 'td.secret.b',
+      frozen_spec_digest: D('2'),
+      execution_mode: 'DAG_DETERMINISTIC',
+      pool_slots_active: 1,
+      pool_slots_max: 8,
+      kill_switch_state: 'INACTIVE',
+      duration_ms: 5,
+      outcome: 'ACCEPTED',
+      reason_code: null,
+      lease_id: 'lease.b',
+      correlation_id: 'corr.b',
+      schedule_id: null,
+    });
+
+    const multiHeaders = { 'x-user': 'u.multi', 'x-roles': 'multi-op', 'x-tenants': `${TENANT_A},${TENANT_B}` };
+    const schedList = await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: multiHeaders });
+    assert.equal(schedList.statusCode, 200);
+    assert.deepEqual(schedList.json().items.map((i) => i.scheduleId), ['sched.f6.a']);
+
+    const obsList = await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: multiHeaders });
+    assert.equal(obsList.statusCode, 200);
+    assert.deepEqual(obsList.json().permittedTenants, [TENANT_A]);
+    assert.equal(obsList.json().metrics.triggers_total, 1);
+    assert.equal(JSON.stringify(obsList.json()).includes('td.secret.b'), false);
+
+    // 显式指定被拒绝的 tenant B → 403
+    const deniedTenantB1 = await app.inject({ method: 'GET', url: `/api/v1/dag/schedules?tenantId=${TENANT_B}`, headers: multiHeaders });
+    assert.equal(deniedTenantB1.statusCode, 403);
+    const deniedTenantB2 = await app.inject({ method: 'GET', url: `/api/v1/dag/observability?tenantId=${TENANT_B}`, headers: multiHeaders });
+    assert.equal(deniedTenantB2.statusCode, 403);
+
+    // 2) F10(1) & F10(3)：非 admin 在全部 8 条路由上分别验证 DENY（无策略用户）与 PERMIT（full-op 用户）
+    const denyHeaders = { 'x-user': 'u.noperm', 'x-roles': 'viewer', 'x-tenants': TENANT_A };
+    const permitHeaders = { 'x-user': 'u.fullop', 'x-roles': 'full-op', 'x-tenants': TENANT_A };
+
+    const triggerBody = {
+      assignmentId: fxMulti.assignment.id,
+      taskDefinitionVersionId: fxMulti.td.id,
+      leaseId: fxMulti.lease.lease_id,
+      marketSessionId: fxMulti.session.session_id,
+      input: { itemCode: 'OP-1' },
+    };
+    const schedBody = { ...triggerBody, scheduleId: 'sched.http.1', intervalMs: 10_000, startTimer: false };
+
+    // 全部 8 条路由 DENY -> 403
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/triggers', headers: denyHeaders, payload: triggerBody })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: denyHeaders })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules', headers: denyHeaders, payload: schedBody })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/pause', headers: denyHeaders })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/resume', headers: denyHeaders })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/fire', headers: denyHeaders })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: denyHeaders, payload: { action: 'engage' } })).statusCode, 403);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: denyHeaders })).statusCode, 403);
+
+    // 全部 8 条路由 PERMIT -> 200（含 HTTP pause/resume/fire 完整闭环）
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/triggers', headers: permitHeaders, payload: triggerBody })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: permitHeaders })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules', headers: permitHeaders, payload: schedBody })).statusCode, 200);
+    const pauseRes = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/pause', headers: permitHeaders });
+    assert.equal(pauseRes.statusCode, 200);
+    assert.equal(pauseRes.json().paused, true);
+    const resumeRes = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/resume', headers: permitHeaders });
+    assert.equal(resumeRes.statusCode, 200);
+    assert.equal(resumeRes.json().paused, false);
+    const fireRes = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/fire', headers: permitHeaders });
+    assert.equal(fireRes.statusCode, 200);
+    assert.equal(fireRes.json().fired, true);
+    // 跨租户调用 /pause /resume /fire → 404
+    const crossAdmin = { 'x-user': 'u.admin.b', 'x-roles': 'admin', 'x-tenants': TENANT_B };
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/pause', headers: crossAdmin })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/resume', headers: crossAdmin })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/fire', headers: crossAdmin })).statusCode, 404);
+
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: permitHeaders, payload: { action: 'engage' } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: permitHeaders, payload: { action: 'disengage' } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: permitHeaders })).statusCode, 200);
+
+    // Flags OFF 时 pause/resume/fire 均返回 503
+    env.DAG_CONTROL_PLANE_ENABLED = 'false';
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/pause', headers: permitHeaders })).statusCode, 503);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/resume', headers: permitHeaders })).statusCode, 503);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/fire', headers: permitHeaders })).statusCode, 503);
+  } finally {
+    await app.close();
+  }
+
+  // 3) F10(2)：fleet-v1 POST /api/v1/task-runs 在 DAG_CONTROL_PLANE_ENABLED=true 时拦截 input.__dagPlan + 记 authz_log
+  const fxFleet = makeControlPlaneFixture();
+  const fleetApp = Fastify({ logger: false });
+  fleetApp.addHook('onRequest', async (req) => {
+    req.auth = { userId: 'u.admin', roles: ['admin'], tenantIds: [TENANT_A], defaultTenantId: TENANT_A };
+  });
+  registerFleetV1(fleetApp, fxFleet.pool);
+  await fleetApp.ready();
+  try {
+    process.env.DAG_CONTROL_PLANE_ENABLED = 'true';
+    process.env.AUTH_DISABLED = 'true';
+    const injFleet = await fleetApp.inject({
+      method: 'POST',
+      url: '/api/v1/task-runs',
+      payload: {
+        assignmentId: fxFleet.assignment.id,
+        taskDefinitionVersionId: fxFleet.td.id,
+        leaseId: fxFleet.lease.lease_id,
+        marketSessionId: fxFleet.session.session_id,
+        input: { itemCode: 'X', __dagPlan: SAMPLE_DAG },
+      },
+    });
+    assert.equal(injFleet.statusCode, 400);
+    assert.equal(injFleet.json().error.code, 'DAG_INPUT_DAGPLAN_FORBIDDEN');
+    assert.ok(fxFleet.authzLogs.some((l) => l.allowed === false && l.dataScope?.reason === 'DAG_INPUT_DAGPLAN_FORBIDDEN'));
+  } finally {
+    await fleetApp.close();
+    if (prevCp === undefined) delete process.env.DAG_CONTROL_PLANE_ENABLED;
+    else process.env.DAG_CONTROL_PLANE_ENABLED = prevCp;
+    if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = prevAuth;
+  }
 });

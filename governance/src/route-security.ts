@@ -661,31 +661,31 @@ export const ROUTE_SECURITY = {
   }),
   dagScheduleList: defineRoute({
     id: 'run.dag.schedule.list', family: 'run', method: 'GET', path: '/api/v1/dag/schedules',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.read', resourceResolver: 'dag.schedule', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + tenantScope' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.read', resourceResolver: 'dag.schedule', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED + resolveAuthorizedDagTenants(per-tenant PDP)' },
   }),
   dagScheduleCreate: defineRoute({
     id: 'run.dag.schedule.create', family: 'run', method: 'POST', path: '/api/v1/dag/schedules',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_SCHEDULER_ENABLED + __dagPlan fail-closed' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_SCHEDULER_ENABLED + __dagPlan fail-closed + schedule cap' },
   }),
   dagSchedulePause: defineRoute({
     id: 'run.dag.schedule.pause', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/pause',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + tenant isolation' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + tenant isolation' },
   }),
   dagScheduleResume: defineRoute({
     id: 'run.dag.schedule.resume', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/resume',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + kill-switch check' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + kill-switch check' },
   }),
   dagScheduleFire: defineRoute({
     id: 'run.dag.schedule.fire', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/fire',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + bucket idempotency + frozen TD + Lease' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + bucket idempotency + frozen TD + Lease' },
   }),
   dagKillSwitchControl: defineRoute({
     id: 'run.dag.kill-switch.control', family: 'run', method: 'POST', path: '/api/v1/dag/kill-switch',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + immediate schedule pause' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED(503) + tenant-scoped PDP OR platform-admin-only global scope' },
   }),
   dagObservabilityRead: defineRoute({
     id: 'run.dag.observability.read', family: 'run', method: 'GET', path: '/api/v1/dag/observability',
-    security: { principal: 'human', caller: 'authenticated', action: 'run.evidence.read', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + tenant-scoped read-only metrics' },
+    security: { principal: 'human', caller: 'authenticated', action: 'run.evidence.read', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED(503) + resolveAuthorizedDagTenants(per-tenant PDP)' },
   }),
 
   // ---------------- PR-B Phase 1：IM（仅模式 A，零公网回调） / WebSDK / /pad ----------------

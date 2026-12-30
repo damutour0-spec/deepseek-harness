@@ -60,6 +60,7 @@ import {
 } from './dag-router.mjs';
 import { DAG_TASK_MEMORY_MB, createDagRunner } from './dag-runner.mjs';
 import {
+  EXECUTION_POOL_DEFAULT_MAX_SLOTS,
   EXECUTION_POOL_HARD_MAX_SLOTS,
   createExecutionPool,
   resolveExecutionPoolMaxSlotsFromEnv,
@@ -142,10 +143,31 @@ const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifact
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
 const STOP_FLAG_DIR = process.env.DSH_STOP_FLAG_DIR ?? join(ARTIFACT_ROOT, 'stopflags');
-// PR-A Phase 1（P1-5）+ Phase 2（Obs 1）：独立运行时 Kill-Switch（文件哨兵 + 内存开关 + FS 异常确定性 fail-closed + 有界轮询）。
+// PR-A Phase 1（P1-5）+ Phase 2（Obs 1 / F5）：独立运行时 Kill-Switch（文件哨兵 + 内存开关 + FS 异常确定性 fail-closed + 有界轮询 + 结构化审计）。
 const DEFAULT_DAG_KILL_SWITCH_FILE = process.env.DAG_RUNNER_KILL_SWITCH_FILE ?? join(ARTIFACT_ROOT, 'dag-runner.kill');
 let dagKillSwitchLatched = false;
 let dagKillSwitchPollTimer = null;
+const dagKillSwitchAuditEvents = [];
+function emitNodeKillSwitchAudit(auditEvent, reportFn = reportEvent) {
+  const structured = Object.freeze({
+    eventType: auditEvent?.eventType ?? 'dag.kill_switch.fs_error_fail_closed',
+    nodeId: NODE_ID ?? null,
+    runtimeInstanceId: INSTANCE_ID ?? null,
+    reasonCode: auditEvent?.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE',
+    killSwitchState: auditEvent?.kill_switch_state ?? 'FS_ERROR_FAIL_CLOSED',
+    errorCode: auditEvent?.error_code ?? null,
+    occurredAt: auditEvent?.occurred_at ?? new Date().toISOString(),
+  });
+  dagKillSwitchAuditEvents.push(structured);
+  if (dagKillSwitchAuditEvents.length > 100) dagKillSwitchAuditEvents.shift();
+  if (typeof reportFn === 'function') {
+    void Promise.resolve().then(() => reportFn({
+      eventId: `evt.dag-killswitch-fs-error.${Date.now()}.${randomUUID().slice(0, 8)}`,
+      ...structured,
+    })).catch(() => {});
+  }
+  return structured;
+}
 function abortInflightDagTasks(reason = 'DAG_KILL_SWITCH_ACTIVE') {
   let aborted = 0;
   for (const ctrl of activeControllers.values()) {
@@ -171,7 +193,7 @@ export const dagKillSwitch = {
     runtimeKillSwitch: dagKillSwitchLatched,
     ...(opts.statFn ? { statFn: opts.statFn } : {}),
     ...(opts.warn ? { warn: opts.warn } : {}),
-    ...(opts.onAudit ? { onAudit: opts.onAudit } : {}),
+    onAudit: opts.onAudit ?? ((evt) => emitNodeKillSwitchAudit(evt, opts.reportEvent)),
   }),
   isActive: (env = process.env, opts = {}) => dagKillSwitch.evaluate(env, opts).active,
   engage: (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
@@ -189,13 +211,17 @@ export const dagKillSwitch = {
     if (state.active) return abortInflightDagTasks('DAG_KILL_SWITCH_ACTIVE');
     return 0;
   },
-  startPolling: ({ env = process.env, intervalMs = undefined, statFn = undefined, onAudit = undefined } = {}) => {
+  startPolling: ({ env = process.env, intervalMs = undefined, statFn = undefined, onAudit = undefined, reportEvent: reportFn = undefined } = {}) => {
     if (dagKillSwitchPollTimer) return false;
     const ms = intervalMs !== undefined
       ? resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: String(intervalMs) })
       : resolveDagKillSwitchPollMs(env);
+    const effectiveAudit = (evt) => {
+      const record = emitNodeKillSwitchAudit(evt, reportFn ?? (onAudit ? null : reportEvent));
+      if (typeof onAudit === 'function') onAudit(evt, record);
+    };
     dagKillSwitchPollTimer = setInterval(() => {
-      dagKillSwitch.poll(env, { statFn, onAudit });
+      dagKillSwitch.poll(env, { statFn, onAudit: effectiveAudit });
     }, ms);
     if (typeof dagKillSwitchPollTimer.unref === 'function') dagKillSwitchPollTimer.unref();
     return true;
@@ -206,7 +232,21 @@ export const dagKillSwitch = {
     dagKillSwitchPollTimer = null;
     return true;
   },
+  isPolling: () => Boolean(dagKillSwitchPollTimer),
+  auditEvents: () => [...dagKillSwitchAuditEvents],
+  clearAuditEvents: () => { dagKillSwitchAuditEvents.length = 0; },
 };
+/** F5 & F10：仅在 DAG_RUNNER_ENABLED=true 时启动带结构化 onAudit 的后台 Kill-Switch 轮询；Flag OFF 零定时器。 */
+export function startDagKillSwitchLoopIfEnabled(env = process.env, opts = {}) {
+  if (!isDagRunnerEnabled(env)) return false;
+  return dagKillSwitch.startPolling({
+    env,
+    intervalMs: opts.intervalMs,
+    statFn: opts.statFn,
+    onAudit: opts.onAudit,
+    reportEvent: opts.reportEvent,
+  });
+}
 // H-12 / TC-RUN-08：SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3。
 const TERMINATION_GRACE_MS = Number(process.env.DSH_TERMINATION_GRACE_MS ?? 10000);
 // TC-RUN-09：SP1 停止标志后等待多久自动进入 SP2；每任务按 300MB 预留、节点硬上限 16 并发。
@@ -1994,11 +2034,9 @@ function startAuxRuntimeLoops() {
   if (!ritRefreshTimer && RIT_CONFIG.enabled) {
     ritRefreshTimer = setInterval(() => { ritProvider.pulse().catch(() => {}); }, RIT_CONFIG.checkIntervalMs);
   }
-  // PR-A Phase 2（Obs 1）：仅在 DAG_RUNNER_ENABLED=true 时启动独立有界 Kill-Switch 文件哨兵轮询（<= 5000ms）；
+  // PR-A Phase 2（Obs 1 / F5）：仅在 DAG_RUNNER_ENABLED=true 时启动独立有界 Kill-Switch 文件哨兵轮询（<= 5000ms + 结构化 onAudit）；
   // Flag OFF 时零额外定时器。
-  if (isDagRunnerEnabled()) {
-    dagKillSwitch.startPolling({ env: process.env });
-  }
+  startDagKillSwitchLoopIfEnabled(process.env);
   return Boolean(attestationLoopTimer && leaseRenewalLoopTimer);
 }
 
@@ -2595,6 +2633,14 @@ export function createTaskScheduler({
   };
 }
 
+/** F3：统一节点侧 ExecutionPool 默认并发口径为 8（与 dag-execution-pool / dag-control-plane / config.env.example 一致），硬上限 <= 16。 */
+export function resolveNodeExecutionPoolMaxSlots(env = process.env, options = {}) {
+  return resolveExecutionPoolMaxSlotsFromEnv(env, {
+    defaultSlots: EXECUTION_POOL_DEFAULT_MAX_SLOTS,
+    ...options,
+  });
+}
+
 const nodeDagRunner = createDagRunner();
 const taskScheduler = createTaskScheduler({
   limit: taskConcurrencyLimit,
@@ -2609,7 +2655,7 @@ const taskScheduler = createTaskScheduler({
     )
     : null,
   configuredMax: isDagRunnerEnabled()
-    ? resolveExecutionPoolMaxSlotsFromEnv(process.env, { defaultSlots: MAX_TASK_CONCURRENCY })
+    ? resolveNodeExecutionPoolMaxSlots(process.env)
     : Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY),
 });
 export const nodeExecutionPoolSnapshot = () => taskScheduler.poolSnapshot();

@@ -23,6 +23,8 @@ import { createToolEventReporter } from '../tool-events.mjs';
 import {
   createTaskScheduler,
   dagKillSwitch,
+  resolveNodeExecutionPoolMaxSlots,
+  startDagKillSwitchLoopIfEnabled,
   taskExecution,
 } from '../node-agent.mjs';
 
@@ -95,6 +97,15 @@ test('Phase 2 ExecutionPool: 硬上限 <= 16（clamp 与 fail_closed 严格校�
   assert.equal(
     resolveExecutionPoolMaxSlotsFromEnv({ DAG_EXECUTION_POOL_MAX_SLOTS: '24', DAG_EXECUTION_POOL_STRICT: 'false' }, { warn: () => {} }),
     16,
+  );
+
+  // F3：node-agent 生产路径解析默认统一为 8，设为 16 返回 16，超 16 clamp 或 strict fail-closed
+  assert.equal(resolveNodeExecutionPoolMaxSlots({}), 8);
+  assert.equal(resolveNodeExecutionPoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '16' }), 16);
+  assert.equal(resolveNodeExecutionPoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '24' }, { warn: () => {} }), 16);
+  assert.throws(
+    () => resolveNodeExecutionPoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '20', DAG_EXECUTION_POOL_STRICT: 'true' }),
+    (err) => err?.code === POOL_ERROR_CODES.POOL_CONFIG_EXCEEDS_MAX_SLOTS,
   );
 });
 
@@ -359,5 +370,52 @@ test('Phase 2 可观测：recordDirectToolEvent 与 dagSummary.observability 携
     assert.equal(JSON.stringify(completed).includes('SECRET_RIT_MUST_NOT_LEAK'), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('F5 & F10: Flag OFF 零 Kill-Switch 轮询器启动；Flag ON 后台轮询遇 FS 异常触发结构化 onAudit 与 fail-closed 审计', async () => {
+  dagKillSwitch.stopPolling();
+  dagKillSwitch.disengage();
+  dagKillSwitch.clearAuditEvents();
+  try {
+    // F10(5): Flag OFF 不得启动后台 Kill-Switch 轮询定时器
+    assert.equal(startDagKillSwitchLoopIfEnabled({ DAG_RUNNER_ENABLED: 'false' }), false);
+    assert.equal(dagKillSwitch.isPolling(), false);
+
+    // F5: Flag ON 启动后台轮询，遇 FS EIO 错误触发结构化 onAudit + auditEvents + reportEvent
+    const receivedAudits = [];
+    const reportedEvents = [];
+    const started = startDagKillSwitchLoopIfEnabled(
+      {
+        DAG_RUNNER_ENABLED: 'true',
+        DAG_RUNNER_KILL_SWITCH_FILE: '/nonexistent/simulated.kill',
+        DAG_RUNNER_KILL_SWITCH_POLL_MS: '100',
+      },
+      {
+        intervalMs: 100,
+        statFn: () => {
+          const e = new Error('disk io error');
+          e.code = 'EIO';
+          throw e;
+        },
+        onAudit: (evt, record) => receivedAudits.push({ evt, record }),
+        reportEvent: async (evt) => reportedEvents.push(evt),
+      },
+    );
+    assert.equal(started, true);
+    assert.equal(dagKillSwitch.isPolling(), true);
+
+    await new Promise((r) => setTimeout(r, 150));
+    assert.ok(receivedAudits.length >= 1, 'background poller must invoke structured onAudit on FS error');
+    assert.equal(receivedAudits[0].evt.eventType, 'dag.kill_switch.fs_error_fail_closed');
+    assert.equal(receivedAudits[0].evt.reason_code, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+    assert.equal(receivedAudits[0].record.killSwitchState, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(receivedAudits[0].record.errorCode, 'EIO');
+    assert.ok(dagKillSwitch.auditEvents().length >= 1);
+  } finally {
+    dagKillSwitch.stopPolling();
+    assert.equal(dagKillSwitch.isPolling(), false);
+    dagKillSwitch.clearAuditEvents();
+    dagKillSwitch.disengage();
   }
 });
