@@ -29,14 +29,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ERP_FOUR_NULL_PRODUCT_GAP,
   F4_LOCKED_RUNTIME,
-  PINNED_CANDIDATE_IMAGE_ID,
-  PINNED_CANDIDATE_IMAGE_TAG,
-  PRODUCTION_ROLLBACK_IMAGE_ID,
   evaluateDualQmsErpClosedLoop,
   evaluateErpAuditEventChain,
   evaluateStrictSixFieldRuntimeActor,
+  resolveW4bGovernanceImageMetadata,
+  resolveW4bProductGapDisclosure,
 } from '../w4b-contracts.mjs';
 import { W4B_LLM_DRIVER, startDeterministicOpenAiStub } from './w4b-openai-stub.mjs';
 
@@ -159,6 +157,14 @@ async function main() {
   const erpBackend = args['erp-backend'] || 'oracle-db';
   const qmsProductNo = args['qms-product-no'] || process.env.W4B_SAMPLE_QMS_PRODUCT_NO || '';
   const erpWorkOrderNo = args['erp-work-order-no'] || process.env.W4B_SAMPLE_ERP_WORK_ORDER_NO || '';
+  const governanceImageTag = args['governance-image-tag'] || process.env.W4B_GOVERNANCE_IMAGE_TAG || '';
+  const governanceImageId = args['governance-image-id'] || process.env.W4B_GOVERNANCE_IMAGE_ID || '';
+  const governanceImageCommit = args['governance-image-commit'] || process.env.W4B_GOVERNANCE_IMAGE_COMMIT || '';
+  const resolvedGovImage = resolveW4bGovernanceImageMetadata({
+    tag: governanceImageTag,
+    id: governanceImageId,
+    commit: governanceImageCommit,
+  });
   const taskTimeoutMs = Number(args['timeout-ms'] || 150000);
 
   if (!pgAdminUrl || !jwtSecret || !repoDir || !secretsDir || !certsDir || !runtimeDir || !evidenceDir || !dshCli) {
@@ -247,13 +253,7 @@ async function main() {
       n6OldEpochDecision409: 'NOT RUN (Owner-accepted Plan A)',
       dshFullTaskFormalWindow: 'EXECUTED_PENDING_AC_WITNESS_AND_OWNER_ACCEPTANCE',
     },
-    governanceImage: {
-      tag: PINNED_CANDIDATE_IMAGE_TAG,
-      id: PINNED_CANDIDATE_IMAGE_ID,
-      productionRollbackId: PRODUCTION_ROLLBACK_IMAGE_ID,
-      dbRole: 'eaagp_app',
-      optionBEntrypoint: true,
-    },
+    governanceImage: resolvedGovImage,
     f1BackendContract: {
       qmsAdapterMode,
       erpAdapterMode,
@@ -268,6 +268,8 @@ async function main() {
       bwrapFunctional: F4_LOCKED_RUNTIME.bwrapFunctional,
       dshBuiltInFallback: true,
       mandatoryDisclosure: F4_LOCKED_RUNTIME.mandatoryDisclosure,
+      mandatoryDisclosureEncoding: F4_LOCKED_RUNTIME.mandatoryDisclosureEncoding,
+      mandatoryDisclosureAscii: F4_LOCKED_RUNTIME.mandatoryDisclosureAscii,
     },
     dshProvenance: {
       package: `@deepseek-ai/dsh@${EXPECTED_DSH_VERSION}`,
@@ -331,7 +333,11 @@ async function main() {
       'D3 literal public.tool_grant (NOT RUN: stripped by Owner).',
       'Production deployment / M4 PASS / admission (NOT RUN: isolated LAB window only).',
     ],
-    productGapDisclosure: ERP_FOUR_NULL_PRODUCT_GAP,
+    productGapDisclosure: resolveW4bProductGapDisclosure({
+      dualEval: null,
+      governanceImageId: resolvedGovImage.id,
+      erpStrictSixCount: 0,
+    }),
     stopLossReason: null,
     error: null,
   };
@@ -820,6 +826,11 @@ async function main() {
       failureReasons: dualEval.reasons,
     };
     evidence.securityGates.mcpGatewayEnforced = gwAllowRows.length >= 1 && auditRows.some((r) => r.action === 'gateway.mcp' && r.outcome === 'PERMIT');
+    evidence.productGapDisclosure = resolveW4bProductGapDisclosure({
+      dualEval,
+      governanceImageId: resolvedGovImage.id,
+      erpStrictSixCount: erpStrictSix.length,
+    });
 
     if (agentChild && agentChild.exitCode === null && agentChild.signalCode === null) {
       try { agentChild.kill('SIGTERM'); } catch { /* ignore */ }

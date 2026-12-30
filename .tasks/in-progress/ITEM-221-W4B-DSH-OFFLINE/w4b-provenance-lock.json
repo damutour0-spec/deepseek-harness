@@ -238,5 +238,32 @@
     "admissionClaimed": false,
     "fullVerificationClaimed": false,
     "realLlmClaimed": false
+  },
+  "postPr197AuditSync": {
+    "syncedAt": "2026-12-30",
+    "taskItem": "M4-14",
+    "mergedPrs": {
+      "pr197": "bb36cd09",
+      "pr198": "611b85aae8eaa72b1f407e046e01d5b403f53f48",
+      "pr199": "7f4b7b0e59c50b8c20ba5f09db5708b5dff889d1"
+    },
+    "w4bFormalF6Attempt3": {
+      "status": "ACCEPTED_LAB_ONLY_CLOSED",
+      "verdict": "PASS_LAB_L2_REAL_RO_STUB",
+      "ownerAcceptanceRef": "Owner-2026-12-29T16:08CST-DA-item278-e4399-W4B-Accepted-And-W3B-Prep",
+      "acPreTeardownRef": "AC-W4B-F6-ATTEMPT3-PRE-TEARDOWN-WITNESS-PASS-20261229-b59e4781",
+      "acFinalClosureRef": "AC-W4B-F6-ATTEMPT3-FINAL-CLOSURE-PASS-20261229-1c0279e9",
+      "observedLabGovernanceImageTag": "deploy-governance:wave4-lab-611b85aa-20261229",
+      "observedLabGovernanceImageId": "sha256:0e6351809156844ec5168b047dc3c1d0b783e5308233eebb19e24c7a0d2459b8",
+      "erpFourNullGapResolvedByPr198": true,
+      "archivedEvidenceUntouched": true
+    },
+    "remainingNotRun": [
+      "N6-node-cached-old-allow-replay (Owner-accepted NOT RUN)",
+      "N6-old-epoch-decision-409 (Owner-accepted NOT RUN)",
+      "Real commercial LLM acceptance (realLlmAccepted=false)",
+      "D2 real engines RAGFlow / ContextForge",
+      "M4 PASS / production admission"
+    ]
   }
 }

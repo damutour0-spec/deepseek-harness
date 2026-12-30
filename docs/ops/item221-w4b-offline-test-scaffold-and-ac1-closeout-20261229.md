@@ -1,5 +1,7 @@
 # Wave 4（W4-B / item 221）纯离线测试脚手架、A/C AC-1 观察收口与 ERP 四空字段根因排查报告（NOT RUN）
 
+> **后续审计事实同步指针（2026-12-30，M4-14）**：本文件 §1–§7 完整保留 2026-12-29 PR #197 当次历史快照（严禁篡改历史原件）；**PR #197/#198/#199 已合并及 W4-B Formal F6 attempt3 已获 Owner 2026-12-29 16:08 CST 验收关闭（L2 隔离 LAB Stub PASS，非真实商业 LLM、非 M4 PASS）的后续审计事实见文末 §8**。
+
 > **书面授权范围**：Owner 2026-12-29 01:03 CST 书面裁决（DA item 257 event `e4005`，`approval ref: Owner-2026-12-29T01:03CST-DA-item257-e4005-W4B-F5-F7`；承接 item 255 `e3957` 已定案 `F1`–`F4`；绑定 item 253 提案 SHA256 `c721550fc19fed67337e3ab90442d4c912e6e48d6533bd8375359a7d7b836192` 与 A/C AC-1 `PASS WITH OBSERVATIONS`）**仅批准启动本纯离线测试脚手架与文档 PR（F5）**。
 >
 > **明确未授权 / 保持 NOT RUN**：**PR 合并、W4B-R1 冻结、新 E-00 签发、任何宿主机 SSH/容器/生产执行、新镜像构建/拉取/推送、独立 3h LAB 窗口（F6 延后单窗审批，须待今日 W3 窗口彻底清零零并发 + 本测试 PR 获 A/C 复核后再另行提请）以及 W3-A/W3-B/W3-C 执行或清理（W3-A PASS WO 留待 Owner `H-RO1-2` 决定，绝不代清理）均未授权。**
@@ -180,3 +182,18 @@
 1. **[关键阻断决策 — F2 vs F3 产品缺口]** 如 §4 离线源码审计所证，在 `43d4638d…`（`F2=方案A`）上直接运行严格 `F3=方案A`（真实 DSH 路径下 ERP 6 字段非空）会因 `erp-mcp-http.ts` 与 `node-agent/erp-mcp.mjs` 产品缺口阻断。请 A/C 复核 §4 根因证据并提请 Owner 在 `D-W4B-F7` 裁决：**① 另立独立产品修复 PR + 重建新隔离治理镜像（`F2→B`），或 ② 书面调整 F3 在 `43d4638d…` 上的 ERP 4 字段验收边界**。
 2. **[待 A/C Gate AC-2 复核与 Owner 合并授权]** 本 PR 仅为未合并普通 PR，须待 CI 全绿 + A/C 只读复核 PASS + Owner 书面批准合并后，方可进入下一阶段。
 3. **[待后续单独审批项（当前全部 NOT RUN）]** `W4B-R1` 冻结（含 3 个 Linux native optional addon 精确前缀/tarball SHA256 固化）、新 E-00 签发、独立 3h LAB 窗口（F6，须待今日 W3 窗口彻底清零零并发后另提请）以及 W3-A PASS WO 清理（Owner `H-RO1-2` 决定）。
+
+---
+
+## 8. 后续审计事实同步（2026-12-30，M4-14，不篡改 §1–§7 历史快照）
+
+以下条目仅按已证实的合并提交与只读验收归档同步截至 2026-12-30 的客观状态，**不修改已封存的 attempt3 历史证据原件与 `operator-witness.json`（PENDING）**，且**不拔高为真实商业 LLM、M4 PASS 或生产准入**：
+
+| 事项 | 2026-12-29 §7 原状态 | 截至 2026-12-30 已证实审计事实 | 权威依据 / Ref |
+|---|---|---|---|
+| **PR #197（本脚手架 PR）** | 待 A/C Gate AC-2 复核与合并 | **已合并**入 `feat/eaagp001-ontology-skill`（`bb36cd09`） | GitHub PR #197 |
+| **D-W4B-F7 独立产品修复 PR（PR #198）** | 待 Owner 裁决与另立 PR | Owner 批复 `D-W4B-F7` 选项 A；**PR #198 已合并**（`611b85aae8eaa72b1f407e046e01d5b403f53f48`），修复真实 DSH 路径下 ERP 读工具 `runtimeActor` 4 字段为 null 的产品缺口，并构建新隔离 LAB 镜像 `deploy-governance:wave4-lab-611b85aa-20261229`（`sha256:0e6351809156844ec5168b047dc3c1d0b783e5308233eebb19e24c7a0d2459b8`）；生产回滚锚点 `830ec81c…` 零触碰 | GitHub PR #198 (`611b85aa`) |
+| **PR #199（ERP `decision_id` 合约修正）** | — | **已合并**（`7f4b7b0e59c50b8c20ba5f09db5708b5dff889d1`），修正 PR #197 `w4b-contracts.mjs` 误将 `erp_audit_event.decision_id` 与 `ad_erp_*` 比对的缺陷，锁定对齐 `authorization_decisions.environment.pdpDecisionId`（`dec_*`） | GitHub PR #199 (`7f4b7b0e`) |
+| **W4-B Formal F6 attempt3 窗口** | NOT RUN（待单窗审批） | **已执行并获 Owner 验收关闭**：运行于 `0e635180…` + runner `7f4b7b0e`，A/C pre-teardown 见证 `AC-W4B-F6-ATTEMPT3-PRE-TEARDOWN-WITNESS-PASS-20261229-b59e4781` 与终态闭环 `AC-W4B-F6-ATTEMPT3-FINAL-CLOSURE-PASS-20261229-1c0279e9` 均 PASS；Owner 于 2026-12-29 16:08 CST 正式验收（`Owner-2026-12-29T16:08CST-DA-item278-e4399-W4B-Accepted-And-W3B-Prep`）记 **`DSH-full-task` = L2 隔离 LAB 实测 PASS（`PASS_LAB_L2_REAL_RO_STUB` / `PASS_LAB_ONLY`）**；teardown 清理 `HOST_TEMP_RESIDUAL=0` | `00-W4B-FINAL-ACCEPTANCE-RECORD.md` (`5ca9e49a…`), `09-step6-dsh.json` |
+| **M4-14 Harness 静态元数据修正** | `09-step6-dsh.json` 静态输出 `43d4638d` 与 PR #197 gap 文案 | **已修正（面向后续运行）**：`w4b-dsh-harness.mjs` 支持 `--governance-image-tag`/`--governance-image-id`（默认对齐 `0e635180…`）并按实际 F3 评测结果动态生成 `productGapDisclosure`（通过时标 `RESOLVED_BY_PR198`，不再误印 `CONFIRMED_PRODUCT_CODE_GAP`）；已核验原 UTF-8 字节无损坏并补充 `mandatoryDisclosureEncoding: "utf-8"` 与 `mandatoryDisclosureAscii` 防非 UTF-8 终端乱码。已封存 attempt3 `09-step6-dsh.json` 保持只读不动 | M4-14（本 PR） |
+| **仍保持 NOT RUN / 外部阻塞项** | N6 两项、真实商业 LLM、D2、M4 PASS / 准入 | **维持不变**：`N6-node-cached-old-allow-replay` 与 `N6-old-epoch-decision-409` 维持 Owner-accepted NOT RUN；`realLlmAccepted=false`（确定性 Stub）；D2 真实引擎 NOT RUN；M4 维持 **NOT PASS（HOLD）**，`MARKET_*` 保持关闭，生产准入维持 **CONDITIONALLY ADMITTED** | Owner `e4399` |
