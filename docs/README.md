@@ -37,6 +37,9 @@
 - [Task Order 与需求拆分](./collaboration/03-TASK-ORDER-STANDARD.md) — Requirement ID、任务粒度、审批和变更。
 - [交付与验收](./collaboration/04-DELIVERY-AND-ACCEPTANCE.md) — DoD、A1–A4 验收、E0–E3 证据和测试门禁。
 - [跨平台执行](./collaboration/05-CROSS-PLATFORM-EXECUTION.md) — 多平台、Worktree、并行边界和唯一集成。
+- [架构与方案设计协作规范](./collaboration/06-DESIGN-COLLABORATION.md) — Product Designer 角色、D1–D3 分级、六阶段设计流程、Decision Log 与设计基线冻结。
+- **[可扩展多 Bot 运行与人机协同契约](./collaboration/07-MULTI-BOT-OPERATIONS.md)** — 五平面可扩展 N-Bot 拓扑、双出口收敛、L0/L1/L2 自治、09:30/20:30 合批与上限 3 项、防停摆/互斥锁/Resume Card、两层表达与总览板数据契约。
+- [Bot 注册表与准入名录](./collaboration/BOT-REGISTRY.md) — 当前在役 Bot、历史归档位、未来扩展槽位模板与 6 项准入流程。
 - [治理摘要](./多Agent协作与项目治理.md) — 原治理文档的新规范入口。
 - 任务目录：根 `.tasks/`；贡献入口：根 `CONTRIBUTING.md`；Agent 执行入口：根 `AGENTS.md`。
 

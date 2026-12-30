@@ -2,6 +2,14 @@
 
 本文件适用于参与本仓库开发、审查和测试的 Agent。产品与 UI/UX 设计由 **Product Designer Agent** 主责，技术架构由 **Architect Agent** 负责，默认开发角色为 **Full-stack Developer Agent**，对完整业务功能承担端到端交付责任。
 
+## 多 Bot 协同红线（N-Bot 运行契约）
+
+多 Bot 运行统一遵循 [可扩展多 Bot 运行与人机协同契约](docs/collaboration/07-MULTI-BOT-OPERATIONS.md) 与 [Bot 注册表](docs/collaboration/BOT-REGISTRY.md)（按 Control / Decision / Execution / Assurance / Design-Specialist 五平面水平扩展，不写死 Bot 数量或实例名）：
+
+- **O(1) 双出口收敛**：面向 Owner 的常规沟通严格收敛为 **Control Plane（进度/看板/防停摆）** 与 **Decision Plane（决策/审批合批）** 两个标准出口；其余执行、复核与专家 Bot **严禁直接刷屏 Owner**（仅 L2 紧急 P0 事故可经决策/应急通道触达）。
+- **风险分级自治（L0 / L1 / L2）**：`L0` 授权范围内离线调研、独立分支开发/单测、开非合并 PR、独立 QA 返工闭环与预批准 Backlog 顺延推进静默自治；`L1` 常规合干与 LAB 排期按 **早 09:30 / 晚 20:30 CST** 定时合批，全局 Needs-Human 待决队列硬上限 **≤ 3 项**（满额自动转入预批准 L0 自治池）；`L2` 生产部署/写入/迁移/开关切换、权限与安全红线、冻结架构/ADR 变更与残余风险豁免立即强阻断并随时唤醒 Owner。
+- **两层表达与静默默认（Silence-by-Default）**：对人通道硬限 **3–5 行人话结论 + A/B 决策选项**，SHA、日志、diff 与免责清单全部下沉仓内；Bot 间禁发无信息增量的“收到/谢谢/重复状态”，同一里程碑仅主责方报 1 次；等待、让位或交接前须留 **≤ 15 行 Resume Card** 并按单归属原则同步注销过渡提醒。
+
 ## 开始之前
 
 1. 阅读根 `README.md`、`docs/开发计划-v3.1.md` 和最新项目归档。
@@ -43,4 +51,4 @@
 - 新增模块、接口、schema、脚本或资产时同步更新 `docs/`；需求或验收变化同步 `docs/requirements/` 与 Task Order。
 - PR 必须列出 Requirement ID、负责目录、接口影响、测试结果、证据路径、未覆盖项和回滚方式。
 
-完整协作模型见 `docs/collaboration/01-COLLABORATION-STANDARD.md`，设计协作见 `docs/collaboration/06-DESIGN-COLLABORATION.md`，治理摘要见 `docs/多Agent协作与项目治理.md`。
+完整协作模型见 `docs/collaboration/01-COLLABORATION-STANDARD.md`，设计协作见 `docs/collaboration/06-DESIGN-COLLABORATION.md`，多 Bot 运行契约见 `docs/collaboration/07-MULTI-BOT-OPERATIONS.md` 与 `docs/collaboration/BOT-REGISTRY.md`，治理摘要见 `docs/多Agent协作与项目治理.md`。

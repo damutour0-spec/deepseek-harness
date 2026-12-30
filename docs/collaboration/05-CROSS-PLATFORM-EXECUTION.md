@@ -4,7 +4,7 @@
 
 Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Developer 角色。平台能力可以不同，但 Task Order、项目规范、DoD、测试、交付报告、证据和 Git 门禁 MUST 相同。
 
-初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。只有任务边界清晰、契约稳定且测试足够时才增加并行度。
+初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。随着舰队按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 向五平面 N-Bot 拓扑水平扩展（`N` 个 Execution Bot、`M` 个 Assurance Bot），每个 Bot 须在 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 登记独占写域与锁边界；共享互斥资源（含单生产窗、隔离 LAB 窗与核心共享文件）统一由 Control Plane 串行仲裁，并受每日 `09:30 / 20:30 CST` L1 合批与 Needs-Human `≤ 3` 队列上限约束。
 
 ## 2. 工作区与分支
 
@@ -45,9 +45,9 @@ Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Develo
 
 ### 启动
 
-Manager 准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定启动顺序和并行度；Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent，外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human。
+Manager / Control Plane 准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定核心业务目标与 L1/L2 授权门禁；在已批目标与 L0 静默自治范围内，Control Plane 可直接路由并驱动 Execution Plane 与 Assurance Plane 的 Orca Bot 闭环协作（外部非 Orca 平台仍由 Human 按启动包手动启动）。Task Order 的审批权（READY 门禁）与 L1/L2 最终裁决权始终在 Human。
 
-Developer 启动后先核对现状并反馈实际平台、实例、工作目录和基线，Manager 据此登记 Assignment。Developer 不把历史目标态当成已实现，也不因收到启动包而自行改变任务生命周期状态。
+Developer 启动后先核对现状并反馈实际平台、实例、工作目录和基线，Control Plane 据此登记 Assignment。Developer 不把历史目标态当成已实现，也不因收到启动包而自行改变任务生命周期状态；进入等待态、P0 窗口让位或任务交接前，MUST 按 `07 §6.6` 留存 ≤ 15 行 Resume Card，并按单归属原则同步注销过渡提醒。
 
 ### 开发
 
@@ -58,10 +58,10 @@ Developer 启动后先核对现状并反馈实际平台、实例、工作目录�
 
 ### 交付与集成
 
-- Developer 提交完成报告后，由独立 QA 复验。
-- Manager 按依赖顺序集成，解决冲突时保留契约和历史事实，不允许后合并者静默覆盖。
+- Execution Plane Bot 提交非合并 PR 与完成报告后，由隔离上下文的 Assurance Plane 独立 QA Bot 复验；发现问题在 L0 静默自治内直接打回返工闭环，无需 Human 逐次手动介入。
+- Control Plane 按依赖顺序协调集成，常规合入主干经 Decision Plane L1 合批审批，解决冲突时保留契约和历史事实，不允许后合并者静默覆盖。
 - CI 失败由引入失败的任务修复；完整 `npm test` 是集成门禁。
-- 安全、数据迁移、发布协议和运行时边界变化需要对应专项审查。
+- 安全、数据迁移、发布协议和运行时边界变化需要对应专项审查，并触发 L2 强阻断审批。
 
 ## 5. 多平台交付一致性
 
@@ -79,4 +79,4 @@ Developer 启动后先核对现状并反馈实际平台、实例、工作目录�
 
 ## 6. 自动化边界
 
-先通过真实任务验证协作流程，再按实际瓶颈自动化任务状态同步、Worktree 创建、测试报告和进度汇总。自动化不得绕过 Human 审批、独立 QA、分支保护、证据分级或唯一集成负责人。
+先通过真实任务验证协作流程，再按实际瓶颈自动化任务状态同步、Worktree 创建、测试报告和进度汇总。全舰队防停摆巡查仅允许由 Control Plane 维护 1 个低频巡查机制，严禁多 Bot 轮询互刷（见 `07 §6.4`）。自动化不得绕过 Human L1/L2 审批、独立 QA、分支保护、证据分级（E0–E3）或唯一互斥锁仲裁。

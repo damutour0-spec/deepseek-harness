@@ -15,7 +15,7 @@
 | QA / Reviewer Agent | 独立复验需求、质量、安全、测试和证据边界 |
 | Architect / Specialist | 按需处理跨模块设计和专项风险，不形成多头业务决策 |
 
-开发任务不再按“前端 Agent / 后端 Agent”永久分工。一个完整业务切片只设一个 Developer 主责；任务过大时按可演示的业务阶段拆分，而不是把联调和最终结果留在技术层之间。
+开发任务不再按“前端 Agent / 后端 Agent”永久分工。一个完整业务切片只设一个 Developer 主责；任务过大时按可演示的业务阶段拆分，而不是把联调和最终结果留在技术层之间。在多 Bot 运行态下，上述角色映射到 [07-MULTI-BOT-OPERATIONS.md](./collaboration/07-MULTI-BOT-OPERATIONS.md) 定义的五平面可扩展拓扑（Control / Decision / Execution / Assurance / Design-Specialist），对 Human 常规沟通严格收敛为双出口，在役实例与写域/锁边界统一登记于 [BOT-REGISTRY.md](./collaboration/BOT-REGISTRY.md)。
 
 ## 强制执行入口
 
@@ -25,9 +25,11 @@
 4. [交付与验收](./collaboration/04-DELIVERY-AND-ACCEPTANCE.md)：DoD、A1–A4 验收、E0–E3 证据和缺陷等级。
 5. [跨平台执行](./collaboration/05-CROSS-PLATFORM-EXECUTION.md)：分支、Worktree、并行规则和唯一集成。
 6. [架构与方案设计协作规范](./collaboration/06-DESIGN-COLLABORATION.md)：Product Designer 角色、设计分级、六阶段设计流程、Decision Log 和设计完成标准。
+7. [可扩展多 Bot 运行与人机协同契约](./collaboration/07-MULTI-BOT-OPERATIONS.md)：五平面可扩展 N-Bot 拓扑、O(1) 双出口收敛、L0/L1/L2 风险分级自治、09:30/20:30 合批与 ≤3 待决上限、互斥锁/防停摆/15 行 Resume Card、两层表达与总览板数据契约。
 
 配套位置：
 
+- Bot 注册表：[BOT-REGISTRY.md](./collaboration/BOT-REGISTRY.md)（在役名录、归档位、未来扩展槽位与 6 项准入流程）。
 - 需求基线：`docs/requirements/`。
 - 任务与报告：`.tasks/`。
 - Agent 执行约定：根 `AGENTS.md`。
