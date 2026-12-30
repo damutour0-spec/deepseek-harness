@@ -1591,6 +1591,17 @@ test('RIT verify/assess/refresh preserve real revocationEpoch >= 1 (including ex
   }
 });
 
+function flipRitSignatureDeterministically(token) {
+  const parts = String(token).split('.');
+  assert.equal(parts.length, 3, 'RIT token must have 3 dot-separated segments');
+  const sigBytes = Buffer.from(parts[2], 'base64url');
+  assert.equal(sigBytes.length, 64, 'Ed25519 RIT signature must decode to 64 bytes');
+  sigBytes[0] ^= 0xff;
+  const tamperedSig = sigBytes.toString('base64url');
+  assert.notEqual(tamperedSig, parts[2], 'deterministic signature flip must never be a no-op');
+  return `${parts[0]}.${parts[1]}.${tamperedSig}`;
+}
+
 test('RIT verify/assess/refresh fail closed on invalid epoch, mismatch, tampered claims/header/signature, forbidden claims, and bad key/TTL', () => {
   const runDir = `/tmp/eaagp-wave2-20261228-rit-neg-lab182-${process.pid}`;
   try {
@@ -1655,7 +1666,7 @@ test('RIT verify/assess/refresh fail closed on invalid epoch, mismatch, tampered
     const parts = validEpoch2.split('.');
     const badHeader = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT', kid }), 'utf8').toString('base64url');
     const badCases = [
-      { name: 'signature-flip', token: `${parts[0]}.${parts[1]}.${parts[2].slice(0, -2)}AA`, reason: 'signature' },
+      { name: 'signature-flip', token: flipRitSignatureDeterministically(validEpoch2), reason: 'signature' },
       { name: 'wrong-signer', token: signLabRit(otherKey, kid, validEpoch2Payload), reason: 'signature' },
       { name: 'header', token: `${badHeader}.${parts[1]}.${parts[2]}`, reason: 'header' },
       { name: 'kid', token: signLabRit(privatePem, 'rit_wrong_kid_0000', validEpoch2Payload), reason: 'kid' },
@@ -1714,8 +1725,88 @@ test('RIT verify/assess/refresh fail closed on invalid epoch, mismatch, tampered
     const refreshedPayload = ritPayload(refreshed);
     assert.equal(assessLabRitForUse(refreshed, publicPem, { kid, revocationEpoch: 2 }, refreshedPayload.exp).reasons.includes('expired'), true);
     assert.equal(assessLabRitForUse(validEpoch2, publicPem, { kid, revocationEpoch: 2, jti: refreshedPayload.jti }, t0 + 1010).reasons.includes('stale'), true);
-    assert.equal(assessLabRitForUse(`${refreshed.slice(0, -2)}ZZ`, publicPem, { kid, revocationEpoch: 2 }, t0 + 1010).reasons.includes('signature'), true);
+    const tamperedRefreshedAssess = assessLabRitForUse(flipRitSignatureDeterministically(refreshed), publicPem, { kid, revocationEpoch: 2 }, t0 + 1010);
+    assert.equal(tamperedRefreshedAssess.ok, false);
+    assert.equal(tamperedRefreshedAssess.reasons.includes('signature'), true);
   } finally {
     rmSync(runDir, { recursive: true, force: true });
   }
+});
+
+test('RIT deterministic Ed25519 signature flip never produces a no-op across 1024 consecutive runs and boundary suffixes', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString().trim();
+  const kid = 'rit_det_flip_stress_0001';
+  const t0 = 1766910000;
+  const basePayload = {
+    iss: 'eaagp-governance',
+    sub: 'runtime:node:node.lab.182',
+    aud: 'eaagp-gateway',
+    kind: 'node',
+    nodeId: 'node.lab.182',
+    resourceId: 'dshres.lab182.node.lab.182',
+    tenantId: 'tenant-a',
+    scope: ['erp.tool.invoke', 'qms.tool.invoke', 'mkt.session.read'],
+    iat: t0,
+    nbf: t0,
+    exp: t0 + 600,
+    revocationEpoch: 2,
+  };
+
+  // Explicit boundary checks for the exact 1/256 trailing-byte patterns:
+  // sig[63] === 0x00 -> canonical base64url ends with 'AA' (exact string no-op with slice(0, -2) + 'AA');
+  // sig[63] === 0x65 -> canonical base64url ends with 'ZQ', whose decoded 64 bytes equal slice(0, -2) + 'ZZ'
+  // (base64url ignores the 4 trailing padding bits of the 86th char).
+  for (const lastByte of [0x00, 0x65, 0xff]) {
+    const boundarySig = Buffer.alloc(64, 0x11);
+    boundarySig[63] = lastByte;
+    const b64 = boundarySig.toString('base64url');
+    if (lastByte === 0x00) assert.equal(b64.endsWith('AA'), true);
+    if (lastByte === 0x65) {
+      assert.equal(b64.endsWith('ZQ'), true);
+      assert.deepEqual(Buffer.from(`${b64.slice(0, -2)}ZZ`, 'base64url'), boundarySig);
+    }
+    const syntheticToken = `hdr.pld.${b64}`;
+    const flipped = flipRitSignatureDeterministically(syntheticToken);
+    assert.notEqual(flipped, syntheticToken);
+    const flippedBytes = Buffer.from(flipped.split('.')[2], 'base64url');
+    assert.equal(flippedBytes.length, 64);
+    assert.equal(flippedBytes[0], boundarySig[0] ^ 0xff);
+    assert.notDeepEqual(flippedBytes, boundarySig);
+  }
+
+  const iterations = 1024;
+  let noOpCount = 0;
+  const expected = {
+    kid,
+    nodeId: 'node.lab.182',
+    resourceId: 'dshres.lab182.node.lab.182',
+    tenantId: 'tenant-a',
+    revocationEpoch: 2,
+  };
+  for (let i = 0; i < iterations; i += 1) {
+    const token = signLabRit(privatePem, kid, {
+      ...basePayload,
+      jti: `det_flip_stress_${String(i).padStart(4, '0')}_abcd`,
+    });
+    const origVerify = verifyLabRit(token, publicPem, expected);
+    assert.equal(origVerify.ok, true, `iteration ${i}: original token should verify: ${origVerify.reasons.join(',')}`);
+    const origAssess = assessLabRitForUse(token, publicPem, expected, t0 + 10);
+    assert.equal(origAssess.ok, true, `iteration ${i}: original token should pass assess: ${origAssess.reasons.join(',')}`);
+
+    const tampered = flipRitSignatureDeterministically(token);
+    if (tampered === token || tampered.split('.')[2] === token.split('.')[2]) {
+      noOpCount += 1;
+    }
+
+    const tamperedVerify = verifyLabRit(tampered, publicPem, expected);
+    assert.equal(tamperedVerify.ok, false, `iteration ${i}: tampered token must fail verifyLabRit`);
+    assert.equal(tamperedVerify.reasons.includes('signature'), true, `iteration ${i}: expected signature reason, got ${tamperedVerify.reasons.join(',')}`);
+
+    const tamperedAssess = assessLabRitForUse(tampered, publicPem, expected, t0 + 10);
+    assert.equal(tamperedAssess.ok, false, `iteration ${i}: tampered token must fail assessLabRitForUse`);
+    assert.equal(tamperedAssess.reasons.includes('signature'), true, `iteration ${i}: expected signature reason in assess, got ${tamperedAssess.reasons.join(',')}`);
+  }
+  assert.equal(noOpCount, 0, 'deterministic signature flip must have 0 no-ops across 1024 iterations');
 });
