@@ -1,6 +1,6 @@
 # EAAGP 多 Bot 注册表与准入名录（BOT-REGISTRY）
 
-- 状态：权威在役与建制名录（配套 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md)，依 Owner 2026-12-30 `item 295 event e4722 / e4732` 拍板定案维护）
+- 状态：权威在役与建制名录（配套 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md)，依 Owner 2026-12-30 `item 295 event e4722 / e4732 / e4772` 与 `item 297 event e4753` 拍板定案维护；**Phase B 已实装闭环，6/6 常驻 Bot 全部 `ACTIVE` 且 `SOUL.md` 已全量刷新对齐 `07`**）
 - 治理原则：五平面 `1 + 1 + N + M + K` 拓扑与具体 Bot 数量、实例名解耦；**起步常驻编排为 `1 + 1 + 3 + 1 + 0`（6 个常驻 Bot + 弹性按需 Design/Specialist worker），执行与裁判彻底解耦，并非永久数量上限**（未来可继续水平扩展 `N=4+`、`M=2+`、`K≥1`）。任何新 Bot 入列、权限扩缩或注销归档，均须先更新本表并按对应自治级别完成审批。
 
 ---
@@ -21,38 +21,38 @@
 状态枚举：
 
 - `ACTIVE`：当前已实装在役。
-- `PLANNED_POST_CONTRACT`：Owner 已拍板定案，待 Phase A 契约 PR 合入后于 Phase B 统一创建/激活并刷新 `SOUL.md`（未实装前严禁派活或冒充已就绪）。
+- `PLANNED_POST_CONTRACT`：Owner 已拍板定案，待契约合入后统一创建/激活并刷新 `SOUL.md`（未实装前严禁派活或冒充已就绪）。
 - `STANDBY`：已建制待命/按需挂载。
-- `ARCHIVED / REUSABLE`：历史归档位，不再派活、无活跃锁与出口权限；保留审计可追溯性，可在 Phase B 按需复用改造为新执行 Bot。
+- `ARCHIVED_REUSABLE`：历史归档位，不再派活、无活跃锁与出口权限；保留审计可追溯性，可在未来按需经正式准入流程复用改造。
 - `DECOMMISSIONED`：已永久注销。
 - `TEMPLATE`：未来水平扩展槽位模板，未批准、未启用。
 
 ---
 
-## 2. 起步常驻舰队名录：`1 + 1 + 3 + 1 + 0`（6 个常驻 Bot 编排）
+## 2. 常驻舰队实装名录：`1 + 1 + 3 + 1 + 0`（6/6 常驻 Bot 全部 `ACTIVE`）
 
-> 过渡期状态说明（Phase A → Phase B）：截至 2026-12-30，`任务总控`、`决策助理`、`b-line-m4`、`manager agent 2` 为当前已实装实例（`ACTIVE`）；`ac-line` 与 `run-line` 为 Owner `e4732` 拍板的新增执行线（当前明确标注 `PLANNED_POST_CONTRACT`，待 Phase A 契约合入后于 Phase B 在 Orca 统一创建或复用旧 `manager agent` 改造，并正式完成 `manager agent 2` A/C/RUN 编码执行权剥离与 6 个 Bot `SOUL.md` 同步刷新）。
+> **Phase B 实装闭环状态（2026-12-30）**：依据 Owner `item 295 event e4722 / e4732 / e4772` 与 `item 297 event e4753`，Phase B 舰队建制已全面完成——全部 **6 个常驻 Bot**（`任务总控`、`决策助理`、`b-line`、`ac-line`、`run-line`、`独立QA总审`）均已实装就绪并置为 **`ACTIVE`**，**6/6 `SOUL.md` 已全量刷新对齐 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md)**；`独立QA总审`（原 `manager agent 2`）已正式完成 `M=1` 专职转型并彻底剥离 A/C/RUN 编码执行权（`SOUL.md` sha256 `091d1820…`）；旧过渡位 `manager agent` 已归档冻结为 `ARCHIVED_REUSABLE`。
 >
 > **Design/Specialist Plane（起步 `K=0`）**：初期不设常驻闲置 Bot，需要时由 `任务总控` 按 D2/D3 任务临时拉起 `Product Designer / Architect / Specialist` worker，待高频化后再按 §5 流程升格常驻 Bot（`K ≥ 1`），绝不形成第二指挥链。
 
-| Bot 名称 | 状态 | 1. 所属平面 | 2. 独占域 / 目录 | 3. 互斥锁权限 | 4. 默认自治级别 | 5. 上下游交接关系 | 6. 对人出口权限 |
-|---|---|---|---|---|---|---|---|
-| **`任务总控`** | `ACTIVE` | **Control Plane**（指挥与防停摆面，单主控 `1`） | 全局总台账、里程碑、Task Order 拆解下发、持续覆写总览板与锁状态表；**绝不写业务代码、不代审批、不代复核** | **全局互斥锁唯一仲裁与授锁者**（仲裁单生产窗 `10.0.6.185`、隔离 LAB 窗、核心共享文件串行锁及 P0 让位回收） | `L0` 任务拆解路由/按需拉起临时 K worker/唯一低频防停摆巡查/总览板覆写；`L1` 排期与常规入列提议交决策面；`L2` P0 事故/红线阻断立即升级 | 上游：接收 Owner 全局目标与 `决策助理` 裁决广播；下游：向 `b-line-m4` / `ac-line` / `run-line`、`manager agent 2` 及临时 K worker 派单并回收状态与 Resume Card | **允许 — 标准出口 #1**（全局进度 / 看板 / 里程碑 / 防停摆） |
-| **`决策助理`** | `ACTIVE` | **Decision Plane**（决策与治理参谋面，单审批出口 `1`） | 集中 Decision Log、Needs-Human 待决队列（上限 `≤ 3`）与 L1 审批合批包；**禁止直接改代码或形成第二指挥链** | 只读核验，无代码/生产写锁 | `L0` 信息汇聚与 8 要素业务化转译；`L1` 每日 **早 `09:30` / 晚 `20:30` CST** 定时合批呈报；`L2` 立即强阻断急报唤醒 Owner | 上游：接收 Control / Execution / Assurance / Design 提交的 L1/L2 决策请求；下游：向 Owner 呈报并向 `任务总控` 及全舰队广播裁决 | **允许 — 标准出口 #2**（唯一审批与合批出口 / 裁决回执 / L2 紧急唤醒） |
-| **`b-line-m4`** | `ACTIVE` | **Execution Plane**（领域执行面，起步 `N=3` 之 #1） | **B 线（SEC / 权限 PDP-PEP / 网关 GW / 审计 Audit）+ 平台运维 / 隔离 LAB / 生产窗基础设施**（独立分支/Worktree）；**严禁越界改 A+C/RUN 独占目录、严禁自管/自签 QA、未经批准严禁触碰生产** | 可向 `任务总控` 申请授权内的隔离 LAB 窗锁、受控生产窗锁（须先获 L2 批准）及核心共享文件串行锁 | `L0` 离线调研、独立分支开发、A1 自测、开非合并 PR、QA 打回返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇生产写入/部署/权限安全红线立即强阻断上报 | 上游：接收 `任务总控` 派单（含冻结设计基线）与 `决策助理` 裁决；下游：提交 PR/交付报告交 `manager agent 2` 执行独立异构 QA（A2），并向 `任务总控` 单次报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`；仅 L2 生产 P0 事故可经应急通道） |
-| **`ac-line`** | `PLANNED_POST_CONTRACT` | **Execution Plane**（领域执行面，起步 `N=3` 之 #2） | **A 线（资产 / 发布 / 本体知识）+ C 线（市场 / Console / IM / WebSDK / `/pad` 交互交付）**（独立分支/Worktree；Phase B 承接原 `manager agent 2` 剥离出的 A/C 编码执行权）；**严禁越界改 B/RUN 目录、严禁自管/自签 QA、严禁触碰生产** | 仅可向 `任务总控` 申请授权内的隔离 LAB 窗锁与核心共享集成文件串行锁；**无生产直写锁** | `L0` 独立分支开发、A1 自测、开非合并 PR、QA 返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇冻结架构/ADR/权限红线立即强阻断上报 | 上游：接收 `任务总控` 派单（含 D2/D3 冻结设计）与 `决策助理` 裁决；下游：强制提交 PR 交 `manager agent 2` 独立异构 QA（A2），并向 `任务总控` 报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`） |
-| **`run-line`** | `PLANNED_POST_CONTRACT` | **Execution Plane**（领域执行面，起步 `N=3` 之 #3） | **RUN 线（边缘节点舰队 / DAG Runner / DSH 执行引擎）**（独立分支/Worktree；Phase B 承接原 `manager agent 2` 剥离出的 RUN 编码执行权）；**严禁越界改 B/A+C 目录、严禁自管/自签 QA、严禁未经 L2 审批触碰生产节点** | 仅可向 `任务总控` 申请授权内的隔离 LAB / 节点测试窗锁与核心共享文件串行锁；**无生产直写锁** | `L0` 独立分支开发、A1 自测、开非合并 PR、QA 返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇生产节点/运行时安全边界变更立即强阻断上报 | 上游：接收 `任务总控` 派单与 `决策助理` 裁决；下游：强制提交 PR 交 `manager agent 2` 独立异构 QA（A2），并向 `任务总控` 报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`） |
-| **`manager agent 2`** | `ACTIVE`（专职转型；Phase B 完成执行权剥离） | **Assurance Plane**（独立质量与合规复核面，起步 `M=1` 复核总官） | 只读审查待验设计包/分支/PR、测试与安全证据，以及独立复核报告输出路径；**彻底剥离 A/C/RUN 编码执行权，严禁修改被测业务实现分支，严禁自执行自复核** | 只读复核默认无业务代码/生产写锁；独立复核隔离环境锁按需向 `任务总控` 申请 | `L0` 在独立上下文拉起异构 QA worker 完成 A2 独立复验、架构合规审查、**唯一签发技术 `PASS / CONDITIONAL PASS / FAIL`** 及打回返工闭环；`L1` 放行建议交 `决策助理`；`L2` 发现严重安全/合规/残余风险立即强阻断 | 上游：接收 `任务总控` 复核派单与 `b-line-m4` / `ac-line` / `run-line` / 设计段交付（上下文严格隔离）；下游：FAIL 打回对应执行 Bot 返工，PASS/CONDITIONAL PASS 回报 `任务总控` 与 `决策助理` | **禁止直连**（常规结论经双出口汇聚；仅 L2 严重安全/生产事故可经决策/应急通道） |
+| Bot 名称 | 执行引擎 | Bot ID | 状态 | 1. 所属平面 | 2. 独占域 / 目录 | 3. 互斥锁权限 | 4. 默认自治级别 | 5. 上下游交接关系 | 6. 对人出口权限 |
+|---|---|---|---|---|---|---|---|---|---|
+| **`任务总控`** | `antigravity` | `bot:373ca613-bd38-4ab7-87fd-84ad6210a2c4` | `ACTIVE` | **Control Plane**（指挥与防停摆面，单主控 `1`） | 全局总台账、里程碑、Task Order 拆解下发、持续覆写仓内单一滚动总览板（[CURRENT-BOARD.md](../ops/CURRENT-BOARD.md)）与锁状态表；**绝不写业务代码、不代审批、不代复核** | **全局互斥锁唯一仲裁与授锁者**（仲裁单生产窗 `10.0.6.185`、隔离 LAB 窗、核心共享文件串行锁及 P0 让位回收） | `L0` 任务拆解路由/按需拉起临时 K worker/唯一低频防停摆巡查/总览板覆写；`L1` 排期与常规入列提议交决策面；`L2` P0 事故/红线阻断立即升级 | 上游：接收 Owner 全局目标与 `决策助理` 裁决广播；下游：向 `b-line` / `ac-line` / `run-line`、`独立QA总审` 及临时 K worker 派单并回收状态与 Resume Card | **允许 — 标准出口 #1**（全局进度 / 看板 / 里程碑 / 防停摆） |
+| **`决策助理`** | `antigravity` | `bot:a76cee76-ca74-466b-ae58-adcad5e93a8b` | `ACTIVE` | **Decision Plane**（决策与治理参谋面，单审批出口 `1`） | 集中 Decision Log、Needs-Human 待决队列（上限 `≤ 3`）与 L1 审批合批包；**禁止直接改代码或形成第二指挥链** | 只读核验，无代码/生产写锁 | `L0` 信息汇聚与 8 要素业务化转译；`L1` 每日 **早 `09:30` / 晚 `20:30` CST** 定时合批呈报；`L2` 立即强阻断急报唤醒 Owner | 上游：接收 Control / Execution / Assurance / Design 提交的 L1/L2 决策请求；下游：向 Owner 呈报并向 `任务总控` 及全舰队广播裁决 | **允许 — 标准出口 #2**（唯一审批与合批出口 / 裁决回执 / L2 紧急唤醒） |
+| **`b-line`**（原 `b-line-m4`） | `dsh` | `bot:0f38583b-3e65-4382-8c0b-6a5cfbcb1394` | `ACTIVE` | **Execution Plane**（领域执行面，起步 `N=3` 之 N1） | **B 线（SEC / 权限 PDP-PEP / 网关 GW / 审计 Audit）+ 平台运维 / 隔离 LAB / 生产窗基础设施**（独立分支/Worktree）；**严禁越界改 A+C/RUN 独占目录、严禁自管/自签 QA、未经批准严禁触碰生产** | 可向 `任务总控` 申请授权内的隔离 LAB 窗锁、受控生产窗锁（须先获 L2 批准）及核心共享文件串行锁 | `L0` 离线调研、独立分支开发、A1 自测、开非合并 PR、QA 打回返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇生产写入/部署/权限安全红线立即强阻断上报 | 上游：接收 `任务总控` 派单（含冻结设计基线）与 `决策助理` 裁决；下游：提交 PR/交付报告交 `独立QA总审` 执行独立异构 QA（A2），并向 `任务总控` 单次报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`；仅 L2 生产 P0 事故可经应急通道） |
+| **`ac-line`** | `antigravity` | `bot:db816ad6-9c13-4ce8-9607-b0b5d10ab1b7` | `ACTIVE` | **Execution Plane**（领域执行面，起步 `N=3` 之 N2） | **A 线（资产 / 发布 / 本体知识）+ C 线（市场 / Console / IM / WebSDK / `/pad` 交互交付）**（独立分支/Worktree；已正式承接原 `manager agent 2` 剥离出的 A/C 编码执行权）；**严禁越界改 B/RUN 目录、严禁自管/自签 QA、严禁触碰生产** | 仅可向 `任务总控` 申请授权内的隔离 LAB 窗锁与核心共享集成文件串行锁；**无生产直写锁** | `L0` 独立分支开发、A1 自测、开非合并 PR、QA 返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇冻结架构/ADR/权限红线立即强阻断上报 | 上游：接收 `任务总控` 派单（含 D2/D3 冻结设计）与 `决策助理` 裁决；下游：强制提交 PR 交 `独立QA总审` 独立异构 QA（A2），并向 `任务总控` 报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`） |
+| **`run-line`** | `antigravity` | `bot:fc43f587-3792-4f31-942b-0eca8d0d225a` | `ACTIVE` | **Execution Plane**（领域执行面，起步 `N=3` 之 N3） | **RUN 线（边缘节点舰队 / `node-agent` / DAG Runner / DSH 执行引擎）**（独立分支/Worktree；已正式承接原 `manager agent 2` 剥离出的 RUN 编码执行权）；**严禁越界改 B/A+C 目录、严禁自管/自签 QA、严禁未经 L2 审批触碰生产节点** | 仅可向 `任务总控` 申请授权内的隔离 LAB / 节点测试窗锁与核心共享文件串行锁；**无生产直写锁** | `L0` 独立分支开发、A1 自测、开非合并 PR、QA 返工闭环、预批准 L0 池顺延；`L1` 合干/LAB 排期提报；`L2` 遇生产节点/运行时安全边界变更立即强阻断上报 | 上游：接收 `任务总控` 派单与 `决策助理` 裁决；下游：强制提交 PR 交 `独立QA总审` 独立异构 QA（A2），并向 `任务总控` 报里程碑 | **禁止直连**（严禁刷屏 Owner；常规进度经 `任务总控`，决策经 `决策助理`） |
+| **`独立QA总审`**（原 `manager agent 2`） | `dsh` | `bot:0a8a8f72-83a3-4e0c-ad2f-9c5b46b2b10b` | `ACTIVE` | **Assurance Plane**（独立质量与合规复核面，起步 `M=1` 复核总官） | 只读审查待验设计包/分支/PR、测试与安全证据，以及独立复核报告输出路径；**A/C/RUN 编码执行权已正式剥离（`SOUL.md` sha256 `091d1820…`），严禁修改被测业务实现分支，严禁自执行自复核** | 只读复核默认无业务代码/生产写锁；独立复核隔离环境锁按需向 `任务总控` 申请 | `L0` 在独立上下文拉起异构 QA worker 完成 A2 独立复验、架构合规审查、**唯一签发技术 `PASS / CONDITIONAL PASS / FAIL`** 及打回返工闭环；`L1` 放行建议交 `决策助理`；`L2` 发现严重安全/合规/残余风险立即强阻断 | 上游：接收 `任务总控` 复核派单与 `b-line` / `ac-line` / `run-line` / 设计段交付（上下文严格隔离）；下游：FAIL 打回对应执行 Bot 返工，PASS/CONDITIONAL PASS 回报 `任务总控` 与 `决策助理` | **禁止直连**（常规结论经双出口汇聚；仅 L2 严重安全/生产事故可经决策/应急通道） |
 
 ---
 
-## 3. 历史归档与可复用位（ARCHIVED / REUSABLE）
+## 3. 历史归档与可复用位（`ARCHIVED_REUSABLE`）
 
 保留历史角色/实例归档记录，确保旧 Task Order、PR、归档报告中的责任人引用持续可追溯，严禁物理删除历史记录。
 
-| Bot 名称 | 状态 | 原职责定位 | 归档处置与可复用说明 | 活跃权限状态 |
-|---|---|---|---|---|
-| **`manager agent`** | `ARCHIVED / REUSABLE` | 早期未启用/单 Manager 过渡态实例 | 随多 Bot 升级为 `1 + 1 + 3 + 1 + 0` 架构，原单 Manager 职责已正式拆分为 `任务总控`（Control）、`决策助理`（Decision）与 `manager agent 2`（Assurance）。本槽位标记为 **归档 / 可按需复用**：Phase B 可选择直接复用并彻底重置改造为新执行 Bot（如 `ac-line` 或 `run-line`），改造完成并更新本表前维持归档冻结 | **当前已全部冻结**：无写域、无互斥锁、无提醒归属、无对人出口权限，不得直接派活 |
+| Bot 名称 | 执行引擎 | Bot ID | 状态 | 原职责定位 | 归档处置与可复用说明 | 活跃权限状态 |
+|---|---|---|---|---|---|---|
+| **`manager agent`** | `antigravity` | `bot:2b3ba72f-a543-4d96-a441-65543d8e3360` | `ARCHIVED_REUSABLE` | 早期未启用/单 Manager 过渡态实例 | 随多 Bot 升级为 `1 + 1 + 3 + 1 + 0` 架构并完成 Phase B 实装，原单 Manager 职责已正式拆分为 `任务总控`（Control）、`决策助理`（Decision）与 `独立QA总审`（Assurance）。本槽位保持 **归档 / 可按需复用**（未来经 §5 正式准入并彻底重置改造、更新本表后方可启用） | **当前已全部冻结**：无写域、无互斥锁、无提醒归属、无对人出口权限，不得直接派活 |
 
 ---
 
@@ -71,7 +71,7 @@
 ### 新 Bot 准入空白登记模板
 
 ```markdown
-| `<bot-id>` | `ACTIVE` / `PLANNED_POST_CONTRACT` / `STANDBY` | `<Control / Decision / Execution / Assurance / Design/Specialist>` | `<允许写入业务域、目录与分支边界；明确禁止区域>` | `<允许申请的锁类别；明确禁止锁>` | `<L0/L1/L2 行为边界>` | `<上游触发方 → 下游交付/复核方>` | `<禁止直连 / 标准出口 #1 / 标准出口 #2 / 仅L2应急>` |
+| `<bot-name>` | `<engine>` | `bot:<uuid>` | `ACTIVE` / `PLANNED_POST_CONTRACT` / `STANDBY` | `<Control / Decision / Execution / Assurance / Design/Specialist>` | `<允许写入业务域、目录与分支边界；明确禁止区域>` | `<允许申请的锁类别；明确禁止锁>` | `<L0/L1/L2 行为边界>` | `<上游触发方 → 下游交付/复核方>` | `<禁止直连 / 标准出口 #1 / 标准出口 #2 / 仅L2应急>` |
 ```
 
 ---
@@ -89,10 +89,19 @@
 
 ### 5.2 权限变更与职责剥离（Amendment）
 
-任何在役 Bot 的写域扩大、编码权剥离（如 Phase B 剥离 `manager agent 2` A/C/RUN 执行权）、互斥锁升级、自治级别放宽或对人出口调整，均 MUST 先完成对应级别审批并同步更新本表与对应 `SOUL.md`，严禁以临时聊天口头扩权。
+任何在役 Bot 的写域扩大、编码权剥离（如 Phase B 已完成的 `独立QA总审` 原 `manager agent 2` A/C/RUN 执行权剥离）、互斥锁升级、自治级别放宽或对人出口调整，均 MUST 先完成对应级别审批并同步更新本表与对应 `SOUL.md`，严禁以临时聊天口头扩权。
 
 ### 5.3 注销与归档（Offboarding / Archival）
 
 1. **任务交接**：停派前对所有在途任务输出 **≤ 15 行 Resume Card** 并完成主责移交。
 2. **资源与提醒清理**：释放该 Bot 持有的全部互斥锁，并**同步注销其名下全部过渡 cron/schedule 提醒**，由 Control Plane 核验无残留。
-3. **状态归档**：将本表对应条目迁入 §3（标记 `ARCHIVED / REUSABLE` 或 `DECOMMISSIONED`），注明归档日期、原因与职责承接方，保留历史记录以供审计追溯。
+3. **状态归档**：将本表对应条目迁入 §3（标记 `ARCHIVED_REUSABLE` 或 `DECOMMISSIONED`），注明归档日期、原因与职责承接方，保留历史记录以供审计追溯。
+
+---
+
+## 6. 建制变更记录
+
+| 日期（CST） | 阶段 / 事项 | 依据 | 变更摘要 |
+|---|---|---|---|
+| 2026-12-30 | Phase A（PR `#202` → `ad90e082`） | Owner `item 295 event e4722 / e4732`；A/C 复核 `AC-PR202-COLLAB-07-DOCS-REVIEW-PASS-WO-20261230-eccd036e` | 建立 `BOT-REGISTRY.md` 与 6 项强制准入字段，锁定 `1 + 1 + 3 + 1 + 0` 起步编排及 `ac-line` / `run-line` 计划槽位 |
+| 2026-12-30 | Phase B 实装闭环（本收口 PR） | Owner `item 295 event e4722 / e4732 / e4772` 与 `item 297 event e4753` | 6/6 常驻 Bot（`任务总控`、`决策助理`、`b-line`、`ac-line`、`run-line`、`独立QA总审`）全量实装登记 Bot ID 与执行引擎并升格 `ACTIVE`，6/6 `SOUL.md` 已刷新对齐 `07`；`独立QA总审`（原 `manager agent 2`）正式完成 `M=1` 专职转型并剥离 A/C/RUN 编码执行权（`SOUL.md` sha256 `091d1820…`）；`b-line`（原 `b-line-m4`）正名；Legacy `manager agent`（`bot:2b3ba72f-a543-4d96-a441-65543d8e3360`）维持 `ARCHIVED_REUSABLE` |

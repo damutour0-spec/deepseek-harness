@@ -4,7 +4,7 @@
 
 Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Developer 角色。平台能力可以不同，但 Task Order、项目规范、DoD、测试、交付报告、证据和 Git 门禁 MUST 相同。
 
-初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。随着舰队按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 向五平面 `1+1+N+M+K` 拓扑水平扩展（起步常驻 `1+1+3+1+0`：3 条完全解耦领域执行线 + 1 个剥离编码权的专职复核总官 + `K=0` 按需设计专家），每个 Bot 须在 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 登记独占写域与锁边界；跨领域任务由 Control Plane 在同一 Task Order 下拆分领域子切片并统一仲裁共享互斥资源（单生产窗、隔离 LAB 窗与核心共享文件）的串行锁，并受每日 `09:30 / 20:30 CST` L1 合批与 Needs-Human `≤ 3` 队列上限约束。
+全舰队统一按 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 的五平面 `1+1+N+M+K` 拓扑运行（起步常驻 `1+1+3+1+0` 6/6 Bot 均已 `ACTIVE`：Control Plane 唯一指挥仲裁、Decision Plane 唯一审批合批、3 条完全解耦领域执行线 `b-line` / `ac-line` / `run-line`、1 个已剥离编码权的专职复核总官 `独立QA总审`，以及 `K=0` 按需设计专家；旧单 Manager 过渡口径已退役）。每个 Bot 须在 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 登记独占写域与锁边界；跨领域单 Task Order 严格执行**单一主责（单切片唯一执行 Bot + Control Plane 串行仲裁共享文件锁）**，统一仲裁单生产窗、隔离 LAB 窗与核心共享文件互斥锁，并受每日 `09:30 / 20:30 CST` L1 合批与 Needs-Human `≤ 3` 队列上限约束。
 
 ## 2. 工作区与分支
 
@@ -21,7 +21,7 @@ Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Develo
 |---|---|
 | 不同业务模块、无共享契约变化 | 可并行 |
 | 不同页面/API 且契约已冻结 | 可并行，但各自完成端到端切片 |
-| 同一模块不同功能 | Manager 明确文件和接口边界后再决定 |
+| 同一模块不同功能 | Control Plane（见 `07` 与 `BOT-REGISTRY.md`）明确文件和接口边界后再决定 |
 | 同一核心文件、共享测试入口或根配置 | 原则上串行 |
 | 数据库迁移及多个消费者 | 先契约审批，由唯一负责人协调实施 |
 | `Assignment`、`TaskRun`、`ContextSnapshot`、Artifact digest、发布状态机 | 唯一负责人或串行 |
@@ -45,7 +45,7 @@ Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Develo
 
 ### 启动
 
-Manager / Control Plane 准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定核心业务目标与 L1/L2 授权门禁；在已批目标与 L0 静默自治范围内，Control Plane 可直接路由并驱动 Execution Plane 与 Assurance Plane 的 Orca Bot 闭环协作（外部非 Orca 平台仍由 Human 按启动包手动启动）。Task Order 的审批权（READY 门禁）与 L1/L2 最终裁决权始终在 Human。
+Control Plane（见 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 与 [BOT-REGISTRY.md](./BOT-REGISTRY.md)）准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定核心业务目标与 L1/L2 授权门禁；在已批目标与 L0 静默自治范围内，Control Plane 可直接路由并驱动 Execution Plane 与 Assurance Plane 的 Orca Bot 闭环协作（外部非 Orca 平台仍由 Human 按启动包手动启动）。Task Order 的审批权（READY 门禁）与 L1/L2 最终裁决权始终在 Human。
 
 Developer 启动后先核对现状并反馈实际平台、实例、工作目录和基线，Control Plane 据此登记 Assignment。Developer 不把历史目标态当成已实现，也不因收到启动包而自行改变任务生命周期状态；进入等待态、P0 窗口让位或任务交接前，MUST 按 `07 §6.6` 留存 ≤ 15 行 Resume Card，并按单归属原则同步注销过渡提醒。
 

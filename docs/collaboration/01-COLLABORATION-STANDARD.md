@@ -3,7 +3,7 @@
 - 版本：EAAGP-HAS 2.0（仓库落地版）
 - 状态：项目协作基线
 - 适用范围：EAAGP 项目及其关联开发、审查、测试和集成任务
-- 核心模式：Human 决策，Manager 统筹，Product Designer 产品与 UI/UX 设计，Full-stack Developer 端到端交付，QA 独立验收
+- 核心模式：Human 决策，五平面多 Bot 协同（Control Plane 指挥统筹与锁仲裁 + Decision Plane 审批合批转译 + Execution Plane 全栈领域交付 + Assurance Plane 独立 QA 总审 + 按需 Design/Specialist；详见 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 与 [BOT-REGISTRY.md](./BOT-REGISTRY.md)）
 
 ## 1. 目标与原则
 
@@ -12,7 +12,7 @@
 | 原则 | 强制要求 |
 |---|---|
 | Human 主导 | 业务目标、需求范围、重大架构、重要权限和最终业务验收由 Human 决定 |
-| Manager 统筹 | Manager 负责需求拆解、Task Order、依赖协调、状态跟踪和唯一集成 |
+| 统筹与审批收敛 | 逻辑 `Manager` 职责在多 Bot 运行态按 `07` 拆分为 **Control Plane**（需求拆解、Task Order、依赖与锁仲裁、状态跟踪与集成协调）与 **Decision Plane**（8 要素转译、L1 合批与 Decision Log），不保留旧单 Manager 过渡口径 |
 | 全栈交付 | 每个开发任务以可演示的完整业务能力为边界，不按前端/后端永久分工 |
 | 任务订单化 | 正式开发必须先有经审批的 Task Order，再进入开发 |
 | Demo 驱动 | 任务必须描述完成后的演示场景和可验证结果 |
@@ -37,7 +37,7 @@
 | 代码集成与发布建议 | Manager | QA、相关主责角色 | Human 授权后执行 |
 | 最终业务验收 | Human | Manager 提供证据 | Human |
 
-一个任务 MUST 只有一个 Developer 主责和一个集成负责人。Architect、Specialist 按需参与，不形成长期多头的技术审批链。
+一个任务 MUST 保持单一主责与唯一集成协调：单域任务仅由 1 个 Execution Plane 执行 Bot 主责；跨域单 Task Order 严格执行**单一主责（单切片唯一执行 Bot + Control Plane 串行仲裁共享文件锁）**（见 `07 §1.2 / §9.2`）。Architect、Specialist 按需参与，不形成长期多头的技术审批链。
 
 ## 3. 标准工作流
 
@@ -66,7 +66,7 @@ Human 需求输入
 
 设计阶段一至六、D1／D2／D3 设计分级、Human 评审点、Decision Log、设计变更和 Definition of Design Done 见 [架构与方案设计协作规范](./06-DESIGN-COLLABORATION.md)。D1 简单任务可按实际复杂度简化；D2／D3 以及涉及核心数据模型、公共接口、权限体系或跨模块依赖时，必须完成分阶段设计与 Human 确认后才能进入 Task Order 与开发。
 
-Manager MUST 提供完整、可复制的会话启动包。Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent；外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human，启动顺序与实际并行度亦由 Human 决定。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。在多 Bot 运行态下，`Manager` 的调度/锁仲裁/防停摆职责映射到 **Control Plane**，8 要素决策转译/L1 定时合批/Decision Log 职责映射到 **Decision Plane**，独立复核映射到 **Assurance Plane（专职复核、剥离编码权）**；单任务保持 1 张权威 Task Order，按 D1（`N → M` 异构 QA）或 D2/D3 三段接力（`K` 设计冻结 → `N` 开发 A1 → `M` 独立异构 QA A2）流转，废止执行方自管 QA 与 Human 手动启动 Orca QA 旧口径（详见 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 与 [BOT-REGISTRY.md](./BOT-REGISTRY.md)）。
+Control Plane MUST 提供完整、可复制的会话启动包，并在 Human 审批 Task Order 后路由驱动 Orca Execution Plane 与 Assurance Plane Bot 闭环协作（非 Orca 外部手工平台仍由 Human 按启动包手动启动）。Task Order 的审批权（READY 门禁）始终在 Human，启动顺序与实际并行度亦由 Human 决定。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Control Plane 依据证据登记。早期单 Manager 过渡口径已全面退役，全部角色与在役实例均以 [07-MULTI-BOT-OPERATIONS.md](./07-MULTI-BOT-OPERATIONS.md) 及 [BOT-REGISTRY.md](./BOT-REGISTRY.md) 为准：指挥/锁仲裁/防停摆归 **Control Plane**，8 要素决策转译/L1 定时合批/Decision Log 归 **Decision Plane**，A2 独立复核归剥离编码权的 **Assurance Plane（`独立QA总审`）**；单任务保持 1 张权威 Task Order，按 D1（`N → M` 异构 QA）或 D2/D3 三段接力（`K` 设计冻结 → `N` 开发 A1 → `M` 独立异构 QA A2）流转，正式废止执行方自管 QA 与 Human 手动启动 Orca QA 旧口径。
 
 需求条目是“为什么做、做什么、如何判定”的基线；Task Order 是“本轮由谁在什么边界内交付”的执行合同。两者 MUST 通过 ID 双向关联，不能用开发计划代替需求验收标准。
 

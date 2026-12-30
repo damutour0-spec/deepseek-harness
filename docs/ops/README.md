@@ -5,6 +5,7 @@
 > [`p1-retained-test-assets-registry.md`](p1-retained-test-assets-registry.md)。
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
+> 仓内单一滚动总览板（持续覆写，不按日期分裂）：[`CURRENT-BOARD.md`](./CURRENT-BOARD.md)（全局实时状态、近期战绩、差距地图、十二大模块 E0–E3 验收矩阵与 N-Bot 舰队活性唯一入口）。
 
 ## Post-P1：2026-12-27
 
