@@ -16,6 +16,14 @@ export const PINNED_CANDIDATE_IMAGE_TAG = 'deploy-governance:wave2-lab-ad240d5-2
 export const PINNED_CANDIDATE_IMAGE_ID = 'sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5';
 export const PINNED_CANDIDATE_COMMIT = 'ad240d5fbbf9b6ca0e3d93848b4b5629879ab1c1';
 
+// M4-14 audit-fact sync: W4-B Formal F6 attempt3 ran on the post-PR #198 image (0e635180) with
+// runner 7f4b7b0e (PR #199) and was Owner-accepted (e4399) as L2 isolated LAB PASS (Stub).
+export const W4B_POST_PR198_LAB_IMAGE_TAG = 'deploy-governance:wave4-lab-611b85aa-20261229';
+export const W4B_POST_PR198_LAB_IMAGE_ID = 'sha256:0e6351809156844ec5168b047dc3c1d0b783e5308233eebb19e24c7a0d2459b8';
+export const W4B_POST_PR198_LAB_IMAGE_COMMIT = '611b85aae8eaa72b1f407e046e01d5b403f53f48';
+export const W4B_F6_ATTEMPT3_RUNNER_COMMIT = '7f4b7b0e59c50b8c20ba5f09db5708b5dff889d1';
+export const W4B_F6_ATTEMPT3_OWNER_ACCEPTANCE_REF = 'Owner-2026-12-29T16:08CST-DA-item278-e4399-W4B-Accepted-And-W3B-Prep';
+
 export const PRODUCTION_ROLLBACK_IMAGE_TAG = 'deploy-governance:window1-407bc56-20261225';
 export const PRODUCTION_ROLLBACK_IMAGE_ID = 'sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917';
 export const PRODUCTION_ROLLBACK_COMMIT = '407bc564aab01c3b046a208ead8c23e9365dca65';
@@ -60,6 +68,8 @@ export const F4_LOCKED_RUNTIME = Object.freeze({
     Object.freeze({ name: '@img/sharp-libvips-linux-x64', version: '1.3.4' }),
   ]),
   mandatoryDisclosure: '仅 Frozen 组合观测通过、不代表生产支持非标准 Node/无 Landlock/bwrap',
+  mandatoryDisclosureEncoding: 'utf-8',
+  mandatoryDisclosureAscii: 'Observed PASS strictly for this Frozen LAB combination only; does not imply production support for non-standard Node or absent Landlock/bwrap.',
 });
 
 export const OLD_RUN_PREP_TRIPLE_ANCHORS = Object.freeze({
@@ -100,6 +110,82 @@ export const ERP_FOUR_NULL_PRODUCT_GAP = Object.freeze({
   independentProductPrRequired: true,
   assertionsRelaxed: false,
 });
+
+export const ERP_FOUR_NULL_PRODUCT_GAP_RESOLVED = Object.freeze({
+  classification: 'RESOLVED_BY_PR198',
+  resolvedInPr: 198,
+  resolvedInCommit: W4B_POST_PR198_LAB_IMAGE_COMMIT,
+  resolvedRunnerContractPr: 199,
+  resolvedRunnerContractCommit: W4B_F6_ATTEMPT3_RUNNER_COMMIT,
+  nullFieldsInRealDshPath: Object.freeze([]),
+  historicalPrePr198GapRef: 'PR #197 (bb36cd09) audited on pre-PR#198 image 43d4638d; resolved by PR #198 (611b85aa) and verified in W4-B F6 attempt3 (0e635180)',
+  independentProductPrRequired: false,
+  assertionsRelaxed: false,
+});
+
+/**
+ * M4-14: Resolves runtime governance image metadata for 09-step6-dsh.json so future runs
+ * never print stale 43d4638d metadata when running on post-PR#198 (0e635180) or newer images.
+ * Production rollback anchor (830ec81c) and historical F2 baseline (43d4638d) remain immutable.
+ */
+export function resolveW4bGovernanceImageMetadata(input = {}) {
+  const tag = isNonEmptyString(input.tag) ? input.tag.trim() : W4B_POST_PR198_LAB_IMAGE_TAG;
+  const id = isNonEmptyString(input.id) ? input.id.trim() : W4B_POST_PR198_LAB_IMAGE_ID;
+  const commit = isNonEmptyString(input.commit)
+    ? input.commit.trim()
+    : (id === PINNED_CANDIDATE_IMAGE_ID ? PINNED_CANDIDATE_COMMIT : W4B_POST_PR198_LAB_IMAGE_COMMIT);
+  return {
+    tag,
+    id,
+    commit,
+    historicalF2BaselineId: PINNED_CANDIDATE_IMAGE_ID,
+    productionRollbackId: PRODUCTION_ROLLBACK_IMAGE_ID,
+    dbRole: 'eaagp_app',
+    optionBEntrypoint: true,
+  };
+}
+
+/**
+ * M4-14: Dynamically resolves productGapDisclosure based on actual observed F3 evaluation.
+ * Never prints stale PR #197 CONFIRMED_PRODUCT_CODE_GAP when strict 6-field ERP actor passes.
+ */
+export function resolveW4bProductGapDisclosure({ dualEval = null, governanceImageId = null, erpStrictSixCount = 0 } = {}) {
+  if (dualEval?.productGapBlocked === true) {
+    return {
+      ...ERP_FOUR_NULL_PRODUCT_GAP,
+      observedGovernanceImageId: governanceImageId ?? null,
+    };
+  }
+  if (dualEval?.ok === true || (erpStrictSixCount > 0 && governanceImageId !== PINNED_CANDIDATE_IMAGE_ID)) {
+    return {
+      ...ERP_FOUR_NULL_PRODUCT_GAP_RESOLVED,
+      observedGovernanceImageId: governanceImageId ?? W4B_POST_PR198_LAB_IMAGE_ID,
+      observedStrictSixNonNullRuntimeActorCount: erpStrictSixCount,
+    };
+  }
+  return {
+    ...ERP_FOUR_NULL_PRODUCT_GAP,
+    observedGovernanceImageId: governanceImageId ?? PINNED_CANDIDATE_IMAGE_ID,
+  };
+}
+
+/**
+ * M4-14: Validates that mandatoryDisclosure is clean, valid UTF-8 with zero BOM,
+ * zero U+FFFD replacement characters, and exact match to the locked F4 disclosure string.
+ */
+export function validateMandatoryDisclosureEncoding(value) {
+  const reasons = [];
+  if (typeof value !== 'string' || value.length === 0) {
+    return { ok: false, reasons: ['mandatory-disclosure-missing'] };
+  }
+  if (value.charCodeAt(0) === 0xfeff) reasons.push('mandatory-disclosure-bom-detected');
+  if (value.includes('\uFFFD')) reasons.push('mandatory-disclosure-replacement-char-mojibake');
+  if (value !== F4_LOCKED_RUNTIME.mandatoryDisclosure) reasons.push('mandatory-disclosure-text-drift');
+  const utf8Hex = Buffer.from(value, 'utf8').toString('hex');
+  const expectedHex = Buffer.from(F4_LOCKED_RUNTIME.mandatoryDisclosure, 'utf8').toString('hex');
+  if (utf8Hex !== expectedHex) reasons.push('mandatory-disclosure-utf8-bytes-mismatch');
+  return { ok: reasons.length === 0, reasons, utf8Sha256: sha256Text(value) };
+}
 
 export const WRAPPER_LOGS_EXCLUDED_FROM_INNER_SHA = Object.freeze([
   'operator-console.log',

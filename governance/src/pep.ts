@@ -389,11 +389,22 @@ export function registerRoutePep(
         // M4-B2（A/C 2026-12-25）：非 Grant 的 enforce DENY 在 PDP 已给出 Decision 时同样落库；
         // environment 仍由 recordRouteDecision 统一生成（grant 字段为 null）。
         // failure／无 Decision 路径不写 authorization_decisions（只走 denyRoute 的 authz_log best-effort）。
-        if (result.decision) {
+        // M4-04（PR #174 观察 2）：防御性要求 `!result.failure && result.decision`，即使未来引入
+        // failure 与 decision 共存也不误落 Decision 行。
+        if (!result.failure && result.decision) {
           try {
             await recordRouteDecision(pool, req, result);
           } catch (error: any) {
-            (req as any).log?.error?.({ err: error?.message ?? String(error), requestId: routeRequestIdSafe(req), routeId: entry.id }, 'route PEP denial decision audit failed; request failed closed');
+            // M4-04（PR #174 观察 1）：Decision 审计写失败时 fail-closed 返回 503 并早于 denyRoute
+            // 退出（不写 authz_log），在结构化错误日志中补充 decisionId/effect/reasonCode 供排障。
+            (req as any).log?.error?.({
+              err: error?.message ?? String(error),
+              requestId: routeRequestIdSafe(req),
+              routeId: entry.id,
+              decisionId: result.decision.decisionId,
+              effect: result.decision.effect,
+              reasonCode: result.decision.reasonCode,
+            }, 'route PEP denial decision audit failed; request failed closed');
             return reply.code(503).send({
               error: {
                 code: AUTHORIZATION_UNAVAILABLE_CODE,

@@ -257,15 +257,50 @@ test('enforce：非 Grant PDP DENY → 403 ACTION_DENIED，落 DENY Decision 证
     assert.equal(environment.cacheKey, null);
     assert.equal(environment.requestId, res.body.error.requestId);
     assert.equal(environment.runtimeActor, null);
-    for (const key of ['grantId', 'revocationEpoch', 'grantStatus', 'grantRevision', 'policyId']) {
+    for (const key of ['grantId', 'revocationEpoch', 'grantStatus', 'grantRevision']) {
       assert.equal(environment[key], null, `${key} must be null for a non-Grant DENY`);
     }
+    assert.equal(environment.policyId, null, 'policyId must be null when no DB policy matched (NO_MATCHING_POLICY)');
     // denyRoute 的拒绝审计保留，并携带同一 Decision 引用。
     const dataScope = JSON.parse(denied[0].args[3]).dataScope;
     assert.equal(dataScope.decisionId, rows[0].args[0]);
     assert.equal(dataScope.grantId, null);
     assert.equal(dataScope.revocationEpoch, null);
     assert.equal(dataScope.policyId, null);
+  });
+});
+
+test('enforce：非 Grant 显式 DB DENY（PR #174 观察 3）→ 403 ACTION_DENIED，落 DENY Decision 且 policyId 非空、grantId 为 null', async () => {
+  process.env[PEP_ENFORCE_ROUTES_ENV] = 'roles.read';
+  const policies = [
+    { subject: 'operator', resource: 'user:*', action: 'sec.membership.read', data_scope: null, effect: 'deny' },
+  ];
+  await withApp({ policies }, async (app, pool) => {
+    const res = await inject(app, 'GET', '/roles/alice', ALICE);
+    assert.equal(res.status, 403, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'ACTION_DENIED');
+    assert.ok(res.body.error.requestId);
+
+    const rows = decisionRows(pool);
+    assert.equal(rows.length, 1, 'explicit DB deny must persist a Decision row');
+    assert.equal(rows[0].args[6], 'DENY');
+    assert.equal(rows[0].args[7], 'EXPLICIT_DENY');
+    const environment = decisionEnvironment(rows[0]);
+    assert.equal(environment.pepMode, 'enforce');
+    assert.equal(environment.routeId, 'roles.read');
+    assert.equal(environment.enforced, true);
+    assert.equal(environment.policyId, 'policy:1', 'explicit DB deny must populate non-null policyId');
+    for (const key of ['grantId', 'revocationEpoch', 'grantStatus', 'grantRevision']) {
+      assert.equal(environment[key], null, `${key} must be null for a non-Grant explicit DENY`);
+    }
+
+    const denied = auditRows(pool, false);
+    assert.equal(denied.length, 1);
+    const dataScope = JSON.parse(denied[0].args[3]).dataScope;
+    assert.equal(dataScope.reasonCode, 'EXPLICIT_DENY');
+    assert.equal(dataScope.policyId, 'policy:1');
+    assert.equal(dataScope.decisionId, rows[0].args[0]);
+    assert.equal(dataScope.grantId, null);
   });
 });
 

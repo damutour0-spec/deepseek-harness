@@ -1,6 +1,6 @@
 # 0025. Manifest v2 签名绑定 signedAt
 
-- 状态：proposed（实验室实现，随 PR #79 评审；合并需 Owner 批准）
+- 状态：proposed（实验室实现，随 PR #79 评审；合并需 Owner 批准；2026-12-30 M4-16 定稿/冻结提案与 ACX-XREG-01/02 影响分析见 `docs/ops/m4-joint-gate-7-offline-20261230/M4-16-gapa-r4-01-adr0025-finalization-proposal.md`，维持 `proposed` 待 Owner 书面冻结，Worker 不代签）
 - 日期：2026-12-12
 - 决策者：本 PR 提交评审。Worker 不代签。不是 M4 通过，不是生产准入
 - 依据：`GAPA-R4-01` 字段清单 §11 P1（`signedAt` 完整性）；

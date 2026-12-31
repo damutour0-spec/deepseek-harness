@@ -68,8 +68,10 @@
       "type": "object",
       "required": ["tag", "id", "productionRollbackId", "dbRole", "optionBEntrypoint"],
       "properties": {
-        "tag": { "const": "deploy-governance:wave2-lab-ad240d5-20261227" },
-        "id": { "const": "sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5" },
+        "tag": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "commit": { "type": "string", "minLength": 7 },
+        "historicalF2BaselineId": { "const": "sha256:43d4638d826f842b6cc9b99e84e478794224a3aa815ec21e101b6e5acfd6ebc5" },
         "productionRollbackId": { "const": "sha256:830ec81cf13fc5bba021ff35ebc6d5886fdaa1d421dc124eab929614e1953917" },
         "dbRole": { "const": "eaagp_app" },
         "optionBEntrypoint": { "const": true }
@@ -108,7 +110,9 @@
         "landlockInLsm": { "const": false },
         "bwrapFunctional": { "const": false },
         "dshBuiltInFallback": { "const": true },
-        "mandatoryDisclosure": { "const": "仅 Frozen 组合观测通过、不代表生产支持非标准 Node/无 Landlock/bwrap" }
+        "mandatoryDisclosure": { "const": "仅 Frozen 组合观测通过、不代表生产支持非标准 Node/无 Landlock/bwrap" },
+        "mandatoryDisclosureEncoding": { "const": "utf-8" },
+        "mandatoryDisclosureAscii": { "type": "string", "minLength": 1 }
       }
     },
     "dshProvenance": {

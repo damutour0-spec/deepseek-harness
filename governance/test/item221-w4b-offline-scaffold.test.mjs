@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   ERP_AUDIT_GENESIS_HASH,
   ERP_FOUR_NULL_PRODUCT_GAP,
+  ERP_FOUR_NULL_PRODUCT_GAP_RESOLVED,
   F4_LOCKED_RUNTIME,
   OLD_RUN_PREP_TRIPLE_ANCHORS,
   PINNED_CANDIDATE_IMAGE_ID,
@@ -18,6 +19,11 @@ import {
   W4B_APPROVAL_REF,
   W4B_ASSESSMENT_REPORT_BYTES,
   W4B_ASSESSMENT_REPORT_SHA256,
+  W4B_F6_ATTEMPT3_OWNER_ACCEPTANCE_REF,
+  W4B_F6_ATTEMPT3_RUNNER_COMMIT,
+  W4B_POST_PR198_LAB_IMAGE_COMMIT,
+  W4B_POST_PR198_LAB_IMAGE_ID,
+  W4B_POST_PR198_LAB_IMAGE_TAG,
   evaluateAc1OperationalHardening,
   evaluateDualQmsErpClosedLoop,
   evaluateErpAuditEventChain,
@@ -29,6 +35,9 @@ import {
   evaluateOldRunPrepTripleAnchors,
   evaluateRedLinesAndNotRun,
   evaluateStrictSixFieldRuntimeActor,
+  resolveW4bGovernanceImageMetadata,
+  resolveW4bProductGapDisclosure,
+  validateMandatoryDisclosureEncoding,
   validateW4bRepositoryScaffold,
 } from '../../.tasks/in-progress/ITEM-221-W4B-DSH-OFFLINE/w4b-contracts.mjs';
 import {
@@ -786,4 +795,79 @@ test('AC-2 static guard forbids secret/key/URL/conn interpolation in docker/CLI 
   );
   assert.deepEqual(safeRes.reasons, []);
   assert.equal(safeRes.ok, true);
+});
+
+test('M4-14: W4-B harness metadata resolves post-PR#198 image & dynamic productGapDisclosure, enforces clean UTF-8 mandatoryDisclosure, and syncs ops doc §8', () => {
+  // 1) Default post-PR#198 governance image metadata preserves 830ec81c rollback anchor & 43d4638d historical baseline
+  const defaultImg = resolveW4bGovernanceImageMetadata();
+  assert.equal(defaultImg.tag, W4B_POST_PR198_LAB_IMAGE_TAG);
+  assert.equal(defaultImg.id, W4B_POST_PR198_LAB_IMAGE_ID);
+  assert.equal(defaultImg.commit, W4B_POST_PR198_LAB_IMAGE_COMMIT);
+  assert.equal(defaultImg.historicalF2BaselineId, PINNED_CANDIDATE_IMAGE_ID);
+  assert.equal(defaultImg.productionRollbackId, PRODUCTION_ROLLBACK_IMAGE_ID);
+
+  // Explicit override (e.g. unified future candidate image or legacy 43d4638d) works without static drift
+  const legacyImg = resolveW4bGovernanceImageMetadata({ tag: PINNED_CANDIDATE_IMAGE_TAG, id: PINNED_CANDIDATE_IMAGE_ID });
+  assert.equal(legacyImg.id, PINNED_CANDIDATE_IMAGE_ID);
+  assert.equal(legacyImg.productionRollbackId, PRODUCTION_ROLLBACK_IMAGE_ID);
+
+  // 2) Dynamic productGapDisclosure: PASS -> RESOLVED_BY_PR198; blocked -> CONFIRMED_PRODUCT_CODE_GAP
+  const resolved = resolveW4bProductGapDisclosure({
+    dualEval: { ok: true, productGapBlocked: false },
+    governanceImageId: W4B_POST_PR198_LAB_IMAGE_ID,
+    erpStrictSixCount: 1,
+  });
+  assert.equal(resolved.classification, ERP_FOUR_NULL_PRODUCT_GAP_RESOLVED.classification);
+  assert.equal(resolved.resolvedInPr, 198);
+  assert.equal(resolved.resolvedInCommit, W4B_POST_PR198_LAB_IMAGE_COMMIT);
+  assert.equal(resolved.independentProductPrRequired, false);
+  assert.equal(resolved.assertionsRelaxed, false);
+
+  const blocked = resolveW4bProductGapDisclosure({
+    dualEval: { ok: false, productGapBlocked: true },
+    governanceImageId: PINNED_CANDIDATE_IMAGE_ID,
+    erpStrictSixCount: 0,
+  });
+  assert.equal(blocked.classification, ERP_FOUR_NULL_PRODUCT_GAP.classification);
+  assert.equal(blocked.independentProductPrRequired, true);
+  assert.equal(blocked.assertionsRelaxed, false);
+
+  // 3) Clean UTF-8 mandatoryDisclosure validation + ASCII fallback (prevents CP936 mojibake ambiguity)
+  const encOk = validateMandatoryDisclosureEncoding(F4_LOCKED_RUNTIME.mandatoryDisclosure);
+  assert.equal(encOk.ok, true, JSON.stringify(encOk));
+  assert.equal(F4_LOCKED_RUNTIME.mandatoryDisclosureEncoding, 'utf-8');
+  assert.match(F4_LOCKED_RUNTIME.mandatoryDisclosureAscii, /Frozen LAB/);
+  assert.equal(validateMandatoryDisclosureEncoding('garbled \uFFFD mojibake').ok, false);
+  assert.equal(validateMandatoryDisclosureEncoding(`\uFEFF${F4_LOCKED_RUNTIME.mandatoryDisclosure}`).ok, false);
+
+  // 4) Harness script, schema, provenance lock, and ops doc §8 sync alignment
+  const harnessSrc = readFileSync(resolve(taskRoot, 'scripts/w4b-dsh-harness.mjs'), 'utf8');
+  assert.match(harnessSrc, /resolveW4bGovernanceImageMetadata/);
+  assert.match(harnessSrc, /resolveW4bProductGapDisclosure/);
+  assert.match(harnessSrc, /governance-image-tag/);
+  assert.match(harnessSrc, /mandatoryDisclosureAscii/);
+
+  const schema = JSON.parse(readFileSync(resolve(taskRoot, 'evidence-schema/09-step6-dsh-w4b.schema.json'), 'utf8'));
+  assert.equal(schema.properties.governanceImage.properties.productionRollbackId.const, PRODUCTION_ROLLBACK_IMAGE_ID);
+  assert.equal(schema.properties.governanceImage.properties.id.pattern, '^sha256:[0-9a-f]{64}$');
+  assert.equal(schema.properties.f4RuntimeDisclosure.properties.mandatoryDisclosureEncoding.const, 'utf-8');
+
+  const lock = JSON.parse(readFileSync(resolve(taskRoot, 'w4b-provenance-lock.json'), 'utf8'));
+  assert.equal(lock.postPr197AuditSync.mergedPrs.pr198, W4B_POST_PR198_LAB_IMAGE_COMMIT);
+  assert.equal(lock.postPr197AuditSync.mergedPrs.pr199, W4B_F6_ATTEMPT3_RUNNER_COMMIT);
+  assert.equal(lock.postPr197AuditSync.w4bFormalF6Attempt3.ownerAcceptanceRef, W4B_F6_ATTEMPT3_OWNER_ACCEPTANCE_REF);
+  assert.equal(lock.postPr197AuditSync.w4bFormalF6Attempt3.archivedEvidenceUntouched, true);
+
+  const opsDoc = readFileSync(resolve(repoRoot, 'docs/ops/item221-w4b-offline-test-scaffold-and-ac1-closeout-20261229.md'), 'utf8');
+  for (const token of [
+    '## 8. 后续审计事实同步',
+    'bb36cd09',
+    W4B_POST_PR198_LAB_IMAGE_COMMIT,
+    W4B_F6_ATTEMPT3_RUNNER_COMMIT,
+    '0e6351809156844ec5168b047dc3c1d0b783e5308233eebb19e24c7a0d2459b8',
+    W4B_F6_ATTEMPT3_OWNER_ACCEPTANCE_REF,
+    'RESOLVED_BY_PR198',
+  ]) {
+    assert.ok(opsDoc.includes(token), `ops doc §8 missing token: ${token}`);
+  }
 });
