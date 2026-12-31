@@ -1,4 +1,6 @@
-# GAPA-R4-01 签名覆盖的 Manifest 字段清单（有条件接受）
+# GAPA-R4-01 签名覆盖的 Manifest 字段清单（2026-12-12 历史草案 — 已被 v2 冻结版取代）
+
+> **状态说明（2026-12-31）**：本文件为 2026-12-12 `GAPA-R4-01.DRAFT` 历史草案归档，已被 Owner 于 `2026-12-31 15:29 CST`（任务总控 `msg_2b947d239388`）正式批准冻结的 **[`docs/contracts/manifest-field-list-v2.md`](../../../docs/contracts/manifest-field-list-v2.md)**（状态：`Frozen`）及 **[`docs/adr/0025-manifest-signedat-binding.md`](../../../docs/adr/0025-manifest-signedat-binding.md)**（状态：`Accepted / Frozen`）取代。以下正文仅作历史追溯保留，现行权威规范以 `docs/contracts/manifest-field-list-v2.md` 为准。
 
 | 项 | 内容 |
 |---|---|

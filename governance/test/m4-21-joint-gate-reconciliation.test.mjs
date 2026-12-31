@@ -1,8 +1,8 @@
 // M4-16 / M4-18 / M4-20 / M4-21 纯离线治理与四列联合对账校验单测（E0）。
 //
 // 覆盖：
-//   1) M4-16：ADR-0025 保持 proposed（Worker 不代 Owner 冻结）+ 三端 v2 signedAt 字节一致 +
-//      M4-16 定稿提案存在且登记了 3 条历史后续项与 ACX-XREG-01/02 影响分析；
+//   1) M4-16：ADR-0025 与 manifest-field-list v2 已按 Owner 2026-12-31 15:29 CST 批复
+//      （msg_2b947d239388）正式冻结（Accepted / Frozen）+ 哈希锚点与互相引用一致 + 三端 v2 signedAt 字节一致；
 //   2) M4-18：AC-M4-R4-02 保持 qaSignoff=false / m4Pass=false（B 不自签 PASS）+
 //      dsh-version.lock 锁定 0.2.2-rc.1 EXACT_LOCK；
 //   3) M4-20：核对迁移基线已从 v82 (88 项) 推进至 v83 (89 项，PR #201) + 生产回滚锚点 830ec81c 锁定；
@@ -15,6 +15,7 @@
 //
 // 证据等级：E0（纯离线静态与确定性合约校验）；不连生产/宿主机/Docker/网络；不宣称 M4 PASS。
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,10 +98,28 @@ export function evaluateJointGateFourColumnAlignment(bundle) {
   return { aligned: reasons.length === 0, reasons };
 }
 
-test('M4-16: ADR-0025 remains proposed (no unauthorized worker freeze) and v2 signature bytes agree across governance & node-agent', () => {
+test('M4-16: ADR-0025 and manifest-field-list v2 are formally frozen (Owner 2026-12-31 15:29 CST) and v2 signature bytes agree across governance & node-agent', () => {
   const adr = readFileSync(resolve(repoRoot, 'docs/adr/0025-manifest-signedat-binding.md'), 'utf8');
-  assert.match(adr, /^-\s*状态：proposed/m, 'ADR-0025 must remain proposed until Owner L2/L1 freeze approval');
+  const adrIndex = readFileSync(resolve(repoRoot, 'docs/adr/README.md'), 'utf8');
+  const fieldListV2Path = resolve(repoRoot, 'docs/contracts/manifest-field-list-v2.md');
+  const fieldListV2 = readFileSync(fieldListV2Path, 'utf8');
+  const fieldListV2Sha256 = createHash('sha256').update(fieldListV2.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
+
+  assert.match(adr, /^-\s*状态：Accepted \/ Frozen/m, 'ADR-0025 must be Accepted / Frozen after Owner 2026-12-31 15:29 CST approval');
+  assert.doesNotMatch(adr, /^-\s*状态：proposed/m, 'ADR-0025 must have no lingering proposed status');
+  assert.match(adr, /2026-12-31 15:29 CST/);
+  assert.match(adr, /msg_2b947d239388/);
+  assert.match(adr, /docs\/contracts\/manifest-field-list-v2\.md/);
+  assert.ok(adr.includes(`sha256:${fieldListV2Sha256}`), 'ADR-0025 must record the exact sha256 anchor of docs/contracts/manifest-field-list-v2.md');
   assert.match(adr, /M4-16-gapa-r4-01-adr0025-finalization-proposal\.md/);
+
+  assert.match(fieldListV2, /\|\s*状态\s*\|\s*\*\*Frozen（正式冻结）\*\*\s*\|/);
+  assert.match(fieldListV2, /2026-12-31 15:29 CST/);
+  assert.match(fieldListV2, /msg_2b947d239388/);
+  assert.match(fieldListV2, /0025-manifest-signedat-binding\.md/);
+  assert.doesNotMatch(fieldListV2, /状态\s*\|\s*.*proposed/i, 'manifest-field-list-v2 must have no lingering proposed status');
+
+  assert.match(adrIndex, /\|\s*0025\s*\|.*Accepted \/ Frozen.*msg_2b947d239388/);
 
   const signedAt = '2026-12-30T15:30:00.000Z';
   const digest = `sha256:${'ef'.repeat(32)}`;

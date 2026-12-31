@@ -1,12 +1,26 @@
 # 0025. Manifest v2 签名绑定 signedAt
 
-- 状态：proposed（实验室实现，随 PR #79 评审；合并需 Owner 批准；2026-12-30 M4-16 定稿/冻结提案与 ACX-XREG-01/02 影响分析见 `docs/ops/m4-joint-gate-7-offline-20261230/M4-16-gapa-r4-01-adr0025-finalization-proposal.md`，维持 `proposed` 待 Owner 书面冻结，Worker 不代签）
-- 日期：2026-12-12
-- 决策者：本 PR 提交评审。Worker 不代签。不是 M4 通过，不是生产准入
+- 状态：Accepted / Frozen（2026-12-31 正式冻结；依据 Owner `2026-12-31 15:29 CST` 书面批复，任务总控 `msg_2b947d239388`）
+- 起草日期：2026-12-12
+- 冻结日期：2026-12-31
+- 决策者：Owner / Human（`2026-12-31 15:29 CST` 正式书面批复，任务总控 `msg_2b947d239388`）
 - 依据：`GAPA-R4-01` 字段清单 §11 P1（`signedAt` 完整性）；
-  `.tasks/in-progress/R4-01-SIGNEDAT/signedat-integrity-plan.md`
+  `.tasks/in-progress/R4-01-SIGNEDAT/signedat-integrity-plan.md`；
+  [`M4-16-gapa-r4-01-adr0025-finalization-proposal.md`](../ops/m4-joint-gate-7-offline-20261230/M4-16-gapa-r4-01-adr0025-finalization-proposal.md)
+- 绑定规范：[`docs/contracts/manifest-field-list-v2.md`](../contracts/manifest-field-list-v2.md)（文档 ID：`GAPA-R4-01-MANIFEST-FIELD-LIST-V2-2026-12-31`，规范版本：`v2`，状态：`Frozen`，SHA-256：`sha256:072cdb56ed94648c4da3b3d7ff238050e401d522a3023d81445da16e211c9c76`）
 - 关联契约：[resource-manifest-contract.md](../../.tasks/review/EAAGP-004-v2/architect/resource-manifest-contract.md) §2.2
   （域分隔签名输入）。本 ADR 是该节对 v2 的勘误，不改写契约正文
+
+## 冻结记录
+
+| 项 | 内容 |
+|---|---|
+| 状态变更 | `proposed` → **`Accepted / Frozen`** |
+| 冻结日期 | `2026-12-31` |
+| 批复人与批复依据 | Owner / Human 于 `2026-12-31 15:29 CST` 正式书面批复（任务总控 `msg_2b947d239388`），采纳 `M4-16` 定稿/冻结提案并将本 ADR 与 `manifest-field-list` v2 同步正式冻结 |
+| 绑定 `manifest-field-list` v2 锚点 | [`docs/contracts/manifest-field-list-v2.md`](../contracts/manifest-field-list-v2.md)（`v2` / `Frozen` / `sha256:072cdb56ed94648c4da3b3d7ff238050e401d522a3023d81445da16e211c9c76`） |
+| 代码基线锚点 | `9612dec37de5c5f77e598af7da846404f7e551a5`（v2 签名实现与单测已不晚于 `34d4c515` 合入主线；本次冻结不改变任何一字节签名逻辑） |
+| M3/M4 影响边界 | 冻结不触发 M3 旧证据（`01a6461`）失效；不单独声称 M4 Joint Gate PASS 或生产准入（生产仍为 `NOT ADMITTED`）；末节 3 条非阻断加固项保留登记 |
 
 ## 背景
 
@@ -17,7 +31,7 @@
 `createdAt` 在 body 内，已经由 `contentDigest` 覆盖。本决策只绑定信封
 `signature.signedAt`。`session-lease`、`ready-evidence`、`tool-grant` 仍用旧输入。
 
-## 决策
+## 决策（已冻结）
 
 1. **新签发使用新 schema，旧 schema 的签名字节不变。**
 
@@ -54,9 +68,9 @@
    - 旧节点把 v2 当未知 schema 拒绝。新节点接受 v1 和 v2。
    - 治理面与节点一起升级。只升级一边时，另一边对 v2 fail-closed，不会把 v2 当 v1 放行。
 
-6. **三处字节必须相同：** `governance/src/delivery/schema.ts` 的 `signatureMaterial`、
-   `governance/src/asset-production.ts` 的 `manifestSignatureInput`、
-   `node-agent/session-protocol.mjs` 的 `signatureInput`。
+6. **三处字节必须相同：** `governance/src/delivery/schema.ts:93-100` 的 `signatureMaterial`、
+   `governance/src/asset-production.ts:819-826` 的 `manifestSignatureInput`、
+   `node-agent/session-protocol.mjs:185-192` 的 `signatureInput`。
    节点只对 `eaagp.session-manifest/v2` 追加时间。
 
 ## 备选方案
@@ -64,31 +78,29 @@
 - **A（否决）把 `signedAt` 放进 `contentDigest`。** 签名时刻会变成内容身份，幂等重签被时钟打穿，历史对象也要重写。
 - **B（否决）只用服务器时间或 TSA，不改签名输入。** 钟源证明不了库里的字段没被改过。E-02 外层 `serverTime` 本身不在签名 Manifest 里。
 - **C（否决）同一 schema 上同时接受新旧输入。** 替换 `signedAt` 后旧输入仍然验得过。
-- **D（采纳）新 schema 版本，v2 输入追加 canonical `signedAt`，v1 字节不动。**
+- **D（采纳并冻结）新 schema 版本，v2 输入追加 canonical `signedAt`，v1 字节不动。**
 
 ## 回退
 
-回退步骤写在计划 §8。摘要：
+回退步骤见 `.tasks/in-progress/R4-01-SIGNEDAT/signedat-integrity-plan.md` §8。摘要：
 
-- 不合并本 PR，运行时没有变化。
-- 合并前 `git revert` 本分支相对 `26b0124` 的提交后，新签发回到 v1。
-  实验室里已经签发的 v2 在旧验签器上失败关闭。不要改库把这些行改写成 v1 字节；
-  需要继续使用时，用回退后的签发器重新签发并 SUPERSEDE。
+- 若需回退至 v1 签发，须经正式变更审批并在新签发器中切回 v1；已签发的 v2 在旧验签器上保持 fail-closed。
+- 不要改库把已存 v2 行改写成 v1 字节；需要继续使用时，用回退后的签发器重新签发并 SUPERSEDE。
 - 禁止保留 v2 schema 却从签名输入里拿掉 `signedAt`。
 - 禁止 v2 验签失败时回退到 v1 输入。
-- 已存 v1 在回退前后都按旧字节验签。本决策不写生产库。
+- 已存 v1 在回退前后都按旧字节验签。本决策冻结不写生产库。
 
 ## 后果
 
 - 正面：新签发对象上，替换 `signedAt` 会破坏签名。v1 验签字节不变。
 - 负面：已存 v1 的 `signedAt` 仍可被替换。本决策不把它们说成已经可信。
-- 负面：lease、ready-evidence、tool-grant 的 `signedAt` 仍在签名外。
-- 本决策不声称 M4 通过，不改写已签发 Manifest，不涉及生产部署。
+- 负面：`session-lease`、`ready-evidence`、`tool-grant` 的 `signedAt` 仍在签名外（见 `docs/contracts/manifest-field-list-v2.md` §10 残余披露）。
+- 本决策冻结不单独声称 M4 Joint Gate 通过，不改写已签发 Manifest，不涉及生产部署或生产准入。
 
-## 后续项（本 ADR 不实现）
+## 后续项（M4 后置非阻断加固卡）
 
-QA 非阻塞提示，留作后续卡：
+QA 非阻塞提示，已登记为 M4 后置加固项（本冻结决策不改变以下现状）：
 
-1. `verifyReleaseManifest` 不拒绝未知 schema。只有精确的 `eaagp.release-manifest/v2` 才绑定 `signedAt`；其它 schema 走旧输入。SessionManifest 会拒绝未知 schema，ReleaseManifest 这条路径目前不会。
+1. `verifyReleaseManifest`（`governance/src/asset-production.ts:839-850`）不拒绝未知 schema。只有精确的 `eaagp.release-manifest/v2` 才绑定 `signedAt`；其它 schema 走旧输入。SessionManifest 会拒绝未知 schema，ReleaseManifest 这条路径目前不会。
 2. `withKnowledgeContextEntries` 只在 base 正好是 v2 时用 v2 输入重签。其它 schema 调用默认的 `signManifestBody`，签名输入里的 schema 字符串是 v1。未知 schema 的 body 因此可能签出验不过的签名；函数本身不先拒绝。
 3. `signManifestBody(digest, env)` 默认签 v1，给手写 v1 夹具用。调用方拿到 v2 body 后如果不传入 `schemaVersion`，签出来的输入与 body 不一致。
