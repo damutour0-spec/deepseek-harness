@@ -27,6 +27,12 @@ import {
   registerTaskDefinitionRoutes,
   requireAssembledTaskDefinitionForTaskRun,
 } from './task-definition.js';
+// PR-A Phase 2：控制面双端 __dagPlan 守卫（Flag 门控，默认 OFF）与只读 trigger 元信息投影。
+import {
+  getRecordedDagTriggerMeta,
+  hasForbiddenInputDagPlan,
+  isDagControlPlaneEnabled,
+} from './dag-control-plane.js';
 // GAPC-P0-06：Assignment 保存 Grant 创建时快照与观察投影（v81 expand / v82 unique swap）。
 import {
   assertAssignmentGrantAuthoritativeForTask,
@@ -924,6 +930,15 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/task-runs', async (req, reply) => {
     const b = req.body as any;
     if (b.input === undefined || b.input === null) return fail(reply, 400, 'TASK_INPUT_REQUIRED', 'input is required');
+    // PR-A Phase 2（OD-01 双端守卫）：当控制面 DAG 开关开启时，POST /api/v1/task-runs 同步 fail-closed 拦截 input.__dagPlan。
+    // Flag OFF 时保持既有行为不变（仍由 node-agent 节点侧无条件拦截 DAG_INPUT_DAGPLAN_FORBIDDEN）。
+    if (isDagControlPlaneEnabled() && hasForbiddenInputDagPlan(b.input)) {
+      await pool.query(
+        'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,false)',
+        [String((req as any).auth?.userId ?? 'anonymous'), 'task-run:create', 'run.task.create', JSON.stringify({ reason: 'DAG_INPUT_DAGPLAN_FORBIDDEN' })],
+      ).catch(() => {});
+      return fail(reply, 400, 'DAG_INPUT_DAGPLAN_FORBIDDEN', 'input.__dagPlan injection is forbidden (OD-01)');
+    }
     // C2-1：新任务必须绑定 SessionLease（marketSessionId 或 sessionId 别名）。
     const bindingEnforced = leaseBindingEnforced();
     const requestedLeaseId = typeof b.leaseId === 'string' && b.leaseId.trim() ? b.leaseId.trim() : null;
@@ -1182,9 +1197,16 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
           assembly_digest: _td_assembly_digest,
         }
         : null;
+      const projected = projectFrozenTaskSpecForTaskRun(taskRow, tdRow, _node_tenant_id);
+      const triggerMeta = getRecordedDagTriggerMeta(taskRow.id);
+      // PR-A Phase 2（Obs 3 防御收口）：unverified / 租户不匹配时严禁透出 task_definition_id 或 task_spec。
+      const safeProjected = projected.frozen_task_spec_verified === false
+        ? { ...projected, task_definition_id: null }
+        : projected;
       return {
         ...taskRow,
-        ...projectFrozenTaskSpecForTaskRun(taskRow, tdRow, _node_tenant_id),
+        ...safeProjected,
+        ...(triggerMeta ? { dag_trigger_meta: triggerMeta } : {}),
       };
     });
     return { items, nextCursor: null };

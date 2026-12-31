@@ -100,6 +100,7 @@ import {
 } from './im/index.js';
 import { registerEmbedRoutes } from './embed/index.js';
 import { registerPadRoutes } from './pad/index.js';
+import { registerDagControlPlaneRoutes } from './dag-control-plane.js';
 
 /**
  * 构建治理面 Fastify 应用（生产入口与测试共用）。
@@ -222,6 +223,8 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerImRoutes(app, pool);
   registerEmbedRoutes(app, pool);
   registerPadRoutes(app, pool);
+  // PR-A Phase 2：控制面 DAG 触发 / 确定性定时调度 / Kill-Switch / 只读可观测（默认 OFF，0 DB Migration）
+  registerDagControlPlaneRoutes(app, pool);
 
   // G1-B 启动门禁：注册表 ↔ 实际路由声明必须逐条一致（缺失/多余/受众不一致 → 启动失败）。
   // 必须在全部模块注册之后执行：Fastify 的 hasRoute 与 declareEndpointAudience 的声明都在此时就绪。

@@ -654,6 +654,40 @@ export const ROUTE_SECURITY = {
     security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'task-run.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeRouteOrDeny + operator scope + evaluateDecision(run.task.control); blocks S8 candidates' },
   }),
 
+  // PR-A Phase 2：DAG 控制面触发 / 确定性定时调度 / Kill-Switch / 只读可观测（均默认 Feature Flag OFF）
+  dagTriggerCreate: defineRoute({
+    id: 'run.dag.trigger.create', family: 'run', method: 'POST', path: '/api/v1/dag/triggers',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.trigger', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + frozen TD + live Grant + Lease + ExecutionPool <= 16', idempotency: 'optional' },
+  }),
+  dagScheduleList: defineRoute({
+    id: 'run.dag.schedule.list', family: 'run', method: 'GET', path: '/api/v1/dag/schedules',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.read', resourceResolver: 'dag.schedule', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED + resolveAuthorizedDagTenants(per-tenant PDP)' },
+  }),
+  dagScheduleCreate: defineRoute({
+    id: 'run.dag.schedule.create', family: 'run', method: 'POST', path: '/api/v1/dag/schedules',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_SCHEDULER_ENABLED + __dagPlan fail-closed + schedule cap' },
+  }),
+  dagSchedulePause: defineRoute({
+    id: 'run.dag.schedule.pause', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/pause',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + tenant isolation' },
+  }),
+  dagScheduleResume: defineRoute({
+    id: 'run.dag.schedule.resume', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/resume',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + kill-switch check' },
+  }),
+  dagScheduleFire: defineRoute({
+    id: 'run.dag.schedule.fire', family: 'run', method: 'POST', path: '/api/v1/dag/schedules/:id/fire',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.create', resourceResolver: 'dag.schedule', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeDagControlPdp + DAG_CONTROL_PLANE_ENABLED + bucket idempotency + frozen TD + Lease' },
+  }),
+  dagKillSwitchControl: defineRoute({
+    id: 'run.dag.kill-switch.control', family: 'run', method: 'POST', path: '/api/v1/dag/kill-switch',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED(503) + tenant-scoped PDP OR platform-admin-only global scope' },
+  }),
+  dagObservabilityRead: defineRoute({
+    id: 'run.dag.observability.read', family: 'run', method: 'GET', path: '/api/v1/dag/observability',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.evidence.read', resourceResolver: 'dag.observability', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'DAG_CONTROL_PLANE_ENABLED(503) + resolveAuthorizedDagTenants(per-tenant PDP)' },
+  }),
+
   // ---------------- PR-B Phase 1：IM（仅模式 A，零公网回调） / WebSDK / /pad ----------------
   imDeepLinkVerify: defineRoute({
     id: 'im.deep-link.verify', family: 'im', method: 'GET', path: '/api/v1/im/deep-links/verify',
@@ -856,6 +890,18 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const id = stringParam(params.id);
     return id ? `task-run:${id}` : null;
   },
+  // PR-A Phase 2 resource resolvers
+  'dag.trigger': (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const id = stringParam(body.assignmentId);
+    return id ? `dag-trigger:${id}` : 'dag-trigger:*';
+  },
+  'dag.schedule': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `dag-schedule:${id}` : 'dag-schedule:*';
+  },
+  'dag.observability': () => 'dag-observability:*',
   // PR-B Phase 1 resource resolvers
   'im.deep-link': (req) => {
     const query = (req.query ?? {}) as Record<string, unknown>;

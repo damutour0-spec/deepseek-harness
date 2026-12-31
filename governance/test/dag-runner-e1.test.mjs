@@ -671,9 +671,11 @@ test('E1 P0-1 / P1-3 / P1-4: 篡改 task_spec 与 task.input.__dagPlan 在真实
   const tamperedTask = listedTampered.items.find((item) => item.id === task1.id);
   assert.equal(tamperedTask.frozen_task_spec_verified, false);
   assert.equal(tamperedTask.task_spec, undefined);
-  // 节点侧路由亦直接 REJECTED（绝不静默回退 DSH）
+  assert.equal(tamperedTask.task_definition_id, null, 'Obs 3: tampered projection must not leak task_definition_id');
+  assert.equal(tamperedTask.frozen_task_spec_envelope.taskDefinitionId, null, 'Obs 3: tampered envelope must not leak taskDefinitionId');
+  // 节点侧路由亦直接 REJECTED（绝不静默回退 DSH，含未命中 allowlist 边缘分支 Obs 2）
   const routeTampered = resolveDagRoute({
-    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: tdTamper },
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: '' },
     task: tamperedTask,
   });
   assert.equal(routeTampered.route, 'REJECTED');

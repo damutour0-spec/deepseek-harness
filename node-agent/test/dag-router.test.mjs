@@ -11,12 +11,17 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   DAG_FALLBACK_POLICY_FAIL_CLOSED,
+  DAG_KILL_SWITCH_POLL_DEFAULT_MS,
+  DAG_KILL_SWITCH_POLL_MAX_MS,
+  DAG_KILL_SWITCH_POLL_MIN_MS,
   buildFrozenTaskSpecEnvelopeForFixture,
+  evaluateDagKillSwitch,
   extractFrozenDagEnvelope,
   isDagKillSwitchActive,
   isDagRunnerEnabled,
   parseDagAllowlist,
   resolveDagFallbackPolicy,
+  resolveDagKillSwitchPollMs,
   resolveDagRoute,
   verifyTrustedFrozenEnvelope,
 } from '../dag-router.mjs';
@@ -331,4 +336,160 @@ test('CM-01 & CM-02: NODE_CAPABILITIES 逐字不变、dsh-version.lock 不变', 
   assert.deepEqual(NODE_CAPABILITIES, ['ontology.artifact.v1', 'knowledge.reference.v1', 'context.provider.v1']);
   const lockText = readFileSync(`${REPO_ROOT}/governance/config/dsh-version.lock`, 'utf8');
   assert.match(lockText, /0\.2\.2-rc\.1/);
+});
+
+test('PR #200 Obs 1: Kill-Switch 哨兵存在/移除、FS 异常确定性 fail-closed（告警+审计）与轮询上限收敛', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dag-ks-obs1-'));
+  const ksFile = join(dir, 'dag-runner.kill');
+  try {
+    const env = {
+      DAG_RUNNER_ENABLED: 'true',
+      DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.scan-kitting@v1',
+      DAG_RUNNER_KILL_SWITCH_FILE: ksFile,
+    };
+
+    // 1) 文件不存在（ENOENT）→ INACTIVE
+    const sAbsent = evaluateDagKillSwitch({ env });
+    assert.equal(sAbsent.active, false);
+    assert.equal(sAbsent.state, 'INACTIVE');
+
+    // 2) 创建哨兵文件 → FILE_SENTINEL
+    writeFileSync(ksFile, 'stop-now');
+    const sPresent = evaluateDagKillSwitch({ env });
+    assert.equal(sPresent.active, true);
+    assert.equal(sPresent.state, 'FILE_SENTINEL');
+    assert.equal(sPresent.reasonCode, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+
+    // 3) 移除哨兵文件 → INACTIVE
+    rmSync(ksFile, { force: true });
+    const sRemoved = evaluateDagKillSwitch({ env });
+    assert.equal(sRemoved.active, false);
+    assert.equal(sRemoved.state, 'INACTIVE');
+
+    // 4) 文件系统检查抛错（EACCES / EIO / 未知异常）→ 确定性 fail-closed + 告警 + 审计事件
+    for (const errCode of ['EACCES', 'EIO', 'EPERM', undefined]) {
+      const warnings = [];
+      const audits = [];
+      const throwingStat = () => {
+        const e = new Error(`simulated fs failure ${String(errCode)}`);
+        if (errCode) e.code = errCode;
+        throw e;
+      };
+      const st = evaluateDagKillSwitch({
+        env,
+        statFn: throwingStat,
+        warn: (m) => warnings.push(m),
+        onAudit: (evt) => audits.push(evt),
+      });
+      assert.equal(st.active, true, `FS error ${String(errCode)} must fail-closed`);
+      assert.equal(st.state, 'FS_ERROR_FAIL_CLOSED');
+      assert.equal(st.reasonCode, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+      assert.equal(warnings.length, 1);
+      assert.equal(audits.length, 1);
+      assert.equal(audits[0].eventType, 'dag.kill_switch.fs_error_fail_closed');
+      assert.equal(audits[0].kill_switch_state, 'FS_ERROR_FAIL_CLOSED');
+
+      // 联动 resolveDagRoute：抛错直接 REJECTED DAG_KILL_SWITCH_ACTIVE（绝不放行或回退 DSH）
+      const routeAudits = [];
+      const routed = resolveDagRoute({
+        env,
+        task: makeTask(makeScanPlan()),
+        statFn: throwingStat,
+        warn: () => {},
+        onAudit: (evt) => routeAudits.push(evt),
+      });
+      assert.equal(routed.route, 'REJECTED');
+      assert.equal(routed.ruleId, 'ROUTE_KILL_SWITCH_ACTIVE');
+      assert.equal(routed.reasonCode, DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE);
+      assert.equal(routed.decision.killSwitchState, 'FS_ERROR_FAIL_CLOSED');
+      assert.ok(routeAudits.some((a) => a.eventType === 'dag.kill_switch.fs_error_fail_closed'));
+    }
+
+    // 5) POLL_MS 收敛边界校验（默认 1000ms，强制受限 [100ms, 5000ms]）
+    const pollWarnings = [];
+    assert.equal(resolveDagKillSwitchPollMs({}, { warn: (m) => pollWarnings.push(m) }), DAG_KILL_SWITCH_POLL_DEFAULT_MS);
+    assert.equal(resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: '500' }, { warn: (m) => pollWarnings.push(m) }), 500);
+    assert.equal(resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: '10' }, { warn: (m) => pollWarnings.push(m) }), DAG_KILL_SWITCH_POLL_MIN_MS);
+    assert.equal(resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: '60000' }, { warn: (m) => pollWarnings.push(m) }), DAG_KILL_SWITCH_POLL_MAX_MS);
+    assert.equal(resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: 'abc' }, { warn: (m) => pollWarnings.push(m) }), DAG_KILL_SWITCH_POLL_DEFAULT_MS);
+    assert.equal(pollWarnings.length, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR #200 Obs 2: Flag ON 且 frozen_task_spec_verified=false/null/缺失无论是否命中 allowlist 均无条件 fail-closed（Flag OFF 兼容不变）', () => {
+  const plan = makeScanPlan();
+  const baseUnverified = {
+    id: 'run.obs2.unverified',
+    task_definition_id: null,
+    task_definition_version_id: 'td.unlisted@v1',
+    assembly_digest: 'sha256:' + 'c'.repeat(64),
+    input: { workOrderNo: 'WO-OBS2' },
+    frozen_task_spec_verified: false,
+    frozen_task_spec_error: 'TASK_DEFINITION_TENANT_MISMATCH',
+  };
+
+  // 1) Flag ON + unverified + allowlist 命中 → REJECTED
+  const hitAudits = [];
+  const resHit = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.unlisted@v1' },
+    task: baseUnverified,
+    onAudit: (e) => hitAudits.push(e),
+  });
+  assert.equal(resHit.route, 'REJECTED');
+  assert.equal(resHit.ruleId, 'ROUTE_FROZEN_SPEC_UNVERIFIED');
+  assert.equal(resHit.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+  assert.equal(resHit.decision.taskDefinitionId, null);
+  assert.equal(hitAudits.length, 1);
+
+  // 2) Flag ON + unverified + allowlist 未命中（空 allowlist & 不匹配 allowlist）→ 无条件 REJECTED，绝不回退 DSH！
+  for (const allow of ['', 'td.completely-different@v1']) {
+    const missAudits = [];
+    const resMiss = resolveDagRoute({
+      env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: allow },
+      task: baseUnverified,
+      onAudit: (e) => missAudits.push(e),
+    });
+    assert.equal(resMiss.route, 'REJECTED', `allow=${allow} must NOT fallback to DSH`);
+    assert.equal(resMiss.ruleId, 'ROUTE_FROZEN_SPEC_UNVERIFIED');
+    assert.equal(resMiss.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+    assert.equal(resMiss.decision.dshSpawned, false);
+    assert.equal(resMiss.decision.taskDefinitionId, null);
+    assert.equal(missAudits.length, 1);
+  }
+
+  // 3) Flag ON + frozen_task_spec_verified=null → 无条件 REJECTED
+  const resNull = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: '' },
+    task: { ...baseUnverified, frozen_task_spec_verified: null },
+  });
+  assert.equal(resNull.route, 'REJECTED');
+  assert.equal(resNull.ruleId, 'ROUTE_FROZEN_SPEC_UNVERIFIED');
+  assert.equal(resNull.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 4) Flag ON + 显式 DAG 任务缺失 frozen_task_spec_verified 标记（undefined）且未命中 allowlist → REJECTED
+  const missingFlagTask = {
+    id: 'run.obs2.missing-flag',
+    task_definition_id: 'td.other',
+    task_definition_version_id: 'td.other@v1',
+    assembly_digest: 'sha256:' + 'd'.repeat(64),
+    input: { workOrderNo: 'WO-OBS2-M' },
+    task_spec: { executionMode: 'DAG_DETERMINISTIC', dag: plan },
+  };
+  const resMissing = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'true', DAG_RUNNER_ALLOWLIST_TASK_DEFS: '' },
+    task: missingFlagTask,
+  });
+  assert.equal(resMissing.route, 'REJECTED');
+  assert.equal(resMissing.ruleId, 'ROUTE_FROZEN_SPEC_UNVERIFIED');
+  assert.equal(resMissing.reasonCode, DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED);
+
+  // 5) Flag OFF 兼容路径：保持既有非 DAG 路径不受影响
+  const resFlagOff = resolveDagRoute({
+    env: { DAG_RUNNER_ENABLED: 'false', DAG_RUNNER_ALLOWLIST_TASK_DEFS: 'td.unlisted@v1' },
+    task: baseUnverified,
+  });
+  assert.equal(resFlagOff.route, 'DSH_REASONING');
+  assert.equal(resFlagOff.ruleId, 'ROUTE_FLAG_OFF');
 });

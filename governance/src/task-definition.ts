@@ -567,8 +567,9 @@ export function projectFrozenTaskSpecForTaskRun(
   const versionId = textOf(taskRow?.task_definition_version_id);
   if (!versionId) return {};
 
+  // PR-A Phase 2（Obs 3）：unverified / 租户不匹配时严禁泄漏跨租户或未验签的 task_definition_id 与关联资产元数据。
   const unverified = (error: string) => ({
-    task_definition_id: textOf(tdRow?.task_definition_id) ?? null,
+    task_definition_id: null,
     frozen_task_spec_verified: false,
     frozen_task_spec_error: error,
     frozen_task_spec_envelope: {
@@ -576,7 +577,7 @@ export function projectFrozenTaskSpecForTaskRun(
       verified: false,
       error,
       taskRunId: textOf(taskRow?.id) ?? null,
-      taskDefinitionId: textOf(tdRow?.task_definition_id) ?? null,
+      taskDefinitionId: null,
       taskDefinitionVersionId: versionId,
       assemblyDigest: textOf(taskRow?.assembly_digest) ?? null,
       taskSpecDigest: null,

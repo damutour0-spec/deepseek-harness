@@ -9,6 +9,37 @@ import type { ToolStateSyncResult } from './automation/dispatch.js';
 const SCHEMA = 'eaagp.resource-tool-event/v1';
 const PHASES = new Set(['STARTED', 'FINISHED']);
 const RESULT_CODES = new Set(['SUCCESS', 'FAILED', 'TIMEOUT', 'TERMINATED', 'DENIED']);
+const FORBIDDEN_OBS_KEYS = new Set(['arguments', 'args', 'result', 'payload', 'body', 'output', 'prompt', 'raw', 'token', 'secret', 'password']);
+
+/** PR-A Phase 2：校验并裁剪 DAG 结构化可观测元数据（拒明文字段，严防凭证/正文落库）。 */
+export function sanitizeDagToolEventObservability(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const input = raw as Record<string, unknown>;
+  for (const key of Object.keys(input)) {
+    if (FORBIDDEN_OBS_KEYS.has(key.toLowerCase())) {
+      throw { status: 400, code: 'TOOL_EVENT_PLAINTEXT_FORBIDDEN', message: `observability field "${key}" is forbidden (hash-only WAL required)` };
+    }
+  }
+  const str = (v: unknown, max = 160) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
+  const digest = typeof input.frozen_spec_digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(input.frozen_spec_digest)
+    ? input.frozen_spec_digest
+    : null;
+  return {
+    trigger_source: str(input.trigger_source, 64),
+    task_definition_id: str(input.task_definition_id, 160),
+    frozen_spec_digest: digest,
+    execution_mode: str(input.execution_mode, 64) ?? 'DAG_DETERMINISTIC',
+    pool_slots_active: num(input.pool_slots_active),
+    pool_slots_max: num(input.pool_slots_max),
+    kill_switch_state: str(input.kill_switch_state, 32),
+    duration_ms: num(input.duration_ms),
+    outcome: str(input.outcome, 64),
+    reason_code: str(input.reason_code, 96),
+    lease_id: str(input.lease_id, 160),
+    correlation_id: str(input.correlation_id, 160),
+  };
+}
 
 function fail(reply: any, code: number, ecode: string, message: string) {
   return reply.code(code).send({ error: { code: ecode, message } });
@@ -75,6 +106,9 @@ export function registerFltToolEvents(
     }
     if (b.phase === 'FINISHED' && !RESULT_CODES.has(b.resultCode)) return fail(reply, 400, 'TOOL_EVENT_RESULT_REQUIRED', 'FINISHED requires a valid resultCode');
     try {
+      if (b.observability !== undefined && b.observability !== null) {
+        b.observability = sanitizeDagToolEventObservability(b.observability);
+      }
       let instanceTenantId: string | undefined;
       if (process.env.AUTH_DISABLED !== 'true') {
         const instance = await authorizeInstance(pool, req, b.runtimeInstanceId, { nodeOnly: true });

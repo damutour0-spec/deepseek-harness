@@ -9,6 +9,8 @@
 //   4) MCP 端点不可达时会话初始化仍然成功（fail-open，DSH 只记录连接错误）。
 //
 // 没有安装 DSH 的机器上显式 skip（真机窗口仍需节点验证；本测试不等于真实 ERP 验收）。
+// PR #200 QA Obs 4 标注：本文件包含 3 个真实 DSH CLI e2e 用例（task-75 x2 + task-78 x1），
+// 在无本地 DSH CLI 的无头 CI / 纯离线环境下会全部显式 skip，与 DAG Runner（0 DSH）无关。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +50,8 @@ const findDshCli = () => {
 };
 
 const DSH_CLI = findDshCli();
-const skip = DSH_CLI ? false : 'DSH CLI not found (set DSH_CLI to run the real-DSH local e2e)';
+// PR #200 QA Obs 4：无头 CI / 未安装本地 DSH CLI 时跳过本文件 3 个真实 DSH e2e 用例（前置条件：本地可用 DSH_CLI 0.2.2-rc.1）
+const skip = DSH_CLI ? false : 'SKIP(real-DSH prerequisite): DSH CLI binary not found in headless/offline environment (set DSH_CLI to run real-DSH local e2e; 3 cases in erp-mcp.e2e.test.mjs)';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

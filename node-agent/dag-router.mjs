@@ -1,12 +1,14 @@
-// PR-A Phase 1 MVP（Owner item 289 / G-S2 PASS Rev 2 / A/C PR #200 整改闭环）：
+// PR-A Phase 1 MVP + Phase 2 硬化（Owner item 289 / G-S2 PASS Rev 2 / A/C PR #200 整改 & Obs 1-2 闭环）：
 // 100% 纯函数确定性分流器（默认 Flag OFF，空 allowlist 拒绝全部 DAG，唯一 FAIL_CLOSED）。
 //
 // P0-1 / OD-01 = A：生产路径仅消费治理面 GET /api/v1/task-runs 只读投影的可信冻结 task_spec 与
 // `frozen_task_spec_envelope`，强制校验 taskRunId / taskDefinitionVersionId / assemblyDigest /
 // taskSpecDigest / dagSpecDigest；不信任 task_spec 内自报字段；严禁 task.input.__dagPlan 注入。
 // P1-3：生产遇到 task.input.__dagPlan 一律 fail-closed 拒绝 DAG_INPUT_DAGPLAN_FORBIDDEN 并写决策标记。
-// P1-5：独立运行时 Kill-Switch（文件哨兵 / 内存开关）立即阻断新 DAG 并中止在途 DAG（无需重启）。
-import { existsSync } from 'node:fs';
+// P1-5 & Obs 1：独立运行时 Kill-Switch（文件哨兵 / 内存开关 / FS 异常确定性 fail-closed + 告警与审计）。
+// Obs 2：Flag ON 且 frozen_task_spec_verified === false（含未命中 allowlist 边缘分支与 null/缺失标记）
+// 一律无条件 REJECTED fail-closed，绝不回退 DSH_REASONING。
+import { statSync } from 'node:fs';
 import { mcpPublicToolName } from './erp-mcp.mjs';
 import {
   DAG_ERROR_CODES,
@@ -22,6 +24,10 @@ export const DAG_RUNNER_ENABLED_ENV = 'DAG_RUNNER_ENABLED';
 export const DAG_RUNNER_ALLOWLIST_ENV = 'DAG_RUNNER_ALLOWLIST_TASK_DEFS';
 export const DAG_RUNNER_FALLBACK_POLICY_ENV = 'DAG_RUNNER_FALLBACK_POLICY';
 export const DAG_RUNNER_KILL_SWITCH_FILE_ENV = 'DAG_RUNNER_KILL_SWITCH_FILE';
+export const DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV = 'DAG_RUNNER_KILL_SWITCH_POLL_MS';
+export const DAG_KILL_SWITCH_POLL_DEFAULT_MS = 1_000;
+export const DAG_KILL_SWITCH_POLL_MIN_MS = 100;
+export const DAG_KILL_SWITCH_POLL_MAX_MS = 5_000;
 export const DAG_FALLBACK_POLICY_FAIL_CLOSED = 'FAIL_CLOSED';
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -32,18 +38,125 @@ export function isDagRunnerEnabled(env = process.env) {
   return raw === 'true' || raw === '1';
 }
 
-/** 独立运行时 Kill-Switch 判定（内存标志或文件哨兵任一命中即立即生效，无需重启）。 */
-export function isDagKillSwitchActive({ env = process.env, killSwitchFile = null, runtimeKillSwitch = false } = {}) {
-  if (runtimeKillSwitch === true) return true;
+/**
+ * Obs 1：收敛 Kill-Switch 轮询周期（默认 1000ms，强制受限于 [100ms, 5000ms] 安全边界）。
+ */
+export function resolveDagKillSwitchPollMs(env = process.env, options = {}) {
+  const raw = env?.[DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV];
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DAG_KILL_SWITCH_POLL_DEFAULT_MS;
+  }
+  const parsed = Number(String(raw).trim());
+  const warn = typeof options.warn === 'function' ? options.warn : (msg) => console.warn(msg);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    warn(`[dag-kill-switch] invalid ${DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV}="${String(raw)}"; using default ${DAG_KILL_SWITCH_POLL_DEFAULT_MS}ms`);
+    return DAG_KILL_SWITCH_POLL_DEFAULT_MS;
+  }
+  const rounded = Math.floor(parsed);
+  if (rounded < DAG_KILL_SWITCH_POLL_MIN_MS) {
+    warn(`[dag-kill-switch] ${DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV}=${rounded}ms below minimum; clamping to ${DAG_KILL_SWITCH_POLL_MIN_MS}ms`);
+    return DAG_KILL_SWITCH_POLL_MIN_MS;
+  }
+  if (rounded > DAG_KILL_SWITCH_POLL_MAX_MS) {
+    warn(`[dag-kill-switch] ${DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV}=${rounded}ms exceeds hard cap ${DAG_KILL_SWITCH_POLL_MAX_MS}ms; clamping to ${DAG_KILL_SWITCH_POLL_MAX_MS}ms`);
+    return DAG_KILL_SWITCH_POLL_MAX_MS;
+  }
+  return rounded;
+}
+
+/**
+ * Obs 1：确定性 fail-closed Kill-Switch 判定器。
+ * - 内存锁存（runtimeKillSwitch=true）→ active=true (LATCHED)；
+ * - 使用 statSync 检查哨兵文件：
+ *   - 文件存在 → active=true (FILE_SENTINEL)；
+ *   - err.code === 'ENOENT' → active=false (INACTIVE)；
+ *   - 任意其他文件系统异常（EACCES/EPERM/EIO/ENOTDIR/异常等）→ 确定性 fail-closed（active=true, FS_ERROR_FAIL_CLOSED），
+ *     并发出明确结构化告警与审计事件（绝不 fail-open）。
+ */
+export function evaluateDagKillSwitch({
+  env = process.env,
+  killSwitchFile = null,
+  runtimeKillSwitch = false,
+  statFn = statSync,
+  warn = undefined,
+  onAudit = undefined,
+  now = () => new Date().toISOString(),
+} = {}) {
   const file = typeof killSwitchFile === 'string' && killSwitchFile.trim()
     ? killSwitchFile.trim()
     : (typeof env?.[DAG_RUNNER_KILL_SWITCH_FILE_ENV] === 'string' ? env[DAG_RUNNER_KILL_SWITCH_FILE_ENV].trim() : '');
-  if (!file) return false;
-  try {
-    return existsSync(file);
-  } catch {
-    return false;
+  if (runtimeKillSwitch === true) {
+    return Object.freeze({
+      active: true,
+      state: 'LATCHED',
+      reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+      file: file || null,
+      errorCode: null,
+      errorMessage: null,
+    });
   }
+  if (!file) {
+    return Object.freeze({
+      active: false,
+      state: 'INACTIVE',
+      reasonCode: null,
+      file: null,
+      errorCode: null,
+      errorMessage: null,
+    });
+  }
+  try {
+    statFn(file);
+    return Object.freeze({
+      active: true,
+      state: 'FILE_SENTINEL',
+      reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+      file,
+      errorCode: null,
+      errorMessage: null,
+    });
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return Object.freeze({
+        active: false,
+        state: 'INACTIVE',
+        reasonCode: null,
+        file,
+        errorCode: null,
+        errorMessage: null,
+      });
+    }
+    const errorCode = typeof err?.code === 'string' && err.code ? err.code : 'FS_STAT_ERROR';
+    const errorMessage = String(err?.message ?? err ?? 'kill-switch filesystem check failed').slice(0, 200);
+    const emitWarn = typeof warn === 'function' ? warn : (msg) => console.warn(msg);
+    emitWarn(`[dag-kill-switch] filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
+    if (typeof onAudit === 'function') {
+      try {
+        onAudit({
+          eventType: 'dag.kill_switch.fs_error_fail_closed',
+          kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+          reason_code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+          error_code: errorCode,
+          occurred_at: typeof now === 'function' ? String(now()) : String(now),
+        });
+      } catch {
+        // 审计回调异常不得影响 fail-closed 结论
+      }
+    }
+    return Object.freeze({
+      active: true,
+      state: 'FS_ERROR_FAIL_CLOSED',
+      reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+      file,
+      errorCode,
+      errorMessage,
+    });
+  }
+}
+
+/** 独立运行时 Kill-Switch 判定（布尔便捷封装，文件系统异常确定性 fail-closed）。 */
+export function isDagKillSwitchActive(options = {}) {
+  return evaluateDagKillSwitch(options).active;
 }
 
 /**
@@ -275,44 +388,93 @@ export function resolveDagRoute({
   allowTestFixturePlan = false,
   killSwitchFile = null,
   runtimeKillSwitch = false,
+  statFn = statSync,
+  onAudit = undefined,
   now = () => new Date().toISOString(),
   warn = undefined,
 } = {}) {
   const fallbackPolicy = resolveDagFallbackPolicy(env, { warn });
   const taskRunId = typeof task?.id === 'string' ? task.id : null;
   const serverEnvelope = isPlainObject(task?.frozen_task_spec_envelope) ? task.frozen_task_spec_envelope : null;
-  const taskDefinitionId = typeof task?.task_definition_id === 'string'
-    ? task.task_definition_id
-    : (typeof task?.taskDefinitionId === 'string'
-      ? task.taskDefinitionId
-      : (typeof serverEnvelope?.taskDefinitionId === 'string' ? serverEnvelope.taskDefinitionId : null));
+  const isVerifiedProjection = task?.frozen_task_spec_verified === true;
+  // Obs 3：仅在已验签同租户投影时才读取 task_definition_id，绝不信任未验签信封中的 taskDefinitionId。
+  const taskDefinitionId = isVerifiedProjection
+    ? (typeof task?.task_definition_id === 'string'
+      ? task.task_definition_id
+      : (typeof task?.taskDefinitionId === 'string'
+        ? task.taskDefinitionId
+        : (serverEnvelope?.verified === true && typeof serverEnvelope?.taskDefinitionId === 'string'
+          ? serverEnvelope.taskDefinitionId
+          : null)))
+    : (task?.frozen_task_spec_verified === false
+      ? null
+      : (typeof task?.task_definition_id === 'string'
+        ? task.task_definition_id
+        : (typeof task?.taskDefinitionId === 'string' ? task.taskDefinitionId : null)));
   const taskDefinitionVersionId = typeof task?.task_definition_version_id === 'string'
     ? task.task_definition_version_id
     : (typeof task?.taskDefinitionVersionId === 'string' ? task.taskDefinitionVersionId : null);
   const assemblyDigest = typeof task?.assembly_digest === 'string'
     ? task.assembly_digest
     : (typeof task?.assemblyDigest === 'string' ? task.assemblyDigest : null);
+  const triggerSource = typeof task?.dag_trigger_meta?.trigger_source === 'string'
+    ? task.dag_trigger_meta.trigger_source
+    : (typeof task?.trigger_source === 'string' ? task.trigger_source : 'fleet_dispatch');
+  const correlationId = typeof task?.dag_trigger_meta?.correlation_id === 'string'
+    ? task.dag_trigger_meta.correlation_id
+    : (typeof task?.correlation_id === 'string' ? task.correlation_id : null);
   const inputDigest = digestOf(task?.input ?? null);
   const decidedAt = typeof now === 'function' ? String(now()) : String(now);
   const forbiddenInputDagPlan = !allowTestFixturePlan && hasForbiddenInputDagPlan(task);
+
+  const emitAudit = (event) => {
+    if (typeof onAudit === 'function') {
+      try {
+        onAudit(event);
+      } catch {
+        // 审计回调异常不得影响确定性路由结果
+      }
+    }
+  };
 
   const build = (route, ruleId, reasonCode, extra = {}) => {
     const decision = Object.freeze({
       schemaVersion: DAG_ROUTING_DECISION_SCHEMA_VERSION,
       taskRunId,
-      taskDefinitionId,
+      taskDefinitionId: extra.redactTaskDefinitionId ? null : taskDefinitionId,
       taskDefinitionVersionId,
       assemblyDigest,
       route,
       ruleId,
       reasonCode,
       dagSpecDigest: extra.dagSpecDigest ?? null,
+      frozenSpecDigest: extra.dagSpecDigest ?? serverEnvelope?.taskSpecDigest ?? assemblyDigest ?? null,
+      executionMode: route,
+      triggerSource,
+      correlationId,
+      killSwitchState: extra.killSwitchState ?? 'INACTIVE',
       inputDigest,
       fallbackPolicy,
       dshSpawned: false,
       forbiddenInputDagPlan,
       decidedAt,
     });
+    if (route === 'REJECTED') {
+      emitAudit({
+        eventType: 'dag.route.rejected',
+        task_run_id: taskRunId,
+        task_definition_id: decision.taskDefinitionId,
+        frozen_spec_digest: decision.frozenSpecDigest,
+        execution_mode: route,
+        trigger_source: triggerSource,
+        correlation_id: correlationId,
+        kill_switch_state: decision.killSwitchState,
+        outcome: 'REJECTED',
+        rule_id: ruleId,
+        reason_code: reasonCode,
+        occurred_at: decidedAt,
+      });
+    }
     return {
       route,
       ruleId,
@@ -332,7 +494,7 @@ export function resolveDagRoute({
     });
   }
 
-  // P0：Feature Flag 默认 OFF
+  // P0：Feature Flag 默认 OFF（保持既有非 DAG 路径 100% 兼容）
   if (!isDagRunnerEnabled(env)) {
     return build('DSH_REASONING', 'ROUTE_FLAG_OFF', DAG_ERROR_CODES.DAG_FEATURE_DISABLED);
   }
@@ -357,17 +519,28 @@ export function resolveDagRoute({
     || (taskDefinitionVersionId && allowlist.has(taskDefinitionVersionId))
   );
 
+  // Obs 2（PR #200 整改闭环）：
+  // 当 DAG_RUNNER_ENABLED=ON 且 frozen_task_spec_verified === false（或显式 null / 信封 verified=false）时，
+  // 无论是否命中 allowlist（含未命中 allowlist 边缘分支与非 DAG mode），一律无条件 REJECTED fail-closed，
+  // 绝不回退到 DSH_REASONING！
+  if (!allowTestFixturePlan && (
+    task?.frozen_task_spec_verified === false
+    || task?.frozen_task_spec_verified === null
+    || serverEnvelope?.verified === false
+  )) {
+    return build('REJECTED', 'ROUTE_FROZEN_SPEC_UNVERIFIED', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
+      redactTaskDefinitionId: true,
+      details: {
+        reason: task?.frozen_task_spec_error ?? serverEnvelope?.error ?? 'FROZEN_TASK_SPEC_NOT_VERIFIED',
+        allowlisted,
+        frozenTaskSpecVerified: task?.frozen_task_spec_verified ?? null,
+      },
+    });
+  }
+
   // P2：显式要求 DSH_REASONING 时走既有 DSH 链
   if (mode === 'DSH_REASONING') {
     return build('DSH_REASONING', 'ROUTE_EXPLICIT_DSH', 'EXPLICIT_DSH_MODE');
-  }
-
-  // P0-1 补齐：若任务命中白名单，但治理面标记 frozen_task_spec_verified=false（缺少/篡改/非 ASSEMBLED）
-  // 必须 REJECTED fail-closed，绝不能落入 P1 静默回退到 DSH！
-  if (allowlisted && task?.frozen_task_spec_verified === false) {
-    return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
-      details: { reason: task?.frozen_task_spec_error ?? 'FROZEN_TASK_SPEC_NOT_VERIFIED' },
-    });
   }
 
   // P1：未声明 DAG_DETERMINISTIC 且无冻结 dagPlan → 常规 DSH 推理（不受空 allowlist 影响）
@@ -375,21 +548,45 @@ export function resolveDagRoute({
     return build('DSH_REASONING', 'ROUTE_NO_DAG_SPEC', 'NO_DAG_PLAN_DECLARED');
   }
 
-  // P1-5：独立运行时 Kill-Switch（无需重启，立即阻断新 DAG，绝不回退 DSH）
-  if (isDagKillSwitchActive({ env, killSwitchFile, runtimeKillSwitch })) {
+  // Obs 2 补齐：显式声明 DAG_DETERMINISTIC 或携带冻结 dagPlan 但缺失 frozen_task_spec_verified=true 标记，
+  // 无论是否命中 allowlist 均无条件 REJECTED fail-closed（绝不静默回退 DSH）。
+  if (!allowTestFixturePlan && task?.frozen_task_spec_verified !== true) {
+    return build('REJECTED', 'ROUTE_FROZEN_SPEC_UNVERIFIED', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
+      redactTaskDefinitionId: true,
+      details: {
+        reason: task?.frozen_task_spec_error ?? 'FROZEN_TASK_SPEC_VERIFIED_MISSING',
+        allowlisted,
+        frozenTaskSpecVerified: task?.frozen_task_spec_verified ?? null,
+      },
+    });
+  }
+
+  // P1-5 & Obs 1：独立运行时 Kill-Switch（文件哨兵 / 内存开关 / FS 异常确定性 fail-closed，无需重启）
+  const ks = evaluateDagKillSwitch({ env, killSwitchFile, runtimeKillSwitch, statFn, warn, onAudit, now });
+  if (ks.active) {
     return build('REJECTED', 'ROUTE_KILL_SWITCH_ACTIVE', DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, {
-      details: { reason: 'DAG runner runtime kill-switch is active' },
+      killSwitchState: ks.state,
+      details: {
+        reason: ks.state === 'FS_ERROR_FAIL_CLOSED'
+          ? `DAG kill-switch filesystem check failed (${ks.errorCode}); enforced FAIL_CLOSED`
+          : 'DAG runner runtime kill-switch is active',
+        state: ks.state,
+        errorCode: ks.errorCode,
+      },
     });
   }
 
   // P3：精确白名单检查（空 allowlist 拒绝全部显式 DAG，绝不 fail-open，绝不回退 DSH）
   if (!allowlisted) {
-    return build('REJECTED', 'ROUTE_ALLOWLIST_MISS', DAG_ERROR_CODES.DAG_TASK_DEF_NOT_ALLOWLISTED);
+    return build('REJECTED', 'ROUTE_ALLOWLIST_MISS', DAG_ERROR_CODES.DAG_TASK_DEF_NOT_ALLOWLISTED, {
+      killSwitchState: ks.state,
+    });
   }
 
   // P4：强制校验治理面可信版本/摘要信封（P0-1 & P1-4）+ 静态 Schema/图/只读锁死校验
   if (!plan) {
     return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SCHEMA_INVALID, {
+      killSwitchState: ks.state,
       details: { reason: 'executionMode=DAG_DETERMINISTIC requires a frozen task_spec.dag plan' },
     });
   }
@@ -397,6 +594,7 @@ export function resolveDagRoute({
     const trusted = verifyTrustedFrozenEnvelope(task, envelope.taskSpec, plan);
     if (!trusted.ok) {
       return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', DAG_ERROR_CODES.DAG_SNAPSHOT_TAMPERED, {
+        killSwitchState: ks.state,
         details: { reason: trusted.reason },
       });
     }
@@ -405,6 +603,7 @@ export function resolveDagRoute({
   const validated = validateDagPlan(plan);
   if (!validated.ok) {
     return build('REJECTED', 'ROUTE_SCHEMA_OR_GRAPH_INVALID', validated.code, {
+      killSwitchState: ks.state,
       details: validated.details,
     });
   }
@@ -414,6 +613,7 @@ export function resolveDagRoute({
   if (!integrationCheck.ok) {
     return build('REJECTED', 'ROUTE_UNSUPPORTED_CAPABILITY', DAG_ERROR_CODES.DAG_REQUIRED_INTEGRATION_UNAVAILABLE, {
       dagSpecDigest: validated.dagSpecDigest,
+      killSwitchState: ks.state,
       details: { reason: integrationCheck.reason },
     });
   }
@@ -423,6 +623,7 @@ export function resolveDagRoute({
   if (!policyCheck.ok) {
     return build('REJECTED', 'ROUTE_LOCAL_POLICY_DENY', policyCheck.code, {
       dagSpecDigest: validated.dagSpecDigest,
+      killSwitchState: ks.state,
       details: { stepId: policyCheck.stepId, tool: policyCheck.tool },
     });
   }
@@ -433,5 +634,6 @@ export function resolveDagRoute({
     rawDagSpecDigest: digestOf(plan),
     validated,
     expectedDagSpecDigest: validated.dagSpecDigest,
+    killSwitchState: ks.state,
   });
 }
