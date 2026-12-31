@@ -25,6 +25,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import https from 'node:https';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build as esbuild } from 'esbuild';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import EmbeddedPostgres, { freePort } from '../test/embedded-pg-lifecycle.mjs';
@@ -135,7 +136,7 @@ async function waitForUrl(url, timeoutMs = 20000) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
-/** 构造已授权 OA/MES/BI 宿主页面（严格镜像 packages/embed-sdk 的安全不变量） */
+/** 构造已授权 OA/MES/BI 宿主页面（PR-B Phase 2.5 T-a：直接加载由 esbuild 打包的真实 packages/embed-sdk 浏览器 ESM 产物） */
 function buildAuthorizedHostHtml({ embedOrigin, consoleOrigin, tenantId, ticket }) {
   return `<!doctype html>
 <html lang="zh-CN">
@@ -144,200 +145,170 @@ function buildAuthorizedHostHtml({ embedOrigin, consoleOrigin, tenantId, ticket 
   <title>OA Authorized Host Portal</title>
 </head>
 <body>
-  <h1>OA Portal (Authorized Dual-Origin Host)</h1>
+  <h1>OA Portal (Authorized Dual-Origin Host · Real @eaagp/embed-sdk)</h1>
+  <div id="default-off-probe"></div>
   <div id="embed-slot"></div>
-  <script>
-  (function () {
-    var PROTOCOL = 'eaagp.embed.msg/v1';
-    var SANDBOX = 'allow-scripts allow-same-origin';
-    var EMBED_ORIGIN = ${JSON.stringify(embedOrigin)};
-    var CONSOLE_ORIGIN = ${JSON.stringify(consoleOrigin)};
-    var TENANT_ID = ${JSON.stringify(tenantId)};
-    var TICKET = ${JSON.stringify(ticket)};
+  <script type="module">
+  import { createPortalEmbedHost, EMBED_SDK_VERSION } from '/eaagp-embed-sdk.js';
 
-    function genNonce() {
-      var bytes = new Uint8Array(16);
-      window.crypto.getRandomValues(bytes);
-      var bin = '';
-      for (var i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-      return btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
-    }
+  const EMBED_ORIGIN = ${JSON.stringify(embedOrigin)};
+  const CONSOLE_ORIGIN = ${JSON.stringify(consoleOrigin)};
+  const TENANT_ID = ${JSON.stringify(tenantId)};
+  const TICKET = ${JSON.stringify(ticket)};
 
-    function validateInternalTargetUrl(targetUrl, expectedConsoleOrigin) {
-      if (typeof targetUrl !== 'string' || !targetUrl.trim()) return { valid: false, reason: 'TARGET_URL_EMPTY' };
-      var raw = targetUrl.trim();
-      if (/[\\u0000-\\u001f\\u007f\\\\]/.test(raw) || /%(?:2f|5c|0d|0a|00|25)/i.test(raw)) {
-        return { valid: false, reason: 'TARGET_URL_FORBIDDEN_CHARS' };
-      }
-      var parsed;
-      try { parsed = new URL(raw); } catch (e) { return { valid: false, reason: 'TARGET_URL_INVALID' }; }
-      if (parsed.protocol !== 'https:') return { valid: false, reason: 'TARGET_URL_PROTOCOL_FORBIDDEN' };
-      if (parsed.origin !== expectedConsoleOrigin) return { valid: false, reason: 'TARGET_URL_ORIGIN_MISMATCH' };
-      if (parsed.pathname.indexOf('..') >= 0 || parsed.pathname.indexOf('//') >= 0) {
-        return { valid: false, reason: 'TARGET_URL_PATH_TRAVERSAL' };
-      }
-      var allowed = parsed.pathname === '/pad'
-        || parsed.pathname.indexOf('/pad/') === 0
-        || (parsed.pathname.indexOf('/approve/') === 0 && parsed.pathname.length > '/approve/'.length);
-      if (!allowed) return { valid: false, reason: 'TARGET_URL_PATH_NOT_ALLOWED' };
-      return { valid: true, href: parsed.href };
-    }
+  const state = {
+    sdkLoaded: true,
+    sdkVersion: EMBED_SDK_VERSION,
+    hostOrigin: window.location.origin,
+    embedOrigin: EMBED_ORIGIN,
+    consoleOrigin: CONSOLE_ORIGIN,
+    channelNonce: null,
+    sameOriginRejected: false,
+    hostSameOriginRejected: false,
+    defaultOffZeroIframes: false,
+    readyReceived: false,
+    states: [],
+    openedLinks: [],
+    blockedLinks: [],
+    iframeSandbox: null,
+    iframeReferrerPolicy: null,
+    killSwitchActive: false,
+  };
 
-    var state = {
-      hostOrigin: window.location.origin,
-      embedOrigin: EMBED_ORIGIN,
-      consoleOrigin: CONSOLE_ORIGIN,
-      channelNonce: genNonce(),
-      targetOriginsUsed: [],
-      readyReceived: false,
-      readyPayload: null,
-      resizeHeight: null,
-      states: [],
-      openedLinks: [],
-      blockedLinks: [],
-      lastInboundSeq: 0,
-      outboundSeq: 0,
-      iframeSandbox: null,
-      iframeReferrerPolicy: null,
-      killSwitchActive: false
-    };
+  // 1) Verify real SDK enforces OQ-06 Option A (same-origin with console & host rejected fail-closed)
+  try {
+    createPortalEmbedHost({
+      portal: 'mes',
+      embedOrigin: CONSOLE_ORIGIN,
+      internalConsoleOrigin: CONSOLE_ORIGIN,
+      tenantId: TENANT_ID,
+      enabled: true,
+    });
+  } catch (err) {
+    state.sameOriginRejected = /EMBED_SAME_ORIGIN_FORBIDDEN/.test(String(err && err.message || err));
+  }
 
-    var container = document.getElementById('embed-slot');
-    var iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', SANDBOX);
-    iframe.setAttribute('referrerpolicy', 'no-referrer');
-    iframe.style.width = '100%';
-    iframe.style.border = '0';
-    iframe.src = EMBED_ORIGIN + '/embed/v1/t/' + encodeURIComponent(TENANT_ID) + '/kitting-summary';
-    state.iframeSandbox = iframe.getAttribute('sandbox');
-    state.iframeReferrerPolicy = iframe.getAttribute('referrerpolicy');
+  try {
+    createPortalEmbedHost({
+      portal: 'mes',
+      embedOrigin: window.location.origin,
+      internalConsoleOrigin: CONSOLE_ORIGIN,
+      tenantId: TENANT_ID,
+      enabled: true,
+    });
+  } catch (err) {
+    state.hostSameOriginRejected = /EMBED_HOST_SAME_ORIGIN_FORBIDDEN/.test(String(err && err.message || err));
+  }
 
-    function postToIframe(msg) {
-      if (!iframe || !iframe.contentWindow) return;
-      state.targetOriginsUsed.push(EMBED_ORIGIN);
-      iframe.contentWindow.postMessage(msg, EMBED_ORIGIN);
-    }
+  // 2) Verify real SDK defaults OFF (0 iframes + disabled placeholder)
+  const probeContainer = document.getElementById('default-off-probe');
+  const offHost = createPortalEmbedHost({
+    portal: 'mes',
+    embedOrigin: EMBED_ORIGIN,
+    internalConsoleOrigin: CONSOLE_ORIGIN,
+    tenantId: TENANT_ID,
+  });
+  const offHandle = offHost.mount('probe-off', { container: probeContainer, widgetId: 'kitting-summary' });
+  state.defaultOffZeroIframes = !offHost.isEnabled()
+    && offHandle.status === 'disabled'
+    && offHandle.mounted === null
+    && probeContainer.querySelectorAll('iframe').length === 0
+    && probeContainer.querySelector('[data-eaagp-embed-state="disabled"]') !== null;
+  offHost.destroyAll();
 
-    function sendInit() {
-      state.outboundSeq += 1;
-      postToIframe({
-        protocol: PROTOCOL,
-        channelNonce: state.channelNonce,
-        seq: state.outboundSeq,
-        type: 'host:init',
-        payload: {
-          hostOrigin: window.location.origin,
-          tenantId: TENANT_ID,
-          widgetId: 'kitting-summary',
-          ticket: TICKET,
-          locale: 'zh-CN'
-        }
-      });
-    }
-
-    function onMessage(event) {
-      if (event.origin !== EMBED_ORIGIN) return;
-      if (event.source !== iframe.contentWindow) return;
-      var msg = event.data;
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.protocol !== PROTOCOL) return;
-      if (msg.channelNonce !== state.channelNonce) return;
-      if (typeof msg.seq !== 'number' || msg.seq <= state.lastInboundSeq) return;
-      state.lastInboundSeq = msg.seq;
-
-      if (msg.type === 'embed:ready') {
+  // 3) Mount real enabled PortalEmbedHost from packages/embed-sdk
+  const container = document.getElementById('embed-slot');
+  const host = createPortalEmbedHost({
+    portal: 'mes',
+    embedOrigin: EMBED_ORIGIN,
+    internalConsoleOrigin: CONSOLE_ORIGIN,
+    tenantId: TENANT_ID,
+    enabled: true,
+    locale: 'zh-CN',
+    onSlotStateChange(slotId, nextState) {
+      state.states.push({ slotId, ...nextState });
+      if (nextState.status === 'ready') {
         state.readyReceived = true;
-        state.readyPayload = msg.payload;
-        return;
       }
-      if (msg.type === 'embed:resize') {
-        state.resizeHeight = Math.round(msg.payload.heightPx);
-        iframe.style.height = state.resizeHeight + 'px';
-        return;
-      }
-      if (msg.type === 'embed:state') {
-        state.states.push(msg.payload.status);
-        return;
-      }
-      if (msg.type === 'embed:open_internal_link') {
-        var checked = validateInternalTargetUrl(msg.payload.targetUrl, CONSOLE_ORIGIN);
-        if (!checked.valid) {
-          state.blockedLinks.push({ url: msg.payload.targetUrl, reason: checked.reason });
-          return;
-        }
-        state.openedLinks.push({ url: checked.href, target: '_blank', features: 'noopener,noreferrer' });
-      }
-    }
+    },
+    onBlockedLink(slotId, reason) {
+      state.blockedLinks.push({ slotId, reason });
+    },
+    openWindow(url, target, features) {
+      state.openedLinks.push({ url, target, features });
+    },
+  });
 
-    iframe.addEventListener('load', sendInit);
-    window.addEventListener('message', onMessage);
-    container.appendChild(iframe);
+  const handle = host.mount('mes-primary', {
+    container,
+    widgetId: 'kitting-summary',
+    ticket: TICKET,
+  });
+  const iframe = handle.mounted && handle.mounted.iframe;
+  state.channelNonce = handle.mounted ? handle.mounted.channelNonce : null;
+  state.iframeSandbox = iframe ? iframe.getAttribute('sandbox') : null;
+  state.iframeReferrerPolicy = iframe ? iframe.getAttribute('referrerpolicy') : null;
 
-    window.__PRB_HOST__ = {
-      state: state,
-      updateContext: function (ctx) {
-        state.outboundSeq += 1;
-        postToIframe({
-          protocol: PROTOCOL,
-          channelNonce: state.channelNonce,
-          seq: state.outboundSeq,
-          type: 'host:context.update',
-          payload: ctx
-        });
-      },
-      checkDomIsolation: function () {
-        try {
-          var doc = iframe.contentWindow.document;
-          return { isolated: false, title: doc && doc.title };
-        } catch (err) {
-          return { isolated: true, errorName: err.name || 'Error', message: String(err.message || err) };
-        }
-      },
-      exchangeAndFetchWidget: async function () {
-        var exRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/session/exchange', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ticket: TICKET })
-        });
-        var exBody = await exRes.json().catch(function () { return null; });
-        var wRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/v1/widgets/kitting-summary?workOrderNo=WO-MOCK-KITTED-001', {
-          method: 'GET',
-          credentials: 'include'
-        });
-        var wBody = await wRes.json().catch(function () { return null; });
-        var tRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-prb-ui-1', {
-          method: 'GET',
-          credentials: 'include'
-        });
-        var tBody = await tRes.json().catch(function () { return null; });
-        return {
-          exchangeStatus: exRes.status,
-          exchangeBody: exBody,
-          widgetStatus: wRes.status,
-          widgetBody: wBody,
-          taskCardStatus: tRes.status,
-          taskCardBody: tBody,
-          hostDocumentCookie: document.cookie
-        };
-      },
-      activateKillSwitch: function () {
-        state.killSwitchActive = true;
-        iframe.removeEventListener('load', sendInit);
-        window.removeEventListener('message', onMessage);
-        iframe.remove();
-        container.textContent = '';
-        var box = document.createElement('div');
-        box.setAttribute('data-eaagp-embed-state', 'disabled');
-        box.textContent = 'EAAGP Embed disabled by Kill-Switch';
-        container.appendChild(box);
-        return {
-          iframeCount: container.querySelectorAll('iframe').length,
-          placeholderState: box.getAttribute('data-eaagp-embed-state')
-        };
+  window.__PRB_HOST__ = {
+    state,
+    getSnapshot() {
+      return {
+        ...state,
+        iframeHeight: iframe ? iframe.style.height : null,
+        mountedSlots: host.listMountedSlots(),
+      };
+    },
+    updateContext(ctx) {
+      return host.updateContext('mes-primary', ctx);
+    },
+    checkDomIsolation() {
+      try {
+        const doc = iframe && iframe.contentWindow && iframe.contentWindow.document;
+        return { isolated: false, title: doc && doc.title };
+      } catch (err) {
+        return { isolated: true, errorName: (err && err.name) || 'Error', message: String((err && err.message) || err) };
       }
-    };
-  })();
+    },
+    async exchangeAndFetchWidget() {
+      const exRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/session/exchange', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ticket: TICKET }),
+      });
+      const exBody = await exRes.json().catch(() => null);
+      const wRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/v1/widgets/kitting-summary?workOrderNo=WO-MOCK-KITTED-001', {
+        method: 'GET',
+        credentials: 'include',
+      });
+      const wBody = await wRes.json().catch(() => null);
+      const tRes = await fetch(EMBED_ORIGIN + '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-prb-ui-1', {
+        method: 'GET',
+        credentials: 'include',
+      });
+      const tBody = await tRes.json().catch(() => null);
+      return {
+        exchangeStatus: exRes.status,
+        exchangeBody: exBody,
+        widgetStatus: wRes.status,
+        widgetBody: wBody,
+        taskCardStatus: tRes.status,
+        taskCardBody: tBody,
+        hostDocumentCookie: document.cookie,
+      };
+    },
+    activateKillSwitch() {
+      state.killSwitchActive = true;
+      host.activateKillSwitch();
+      const placeholder = container.querySelector('[data-eaagp-embed-state]');
+      return {
+        enabled: host.isEnabled(),
+        mountedSlots: host.listMountedSlots(),
+        iframeCount: container.querySelectorAll('iframe').length,
+        placeholderState: placeholder ? placeholder.getAttribute('data-eaagp-embed-state') : null,
+      };
+    },
+  };
   </script>
 </body>
 </html>`;
@@ -454,6 +425,7 @@ const ENV_KEYS = [
   'AUTH_DISABLED',
   'EMBED_ENABLED',
   'EMBED_KILL_SWITCH',
+  'EMBED_PORTAL_HOST_ENABLED',
   'EMBED_PUBLIC_ORIGIN',
   'CONSOLE_PUBLIC_ORIGIN',
   'EMBED_TENANT_ORIGINS_JSON',
@@ -467,6 +439,21 @@ try {
   await mkdir(outputDir, { recursive: true });
   const tlsCreds = generateTestCerts(certWorkDir);
   const jwtSecret = 'prb-phase2-dual-origin-ui-secret-at-least-32-chars';
+
+  // 0) Bundle REAL packages/embed-sdk/src/index.ts to browser ESM via existing governance esbuild
+  const embedSdkEntry = resolve(rootDir, 'packages', 'embed-sdk', 'src', 'index.ts');
+  const sdkBuild = await esbuild({
+    entryPoints: [embedSdkEntry],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: ['es2020'],
+    write: false,
+  });
+  const embedSdkBundleJs = sdkBuild.outputFiles[0]?.text ?? '';
+  if (!embedSdkBundleJs || !embedSdkBundleJs.includes('createPortalEmbedHost')) {
+    throw new Error('Failed to bundle real packages/embed-sdk for dual-origin browser suite');
+  }
 
   // 1) Isolated DB (reuse PRB_UI_DATABASE_URL from test-ui-runtime if provided, else spin up ephemeral EmbeddedPostgres)
   if (process.env.PRB_UI_DATABASE_URL) {
@@ -541,7 +528,17 @@ try {
   // 3) Start Authorized Host Portal & Evil Host Portal (ports needed before configuring Governance allowlist)
   let embedOrigin = '';
   let oneTimeTicket = randomBytes(32).toString('base64url');
-  hostServer = https.createServer(tlsCreds, (_req, res) => {
+  hostServer = https.createServer(tlsCreds, (req, res) => {
+    const path = (req.url || '/').split('?')[0];
+    if (path === '/eaagp-embed-sdk.js') {
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end(embedSdkBundleJs);
+      return;
+    }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(buildAuthorizedHostHtml({ embedOrigin, consoleOrigin, tenantId: 'tenant-a', ticket: oneTimeTicket }));
   });
@@ -564,6 +561,7 @@ try {
     AUTH_DISABLED: 'false',
     EMBED_ENABLED: 'true',
     EMBED_KILL_SWITCH: 'false',
+    EMBED_PORTAL_HOST_ENABLED: 'true',
     EMBED_PUBLIC_ORIGIN: embedOrigin,
     CONSOLE_PUBLIC_ORIGIN: consoleOrigin,
     EMBED_TENANT_ORIGINS_JSON: JSON.stringify({
@@ -687,35 +685,72 @@ try {
     !consoleDocCookie.includes('mfg_token'),
   );
 
-  // --- Step B: UI-B-05 Authorized Dual-Origin Handshake on https://oa.eaagp.test ---
+  // --- Step B: UI-B-05 Authorized Dual-Origin Handshake via REAL packages/embed-sdk on https://oa.eaagp.test ---
   await navigateAndWait(`${hostOrigin}/`);
   let hostState = null;
   for (let i = 0; i < 40; i += 1) {
-    hostState = await evaluate('window.__PRB_HOST__ && window.__PRB_HOST__.state');
-    if (hostState?.readyReceived && hostState?.resizeHeight === 240 && hostState?.states?.includes('ready')) break;
+    hostState = await evaluate('window.__PRB_HOST__ && window.__PRB_HOST__.getSnapshot()');
+    if (hostState?.readyReceived && hostState?.iframeHeight === '240px') break;
     await sleep(150);
   }
   check(
     'UI-B-05',
-    'Authorized dual-origin iframe completes host:init -> embed:ready/resize/state handshake',
-    Boolean(hostState?.readyReceived && hostState?.resizeHeight === 240 && hostState?.states?.includes('ready')),
-    { hostOrigin, embedOrigin, resizeHeight: hostState?.resizeHeight, states: hostState?.states },
+    'Real packages/embed-sdk ESM bundle loads in Chrome, enforces OQ-06 same-origin guards & default-OFF zero iframes',
+    Boolean(
+      hostState?.sdkLoaded === true
+      && hostState?.sdkVersion === '0.1.0'
+      && hostState?.sameOriginRejected === true
+      && hostState?.hostSameOriginRejected === true
+      && hostState?.defaultOffZeroIframes === true,
+    ),
+    {
+      sdkVersion: hostState?.sdkVersion,
+      sameOriginRejected: hostState?.sameOriginRejected,
+      hostSameOriginRejected: hostState?.hostSameOriginRejected,
+      defaultOffZeroIframes: hostState?.defaultOffZeroIframes,
+    },
   );
   check(
     'UI-B-05',
-    'Iframe enforces minimal sandbox without allow-forms/allow-top-navigation and no-referrer',
+    'Authorized dual-origin iframe completes host:init -> embed:ready/resize/state handshake via real createPortalEmbedHost',
+    Boolean(
+      hostState?.readyReceived
+      && hostState?.iframeHeight === '240px'
+      && hostState?.states?.some((s) => s.status === 'ready'),
+    ),
+    { hostOrigin, embedOrigin, iframeHeight: hostState?.iframeHeight, states: hostState?.states },
+  );
+  check(
+    'UI-B-05',
+    'Real packages/embed-sdk enforces minimal sandbox without allow-forms/allow-top-navigation and no-referrer',
     hostState?.iframeSandbox === 'allow-scripts allow-same-origin' && hostState?.iframeReferrerPolicy === 'no-referrer',
   );
   check(
     'UI-B-05',
-    'postMessage uses CSPRNG channelNonce and exact embedOrigin targetOrigin (never *)',
+    'Real packages/embed-sdk generates CSPRNG channelNonce and never uses wildcard postMessage targetOrigin',
     /^[A-Za-z0-9_-]{22,64}$/.test(String(hostState?.channelNonce ?? ''))
-      && Array.isArray(hostState?.targetOriginsUsed)
-      && hostState.targetOriginsUsed.length > 0
-      && hostState.targetOriginsUsed.every((o) => o === embedOrigin && o !== '*'),
+      && !/\.postMessage\([^)]*,\s*['"]\*['"]\s*\)/.test(embedSdkBundleJs),
   );
 
-  // Send context update from host -> cross-origin iframe and verify iframe execution context received it
+  // O3-a live check: production /embed/v1/runtime.js contains zero hardcoded test fixture buttons & matches SDK version
+  const liveRuntimeRes = await httpsRawRequest(`${embedOrigin}/embed/v1/runtime.js`);
+  const forbiddenRuntimeStrings = [
+    'javascript:alert',
+    'evil.example.test',
+    'embed-open-valid-link',
+    'embed-open-evil-link',
+    'embed-open-external-link',
+    'apr.ui-b-06',
+  ];
+  check(
+    'UI-B-06',
+    'Production /embed/v1/runtime.js has zero hardcoded test fixture buttons/URLs and aligns SDK_VERSION',
+    liveRuntimeRes.status === 200
+      && liveRuntimeRes.body.includes("SDK_VERSION = '0.1.0'")
+      && forbiddenRuntimeStrings.every((s) => !liveRuntimeRes.body.includes(s)),
+  );
+
+  // Send context update from host -> cross-origin iframe via real host.updateContext and verify iframe execution context received it
   await evaluate('window.__PRB_HOST__.updateContext({ workOrderNo: "WO-MOCK-KITTED-001" })');
   await sleep(300);
 
@@ -738,25 +773,59 @@ try {
     iframeRenderedText.includes('READY:tenant-a:kitting-summary') && iframeRenderedText.includes('WO-MOCK-KITTED-001'),
   );
 
-  // --- Step C: UI-B-06 Real Browser embed:open_internal_link Whitelist & Blocking ---
-  if (iframeCtx) {
-    await evaluate('document.querySelector("[data-testid=embed-open-valid-link]").click()', iframeCtx.id);
-    await evaluate('document.querySelector("[data-testid=embed-open-evil-link]").click()', iframeCtx.id);
-    await evaluate('document.querySelector("[data-testid=embed-open-external-link]").click()', iframeCtx.id);
+  // --- Step C: UI-B-06 Real Cross-Origin iframe postMessage -> Real packages/embed-sdk Whitelist & Blocking ---
+  if (iframeCtx && hostState?.channelNonce) {
+    await evaluate(
+      `(() => {
+        const nonce = ${JSON.stringify(hostState.channelNonce)};
+        const hostOrigin = ${JSON.stringify(hostOrigin)};
+        window.parent.postMessage({
+          protocol: 'eaagp.embed.msg/v1',
+          channelNonce: nonce,
+          seq: 100,
+          type: 'embed:open_internal_link',
+          payload: { linkType: 'approval_detail', targetUrl: ${JSON.stringify(`${consoleOrigin}/approve/apr.ui-b-06`)} },
+        }, hostOrigin);
+        window.parent.postMessage({
+          protocol: 'eaagp.embed.msg/v1',
+          channelNonce: nonce,
+          seq: 101,
+          type: 'embed:open_internal_link',
+          payload: { linkType: 'approval_detail', targetUrl: 'javascript:alert(1)' },
+        }, hostOrigin);
+        window.parent.postMessage({
+          protocol: 'eaagp.embed.msg/v1',
+          channelNonce: nonce,
+          seq: 102,
+          type: 'embed:open_internal_link',
+          payload: { linkType: 'approval_detail', targetUrl: 'https://evil.example.test/approve/apr.ui-b-06' },
+        }, hostOrigin);
+        // Negative check: forged channelNonce MUST be ignored by real embed-sdk
+        window.parent.postMessage({
+          protocol: 'eaagp.embed.msg/v1',
+          channelNonce: 'forged_nonce_0000000000000000',
+          seq: 103,
+          type: 'embed:open_internal_link',
+          payload: { linkType: 'approval_detail', targetUrl: ${JSON.stringify(`${consoleOrigin}/approve/apr.forged`)} },
+        }, hostOrigin);
+      })()`,
+      iframeCtx.id,
+    );
     await sleep(300);
   }
   const linkState = await evaluate('({ opened: window.__PRB_HOST__.state.openedLinks, blocked: window.__PRB_HOST__.state.blockedLinks })');
   check(
     'UI-B-06',
-    'Valid internal console link (/approve/apr.ui-b-06) opens with noopener,noreferrer',
+    'Valid internal console link (/approve/apr.ui-b-06) opens via real embed-sdk with noopener,noreferrer (forged nonce ignored)',
     linkState?.opened?.length === 1
       && linkState.opened[0].url === `${consoleOrigin}/approve/apr.ui-b-06`
+      && linkState.opened[0].target === '_blank'
       && linkState.opened[0].features === 'noopener,noreferrer',
     linkState?.opened,
   );
   check(
     'UI-B-06',
-    'Malicious javascript: and external evil links are blocked by host SDK whitelist',
+    'Malicious javascript: and external evil links are blocked by real packages/embed-sdk whitelist',
     linkState?.blocked?.length === 2
       && linkState.blocked.some((b) => b.reason === 'TARGET_URL_PROTOCOL_FORBIDDEN')
       && linkState.blocked.some((b) => b.reason === 'TARGET_URL_ORIGIN_MISMATCH'),
@@ -831,12 +900,16 @@ try {
     },
   );
 
-  // Kill-Switch verification on authorized host
+  // Kill-Switch verification on authorized host via real host.activateKillSwitch()
   const ksResult = await evaluate('window.__PRB_HOST__.activateKillSwitch()');
   check(
     'UI-B-05',
-    'WebSDK Kill-Switch immediately removes iframe and renders safe disabled placeholder',
-    ksResult?.iframeCount === 0 && ksResult?.placeholderState === 'disabled',
+    'Real packages/embed-sdk Kill-Switch immediately disables host, removes iframe, and renders safe disabled placeholder',
+    ksResult?.enabled === false
+      && Array.isArray(ksResult?.mountedSlots) && ksResult.mountedSlots.length === 0
+      && ksResult?.iframeCount === 0
+      && ksResult?.placeholderState === 'disabled',
+    ksResult,
   );
 
   // Verify embed cookie does NOT leak back to console origin eaagp.test

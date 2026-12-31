@@ -486,6 +486,71 @@ describe('PR-B Phase 2 WebSDK OA/MES/BI Portal Host & /pad Workstation Enhanceme
     slotMes.remove()
   })
 
+  it('Phase 2.5 nit: Portal Host re-attaches visibilitychange auto-refresh listener when mount() is called again after destroyAll() (and not after Kill-Switch)', () => {
+    const slot = document.createElement('div')
+    document.body.appendChild(slot)
+    const host = createPortalEmbedHost({
+      portal: 'mes',
+      embedOrigin: 'https://embed.eaagp.corp',
+      internalConsoleOrigin: 'https://eaagp.corp',
+      tenantId: 'tenant-a',
+      enabled: true,
+    })
+
+    const sendReady = (mounted: NonNullable<ReturnType<typeof host.mount>['mounted']>, fakeWin: unknown) => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: 'https://embed.eaagp.corp',
+          source: fakeWin as unknown as MessageEventSource,
+          data: {
+            protocol: EMBED_PROTOCOL_VERSION,
+            channelNonce: mounted.channelNonce,
+            seq: 1,
+            type: 'embed:ready',
+            payload: { widgetId: 'kitting-summary', sdkVersion: '0.1.0' },
+          },
+        }),
+      )
+    }
+
+    // 1) Initial mount -> ready -> visibilitychange triggers exactly 1 portal_tab_visible refresh
+    const first = host.mount('mes-slot', { container: slot })
+    const postSpy1 = vi.fn()
+    const fakeWin1 = { postMessage: postSpy1 }
+    Object.defineProperty(first.mounted!.iframe, 'contentWindow', { configurable: true, value: fakeWin1 })
+    sendReady(first.mounted!, fakeWin1)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(postSpy1).toHaveBeenCalledTimes(1)
+    expect(postSpy1.mock.calls[0][0].type).toBe('host:refresh')
+    expect(postSpy1.mock.calls[0][0].payload).toEqual({ reason: 'portal_tab_visible' })
+
+    // 2) destroyAll() detaches visibilitychange listener cleanly
+    host.destroyAll()
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(postSpy1).toHaveBeenCalledTimes(1)
+
+    // 3) Re-mount after destroyAll() restores visibilitychange listener cleanly (exactly 1 refresh, no duplicate)
+    const second = host.mount('mes-slot', { container: slot })
+    const postSpy2 = vi.fn()
+    const fakeWin2 = { postMessage: postSpy2 }
+    Object.defineProperty(second.mounted!.iframe, 'contentWindow', { configurable: true, value: fakeWin2 })
+    sendReady(second.mounted!, fakeWin2)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(postSpy2).toHaveBeenCalledTimes(1)
+    expect(postSpy2.mock.calls[0][0].type).toBe('host:refresh')
+    expect(postSpy2.mock.calls[0][0].payload).toEqual({ reason: 'portal_tab_visible' })
+
+    // 4) activateKillSwitch() detaches listener and subsequent mount() stays disabled without re-attaching
+    host.activateKillSwitch()
+    host.mount('mes-slot', { container: slot })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(postSpy2).toHaveBeenCalledTimes(1)
+
+    host.destroyAll()
+    slot.remove()
+  })
+
   it('/pad workstation enhancements stay OFF by default and activate touch pills, in-memory recent scans (cleared on logout), and actionable error recovery when enhancedUxEnabled=true', async () => {
     let queryCount = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

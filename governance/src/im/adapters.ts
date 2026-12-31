@@ -14,6 +14,7 @@
  *   - 超时 <= 5s，支持离线注入 fetchLike 单测，零真实外呼、零遥测。
  */
 import type { DnsLookupFn, GatewayPolicy } from '../gateway-policy.js';
+import { isImProviderEnabled } from './config.js';
 import {
   assertImPayloadSafe,
   assertImResponseRedacted,
@@ -125,7 +126,15 @@ export class WeComImAdapter implements ImAdapter {
     });
   }
 
+  private isKilledOrDisabled(): boolean {
+    if (this.explicitlyDisabled) return true;
+    return !isImProviderEnabled('wecom', this.env);
+  }
+
   async healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }> {
+    if (this.isKilledOrDisabled()) {
+      return { configured: false, reachable: null, reason: 'IM_PROVIDER_DISABLED' };
+    }
     const configured = Boolean(this.corpId && this.corpSecret && this.agentId);
     if (!configured) {
       return { configured: false, reachable: null, reason: 'WECOM_CREDENTIALS_INCOMPLETE' };
@@ -164,11 +173,7 @@ export class WeComImAdapter implements ImAdapter {
 
   async sendSummary(recipient: ImRecipient, payload: ImSafeNotificationPayload): Promise<ImSendResult> {
     const started = Date.now();
-    if (
-      this.explicitlyDisabled
-      || String(this.env.IM_WECOM_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true'
-      || (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false')
-    ) {
+    if (this.isKilledOrDisabled()) {
       const redacted = assertImResponseRedacted({ providerDisabled: true });
       return {
         ok: false,
@@ -372,10 +377,7 @@ export class DingTalkImAdapter implements ImAdapter {
 
   private isKilledOrDisabled(): boolean {
     if (this.explicitlyDisabled) return true;
-    if (String(this.env.IM_DINGTALK_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true') return true;
-    if (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false') return true;
-    if (this.env.IM_DINGTALK_ENABLED !== undefined && String(this.env.IM_DINGTALK_ENABLED).trim().toLowerCase() !== 'true') return true;
-    return false;
+    return !isImProviderEnabled('dingtalk', this.env);
   }
 
   async healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }> {
@@ -622,10 +624,7 @@ export class FeishuImAdapter implements ImAdapter {
 
   private isKilledOrDisabled(): boolean {
     if (this.explicitlyDisabled) return true;
-    if (String(this.env.IM_FEISHU_KILL_SWITCH ?? 'false').trim().toLowerCase() === 'true') return true;
-    if (this.env.IM_ADAPTER_ENABLED !== undefined && String(this.env.IM_ADAPTER_ENABLED).trim().toLowerCase() === 'false') return true;
-    if (this.env.IM_FEISHU_ENABLED !== undefined && String(this.env.IM_FEISHU_ENABLED).trim().toLowerCase() !== 'true') return true;
-    return false;
+    return !isImProviderEnabled('feishu', this.env);
   }
 
   async healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }> {

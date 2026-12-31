@@ -27,7 +27,7 @@
 - **飞书（`FeishuImAdapter`、`priority=3`、`phase2-full`）**：离线可注入两步 Mode A 通道（`/open-apis/auth/v3/tenant_access_token/internal` -> `/open-apis/im/v1/messages?receive_id_type=user_id`），仅发送 Schema 2.0 `interactive` 摘要卡 + 内网受认证链接按钮；`signedInteractiveCallback: false`；出口 SSRF/Egress 与响应脱敏全覆盖。
 - **回调验签 / 时间戳防重放 / Mode A 零旁路守卫（`governance/src/im/callback-guard.ts`）**：
   - 仍不挂载任何 `/api/v1/im/webhooks/*` 公网路由（返回 404，严守 OQ-01=A）；
-  - 提供钉钉 HMAC-SHA256 Base64 与飞书 SHA-256 Hex 常量时间验签（`timingSafeEqual`）、时间戳漂移窗（过去 ≤ 300s、未来 ≤ 60s）与一次性防重放存储（`InMemoryImCallbackReplayStore`）；
+  - 钉钉按官方回调规范计算 `Base64(HMAC-SHA256(appSecret, "${timestamp}\n${appSecret}"))` 常量时间验签（`timingSafeEqual`），不强依赖 `nonce` 头，重放键基于 `dingtalk:${timestamp}:${sha256(rawBody)}`（同一回调重放 fail-closed 拒绝、同毫秒不同事件体不误杀）；飞书保持官方 `Hex(SHA-256("${timestamp}${nonce}${encryptKey}${rawBody}"))` + `feishu:${timestamp}:${nonce}` 重放防线；双平台均校验时间戳漂移窗（过去 ≤ 300s、未来 ≤ 60s）；
   - 即使验签与防重放全部通过，恒返回 `directApprovalPermitted: false`、`requiresEaagpSecPdp: true` 与 `redirectPath: /approve/<id>`，强制所有审批决策回流 EAAGP SEC v2 + PDP/PEP + Human SSO + 四眼 SoD + 一次性 Nonce。
 
 ### 2.2 嵌入式 WebSDK 宿主集成（OA / MES / BI）与 `/pad` 工位交互增强
@@ -35,7 +35,7 @@
   - 预置 `PORTAL_EMBED_PRESETS`（`oa` 默认 `my-approval-badge`、`mes` 默认 `kitting-summary`、`bi` 默认 `quality-records`，支持 `task-result-card`）；
   - 强守独立嵌入子域 `embed.eaagp.<corp>`（拒绝同源、HTTP、通配符 `'*'`），严禁继承宿主 `document.cookie`/`localStorage`/`sessionStorage`；
   - `enabled` 默认 `false`（零 iframe 挂载，渲染安全停用占位）；支持 `mount`/`updateContext`/`refresh`/`unmount`/`destroyAll`/可见性刷新/超时降级（`EMBED_LOAD_TIMEOUT`）与 `activateKillSwitch()` 一键停用清理；
-  - 后端补齐 `GET /embed/v1/runtime.js`（严格遵循 `CSP: script-src 'self'`，零 `unsafe-inline`）与 `GET /api/v1/embed/v1/widgets/task-result-card`。
+  - 后端补齐 `GET /embed/v1/runtime.js`（严格遵循 `CSP: script-src 'self'`，零 `unsafe-inline`，零硬编码测试夹具按钮，与 `EMBED_SDK_VERSION = '0.1.0'` 版本一致）与 `GET /api/v1/embed/v1/widgets/task-result-card`；两者均受服务端双开关分层保护（必须 `EMBED_ENABLED=true && EMBED_KILL_SWITCH!='true' && EMBED_PORTAL_HOST_ENABLED=true`，默认 OFF 返回 `503 EMBED_PORTAL_HOST_DISABLED`，且 `/embed/v1/t/:tenantId/:widgetType` 公共壳 HTML 不在 DOM 属性中暴露租户白名单 Origin，仅在 `EMBED_PORTAL_HOST_ENABLED=true` 时注入 `runtime.js`）。
 - **`/pad` 工位交互增强（`console/src/components/prb/PadStationPage.tsx` + `governance/src/pad/config.ts` / `routes.ts`）**：
   - 受服务端独立开关 `PAD_WORKSTATION_ENHANCED_ENABLED`（默认 `false`）控制，经 `/api/v1/pad/session` 返回 `enhancedUxEnabled`；
   - 开启时提供触控大按钮模式切换（≥48px 触控靶区）、仅内存最近扫码快捷重查条（严禁入 `localStorage`，登出/空闲超时即清）、会话到期与 30m 空闲超时提示、以及结构化错误/降级修复指引与重试按钮；关闭即刻一键回滚至 Phase 1 基础工位态。
@@ -47,11 +47,11 @@
 | `IM_ADAPTER_ENABLED` | `false` | 全局关闭 IM 路由（`503 IM_ADAPTER_DISABLED`）与消费者 |
 | `IM_OUTBOX_NOTIFIER_ENABLED` | `false` | 独立于 `OUTBOX_DELIVERY_ENABLED`，关闭不启动 IM Outbox 消费者 |
 | `IM_PROVIDERS_ENABLED` | `""` | 默认空集 fail-closed |
-| `IM_DINGTALK_ENABLED` / `IM_DINGTALK_KILL_SWITCH` | `false` / `false` | 钉钉独立默认 OFF；即使列入 `IM_PROVIDERS_ENABLED` 也需显式 `IM_DINGTALK_ENABLED=true` 才激活；置 `KILL_SWITCH=true` 或回退 `false` 瞬时阻断钉钉且不影响企微 |
-| `IM_FEISHU_ENABLED` / `IM_FEISHU_KILL_SWITCH` | `false` / `false` | 飞书独立默认 OFF；置 `KILL_SWITCH=true` 或回退 `false` 瞬时阻断飞书且不影响企微 |
-| `IM_WECOM_KILL_SWITCH` | `false` | 企微单平台应急熔断（`IM_PROVIDER_DISABLED`） |
-| `EMBED_ENABLED` / `EMBED_KILL_SWITCH` | `false` / `false` | 关闭或置 `EMBED_KILL_SWITCH=true` 瞬时返回 `503 EMBED_DISABLED` 且 `CSP: frame-ancestors 'none'` |
-| `EMBED_PORTAL_HOST_ENABLED` | `false` | OA/MES/BI 门户宿主集成独立默认 OFF 开关（前端 `createPortalEmbedHost` `enabled` 亦默认 `false`） |
+| `IM_WECOM_ENABLED` / `IM_WECOM_KILL_SWITCH` | `false` / `false` | 企微独立默认 OFF；全层 fail-closed（含直调 `WeComImAdapter` 构造层），须同时 `IM_ADAPTER_ENABLED=true && IM_WECOM_ENABLED=true && IM_WECOM_KILL_SWITCH!=true` 才激活，否则 0 fetch 返回 `IM_PROVIDER_DISABLED` |
+| `IM_DINGTALK_ENABLED` / `IM_DINGTALK_KILL_SWITCH` | `false` / `false` | 钉钉独立默认 OFF；全层 fail-closed（含直调 `DingTalkImAdapter` 构造层），须同时 `IM_ADAPTER_ENABLED=true && IM_DINGTALK_ENABLED=true && IM_DINGTALK_KILL_SWITCH!=true` 才激活；置 `KILL_SWITCH=true` 或回退 `false` 瞬时阻断钉钉且不影响企微 |
+| `IM_FEISHU_ENABLED` / `IM_FEISHU_KILL_SWITCH` | `false` / `false` | 飞书独立默认 OFF；全层 fail-closed（含直调 `FeishuImAdapter` 构造层），须同时 `IM_ADAPTER_ENABLED=true && IM_FEISHU_ENABLED=true && IM_FEISHU_KILL_SWITCH!=true` 才激活；置 `KILL_SWITCH=true` 或回退 `false` 瞬时阻断飞书且不影响企微 |
+| `EMBED_ENABLED` / `EMBED_KILL_SWITCH` | `false` / `false` | 关闭或置 `EMBED_KILL_SWITCH=true` 瞬时返回 `503 EMBED_DISABLED` 且 `CSP: frame-ancestors 'none'`（同时阻断基础嵌入面与门户宿主面） |
+| `EMBED_PORTAL_HOST_ENABLED` | `false` | OA/MES/BI 门户宿主集成双层默认 OFF 开关：服务端默认 OFF 时 `GET /embed/v1/runtime.js` 与 `GET /api/v1/embed/v1/widgets/task-result-card` 均 fail-closed 返回 `503 EMBED_PORTAL_HOST_DISABLED`，且壳页不加载 `runtime.js`（不影响 Phase 1 `EMBED_ENABLED` 基础契约）；前端 `createPortalEmbedHost` `enabled` 亦默认 `false` |
 | `PAD_ENABLED` | `false` | `/pad` 总开关，关闭即刻 `503 PAD_DISABLED` |
 | `PAD_WORKSTATION_ENHANCED_ENABLED` | `false` | `/pad` Phase 2 工位交互增强开关，关闭即刻回落 Phase 1 基础工位态 |
 | `CONSOLE_ROLE_GATE_ENABLED` | `false` | Phase 3 部署前硬门禁项；离线已验开启 403 + `true -> false` 回滚 |
@@ -69,7 +69,7 @@
 | Console Lint | `npm run lint --prefix console` | ESLint 0 errors 门禁 |
 | Console 单元测试 | `npm test --prefix console -- --run` | Vitest 全量 27 文件 / 318 用例（含 `UI-B-01..04`、WebSDK 门户宿主与 `/pad` 增强） |
 | PR-B Phase 2 + 核心安全回归 | `node --import tsx --test --test-concurrency=4 test/prb-im-adapter.test.mjs test/prb-phase2-im-dingtalk-feishu.test.mjs test/prb-im-approval-zero-bypass.test.mjs test/prb-embed-websdk.test.mjs test/prb-pad-station-console-gate.test.mjs test/auth-flow.test.mjs test/auth-security.test.mjs test/route-security-registry.test.mjs test/sec-approvals-boundary.test.mjs test/rs1-idempotency-route-lock.test.mjs test/p07-erp-mcp-transport.test.mjs test/route-pep.test.mjs test/sec-approvals.test.mjs`（cwd: `governance`） | 13 套件 / 104 用例（5 项 QA 观察 + 钉钉/飞书 Mode A + 验签防重放 + Kill-Switch + 零旁路） |
-| 真实双 Origin Chrome E2E（独立跑） | `node --import tsx scripts/test-prb-dual-origin-ui.mjs`（cwd: `governance`） | 4 个真实本地 HTTPS Origin + 无头 Chrome CDP，`UI-B-05..07` 15/15 校验，产物落 `console/ui-validation/prb-dual-origin/validation-result.json` |
+| 真实双 Origin Chrome E2E（独立跑） | `node --import tsx scripts/test-prb-dual-origin-ui.mjs`（cwd: `governance`） | 4 个真实本地 HTTPS Origin + 无头 Chrome CDP + 真实 `esbuild` 打包的 `packages/embed-sdk` ESM 产物，`UI-B-05..07` 全量校验，产物落 `console/ui-validation/prb-dual-origin/validation-result.json` |
 | 全量隔离浏览器 `test:ui` | `npm run test:ui`（cwd: repo root） | 存量 7 套 console UI 浏览器校验 + `UI 5b/5` PR-B 真实双 Origin Chrome 校验 |
 | DSH 版本锁 & 节点包冻结校验 | `npm run test:dsh-version --prefix governance`；`node --test deploy/test/node-pkg-builder.test.mjs deploy/test/node-scripts.test.mjs` | 对齐 CI `regression` 与 `node-pkg-lf-refreeze` |
 
@@ -101,3 +101,18 @@
 | **UI-B-05..07**（3 项） | `3/3 PASS` | `governance/scripts/test-prb-dual-origin-ui.mjs`（真实 4 HTTPS Origin + 无头 Chrome CDP 15/15 PASS，已接入 `npm run test:ui`） |
 
 **59 项统计汇总**：`PASS = 54 / 54`（Phase 1 + Phase 2 全部应跑项 100% 闭环：较 Phase 1 新增闭环 `E1-IM-08`、`UI-B-05`、`UI-B-06`、`UI-B-07` 共 4 项及 PR #201 全部 5 项 QA 观察）；`NOT RUN = 5`（`E1-PAD-12` 依赖 PR-A 合并；`E1-APR-06..09` 归属未来 Mode B ADR）。
+
+---
+
+## 6. Phase 2.5 启用前硬门禁加固闭环矩阵（Owner `Owner-2026-12-31T11:52CST-DA-item330-e5370-PR208-Merge`）
+
+承接独立 QA 总审 PR #208 复核意见（`AC-PR208-PRB-PHASE2-IM-WEBSDK-PAD-REVIEW-PASS-WITH-OBSERVATIONS-20261230-3e3a9339`），在独立隔离分支 `feat/pr-b-phase2-5-pre-enablement-hardening` 逐项闭环 5 项加固与 3 项一致性 nit（仍 100% 纯离线、全 Flag 默认 OFF、Phase 3 继续挂起）：
+
+| QA 编号 | 级别 | 闭环实现 | 实证测试 |
+|---|---|---|---|
+| **I-a** | 硬门禁 | `governance/src/im/config.ts` 新增 `IM_WECOM_ENABLED` 统一三通道显式开启契约；`governance/src/im/adapters.ts` 中 `WeComImAdapter` / `DingTalkImAdapter` / `FeishuImAdapter` 构造与发送层统一通过 `isImProviderEnabled` 执行严格默认 OFF（`env: {}`、仅开总开关、仅开通道开关、或 Kill-Switch 均返回 `IM_PROVIDER_DISABLED` 且 `fetchCalls === 0`） | `prb-im-adapter.test.mjs`、`prb-phase2-im-dingtalk-feishu.test.mjs` |
+| **I-b** | 硬门禁 | `governance/src/im/callback-guard.ts` 将钉钉回调签名修正为官方规范 `base64(HMAC-SHA256(appSecret, "${timestamp}\n${appSecret}"))`（恒时比对 `timingSafeEqual`）；钉钉回调不再强制要求 `nonce` 头，重放键改为 `dingtalk:${timestamp}:${sha256(rawBody)}`（重放拒绝、同毫秒不同事件体不误杀）；飞书与 Mode A 零旁路契约保持不变 | `prb-phase2-im-dingtalk-feishu.test.mjs`（原生 `node:crypto` 独立计算官方测试向量，非自证） |
+| **O3-a** | 硬门禁 | 彻底移除 `governance/src/embed/routes.ts` 生产 `/embed/v1/runtime.js` 中全部硬编码测试夹具按钮与 `javascript:alert(1)` / `evil.example.test` / `apr.ui-b-06` 字面量；`UI-B-06` 改由 `test-prb-dual-origin-ui.mjs` 经真实跨 Origin iframe `postMessage` 端到端验证 | `prb-embed-websdk.test.mjs`、`test-prb-dual-origin-ui.mjs` |
+| **W-a** | 接线对齐 | `governance/src/embed/routes.ts` 在 `GET /embed/v1/runtime.js`、`/embed/v1/t/:tenantId/:widgetType` 壳脚本注入及 `GET /api/v1/embed/v1/widgets/task-result-card` 接入 `isEmbedPortalHostEnabled()` 双层默认 OFF 守卫（默认 OFF 返回 `503 EMBED_PORTAL_HOST_DISABLED`，不破坏 Phase 1 `EMBED_ENABLED` 契约），并与本文档 §2.2/§2.3 100% 对齐 | `prb-embed-websdk.test.mjs` |
+| **T-a** | 测试真实性 | `governance/scripts/test-prb-dual-origin-ui.mjs` 运行期调用仓库既有 `esbuild` 将真实 `packages/embed-sdk/src/index.ts` 打包为 `/eaagp-embed-sdk.js` ESM 产物并由宿主 HTTPS Origin 直接 `import { createPortalEmbedHost } from '/eaagp-embed-sdk.js'` 驱动完成 `UI-B-05..07` 全量验证 | `test-prb-dual-origin-ui.mjs`、`npm run test:ui` |
+| **Nits (3)** | 一致性收敛 | 1) 统一 `runtime.js` `SDK_VERSION = '0.1.0'` 与 `EMBED_SDK_VERSION`；2) 修复 `packages/embed-sdk/src/portal-host.ts` `destroyAll()` 后再次 `mount()` 时的 `visibilitychange` 监听恢复；3) 从 `/embed/v1/t/:tenantId/:widgetType` 公共壳 HTML 移除不必要的 `data-embed-allowed-origins` 与 `data-console-origin` | `prb-embed-websdk.test.mjs`、`prb-websdk-and-surfaces.test.tsx` |

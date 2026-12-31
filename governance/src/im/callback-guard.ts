@@ -41,13 +41,13 @@ export interface VerifyImCallbackEnvelopeInput {
   provider: Exclude<ImProviderId, 'wecom'>;
   /** 秒级或毫秒级时间戳字符串（钉钉常为毫秒，飞书常为秒） */
   timestamp: string;
-  /** 飞书 X-Lark-Request-Nonce 或事件唯一防重放标识 */
-  nonce: string;
+  /** 飞书 X-Lark-Request-Nonce（飞书必填；钉钉官方回调头不带 nonce，可选） */
+  nonce?: string;
   /** 钉钉 HMAC-SHA256 Base64 签名或飞书 SHA-256 Hex 签名 */
   signature: string;
   /** 原始请求体（未二次序列化） */
   rawBody: string;
-  /** 服务端静态配置的验签密钥（钉钉 Signing Secret / 飞书 Encrypt Key） */
+  /** 服务端静态配置的验签密钥（钉钉 AppSecret / 飞书 Encrypt Key） */
   signingSecret: string;
   /** 关联审批单号（仅用于构造 Mode A 回流路径，严禁直接决裁） */
   approvalId: string;
@@ -82,9 +82,13 @@ function constantTimeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
-/** 计算钉钉回调签名：Base64(HMAC-SHA256(secret, `${timestamp}\n${rawBody}`)) */
-export function signDingTalkEnvelope(timestamp: string, rawBody: string, secret: string): string {
-  return createHmac('sha256', secret).update(`${timestamp}\n${rawBody}`, 'utf8').digest('base64');
+/**
+ * 计算钉钉官方回调签名（PR-B Phase 2.5 I-b）：
+ *   stringToSign = `${timestamp}\n${appSecret}`
+ *   sign = Base64(HMAC-SHA256(appSecret, `${timestamp}\n${appSecret}`))
+ */
+export function signDingTalkEnvelope(timestamp: string, appSecret: string): string {
+  return createHmac('sha256', appSecret).update(`${timestamp}\n${appSecret}`, 'utf8').digest('base64');
 }
 
 /** 计算飞书回调签名：Hex(SHA-256(`${timestamp}${nonce}${encryptKey}${rawBody}`)) */
@@ -122,10 +126,13 @@ export async function verifyImSignedCallbackForModeARedirect(
   }
 
   const timestamp = input.timestamp.trim();
-  const nonce = input.nonce.trim();
+  const nonce = (input.nonce ?? '').trim();
   const signature = input.signature.trim();
   const approvalId = input.approvalId.trim();
-  if (!timestamp || !nonce || !signature || nonce.length > 128 || !APPROVAL_ID_RE.test(approvalId)) {
+  if (!timestamp || !signature || nonce.length > 128 || !APPROVAL_ID_RE.test(approvalId)) {
+    return fail('IM_CALLBACK_PARAMS_INVALID');
+  }
+  if (input.provider === 'feishu' && !nonce) {
     return fail('IM_CALLBACK_PARAMS_INVALID');
   }
 
@@ -140,14 +147,18 @@ export async function verifyImSignedCallbackForModeARedirect(
   }
 
   const expectedSig = input.provider === 'dingtalk'
-    ? signDingTalkEnvelope(timestamp, input.rawBody, secret)
+    ? signDingTalkEnvelope(timestamp, secret)
     : signFeishuEnvelope(timestamp, nonce, secret, input.rawBody);
 
   if (!constantTimeEqual(signature, expectedSig)) {
     return fail('IM_CALLBACK_SIGNATURE_INVALID');
   }
 
-  const replayKey = `${input.provider}:${timestamp}:${nonce}`;
+  // 钉钉官方回调头不含 nonce：基于 timestamp + sha256(rawBody) 构建确定性重放键；
+  // 同一回调重放 fail-closed 拒绝，同毫秒不同事件体不误杀。
+  const replayKey = input.provider === 'dingtalk'
+    ? `dingtalk:${timestamp}:${createHash('sha256').update(input.rawBody, 'utf8').digest('hex')}`
+    : `feishu:${timestamp}:${nonce}`;
   const firstUse = await input.replayStore.consumeOnce(replayKey, IM_CALLBACK_MAX_PAST_SKEW_SECONDS + 60, nowMs);
   if (!firstUse) {
     return fail('IM_CALLBACK_REPLAY_DETECTED');

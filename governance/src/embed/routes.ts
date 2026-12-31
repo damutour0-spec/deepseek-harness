@@ -37,6 +37,7 @@ import {
   EMBED_TICKET_TTL_SECONDS,
   isConfiguredTenantEmbedOrigin,
   isEmbedEnabled,
+  isEmbedPortalHostEnabled,
   loadEmbedPortalServices,
   normalizeStrictHttpsOrigin,
   resolveTenantEmbedOrigins,
@@ -88,22 +89,15 @@ function applyExactEmbedCorsHeaders(reply: FastifyReply, exactAllowedOrigin: str
 const EMBED_IFRAME_RUNTIME_JS = `'use strict';
 (function () {
   var PROTOCOL = 'eaagp.embed.msg/v1';
-  var SDK_VERSION = '0.2.0';
+  var SDK_VERSION = '0.1.0';
   var NONCE_RE = /^[A-Za-z0-9_-]{22,64}$/;
+  var HTTPS_ORIGIN_RE = /^https:\\/\\/[^/\\s]+$/i;
   var body = document.body;
   var root = document.getElementById('eaagp-embed-root');
   if (!body || !root) return;
 
   var tenantId = body.getAttribute('data-embed-tenant') || '';
   var widgetId = body.getAttribute('data-embed-widget') || '';
-  var consoleOrigin = body.getAttribute('data-console-origin') || '';
-  var allowedOrigins = [];
-  try {
-    var parsed = JSON.parse(body.getAttribute('data-embed-allowed-origins') || '[]');
-    if (Array.isArray(parsed)) allowedOrigins = parsed;
-  } catch (e) {
-    allowedOrigins = [];
-  }
 
   var boundHostOrigin = null;
   var boundNonce = null;
@@ -111,7 +105,7 @@ const EMBED_IFRAME_RUNTIME_JS = `'use strict';
   var outboundSeq = 0;
 
   function postToHost(type, payload) {
-    if (!boundHostOrigin || !boundNonce || !window.parent) return;
+    if (!boundHostOrigin || !boundNonce || !window.parent || window.parent === window) return;
     outboundSeq += 1;
     window.parent.postMessage({
       protocol: PROTOCOL,
@@ -138,48 +132,14 @@ const EMBED_IFRAME_RUNTIME_JS = `'use strict';
       ctxEl.textContent = contextInfo;
       wrap.appendChild(ctxEl);
     }
-    var btnValid = document.createElement('button');
-    btnValid.type = 'button';
-    btnValid.setAttribute('data-testid', 'embed-open-valid-link');
-    btnValid.textContent = 'Open Internal Approval';
-    btnValid.addEventListener('click', function () {
-      if (consoleOrigin) {
-        postToHost('embed:open_internal_link', {
-          linkType: 'approval_detail',
-          targetUrl: consoleOrigin + '/approve/apr.ui-b-06'
-        });
-      }
-    });
-    var btnEvil = document.createElement('button');
-    btnEvil.type = 'button';
-    btnEvil.setAttribute('data-testid', 'embed-open-evil-link');
-    btnEvil.textContent = 'Test Untrusted Link';
-    btnEvil.addEventListener('click', function () {
-      postToHost('embed:open_internal_link', {
-        linkType: 'approval_detail',
-        targetUrl: 'javascript:alert(1)'
-      });
-    });
-    var btnExternal = document.createElement('button');
-    btnExternal.type = 'button';
-    btnExternal.setAttribute('data-testid', 'embed-open-external-link');
-    btnExternal.textContent = 'Test External Link';
-    btnExternal.addEventListener('click', function () {
-      postToHost('embed:open_internal_link', {
-        linkType: 'approval_detail',
-        targetUrl: 'https://evil.example.test/approve/apr.ui-b-06'
-      });
-    });
-    wrap.appendChild(btnValid);
-    wrap.appendChild(btnEvil);
-    wrap.appendChild(btnExternal);
     root.appendChild(wrap);
   }
 
   window.addEventListener('message', function (event) {
-    var expectedOrigin = boundHostOrigin || (allowedOrigins.indexOf(event.origin) >= 0 ? event.origin : '');
-    if (!expectedOrigin || event.origin !== expectedOrigin) return;
+    if (!window.parent || window.parent === window) return;
     if (event.source !== window.parent) return;
+    if (typeof event.origin !== 'string' || !HTTPS_ORIGIN_RE.test(event.origin)) return;
+    if (boundHostOrigin && event.origin !== boundHostOrigin) return;
     var data = event.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
     if (data.protocol !== PROTOCOL) return;
@@ -192,6 +152,7 @@ const EMBED_IFRAME_RUNTIME_JS = `'use strict';
       if (boundNonce) return;
       if (data.payload.hostOrigin !== event.origin) return;
       if (data.payload.tenantId !== tenantId) return;
+      if (data.payload.widgetId !== widgetId) return;
       boundHostOrigin = event.origin;
       boundNonce = data.channelNonce;
       lastInboundSeq = data.seq;
@@ -385,12 +346,16 @@ export function registerEmbedRoutes(
   app.options('/api/v1/embed/v1/widgets/:widgetType', handleEmbedPreflight);
 
   // 0.5) GET /embed/v1/runtime.js：严格同源（script-src 'self'）iframe 协议运行时，无 unsafe-inline
+  // PR-B Phase 2.5（W-a）：门户宿主运行时入口受 EMBED_ENABLED + EMBED_PORTAL_HOST_ENABLED 双开关分层保护（默认 OFF fail-closed）
   app.get('/embed/v1/runtime.js', async (_req: FastifyRequest, reply: FastifyReply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cache-Control', 'no-store');
     if (!isEmbedEnabled()) {
       return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_DISABLED');
+    }
+    if (!isEmbedPortalHostEnabled()) {
+      return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_PORTAL_HOST_DISABLED');
     }
     try {
       assertEmbedOriginIsolation();
@@ -414,9 +379,8 @@ export function registerEmbedRoutes(
       return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_DISABLED');
     }
 
-    let origins: { embedOrigin: string; consoleOrigin: string };
     try {
-      origins = assertEmbedOriginIsolation();
+      assertEmbedOriginIsolation();
     } catch {
       reply.header('Content-Security-Policy', buildTenantEmbedCsp([]));
       return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_ORIGIN_ISOLATION_INVALID');
@@ -444,9 +408,9 @@ export function registerEmbedRoutes(
     }
 
     const safeTenant = tenantId.replace(/[^A-Za-z0-9._-]/g, '');
-    const encodedAllowedOrigins = JSON.stringify(allowedOrigins).replace(/"/g, '&quot;');
-    const safeConsoleOrigin = origins.consoleOrigin.replace(/"/g, '&quot;');
-    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>EAAGP Embed</title><script src="/embed/v1/runtime.js" defer></script></head><body data-embed-tenant="${safeTenant}" data-embed-widget="${widgetType}" data-embed-allowed-origins="${encodedAllowedOrigins}" data-console-origin="${safeConsoleOrigin}"><div id="eaagp-embed-root"></div></body></html>`;
+    const portalHostEnabled = isEmbedPortalHostEnabled();
+    const runtimeScriptTag = portalHostEnabled ? '<script src="/embed/v1/runtime.js" defer></script>' : '';
+    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>EAAGP Embed</title>${runtimeScriptTag}</head><body data-embed-tenant="${safeTenant}" data-embed-widget="${widgetType}" data-portal-host-enabled="${portalHostEnabled ? 'true' : 'false'}"><div id="eaagp-embed-root"></div></body></html>`;
     return reply.code(200).type('text/html; charset=utf-8').send(html);
   });
 
@@ -878,11 +842,16 @@ export function registerEmbedRoutes(
     };
   });
 
-  // 8) GET /api/v1/embed/v1/widgets/task-result-card（Phase 2：只读任务结果摘要卡，严禁写路径与原始敏感上下文）
+  // 8) GET /api/v1/embed/v1/widgets/task-result-card（Phase 2/2.5 W-a：门户宿主只读任务结果摘要卡，受 EMBED_PORTAL_HOST_ENABLED 分层保护）
   app.get('/api/v1/embed/v1/widgets/task-result-card', async (req: FastifyRequest, reply: FastifyReply) => {
     const requestId = routeRequestId(req);
     const origins = assertEmbedEnabledAndIsolated(reply, requestId);
     if (!origins) return;
+    if (!isEmbedPortalHostEnabled()) {
+      return reply.code(503).send({
+        error: { code: 'EMBED_PORTAL_HOST_DISABLED', message: 'WebSDK portal host integration is disabled', requestId },
+      });
+    }
     const session = await validateActiveEmbedSessionAndOrigin(pool, req, reply, requestId, nowMsFn());
     if (!session) return;
 
