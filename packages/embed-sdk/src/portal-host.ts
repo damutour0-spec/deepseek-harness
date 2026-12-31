@@ -189,6 +189,7 @@ export function createPortalEmbedHost(config: PortalEmbedHostConfig): PortalEmbe
 
   // 默认 OFF：仅当显式传入 enabled: true 时允许挂载 iframe
   let active = config.enabled === true;
+  let visibilityListenerAttached = false;
   const slots = new Map<string, InternalSlotRecord>();
 
   const onVisibilityChange = () => {
@@ -200,8 +201,26 @@ export function createPortalEmbedHost(config: PortalEmbedHostConfig): PortalEmbe
     }
   };
 
-  if (config.autoRefreshOnVisible !== false && typeof document !== 'undefined') {
+  function attachVisibilityListener(): void {
+    if (
+      visibilityListenerAttached
+      || config.autoRefreshOnVisible === false
+      || typeof document === 'undefined'
+    ) {
+      return;
+    }
     document.addEventListener('visibilitychange', onVisibilityChange);
+    visibilityListenerAttached = true;
+  }
+
+  function detachVisibilityListener(): void {
+    if (!visibilityListenerAttached || typeof document === 'undefined') return;
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    visibilityListenerAttached = false;
+  }
+
+  if (active) {
+    attachVisibilityListener();
   }
 
   function updateSlotStatus(record: InternalSlotRecord, status: PortalSlotStatus, safeCode?: string): void {
@@ -262,6 +281,9 @@ export function createPortalEmbedHost(config: PortalEmbedHostConfig): PortalEmbe
           mounted: null,
         };
       }
+
+      // destroyAll() 移除监听后若宿主仍处于 active 态再次 mount()，恢复 visibilitychange 自动刷新监听
+      attachVisibilityListener();
 
       const initialCtx = options.initialContext ? sanitizeSafeContext(options.initialContext) : undefined;
       const record: InternalSlotRecord = {
@@ -361,9 +383,7 @@ export function createPortalEmbedHost(config: PortalEmbedHostConfig): PortalEmbe
         );
         updateSlotStatus(record, 'disabled', reason);
       }
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      detachVisibilityListener();
     },
 
     destroyAll(): void {
@@ -375,9 +395,7 @@ export function createPortalEmbedHost(config: PortalEmbedHostConfig): PortalEmbe
         record.container.textContent = '';
         slots.delete(slotId);
       }
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      detachVisibilityListener();
     },
 
     getStatus(slotId: string): { status: PortalSlotStatus; safeCode?: string } {

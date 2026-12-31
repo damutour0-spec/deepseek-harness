@@ -2,6 +2,7 @@
 // Multi-Provider Outbox Fanout (E1-IM-08), Callback Signature/Timestamp/Replay Fail-Closed,
 // Independent Default-OFF Flags & Kill-Switches, and Zero-External-Network Enforcement.
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import test, { afterEach, beforeEach, mock } from 'node:test';
 import { normalizePolicy } from '../src/gateway-policy.ts';
 import {
@@ -61,15 +62,21 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-test('Phase 2 IM flags: DingTalk & Feishu default OFF even when listed in IM_PROVIDERS_ENABLED; Kill-Switch isolates each provider', () => {
+test('Phase 2/2.5 IM flags (I-a): WeCom, DingTalk & Feishu all default OFF even when listed in IM_PROVIDERS_ENABLED; Kill-Switch isolates each provider', () => {
   assert.deepEqual([...IM_PROVIDER_PRIORITY], ['wecom', 'dingtalk', 'feishu']);
 
-  // Default OFF when IM_ADAPTER_ENABLED unset
+  // Default OFF when IM_ADAPTER_ENABLED unset or only one flag is set
   assert.equal(isImProviderEnabled('wecom', {}), false);
   assert.equal(isImProviderEnabled('dingtalk', {}), false);
   assert.equal(isImProviderEnabled('feishu', {}), false);
+  assert.equal(isImProviderEnabled('wecom', { IM_ADAPTER_ENABLED: 'true' }), false);
+  assert.equal(isImProviderEnabled('dingtalk', { IM_ADAPTER_ENABLED: 'true' }), false);
+  assert.equal(isImProviderEnabled('feishu', { IM_ADAPTER_ENABLED: 'true' }), false);
+  assert.equal(isImProviderEnabled('wecom', { IM_WECOM_ENABLED: 'true' }), false);
+  assert.equal(isImProviderEnabled('dingtalk', { IM_DINGTALK_ENABLED: 'true' }), false);
+  assert.equal(isImProviderEnabled('feishu', { IM_FEISHU_ENABLED: 'true' }), false);
 
-  // Even if IM_PROVIDERS_ENABLED lists all three, dingtalk & feishu stay OFF without explicit IM_DINGTALK_ENABLED / IM_FEISHU_ENABLED
+  // Even if IM_PROVIDERS_ENABLED lists all three, ALL providers stay OFF without their explicit per-channel flag
   const baseEnv = {
     IM_ADAPTER_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'wecom,dingtalk,feishu',
@@ -77,12 +84,20 @@ test('Phase 2 IM flags: DingTalk & Feishu default OFF even when listed in IM_PRO
     IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
     IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
   };
-  const cfgDefault = resolveAndAssertImConfig(baseEnv);
-  assert.deepEqual(cfgDefault.enabledProviders, ['wecom']);
+  const cfgDefaultAllOff = resolveAndAssertImConfig(baseEnv);
+  assert.deepEqual(cfgDefaultAllOff.enabledProviders, []);
 
-  // Enabling DingTalk & Feishu explicitly activates deterministic priority order [wecom, dingtalk, feishu]
+  // Enabling WeCom alone activates only WeCom while DingTalk & Feishu stay OFF
+  const cfgWecomOnly = resolveAndAssertImConfig({
+    ...baseEnv,
+    IM_WECOM_ENABLED: 'true',
+  });
+  assert.deepEqual(cfgWecomOnly.enabledProviders, ['wecom']);
+
+  // Enabling WeCom, DingTalk & Feishu explicitly activates deterministic priority order [wecom, dingtalk, feishu]
   const cfgAll = resolveAndAssertImConfig({
     ...baseEnv,
+    IM_WECOM_ENABLED: 'true',
     IM_DINGTALK_ENABLED: 'true',
     IM_FEISHU_ENABLED: 'true',
   });
@@ -91,15 +106,17 @@ test('Phase 2 IM flags: DingTalk & Feishu default OFF even when listed in IM_PRO
   // Independent Kill-Switch stops only DingTalk without affecting WeCom or Feishu
   const cfgKillDing = resolveAndAssertImConfig({
     ...baseEnv,
+    IM_WECOM_ENABLED: 'true',
     IM_DINGTALK_ENABLED: 'true',
     IM_FEISHU_ENABLED: 'true',
     IM_DINGTALK_KILL_SWITCH: 'true',
   });
   assert.deepEqual(cfgKillDing.enabledProviders, ['wecom', 'feishu']);
 
-  // Flipping back to default OFF (one-click rollback to Phase 1 WeCom-only)
+  // Flipping DingTalk & Feishu back to OFF (one-click rollback to Phase 1 WeCom-only)
   const cfgRollback = resolveAndAssertImConfig({
     ...baseEnv,
+    IM_WECOM_ENABLED: 'true',
     IM_DINGTALK_ENABLED: 'false',
     IM_FEISHU_ENABLED: 'false',
   });
@@ -213,17 +230,44 @@ test('Phase 2 DingTalk (P2) & Feishu (P3): positive Mode A 2-step delivery, sens
   const wcKilled = new WeComImAdapter({
     corpId: 'c1', corpSecret: 's1', agentId: '10001',
     internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: tripwireFetch,
-    env: { IM_ADAPTER_ENABLED: 'true', IM_WECOM_KILL_SWITCH: 'true' },
+    env: { IM_ADAPTER_ENABLED: 'true', IM_WECOM_ENABLED: 'true', IM_WECOM_KILL_SWITCH: 'true' },
   });
   assert.equal((await dtKilled.sendSummary({ userId: 'u1', externalUserId: 'dt1', tenantId: 'tenant-a' }, SAMPLE_SAFE_PAYLOAD)).errorCode, 'IM_PROVIDER_DISABLED');
   assert.equal((await fsKilled.sendSummary({ userId: 'u1', externalUserId: 'fs1', tenantId: 'tenant-a' }, SAMPLE_SAFE_PAYLOAD)).errorCode, 'IM_PROVIDER_DISABLED');
   assert.equal((await wcKilled.sendSummary({ userId: 'u1', externalUserId: 'wc1', tenantId: 'tenant-a' }, SAMPLE_SAFE_PAYLOAD)).errorCode, 'IM_PROVIDER_DISABLED');
   assert.equal(leakedCallCount, 0);
 
+  // I-a: Constructor-layer strict default OFF (env:{}, master-only, channel-only) blocks all 3 adapters with 0 fetch calls
+  let failClosedFetchCalls = 0;
+  const zeroFetch = async () => {
+    failClosedFetchCalls += 1;
+    throw new Error('fetch must not be called when adapter is disabled');
+  };
+  for (const [adapter, extId] of [
+    [new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: {} }), 'wc-off'],
+    [new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_ADAPTER_ENABLED: 'true' } }), 'wc-master-only'],
+    [new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_WECOM_ENABLED: 'true' } }), 'wc-ch-only'],
+    [new DingTalkImAdapter({ appKey: 'dt-key', appSecret: 'dt-secret', agentId: '30001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: {} }), 'dt-off'],
+    [new DingTalkImAdapter({ appKey: 'dt-key', appSecret: 'dt-secret', agentId: '30001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_ADAPTER_ENABLED: 'true' } }), 'dt-master-only'],
+    [new DingTalkImAdapter({ appKey: 'dt-key', appSecret: 'dt-secret', agentId: '30001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_DINGTALK_ENABLED: 'true' } }), 'dt-ch-only'],
+    [new FeishuImAdapter({ appId: 'cli_1', appSecret: 'fs-secret', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: {} }), 'fs-off'],
+    [new FeishuImAdapter({ appId: 'cli_1', appSecret: 'fs-secret', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_ADAPTER_ENABLED: 'true' } }), 'fs-master-only'],
+    [new FeishuImAdapter({ appId: 'cli_1', appSecret: 'fs-secret', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY, fetchLike: zeroFetch, env: { IM_FEISHU_ENABLED: 'true' } }), 'fs-ch-only'],
+  ]) {
+    const res = await adapter.sendSummary({ userId: 'u1', externalUserId: extId, tenantId: 'tenant-a' }, SAMPLE_SAFE_PAYLOAD);
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, 'IM_PROVIDER_DISABLED');
+    const hc = await adapter.healthCheck();
+    assert.equal(hc.configured, false);
+    assert.equal(hc.reason, 'IM_PROVIDER_DISABLED');
+  }
+  assert.equal(failClosedFetchCalls, 0);
+
   // SSRF IPv4-mapped IPv6 blocked on DingTalk & Feishu + response redaction strips secrets
   const dtSsrf = new DingTalkImAdapter({
     appKey: 'dt-key', appSecret: 'dt-secret', agentId: '30001',
     internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY,
+    env: { IM_ADAPTER_ENABLED: 'true', IM_DINGTALK_ENABLED: 'true' },
     dnsLookup: async () => [{ address: '::ffff:127.0.0.1', family: 6 }],
     fetchLike: tripwireFetch,
   });
@@ -232,6 +276,7 @@ test('Phase 2 DingTalk (P2) & Feishu (P3): positive Mode A 2-step delivery, sens
   const fsRateLimited = new FeishuImAdapter({
     appId: 'cli_1', appSecret: 'fs-secret-leak-check',
     internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: EGRESS_POLICY,
+    env: { IM_ADAPTER_ENABLED: 'true', IM_FEISHU_ENABLED: 'true' },
     fetchLike: async (url) => {
       if (String(url).includes('/tenant_access_token/internal')) {
         return { ok: true, status: 200, json: async () => ({ code: 0, tenant_access_token: 'tok-secret-leak' }) };
@@ -251,6 +296,7 @@ test('E1-IM-08: multi-platform outbox fanout (WeCom -> DingTalk -> Feishu) prese
     IM_ADAPTER_ENABLED: 'true',
     IM_OUTBOX_NOTIFIER_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'feishu,dingtalk,wecom',
+    IM_WECOM_ENABLED: 'true',
     IM_DINGTALK_ENABLED: 'true',
     IM_FEISHU_ENABLED: 'true',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
@@ -329,12 +375,13 @@ test('E1-IM-08: multi-platform outbox fanout (WeCom -> DingTalk -> Feishu) prese
   assert.equal(delivered[2].body.receive_id, 'feishu-ext-u1');
 });
 
-test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/future timestamps & replay, and enforce Mode A EAAGP SEC/PDP return', async () => {
+test('Phase 2/2.5 Callback Guard (I-b): DingTalk official HMAC-SHA256(appSecret, timestamp\\nappSecret) without nonce header, sha256(rawBody) replay key, Feishu SHA-256, and Mode A EAAGP SEC/PDP return', async () => {
   const replayStore = new InMemoryImCallbackReplayStore();
   const nowMs = Date.parse('2026-12-30T15:30:00Z');
-  const dtSecret = 'dingtalk-signing-secret-at-least-32-chars';
+  const dtSecret = 'dingtalk-app-secret-at-least-32-chars';
   const fsSecret = 'feishu-encrypt-key-at-least-32-chars';
   const rawBody = JSON.stringify({ eventId: 'ev-1', approvalId: 'apr.sec-99' });
+  const rawBodyDifferent = JSON.stringify({ eventId: 'ev-2', approvalId: 'apr.sec-99' });
 
   const envAllOn = {
     IM_ADAPTER_ENABLED: 'true',
@@ -342,14 +389,21 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
     IM_FEISHU_ENABLED: 'true',
   };
 
-  // 1) DingTalk valid signature + fresh timestamp -> MODE_A_REDIRECT_ONLY (NEVER directApprovalPermitted)
+  // Independent native node:crypto computation of DingTalk official callback signature:
+  // sign = base64(HMAC-SHA256(appSecret, `${timestamp}\n${appSecret}`))
+  const nativeDingTalkSign = (ts, appSecret) =>
+    createHmac('sha256', appSecret).update(`${ts}\n${appSecret}`, 'utf8').digest('base64');
+
+  // 1) DingTalk official vector WITHOUT nonce header -> MODE_A_REDIRECT_ONLY (NEVER directApprovalPermitted)
   const dtTs = String(nowMs);
-  const dtSig = signDingTalkEnvelope(dtTs, rawBody, dtSecret);
+  const dtOfficialSig = nativeDingTalkSign(dtTs, dtSecret);
+  assert.equal(signDingTalkEnvelope(dtTs, dtSecret), dtOfficialSig);
+
   const dtValid = await verifyImSignedCallbackForModeARedirect({
     provider: 'dingtalk',
     timestamp: dtTs,
-    nonce: 'dt-nonce-001',
-    signature: dtSig,
+    // DingTalk official callback headers do NOT include a nonce header
+    signature: dtOfficialSig,
     rawBody,
     signingSecret: dtSecret,
     approvalId: 'apr.sec-99',
@@ -363,12 +417,11 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   assert.equal(dtValid.requiresEaagpSecPdp, true);
   assert.equal(dtValid.redirectPath, '/approve/apr.sec-99');
 
-  // 2) Exact replay -> IM_CALLBACK_REPLAY_DETECTED (fail-closed)
+  // 2) Exact replay (without nonce AND with attacker-injected fake nonce) -> IM_CALLBACK_REPLAY_DETECTED (fail-closed)
   const dtReplay = await verifyImSignedCallbackForModeARedirect({
     provider: 'dingtalk',
     timestamp: dtTs,
-    nonce: 'dt-nonce-001',
-    signature: dtSig,
+    signature: dtOfficialSig,
     rawBody,
     signingSecret: dtSecret,
     approvalId: 'apr.sec-99',
@@ -380,11 +433,71 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   assert.equal(dtReplay.code, 'IM_CALLBACK_REPLAY_DETECTED');
   assert.equal(dtReplay.directApprovalPermitted, false);
 
-  // 3) Tampered signature -> IM_CALLBACK_SIGNATURE_INVALID
+  const dtReplayWithFakeNonce = await verifyImSignedCallbackForModeARedirect({
+    provider: 'dingtalk',
+    timestamp: dtTs,
+    nonce: 'attacker-fresh-nonce',
+    signature: dtOfficialSig,
+    rawBody,
+    signingSecret: dtSecret,
+    approvalId: 'apr.sec-99',
+    replayStore,
+    env: envAllOn,
+    nowMs,
+  });
+  assert.equal(dtReplayWithFakeNonce.valid, false);
+  assert.equal(dtReplayWithFakeNonce.code, 'IM_CALLBACK_REPLAY_DETECTED');
+
+  // 3) Same-millisecond distinct event body (same timestamp, different rawBody) -> NOT falsely killed
+  const dtDistinctBody = await verifyImSignedCallbackForModeARedirect({
+    provider: 'dingtalk',
+    timestamp: dtTs,
+    signature: dtOfficialSig,
+    rawBody: rawBodyDifferent,
+    signingSecret: dtSecret,
+    approvalId: 'apr.sec-99',
+    replayStore,
+    env: envAllOn,
+    nowMs,
+  });
+  assert.equal(dtDistinctBody.valid, true);
+  assert.equal(dtDistinctBody.code, 'MODE_A_REDIRECT_ONLY');
+  assert.equal(dtDistinctBody.directApprovalPermitted, false);
+  assert.equal(dtDistinctBody.requiresEaagpSecPdp, true);
+
+  // 4) Wrong secret / tampered signature / old non-official (timestamp\nrawBody) signature -> IM_CALLBACK_SIGNATURE_INVALID
+  const legacyNonOfficialSig = createHmac('sha256', dtSecret).update(`${dtTs}\n${rawBody}`, 'utf8').digest('base64');
+  const dtLegacySig = await verifyImSignedCallbackForModeARedirect({
+    provider: 'dingtalk',
+    timestamp: dtTs,
+    signature: legacyNonOfficialSig,
+    rawBody,
+    signingSecret: dtSecret,
+    approvalId: 'apr.sec-99',
+    replayStore,
+    env: envAllOn,
+    nowMs,
+  });
+  assert.equal(dtLegacySig.valid, false);
+  assert.equal(dtLegacySig.code, 'IM_CALLBACK_SIGNATURE_INVALID');
+
+  const dtWrongSecretSig = await verifyImSignedCallbackForModeARedirect({
+    provider: 'dingtalk',
+    timestamp: dtTs,
+    signature: nativeDingTalkSign(dtTs, 'wrong-dingtalk-secret-at-least-32-chars'),
+    rawBody,
+    signingSecret: dtSecret,
+    approvalId: 'apr.sec-99',
+    replayStore,
+    env: envAllOn,
+    nowMs,
+  });
+  assert.equal(dtWrongSecretSig.valid, false);
+  assert.equal(dtWrongSecretSig.code, 'IM_CALLBACK_SIGNATURE_INVALID');
+
   const dtBadSig = await verifyImSignedCallbackForModeARedirect({
     provider: 'dingtalk',
     timestamp: dtTs,
-    nonce: 'dt-nonce-002',
     signature: 'invalid-signature',
     rawBody,
     signingSecret: dtSecret,
@@ -396,13 +509,12 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   assert.equal(dtBadSig.valid, false);
   assert.equal(dtBadSig.code, 'IM_CALLBACK_SIGNATURE_INVALID');
 
-  // 4) Stale timestamp (> 300s) & future timestamp (> 60s) -> IM_CALLBACK_TIMESTAMP_SKEW
+  // 5) Stale timestamp (> 300s) & future timestamp (> 60s) -> IM_CALLBACK_TIMESTAMP_SKEW
   const staleTs = String(nowMs - 301 * 1000);
   const dtStale = await verifyImSignedCallbackForModeARedirect({
     provider: 'dingtalk',
     timestamp: staleTs,
-    nonce: 'dt-nonce-003',
-    signature: signDingTalkEnvelope(staleTs, rawBody, dtSecret),
+    signature: nativeDingTalkSign(staleTs, dtSecret),
     rawBody,
     signingSecret: dtSecret,
     approvalId: 'apr.sec-99',
@@ -417,8 +529,7 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   const dtFuture = await verifyImSignedCallbackForModeARedirect({
     provider: 'dingtalk',
     timestamp: futureTs,
-    nonce: 'dt-nonce-004',
-    signature: signDingTalkEnvelope(futureTs, rawBody, dtSecret),
+    signature: nativeDingTalkSign(futureTs, dtSecret),
     rawBody,
     signingSecret: dtSecret,
     approvalId: 'apr.sec-99',
@@ -429,8 +540,22 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   assert.equal(dtFuture.valid, false);
   assert.equal(dtFuture.code, 'IM_CALLBACK_TIMESTAMP_SKEW');
 
-  // 5) Feishu valid SHA-256 signature (seconds timestamp) -> MODE_A_REDIRECT_ONLY + replay blocked + Kill-Switch blocked
+  // 6) Feishu still requires nonce & verifies SHA-256(timestamp + nonce + encryptKey + rawBody) -> MODE_A_REDIRECT_ONLY + replay blocked + Kill-Switch blocked
   const fsTsSec = String(Math.floor(nowMs / 1000));
+  const fsMissingNonce = await verifyImSignedCallbackForModeARedirect({
+    provider: 'feishu',
+    timestamp: fsTsSec,
+    signature: signFeishuEnvelope(fsTsSec, '', fsSecret, rawBody),
+    rawBody,
+    signingSecret: fsSecret,
+    approvalId: 'apr.sec-99',
+    replayStore,
+    env: envAllOn,
+    nowMs,
+  });
+  assert.equal(fsMissingNonce.valid, false);
+  assert.equal(fsMissingNonce.code, 'IM_CALLBACK_PARAMS_INVALID');
+
   const fsSig = signFeishuEnvelope(fsTsSec, 'fs-nonce-001', fsSecret, rawBody);
   const fsValid = await verifyImSignedCallbackForModeARedirect({
     provider: 'feishu',
@@ -464,7 +589,7 @@ test('Phase 2 Callback Guard: DingTalk & Feishu verify signature, reject stale/f
   assert.equal(fsReplay.valid, false);
   assert.equal(fsReplay.code, 'IM_CALLBACK_REPLAY_DETECTED');
 
-  // 6) Kill-Switch active -> IM_PROVIDER_DISABLED
+  // 7) Kill-Switch active -> IM_PROVIDER_DISABLED
   const fsKilled = await verifyImSignedCallbackForModeARedirect({
     provider: 'feishu',
     timestamp: fsTsSec,

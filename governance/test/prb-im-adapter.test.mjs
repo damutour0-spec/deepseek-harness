@@ -46,6 +46,9 @@ const ENV_KEYS = [
   'IM_OUTBOX_NOTIFIER_ENABLED',
   'OUTBOX_DELIVERY_ENABLED',
   'IM_PROVIDERS_ENABLED',
+  'IM_WECOM_ENABLED',
+  'IM_DINGTALK_ENABLED',
+  'IM_FEISHU_ENABLED',
   'IM_INTERNAL_BASE_URL',
   'IM_LINK_SIGNING_KEYS_JSON',
   'IM_UID_BINDING_KEYS_JSON',
@@ -107,19 +110,30 @@ test('E1-IM-02: IM_ADAPTER_ENABLED=true fails closed when keys missing or intern
     }),
     /IM_UID_BINDING_KEYS_FILE/,
   );
-  const defaultOnlyWecom = resolveAndAssertImConfig({
+  const defaultAllOff = resolveAndAssertImConfig({
     IM_ADAPTER_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'feishu,wecom,dingtalk',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
     IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
     IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
   });
-  // Phase 2 default OFF: DingTalk & Feishu stay OFF until IM_DINGTALK_ENABLED / IM_FEISHU_ENABLED are explicitly true
+  // Phase 2.5 (I-a) strict default OFF: all providers stay OFF until their per-channel flag is explicitly 'true'
+  assert.deepEqual(defaultAllOff.enabledProviders, []);
+
+  const defaultOnlyWecom = resolveAndAssertImConfig({
+    IM_ADAPTER_ENABLED: 'true',
+    IM_WECOM_ENABLED: 'true',
+    IM_PROVIDERS_ENABLED: 'feishu,wecom,dingtalk',
+    IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
+    IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
+    IM_UID_BINDING_KEYS_JSON: JSON.stringify(TEST_UID_KEYS),
+  });
   assert.deepEqual(defaultOnlyWecom.enabledProviders, ['wecom']);
 
   const ok = resolveAndAssertImConfig({
     IM_ADAPTER_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'feishu,wecom,dingtalk',
+    IM_WECOM_ENABLED: 'true',
     IM_DINGTALK_ENABLED: 'true',
     IM_FEISHU_ENABLED: 'true',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
@@ -562,6 +576,10 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
     gatewayPolicy: policy,
     fetchByProvider: { wecom: wecomFetch, dingtalk: dingFetch, feishu: feishuFetch },
     env: {
+      IM_ADAPTER_ENABLED: 'true',
+      IM_WECOM_ENABLED: 'true',
+      IM_DINGTALK_ENABLED: 'true',
+      IM_FEISHU_ENABLED: 'true',
       WECOM_CORP_ID: 'c1', WECOM_CORP_SECRET: 's1', WECOM_AGENT_ID: '10001',
       DINGTALK_APP_KEY: 'dk1', DINGTALK_APP_SECRET: 'ds1', DINGTALK_AGENT_ID: '20001',
       FEISHU_APP_ID: 'fa1', FEISHU_APP_SECRET: 'fs1',
@@ -580,6 +598,7 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   const cfg = resolveAndAssertImConfig({
     IM_ADAPTER_ENABLED: 'true',
     IM_OUTBOX_NOTIFIER_ENABLED: 'true',
+    IM_WECOM_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'wecom',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
     IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),
@@ -621,9 +640,17 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   assert.equal(deliveryLogs.length, 1);
   assert.equal(deliveryLogs[0][5], 'SENT');
 
-  // Also verify DingTalk & Feishu reject unconfigured calls fail-closed without external network access
-  const dingUnconfigured = new DingTalkImAdapter({ internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, env: {} });
-  const feishuUnconfigured = new FeishuImAdapter({ internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, env: {} });
+  // Also verify DingTalk & Feishu reject unconfigured calls fail-closed (when explicitly enabled) without external network access
+  const dingUnconfigured = new DingTalkImAdapter({
+    internalBaseUrl: 'https://eaagp.corp',
+    gatewayPolicy: policy,
+    env: { IM_ADAPTER_ENABLED: 'true', IM_DINGTALK_ENABLED: 'true' },
+  });
+  const feishuUnconfigured = new FeishuImAdapter({
+    internalBaseUrl: 'https://eaagp.corp',
+    gatewayPolicy: policy,
+    env: { IM_ADAPTER_ENABLED: 'true', IM_FEISHU_ENABLED: 'true' },
+  });
   const sampleSafe = projectOutboxEventToImPayload({
     event: { id: 'e1', event_type: 'approval.created.v1', payload: { approvalId: 'apr.1', tenantId: 't1', kind: 'market-agent-grant' } },
     deliveryKey: 'dk-1',
@@ -636,6 +663,34 @@ test('E1-IM-07 & OQ-08 Amendment: decoupled outbox switches + WeCom priority 1, 
   const fRes = await feishuUnconfigured.sendSummary({ userId: 'u1', externalUserId: 'eu1', tenantId: 't1' }, sampleSafe);
   assert.equal(fRes.ok, false);
   assert.equal(fRes.errorCode, 'IM_PROVIDER_NOT_CONFIGURED');
+
+  // Phase 2.5 (I-a): fail-closed at adapter constructor layer when env:{} or only one of master/channel flag is set (0 fetch calls)
+  let fetchCalls = 0;
+  const countingFetch = async () => {
+    fetchCalls += 1;
+    throw new Error('fetch must not be called when adapter is disabled');
+  };
+  const recipient = { userId: 'u1', externalUserId: 'eu1', tenantId: 't1' };
+  const failClosedAdapters = [
+    new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: {} }),
+    new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_ADAPTER_ENABLED: 'true' } }),
+    new WeComImAdapter({ corpId: 'c1', corpSecret: 's1', agentId: '10001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_WECOM_ENABLED: 'true' } }),
+    new DingTalkImAdapter({ appKey: 'k1', appSecret: 's1', agentId: '20001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: {} }),
+    new DingTalkImAdapter({ appKey: 'k1', appSecret: 's1', agentId: '20001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_ADAPTER_ENABLED: 'true' } }),
+    new DingTalkImAdapter({ appKey: 'k1', appSecret: 's1', agentId: '20001', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_DINGTALK_ENABLED: 'true' } }),
+    new FeishuImAdapter({ appId: 'a1', appSecret: 's1', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: {} }),
+    new FeishuImAdapter({ appId: 'a1', appSecret: 's1', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_ADAPTER_ENABLED: 'true' } }),
+    new FeishuImAdapter({ appId: 'a1', appSecret: 's1', internalBaseUrl: 'https://eaagp.corp', gatewayPolicy: policy, fetchLike: countingFetch, env: { IM_FEISHU_ENABLED: 'true' } }),
+  ];
+  for (const adapter of failClosedAdapters) {
+    const hc = await adapter.healthCheck();
+    assert.equal(hc.configured, false);
+    assert.equal(hc.reason, 'IM_PROVIDER_DISABLED');
+    const res = await adapter.sendSummary(recipient, sampleSafe);
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, 'IM_PROVIDER_DISABLED');
+  }
+  assert.equal(fetchCalls, 0);
 });
 
 test('E1-IM-10: IM egress SSRF (private IP, IPv4-mapped IPv6), response redaction, and timeout', async () => {
@@ -666,6 +721,7 @@ test('E1-IM-10: IM egress SSRF (private IP, IPv4-mapped IPv6), response redactio
     internalBaseUrl: 'https://eaagp.corp',
     gatewayPolicy: policy,
     timeoutMs: 500,
+    env: { IM_ADAPTER_ENABLED: 'true', IM_WECOM_ENABLED: 'true' },
     fetchLike: async (url) => {
       if (String(url).includes('gettoken')) return { ok: true, status: 200, json: async () => ({ access_token: 'secret-token-xyz' }) };
       return { ok: false, status: 429, text: async () => 'raw_secret=secret-token-xyz' };
@@ -698,6 +754,7 @@ test('Obs #7 (OQ-08): IM_PROVIDERS_ENABLED defaults empty fail-closed and explic
 
   const wecomOnlyCfg = resolveAndAssertImConfig({
     IM_ADAPTER_ENABLED: 'true',
+    IM_WECOM_ENABLED: 'true',
     IM_PROVIDERS_ENABLED: 'wecom',
     IM_INTERNAL_BASE_URL: 'https://eaagp.corp',
     IM_LINK_SIGNING_KEYS_JSON: JSON.stringify(TEST_SIGNING_KEYS),

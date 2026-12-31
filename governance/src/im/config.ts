@@ -36,6 +36,7 @@ export const IM_DEFAULT_TIMEOUT_MS = 5000;
 export const IM_MAX_TIMEOUT_MS = 10000;
 export const IM_DEFAULT_MAX_RETRIES = 5;
 
+export const IM_WECOM_ENABLED_ENV = 'IM_WECOM_ENABLED';
 export const IM_DINGTALK_ENABLED_ENV = 'IM_DINGTALK_ENABLED';
 export const IM_FEISHU_ENABLED_ENV = 'IM_FEISHU_ENABLED';
 export const IM_WECOM_KILL_SWITCH_ENV = 'IM_WECOM_KILL_SWITCH';
@@ -50,15 +51,15 @@ export function isImAdapterEnabled(env: ImEnv = process.env): boolean {
 }
 
 /**
- * PR-B Phase 2：单平台独立默认 OFF 开关与 Kill-Switch。
- *   - wecom：第一优先基线，受 IM_ADAPTER_ENABLED 与 IM_WECOM_KILL_SWITCH 控制；
+ * PR-B Phase 2.5（I-a 全层严格默认 OFF 守卫）：单平台独立默认 OFF 开关与 Kill-Switch。
+ *   - wecom（第一）：必须 IM_ADAPTER_ENABLED=true && IM_WECOM_ENABLED=true && IM_WECOM_KILL_SWITCH!=true；
  *   - dingtalk（第二）：必须 IM_ADAPTER_ENABLED=true && IM_DINGTALK_ENABLED=true && IM_DINGTALK_KILL_SWITCH!=true；
  *   - feishu（第三）：必须 IM_ADAPTER_ENABLED=true && IM_FEISHU_ENABLED=true && IM_FEISHU_KILL_SWITCH!=true。
  */
 export function isImProviderEnabled(provider: ImProviderId, env: ImEnv = process.env): boolean {
   if (!isImAdapterEnabled(env)) return false;
   if (provider === 'wecom') {
-    return !boolFlag(env[IM_WECOM_KILL_SWITCH_ENV]);
+    return boolFlag(env[IM_WECOM_ENABLED_ENV]) && !boolFlag(env[IM_WECOM_KILL_SWITCH_ENV]);
   }
   if (provider === 'dingtalk') {
     return boolFlag(env[IM_DINGTALK_ENABLED_ENV]) && !boolFlag(env[IM_DINGTALK_KILL_SWITCH_ENV]);

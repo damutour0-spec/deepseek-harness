@@ -17,6 +17,8 @@ import { registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts
 import { embedCookieSecureSuffix, registerEmbedRoutes } from '../src/embed/routes.ts';
 import { QmsAdapterError, QMS_ERROR_CODES } from '../src/integrations/qms-core.ts';
 
+import { EMBED_SDK_VERSION } from '../../packages/embed-sdk/src/protocol.ts';
+
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const DB_DIR = fileURLToPath(new URL('../db/', import.meta.url));
 const PG_DIR = resolve(HERE, `../.pgdata-prb-emb-${process.pid}`);
@@ -26,6 +28,8 @@ const ENV_KEYS = [
   'JWT_SECRET',
   'AUTH_DISABLED',
   'EMBED_ENABLED',
+  'EMBED_KILL_SWITCH',
+  'EMBED_PORTAL_HOST_ENABLED',
   'EMBED_PUBLIC_ORIGIN',
   'CONSOLE_PUBLIC_ORIGIN',
   'EMBED_TENANT_ORIGINS_JSON',
@@ -42,6 +46,8 @@ let pool;
 let app;
 
 function setStandardEmbedEnv() {
+  delete process.env.EMBED_KILL_SWITCH;
+  delete process.env.EMBED_PORTAL_HOST_ENABLED;
   Object.assign(process.env, {
     JWT_SECRET: 'prb-embed-test-secret-with-at-least-32-chars',
     AUTH_DISABLED: 'false',
@@ -528,6 +534,8 @@ test('Phase 2 QA Obs #1 & #3: Widget GET strictly requires authorized HTTPS Orig
   const embedToken = String(ssoRes.headers['set-cookie']).match(/mfg_embed_ro=([^;]+)/)[1];
 
   // 3) Widget GET missing Origin / Origin: null / http Origin / unauthorized Origin -> ALL 403 fail-closed!
+  // Enable portal host flag temporarily when testing Phase 2 task-result-card Origin enforcement
+  process.env.EMBED_PORTAL_HOST_ENABLED = 'true';
   for (const url of [
     '/api/v1/embed/v1/widgets/kitting-summary?workOrderNo=WO-MOCK-KITTED-001',
     '/api/v1/embed/v1/widgets/quality-records?productNo=P-QMS-1001',
@@ -624,8 +632,86 @@ test('Phase 2 QA Obs #1 & #3: Widget GET strictly requires authorized HTTPS Orig
     });
     assert.equal(killedRes.statusCode, 503);
     assert.equal(killedRes.json().error.code, 'EMBED_DISABLED');
+
+    const killedRuntime = await app.inject({ method: 'GET', url: '/embed/v1/runtime.js' });
+    assert.equal(killedRuntime.statusCode, 503);
+    assert.equal(killedRuntime.body, 'EMBED_DISABLED');
+
+    const killedTaskCard = await app.inject({
+      method: 'GET',
+      url: '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-emb-p2-1',
+      headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'https://oa-a.corp' },
+    });
+    assert.equal(killedTaskCard.statusCode, 503);
+    assert.equal(killedTaskCard.json().error.code, 'EMBED_DISABLED');
   } finally {
     if (prevKs === undefined) delete process.env.EMBED_KILL_SWITCH;
     else process.env.EMBED_KILL_SWITCH = prevKs;
   }
+});
+
+test('Phase 2.5 (O3-a & W-a): /embed/v1/runtime.js has zero test fixture buttons, aligns SDK_VERSION, shell HTML omits tenant origins, and EMBED_PORTAL_HOST_ENABLED gates portal-host routes fail-closed', async () => {
+  const consoleToken = issueToken('biz-user');
+  const ssoRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/from-sso',
+    headers: { authorization: `Bearer ${consoleToken}`, origin: 'https://oa-a.corp' },
+    payload: { tenantId: 'tenant-a' },
+  });
+  assert.equal(ssoRes.statusCode, 200);
+  const embedToken = String(ssoRes.headers['set-cookie']).match(/mfg_embed_ro=([^;]+)/)[1];
+
+  // 1) Default OFF (EMBED_ENABLED=true, EMBED_PORTAL_HOST_ENABLED unset): portal-host endpoints fail closed 503
+  delete process.env.EMBED_PORTAL_HOST_ENABLED;
+  const runtimeOff = await app.inject({ method: 'GET', url: '/embed/v1/runtime.js' });
+  assert.equal(runtimeOff.statusCode, 503);
+  assert.equal(runtimeOff.body, 'EMBED_PORTAL_HOST_DISABLED');
+
+  const taskCardOff = await app.inject({
+    method: 'GET',
+    url: '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-emb-p2-1',
+    headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'https://oa-a.corp' },
+  });
+  assert.equal(taskCardOff.statusCode, 503);
+  assert.equal(taskCardOff.json().error.code, 'EMBED_PORTAL_HOST_DISABLED');
+
+  // Phase 1 embed shell still returns 200 + strict per-tenant CSP, without loading portal-host runtime.js or leaking allowed origins in HTML
+  const shellOff = await app.inject({ method: 'GET', url: '/embed/v1/t/tenant-a/kitting-summary' });
+  assert.equal(shellOff.statusCode, 200);
+  assert.match(String(shellOff.headers['content-security-policy']), /frame-ancestors https:\/\/oa-a\.corp;/);
+  assert.equal(shellOff.body.includes('/embed/v1/runtime.js'), false);
+  assert.equal(shellOff.body.includes('data-embed-allowed-origins'), false);
+  assert.equal(shellOff.body.includes('oa-a.corp'), false);
+
+  // 2) Master OFF (EMBED_ENABLED=false, EMBED_PORTAL_HOST_ENABLED=true) still fails closed with EMBED_DISABLED
+  process.env.EMBED_ENABLED = 'false';
+  process.env.EMBED_PORTAL_HOST_ENABLED = 'true';
+  const runtimeMasterOff = await app.inject({ method: 'GET', url: '/embed/v1/runtime.js' });
+  assert.equal(runtimeMasterOff.statusCode, 503);
+  assert.equal(runtimeMasterOff.body, 'EMBED_DISABLED');
+
+  // 3) Both EMBED_ENABLED=true & EMBED_PORTAL_HOST_ENABLED=true: runtime.js served cleanly with ZERO test fixture buttons & unified SDK_VERSION
+  process.env.EMBED_ENABLED = 'true';
+  process.env.EMBED_PORTAL_HOST_ENABLED = 'true';
+  const runtimeOn = await app.inject({ method: 'GET', url: '/embed/v1/runtime.js' });
+  assert.equal(runtimeOn.statusCode, 200);
+  assert.match(String(runtimeOn.headers['content-type']), /application\/javascript/);
+  assert.equal(runtimeOn.body.includes(`SDK_VERSION = '${EMBED_SDK_VERSION}'`), true);
+  for (const forbidden of [
+    'javascript:alert',
+    'evil.example.test',
+    'embed-open-evil-link',
+    'embed-open-valid-link',
+    'embed-open-external-link',
+    'apr.ui-b-06',
+  ]) {
+    assert.equal(runtimeOn.body.includes(forbidden), false, `production /embed/v1/runtime.js must not contain ${forbidden}`);
+  }
+
+  // Shell HTML includes runtime.js when portal host is enabled, while still NOT leaking tenant allowed origins in HTML body
+  const shellOn = await app.inject({ method: 'GET', url: '/embed/v1/t/tenant-a/kitting-summary' });
+  assert.equal(shellOn.statusCode, 200);
+  assert.equal(shellOn.body.includes('<script src="/embed/v1/runtime.js" defer></script>'), true);
+  assert.equal(shellOn.body.includes('data-embed-allowed-origins'), false);
+  assert.equal(shellOn.body.includes('oa-a.corp'), false);
 });
