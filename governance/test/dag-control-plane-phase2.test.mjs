@@ -1179,11 +1179,18 @@ test('F6 & F10: 多租户逐租户 PDP 授权过滤 + 非 admin 全 8 路由 PER
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: permitHeaders, payload: { action: 'disengage' } })).statusCode, 200);
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: permitHeaders })).statusCode, 200);
 
-    // Flags OFF 时 pause/resume/fire 均返回 503
+    // Flags OFF 时全部 8 条路由（含 POST /schedules、pause/resume/fire）均返回 503 DAG_CONTROL_PLANE_DISABLED（O5 补齐）
     env.DAG_CONTROL_PLANE_ENABLED = 'false';
+    const postSchedOff = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules', headers: permitHeaders, payload: { ...schedBody, scheduleId: 'sched.http.off' } });
+    assert.equal(postSchedOff.statusCode, 503);
+    assert.equal(postSchedOff.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/triggers', headers: permitHeaders, payload: triggerBody })).statusCode, 503);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: permitHeaders })).statusCode, 503);
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/pause', headers: permitHeaders })).statusCode, 503);
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/resume', headers: permitHeaders })).statusCode, 503);
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.http.1/fire', headers: permitHeaders })).statusCode, 503);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: permitHeaders, payload: { action: 'engage' } })).statusCode, 503);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: permitHeaders })).statusCode, 503);
   } finally {
     await app.close();
   }
@@ -1220,4 +1227,266 @@ test('F6 & F10: 多租户逐租户 PDP 授权过滤 + 非 admin 全 8 路由 PER
     if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
     else process.env.AUTH_DISABLED = prevAuth;
   }
+});
+
+test('O4 (F5): 控制面 Kill-Switch 持久 FS 异常状态跃迁去重/冷却限频 + 多租户 GET 单次全局哨兵评估', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+  let fakeNow = 50_000;
+  let fsMode = 'EACCES';
+  let statCalls = 0;
+  const statFn = () => {
+    statCalls += 1;
+    if (fsMode === 'ENOENT') {
+      const e = new Error('missing');
+      e.code = 'ENOENT';
+      throw e;
+    }
+    const e = new Error(`cp fs err ${fsMode}`);
+    e.code = fsMode;
+    throw e;
+  };
+  const audits = [];
+  const warnings = [];
+
+  // 1) 直接测试 createDagControlKillSwitch 去重/冷却/错误码变化/恢复再故障
+  const ks = createDagControlKillSwitch({
+    env: { DAG_CONTROL_PLANE_KILL_SWITCH_FILE: '/sim/cp-o4.kill' },
+    statFn,
+    warn: (m) => warnings.push(m),
+    onAudit: (evt) => audits.push(evt),
+    auditCooldownMs: 60_000,
+    nowMs: () => fakeNow,
+  });
+
+  for (let i = 0; i < 4; i += 1) {
+    fakeNow += 1_000;
+    const st = ks.evaluate(undefined, TENANT_A);
+    assert.equal(st.active, true, 'control-plane must stay 100% fail-closed');
+    assert.equal(st.state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(st.errorCode, 'EACCES');
+  }
+  assert.equal(audits.length, 1, 'same FS error within cooldown emits only 1 audit');
+  assert.equal(warnings.length, 1);
+
+  // 错误码变化立即发出新审计
+  fsMode = 'EIO';
+  fakeNow += 1_000;
+  assert.equal(ks.evaluate(undefined, TENANT_A).errorCode, 'EIO');
+  assert.equal(audits.length, 2);
+  assert.equal(audits[1].error_code, 'EIO');
+
+  // 超过冷却期发一次心跳提醒
+  fakeNow += 61_000;
+  assert.equal(ks.evaluate(undefined, TENANT_A).active, true);
+  assert.equal(audits.length, 3);
+  assert.equal(audits[2].transition, 'heartbeat');
+
+  // 恢复 ENOENT 清空状态并记录恢复事件；再次故障立即重新告警
+  fsMode = 'ENOENT';
+  fakeNow += 1_000;
+  assert.equal(ks.evaluate(undefined, TENANT_A).active, false);
+  assert.equal(audits.length, 4);
+  assert.equal(audits[3].eventType, 'dag.kill_switch.recovered');
+
+  fsMode = 'EIO';
+  fakeNow += 1_000;
+  assert.equal(ks.evaluate(undefined, TENANT_A).active, true);
+  assert.equal(audits.length, 5);
+  assert.equal(audits[4].eventType, 'dag.kill_switch.fs_error_fail_closed');
+
+  // 2) 多租户 GET /observability 与 GET /schedules：每请求仅执行 1 次全局 statSync，不按 N 个租户重复 FS 检查与 N 次审计
+  const fx = makeControlPlaneFixture();
+  const httpAudits = [];
+  let httpStatCalls = 0;
+  let httpNow = 200_000;
+  const envHttp = {
+    DAG_CONTROL_PLANE_ENABLED: 'true',
+    DAG_SCHEDULER_ENABLED: 'true',
+    DAG_CONTROL_PLANE_KILL_SWITCH_FILE: '/sim/cp-multi-o4.kill',
+  };
+  const { app } = await makeTestApp(fx.pool, envHttp, {
+    killSwitchStatFn: () => {
+      httpStatCalls += 1;
+      const e = new Error('multi fs err');
+      e.code = 'EIO';
+      throw e;
+    },
+    killSwitchAuditCooldownMs: 60_000,
+    onKillSwitchAudit: (evt) => httpAudits.push(evt),
+    nowMs: () => httpNow,
+  });
+  try {
+    const threeTenantAdmin = { 'x-user': 'u.admin', 'x-roles': 'admin', 'x-tenants': `${TENANT_A},${TENANT_B},tenant-p2-c` };
+    const obsRes = await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: threeTenantAdmin });
+    assert.equal(obsRes.statusCode, 200);
+    assert.equal(obsRes.json().killSwitch.state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(obsRes.json().tenantKillSwitches[TENANT_A].state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(obsRes.json().tenantKillSwitches[TENANT_B].state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(obsRes.json().tenantKillSwitches['tenant-p2-c'].state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(httpStatCalls, 1, 'GET /observability for 3 tenants must evaluate global file sentinel only ONCE per request');
+    assert.equal(httpAudits.length, 1);
+
+    httpNow += 2_000;
+    const schedRes = await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: threeTenantAdmin });
+    assert.equal(schedRes.statusCode, 200);
+    assert.equal(schedRes.json().killSwitch.state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(httpStatCalls, 2, 'GET /schedules for 3 tenants must evaluate global file sentinel only ONCE per request');
+    assert.equal(httpAudits.length, 1, 'within cooldown, subsequent GET /schedules must not emit duplicate audit');
+  } finally {
+    await app.close();
+    if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = prevAuth;
+  }
+});
+
+test('O6: 按租户命名空间隔离 scheduleId（消除跨租户 409 预言机）+ 有界 tenantLatches 与 observability tenant Map', async () => {
+  const prevAuth = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+
+  // 1) 租户 A 与租户 B 注册完全相同的 scheduleId：互不 409、互不干扰，pause/resume/fire 严格隔离；同租户重复仍 409
+  const env = { DAG_CONTROL_PLANE_ENABLED: 'true', DAG_SCHEDULER_ENABLED: 'true' };
+  const ks = createDagControlKillSwitch({ env, maxLatchedTenants: 2 });
+  const obs = createDagObservabilityStore(500, 2);
+  const firedTenants = [];
+  const scheduler = createDagControlScheduler({
+    env,
+    killSwitch: ks,
+    observability: obs,
+    nowMs: () => 120_000,
+    trigger: async (req) => {
+      firedTenants.push(`${req.tenantId}:${req.scheduleId}`);
+      return {
+        ok: true,
+        deduplicated: false,
+        taskRunId: `run.${req.tenantId}.${firedTenants.length}`,
+        status: 'DISPATCHING',
+        triggerSource: req.triggerSource,
+        correlationId: req.correlationId ?? 'c',
+        taskDefinitionId: 'td.shared',
+        taskDefinitionVersionId: req.taskDefinitionVersionId,
+        frozenSpecDigest: D('9'),
+        leaseId: req.leaseId,
+        sessionId: req.marketSessionId,
+        poolSlotsActive: 1,
+        poolSlotsMax: 8,
+        killSwitchState: 'INACTIVE',
+      };
+    },
+  });
+  try {
+    const mk = (tenantId) => ({
+      scheduleId: 'sched.same-name',
+      tenantId,
+      assignmentId: `asg.${tenantId}`,
+      taskDefinitionVersionId: 'td.shared@v1',
+      leaseId: `lease.${tenantId}`,
+      marketSessionId: `ses.${tenantId}`,
+      intervalMs: 10_000,
+      input: { itemCode: tenantId },
+      createdBy: `u.${tenantId}`,
+      startTimer: false,
+    });
+
+    const sA = scheduler.registerSchedule(mk(TENANT_A), env);
+    const sB = scheduler.registerSchedule(mk(TENANT_B), env);
+    assert.equal(sA.tenantId, TENANT_A);
+    assert.equal(sB.tenantId, TENANT_B);
+    assert.equal(sA.scheduleId, 'sched.same-name');
+    assert.equal(sB.scheduleId, 'sched.same-name');
+
+    // 同租户重复 scheduleId 仍返回 409
+    assert.throws(
+      () => scheduler.registerSchedule(mk(TENANT_A), env),
+      (e) => e?.status === 409 && e?.code === 'SCHEDULE_ALREADY_EXISTS',
+    );
+
+    // 暂停租户 A 的同名调度绝不影响租户 B 的同名调度
+    assert.equal(scheduler.pause('sched.same-name', TENANT_A).paused, true);
+    assert.equal(scheduler.listForTenants([TENANT_A])[0].paused, true);
+    assert.equal(scheduler.listForTenants([TENANT_B])[0].paused, false);
+
+    // 租户 A fire 被暂停跳过，租户 B fire 正常成功
+    const fireA = await scheduler.fireSchedule('sched.same-name', { tenantId: TENANT_A, nowMs: 120_000 });
+    assert.equal(fireA.fired, false);
+    assert.equal(fireA.skippedReason, 'SCHEDULE_PAUSED');
+    const fireB = await scheduler.fireSchedule('sched.same-name', { tenantId: TENANT_B, nowMs: 120_000 });
+    assert.equal(fireB.fired, true);
+    assert.deepEqual(firedTenants, [`${TENANT_B}:sched.same-name`]);
+
+    // 恢复租户 A 后也可独立 fire
+    assert.equal(scheduler.resume('sched.same-name', TENANT_A, env).paused, false);
+    const fireA2 = await scheduler.fireSchedule('sched.same-name', { tenantId: TENANT_A, nowMs: 120_000 });
+    assert.equal(fireA2.fired, true);
+    assert.deepEqual(firedTenants, [`${TENANT_B}:sched.same-name`, `${TENANT_A}:sched.same-name`]);
+  } finally {
+    scheduler.dispose();
+  }
+
+  // 2) tenantLatches 硬上限（maxLatchedTenants = 2）：超限确定性 fail-closed 429，重复 engage 已 latch 租户幂等
+  ks.engageTenant(TENANT_A);
+  ks.engageTenant(TENANT_B);
+  assert.equal(ks.latchedTenantCount(), 2);
+  assert.equal(ks.engageTenant(TENANT_A).engaged, true, 're-engaging already latched tenant is idempotent');
+  assert.throws(
+    () => ks.engageTenant('tenant-p2-c'),
+    (e) => e?.status === 429 && e?.code === 'KILL_SWITCH_TENANT_LIMIT_EXCEEDED',
+  );
+  // HTTP 路由端返回 429
+  const fxCap = makeControlPlaneFixture();
+  const { app: capApp } = await makeTestApp(fxCap.pool, env, { maxLatchedTenants: 1 });
+  try {
+    const ok1 = await capApp.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.a', 'x-roles': 'admin', 'x-tenants': TENANT_A },
+      payload: { action: 'engage' },
+    });
+    assert.equal(ok1.statusCode, 200);
+    const capHit = await capApp.inject({
+      method: 'POST',
+      url: '/api/v1/dag/kill-switch',
+      headers: { 'x-user': 'u.b', 'x-roles': 'admin', 'x-tenants': TENANT_B },
+      payload: { action: 'engage' },
+    });
+    assert.equal(capHit.statusCode, 429);
+    assert.equal(capHit.json().error.code, 'KILL_SWITCH_TENANT_LIMIT_EXCEEDED');
+  } finally {
+    await capApp.close();
+  }
+
+  // 3) per-tenant observability/metrics Map 硬上限（maxTenants = 2）：超限时 LRU 驱逐最旧租户，且不影响已 latch 状态
+  const mkEvt = (tenantId) => ({
+    event_type: 'dag.trigger',
+    tenant_id: tenantId,
+    trigger_source: 'control_manual',
+    task_run_id: `run.${tenantId}`,
+    task_definition_id: `td.${tenantId}`,
+    frozen_spec_digest: D('1'),
+    execution_mode: 'DAG_DETERMINISTIC',
+    pool_slots_active: 1,
+    pool_slots_max: 8,
+    kill_switch_state: 'INACTIVE',
+    duration_ms: 1,
+    outcome: 'ACCEPTED',
+    reason_code: null,
+    lease_id: 'lease.1',
+    correlation_id: 'corr.1',
+    schedule_id: null,
+  });
+  obs.record(mkEvt(TENANT_A));
+  obs.record(mkEvt(TENANT_B));
+  assert.equal(obs.trackedTenantCount(), 2);
+  // 写入第 3 个租户触发驱逐最旧的 TENANT_A
+  obs.record(mkEvt('tenant-p2-c'));
+  assert.equal(obs.trackedTenantCount(), 2);
+  assert.equal(obs.snapshotForTenants([TENANT_A]).metrics.triggers_total, 0);
+  assert.equal(obs.snapshotForTenants([TENANT_B]).metrics.triggers_total, 1);
+  assert.equal(obs.snapshotForTenants(['tenant-p2-c']).metrics.triggers_total, 1);
+  // 驱逐观测 Map 绝不影响 TENANT_A 的已 latch 状态与实时安全判定
+  assert.equal(ks.isTenantLatched(TENANT_A), true);
+  assert.equal(ks.isActive(env, TENANT_A), true);
+
+  if (prevAuth === undefined) delete process.env.AUTH_DISABLED;
+  else process.env.AUTH_DISABLED = prevAuth;
 });

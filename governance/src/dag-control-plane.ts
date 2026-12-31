@@ -2,11 +2,11 @@
  * PR-A Phase 2：DAG Runner 控制面触发（manual trigger）、确定性定时调度（deterministic scheduler）、
  * 共享 ExecutionPool（<= 16）槽位对齐、标准化结构化可观测与独立 Kill-Switch（0 DB Migration）。
  *
- * 硬约束（Owner item 289 OD-01..OD-08 / PR #200 整改 / PR #206 独立 QA L0 返工闭环）：
- * - Feature Flag 默认 OFF（全部 8 条 `/api/v1/dag/*` 路由均受 `DAG_CONTROL_PLANE_ENABLED` 门控，默认 503）：
+ * 硬约束（Owner item 289 OD-01..OD-08 / PR #200 整改 / PR #206 独立 QA L0 返工与 O1-O6 收口）：
+ * - Feature Flag 默认 OFF（认证与 PDP 鉴权后，已授权调用者在全部 8 条 `/api/v1/dag/*` 路由均受 `DAG_CONTROL_PLANE_ENABLED` 门控返回 503；未认证 401，未授权/PDP DENY 及非平台管理员 global kill-switch 在 Flag Gate 前 fail-closed 返回 403）：
  *   - `DAG_CONTROL_PLANE_ENABLED` 默认 false（严格 `'true'` 或 `'1'` 才开启）；
  *   - `DAG_SCHEDULER_ENABLED` 默认 false（严格 `'true'` 或 `'1'` 才允许创建/运行定时任务）；
- * - 零 DB Migration（OD-06）：复用既有 PG 表；定时调度与幂等去重表为**单实例进程内有界状态**（多实例持久化留 Phase 3）；
+ * - 零 DB Migration（OD-06）：复用既有 PG 表；定时调度、租户级 Kill-Switch latch 与可观测/幂等去重表均为**单实例进程内有界状态**（多实例持久化留 Phase 3）；
  * - 绝不绕过 EAAGP 治理底座：
  *   1) 严禁 `input.__dagPlan` 注入（控制面 + 节点双端 fail-closed + 审计）；
  *   2) 强制校验租户隔离、身份/逐租户 PDP-PEP 授权、实时权威 Grant（撤权/过期即拒并置 DRAINING）；
@@ -63,6 +63,9 @@ export const DAG_SCHEDULE_MAX_INTERVAL_MS = 86_400_000; // 24h
 export const DAG_SCHEDULES_MAX_PER_TENANT = 64;
 export const DAG_SCHEDULES_MAX_TOTAL = 256;
 export const DAG_MAX_OBSERVABILITY_EVENTS = 500;
+export const DAG_OBSERVABILITY_MAX_TENANTS = 1_024;
+export const DAG_KILL_SWITCH_MAX_LATCHED_TENANTS = 1_024;
+export const DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS = 60_000;
 export const DAG_IDEMPOTENCY_MAX_ENTRIES = 2_000;
 
 export type DagTriggerSource = 'control_manual' | 'control_schedule' | 'fleet_dispatch';
@@ -178,11 +181,108 @@ export interface ControlPlaneKillSwitchStatus {
   errorCode: string | null;
 }
 
+export interface KillSwitchAuditGateDecision {
+  shouldEmit: boolean;
+  transition: 'entered' | 'heartbeat' | 'recovered' | 'suppressed' | 'unchanged';
+  suppressedCount: number;
+  previousState?: DagKillSwitchState;
+  previousErrorCode?: string | null;
+}
+
+export interface KillSwitchAuditGate {
+  evaluate: (status: Pick<ControlPlaneKillSwitchStatus, 'state' | 'errorCode'>) => KillSwitchAuditGateDecision;
+  reset: () => void;
+}
+
 /**
- * Obs 1 & L0-1 控制面 Kill-Switch 判定器：
+ * O4 (F5)：Kill-Switch 状态跃迁去重 + 冷却窗口限频器（绝不削弱 fail-closed 判定本身）：
+ * - 首次进入 FS_ERROR_FAIL_CLOSED / FILE_SENTINEL、错误码变化、或从 INACTIVE 恢复后再次故障 → 立即放行审计；
+ * - 持续相同故障期间在 auditCooldownMs 内抑制重复审计，超过冷却窗口放行一次心跳提醒；
+ * - 恢复到 INACTIVE 时清空去重状态并放行一次恢复事件。
+ */
+export function createControlPlaneKillSwitchAuditGate(options: {
+  auditCooldownMs?: number;
+  nowMs?: () => number;
+} = {}): KillSwitchAuditGate {
+  const cooldownMs = Math.max(
+    0,
+    Number.isFinite(Number(options.auditCooldownMs))
+      ? Number(options.auditCooldownMs)
+      : DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS,
+  );
+  const nowMs = options.nowMs ?? (() => Date.now());
+  let lastState: DagKillSwitchState = 'INACTIVE';
+  let lastErrorCode: string | null = null;
+  let lastAuditAtMs: number | null = null;
+  let suppressedCount = 0;
+
+  return {
+    evaluate(status) {
+      const state = status.state;
+      const errCode = status.errorCode ?? null;
+      if (state === 'FS_ERROR_FAIL_CLOSED' || state === 'FILE_SENTINEL') {
+        const now = nowMs();
+        const isTransition = lastState !== state || lastErrorCode !== errCode;
+        const elapsed = lastAuditAtMs === null ? Infinity : (now - lastAuditAtMs);
+        if (isTransition || elapsed >= cooldownMs) {
+          const suppressed = suppressedCount;
+          lastState = state;
+          lastErrorCode = errCode;
+          lastAuditAtMs = now;
+          suppressedCount = 0;
+          return {
+            shouldEmit: true,
+            transition: isTransition ? 'entered' : 'heartbeat',
+            suppressedCount: suppressed,
+          };
+        }
+        suppressedCount += 1;
+        return { shouldEmit: false, transition: 'suppressed', suppressedCount };
+      }
+      if (state === 'INACTIVE') {
+        if (lastState === 'FS_ERROR_FAIL_CLOSED' || lastState === 'FILE_SENTINEL') {
+          const previousState = lastState;
+          const previousErrorCode = lastErrorCode;
+          const suppressed = suppressedCount;
+          lastState = 'INACTIVE';
+          lastErrorCode = null;
+          lastAuditAtMs = null;
+          suppressedCount = 0;
+          return {
+            shouldEmit: true,
+            transition: 'recovered',
+            suppressedCount: suppressed,
+            previousState,
+            previousErrorCode,
+          };
+        }
+        lastState = 'INACTIVE';
+        lastErrorCode = null;
+        lastAuditAtMs = null;
+        suppressedCount = 0;
+        return { shouldEmit: false, transition: 'unchanged', suppressedCount: 0 };
+      }
+      lastState = state;
+      lastErrorCode = null;
+      lastAuditAtMs = null;
+      suppressedCount = 0;
+      return { shouldEmit: false, transition: 'unchanged', suppressedCount: 0 };
+    },
+    reset() {
+      lastState = 'INACTIVE';
+      lastErrorCode = null;
+      lastAuditAtMs = null;
+      suppressedCount = 0;
+    },
+  };
+}
+
+/**
+ * Obs 1 & L0-1 & O4 控制面 Kill-Switch 判定器：
  * - 全局层：环境变量开关 / 全局内存锁存 / 宿主机文件哨兵（`statSync`：`ENOENT` 视为未触发，
  *   任意其他 FS 异常确定性 fail-closed `FS_ERROR_FAIL_CLOSED` + 结构化告警与审计）；
- * - 租户层：指定 `tenantId` 处于租户级 latch 时仅对该租户返回 `TENANT_LATCHED`，绝不影响其他租户。
+ * - 租户层：指定 `tenantId` 处于租户级 latch 时仅对该租户返回 `TENANT_LATCHED`，绝不影响其他租户；
+ * - 注入 `auditGate` 时仅对审计/告警流做状态跃迁去重与冷却窗口限频，fail-closed 判定 100% 不受影响。
  */
 export function evaluateControlPlaneKillSwitch(options: {
   env?: ControlPlaneEnv;
@@ -193,73 +293,120 @@ export function evaluateControlPlaneKillSwitch(options: {
   statFn?: (path: string) => unknown;
   warn?: (msg: string) => void;
   onAudit?: (event: Record<string, unknown>) => void;
+  auditGate?: KillSwitchAuditGate;
   now?: () => string;
 } = {}): ControlPlaneKillSwitchStatus {
   const env = options.env ?? process.env;
+  const nowIso = () => (options.now ?? (() => new Date().toISOString()))();
+  const emitAuditSafe = (evt: Record<string, unknown>) => {
+    if (typeof options.onAudit === 'function') {
+      try {
+        options.onAudit(evt);
+      } catch {}
+    }
+  };
   const envFlag = String(env[DAG_CONTROL_PLANE_KILL_SWITCH_ENV] ?? '').trim();
   if (envFlag === 'true' || envFlag === '1') {
-    return Object.freeze({
+    const res = Object.freeze({
       active: true,
-      scope: 'global',
+      scope: 'global' as const,
       tenantId: null,
-      state: 'ENV_ENABLED',
+      state: 'ENV_ENABLED' as const,
       reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
       errorCode: null,
     });
+    options.auditGate?.evaluate(res);
+    return res;
   }
   if (options.runtimeKillSwitch === true) {
-    return Object.freeze({
+    const res = Object.freeze({
       active: true,
-      scope: 'global',
+      scope: 'global' as const,
       tenantId: null,
-      state: 'LATCHED',
+      state: 'LATCHED' as const,
       reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
       errorCode: null,
     });
+    options.auditGate?.evaluate(res);
+    return res;
   }
   const file = textOf(options.killSwitchFile) ?? textOf(env[DAG_CONTROL_PLANE_KILL_SWITCH_FILE_ENV]);
   if (file) {
     const statFn = options.statFn ?? statSync;
     try {
       statFn(file);
-      return Object.freeze({
+      const res = Object.freeze({
         active: true,
-        scope: 'global',
+        scope: 'global' as const,
         tenantId: null,
-        state: 'FILE_SENTINEL',
+        state: 'FILE_SENTINEL' as const,
         reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
         errorCode: null,
       });
+      if (options.auditGate) {
+        const gate = options.auditGate.evaluate(res);
+        if (gate.shouldEmit) {
+          emitAuditSafe({
+            eventType: 'dag.kill_switch.file_sentinel_active',
+            kill_switch_state: 'FILE_SENTINEL',
+            reason_code: 'DAG_KILL_SWITCH_ACTIVE',
+            error_code: null,
+            tenant_id: textOf(options.tenantId),
+            transition: gate.transition,
+            suppressed_count: gate.suppressedCount,
+            occurred_at: nowIso(),
+          });
+        }
+      }
+      return res;
     } catch (err: any) {
       if (!err || err.code !== 'ENOENT') {
         const errorCode = textOf(err?.code) ?? 'FS_STAT_ERROR';
-        const warn = options.warn ?? ((msg: string) => console.warn(msg));
-        warn(`[dag-control-plane] kill-switch filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
-        if (typeof options.onAudit === 'function') {
-          try {
-            options.onAudit({
-              eventType: 'dag.kill_switch.fs_error_fail_closed',
-              kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
-              reason_code: 'DAG_KILL_SWITCH_ACTIVE',
-              error_code: errorCode,
-              tenant_id: textOf(options.tenantId),
-              occurred_at: (options.now ?? (() => new Date().toISOString()))(),
-            });
-          } catch {}
-        }
-        return Object.freeze({
+        const res = Object.freeze({
           active: true,
-          scope: 'global',
+          scope: 'global' as const,
           tenantId: null,
-          state: 'FS_ERROR_FAIL_CLOSED',
+          state: 'FS_ERROR_FAIL_CLOSED' as const,
           reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
           errorCode,
         });
+        const gate = options.auditGate ? options.auditGate.evaluate(res) : null;
+        if (!gate || gate.shouldEmit) {
+          const warn = options.warn ?? ((msg: string) => console.warn(msg));
+          warn(`[dag-control-plane] kill-switch filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
+          emitAuditSafe({
+            eventType: 'dag.kill_switch.fs_error_fail_closed',
+            kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+            reason_code: 'DAG_KILL_SWITCH_ACTIVE',
+            error_code: errorCode,
+            tenant_id: textOf(options.tenantId),
+            ...(gate ? { transition: gate.transition, suppressed_count: gate.suppressedCount } : {}),
+            occurred_at: nowIso(),
+          });
+        }
+        return res;
       }
     }
   }
   const tid = textOf(options.tenantId);
   if (tid && options.tenantLatched === true) {
+    // 即使租户仍处于 latch，若文件哨兵/FS 故障已恢复为 ENOENT，也应清空全局 FS 故障去重态
+    if (options.auditGate) {
+      const rec = options.auditGate.evaluate({ state: 'INACTIVE', errorCode: null });
+      if (rec.shouldEmit && rec.transition === 'recovered') {
+        emitAuditSafe({
+          eventType: 'dag.kill_switch.recovered',
+          kill_switch_state: 'INACTIVE',
+          previous_state: rec.previousState ?? null,
+          previous_error_code: rec.previousErrorCode ?? null,
+          reason_code: null,
+          error_code: null,
+          tenant_id: tid,
+          suppressed_count: rec.suppressedCount,
+          occurred_at: nowIso(),
+        });
+      }
+    }
     return Object.freeze({
       active: true,
       scope: 'tenant',
@@ -269,18 +416,39 @@ export function evaluateControlPlaneKillSwitch(options: {
       errorCode: null,
     });
   }
-  return Object.freeze({
+  const inactive = Object.freeze({
     active: false,
     scope: null,
     tenantId: tid,
-    state: 'INACTIVE',
+    state: 'INACTIVE' as const,
     reasonCode: null,
     errorCode: null,
   });
+  if (options.auditGate) {
+    const rec = options.auditGate.evaluate(inactive);
+    if (rec.shouldEmit && rec.transition === 'recovered') {
+      emitAuditSafe({
+        eventType: 'dag.kill_switch.recovered',
+        kill_switch_state: 'INACTIVE',
+        previous_state: rec.previousState ?? null,
+        previous_error_code: rec.previousErrorCode ?? null,
+        reason_code: null,
+        error_code: null,
+        tenant_id: tid,
+        suppressed_count: rec.suppressedCount,
+        occurred_at: nowIso(),
+      });
+    }
+  }
+  return inactive;
 }
 
 export interface DagControlKillSwitch {
   evaluate: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => ControlPlaneKillSwitchStatus;
+  evaluateForTenants: (
+    overrideEnv: ControlPlaneEnv | undefined,
+    tenantIds: readonly string[],
+  ) => { primary: ControlPlaneKillSwitchStatus; byTenant: Record<string, ControlPlaneKillSwitchStatus> };
   isActive: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => boolean;
   engage: (reason?: string) => { engaged: true; scope: 'global'; reason: string };
   disengage: () => { engaged: false; scope: 'global' };
@@ -289,6 +457,8 @@ export interface DagControlKillSwitch {
   engageTenant: (tenantId: string, reason?: string) => { engaged: true; scope: 'tenant'; tenantId: string; reason: string };
   disengageTenant: (tenantId: string) => { engaged: false; scope: 'tenant'; tenantId: string };
   isTenantLatched: (tenantId: string) => boolean;
+  latchedTenantCount: () => number;
+  resetAuditGate: () => void;
 }
 
 export function createDagControlKillSwitch(options: {
@@ -297,9 +467,21 @@ export function createDagControlKillSwitch(options: {
   statFn?: (path: string) => unknown;
   warn?: (msg: string) => void;
   onAudit?: (event: Record<string, unknown>) => void;
+  auditCooldownMs?: number;
+  nowMs?: () => number;
+  maxLatchedTenants?: number;
 } = {}): DagControlKillSwitch {
   let globalLatched = false;
   const latchedTenants = new Set<string>();
+  const maxLatchedTenants = Math.max(
+    1,
+    Number(options.maxLatchedTenants ?? DAG_KILL_SWITCH_MAX_LATCHED_TENANTS) || DAG_KILL_SWITCH_MAX_LATCHED_TENANTS,
+  );
+  const nowMs = options.nowMs ?? (() => Date.now());
+  const auditGate = createControlPlaneKillSwitchAuditGate({
+    auditCooldownMs: options.auditCooldownMs,
+    nowMs,
+  });
 
   const evalFn = (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => {
     const tid = textOf(tenantId);
@@ -312,7 +494,47 @@ export function createDagControlKillSwitch(options: {
       statFn: options.statFn,
       warn: options.warn,
       onAudit: options.onAudit,
+      auditGate,
+      now: () => new Date(nowMs()).toISOString(),
     });
+  };
+
+  /**
+   * O4：多租户批量查询对全局文件哨兵按请求仅评估 1 次（不再对 N 个租户重复执行 N 次 FS stat 与审计），
+   * 全局层未触发时再逐租户读取内存 tenantLatches（零额外 FS 检查）。
+   */
+  const evaluateForTenants = (overrideEnv: ControlPlaneEnv | undefined, tenantIds: readonly string[]) => {
+    const globalStatus = evalFn(overrideEnv, null);
+    const byTenant: Record<string, ControlPlaneKillSwitchStatus> = {};
+    for (const rawTid of tenantIds) {
+      const tid = textOf(rawTid);
+      if (!tid) continue;
+      if (globalStatus.active) {
+        byTenant[tid] = globalStatus;
+      } else if (latchedTenants.has(tid)) {
+        byTenant[tid] = Object.freeze({
+          active: true,
+          scope: 'tenant',
+          tenantId: tid,
+          state: 'TENANT_LATCHED',
+          reasonCode: 'DAG_KILL_SWITCH_ACTIVE',
+          errorCode: null,
+        });
+      } else {
+        byTenant[tid] = Object.freeze({
+          active: false,
+          scope: null,
+          tenantId: tid,
+          state: 'INACTIVE',
+          reasonCode: null,
+          errorCode: null,
+        });
+      }
+    }
+    const primary = tenantIds.length === 1 && textOf(tenantIds[0])
+      ? (byTenant[textOf(tenantIds[0])!] ?? globalStatus)
+      : globalStatus;
+    return { primary, byTenant };
   };
 
   const engageGlobal = (reason = 'DAG_KILL_SWITCH_ACTIVE') => {
@@ -326,6 +548,15 @@ export function createDagControlKillSwitch(options: {
   const engageTenant = (tenantId: string, reason = 'DAG_KILL_SWITCH_ACTIVE') => {
     const tid = textOf(tenantId);
     if (!tid) throw { status: 400, code: 'TENANT_REQUIRED', message: 'tenantId is required for tenant kill-switch' };
+    // O6：有界化租户级 latch 集合，超限确定性 fail-closed 429
+    if (!latchedTenants.has(tid) && latchedTenants.size >= maxLatchedTenants) {
+      throw {
+        status: 429,
+        code: 'KILL_SWITCH_TENANT_LIMIT_EXCEEDED',
+        message: `latched tenant limit reached (${maxLatchedTenants})`,
+        details: { maxLatchedTenants },
+      };
+    }
     latchedTenants.add(tid);
     return { engaged: true as const, scope: 'tenant' as const, tenantId: tid, reason };
   };
@@ -338,6 +569,7 @@ export function createDagControlKillSwitch(options: {
 
   return {
     evaluate: evalFn,
+    evaluateForTenants,
     isActive: (overrideEnv?: ControlPlaneEnv, tenantId?: string | null) => evalFn(overrideEnv, tenantId).active,
     engage: engageGlobal,
     disengage: disengageGlobal,
@@ -346,6 +578,8 @@ export function createDagControlKillSwitch(options: {
     engageTenant,
     disengageTenant,
     isTenantLatched: (tenantId: string) => Boolean(textOf(tenantId) && latchedTenants.has(textOf(tenantId)!)),
+    latchedTenantCount: () => latchedTenants.size,
+    resetAuditGate: () => auditGate.reset(),
   };
 }
 
@@ -511,26 +745,47 @@ export interface DagTenantMetrics {
   schedule_skipped_reentrant: number;
 }
 
-export function createDagObservabilityStore(maxEvents = DAG_MAX_OBSERVABILITY_EVENTS) {
+export function createDagObservabilityStore(
+  maxEvents = DAG_MAX_OBSERVABILITY_EVENTS,
+  maxTenants = DAG_OBSERVABILITY_MAX_TENANTS,
+) {
+  const safeMaxEvents = Math.max(1, Number(maxEvents) || DAG_MAX_OBSERVABILITY_EVENTS);
+  const safeMaxTenants = Math.max(1, Number(maxTenants) || DAG_OBSERVABILITY_MAX_TENANTS);
   const eventsByTenant = new Map<string, DagObservabilityEvent[]>();
   const metricsByTenant = new Map<string, DagTenantMetrics>();
 
+  // O6：有界化 per-tenant observability/metrics Map（超限时按最久未用 LRU 驱逐旧租户计数，绝不影响安全判定与 latch）
+  const evictIfOverTenantCap = (incomingTenantId: string) => {
+    if (metricsByTenant.has(incomingTenantId) || eventsByTenant.has(incomingTenantId)) return;
+    while (metricsByTenant.size >= safeMaxTenants || eventsByTenant.size >= safeMaxTenants) {
+      const oldest = metricsByTenant.keys().next().value ?? eventsByTenant.keys().next().value;
+      if (!oldest) break;
+      metricsByTenant.delete(oldest);
+      eventsByTenant.delete(oldest);
+    }
+  };
+
   const ensureMetrics = (tenantId: string): DagTenantMetrics => {
     let m = metricsByTenant.get(tenantId);
-    if (!m) {
-      m = {
-        triggers_total: 0,
-        triggers_succeeded: 0,
-        triggers_rejected: 0,
-        triggers_deduplicated: 0,
-        pool_exhausted_total: 0,
-        kill_switch_blocked_total: 0,
-        forbidden_dagplan_total: 0,
-        schedule_ticks_total: 0,
-        schedule_skipped_reentrant: 0,
-      };
+    if (m) {
+      // 刷新 LRU 顺序
+      metricsByTenant.delete(tenantId);
       metricsByTenant.set(tenantId, m);
+      return m;
     }
+    evictIfOverTenantCap(tenantId);
+    m = {
+      triggers_total: 0,
+      triggers_succeeded: 0,
+      triggers_rejected: 0,
+      triggers_deduplicated: 0,
+      pool_exhausted_total: 0,
+      kill_switch_blocked_total: 0,
+      forbidden_dagplan_total: 0,
+      schedule_ticks_total: 0,
+      schedule_skipped_reentrant: 0,
+    };
+    metricsByTenant.set(tenantId, m);
     return m;
   };
 
@@ -540,12 +795,13 @@ export function createDagObservabilityStore(maxEvents = DAG_MAX_OBSERVABILITY_EV
       event_id: `dagobs.${randomUUID()}`,
       occurred_at: event.occurred_at ?? new Date().toISOString(),
     });
+    const m = ensureMetrics(entry.tenant_id);
     const list = eventsByTenant.get(entry.tenant_id) ?? [];
     list.push(entry);
-    if (list.length > maxEvents) list.splice(0, list.length - maxEvents);
+    if (list.length > safeMaxEvents) list.splice(0, list.length - safeMaxEvents);
+    eventsByTenant.delete(entry.tenant_id);
     eventsByTenant.set(entry.tenant_id, list);
 
-    const m = ensureMetrics(entry.tenant_id);
     if (entry.event_type === 'dag.trigger') {
       m.triggers_total += 1;
       if (entry.outcome === 'ACCEPTED') m.triggers_succeeded += 1;
@@ -611,7 +867,12 @@ export function createDagObservabilityStore(maxEvents = DAG_MAX_OBSERVABILITY_EV
     };
   }
 
-  return { record, snapshotForTenants };
+  return {
+    record,
+    snapshotForTenants,
+    trackedTenantCount: () => metricsByTenant.size,
+    maxTenants: safeMaxTenants,
+  };
 }
 
 export interface TriggerDagTaskRunInput {
@@ -1192,6 +1453,8 @@ export function createDagControlScheduler(options: {
     createdAt: string;
     timer: ReturnType<typeof setInterval> | null;
   }>();
+  // O6：按租户命名空间隔离 scheduleId，彻底消除跨租户 409 存在性预言机
+  const scheduleKey = (tenantId: string, scheduleId: string) => `${tenantId}\u0000${scheduleId}`;
   let disposed = false;
 
   const toView = (entry: NonNullable<ReturnType<typeof schedules.get>>): DagScheduleView => ({
@@ -1247,7 +1510,8 @@ export function createDagControlScheduler(options: {
     if (!SCHEDULE_ID_RE.test(spec.scheduleId)) {
       throw { status: 400, code: 'SCHEDULE_ID_INVALID', message: 'scheduleId must match ^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$' };
     }
-    if (schedules.has(spec.scheduleId)) {
+    const key = scheduleKey(spec.tenantId, spec.scheduleId);
+    if (schedules.has(key)) {
       throw { status: 409, code: 'SCHEDULE_ALREADY_EXISTS', message: `schedule "${spec.scheduleId}" already exists` };
     }
     // F7：实例总量与每租户调度表上限防内存耗尽
@@ -1300,7 +1564,7 @@ export function createDagControlScheduler(options: {
       createdAt: new Date(nowMs()).toISOString(),
       timer: null as ReturnType<typeof setInterval> | null,
     };
-    schedules.set(spec.scheduleId, entry);
+    schedules.set(key, entry);
     startScheduleTimer(entry, runtimeEnv);
     return toView(entry);
   }
@@ -1317,7 +1581,7 @@ export function createDagControlScheduler(options: {
     result?: TriggerDagTaskRunResult;
   }> {
     const runtimeEnv = opts.runtimeEnv ?? env;
-    const entry = schedules.get(scheduleId);
+    const entry = schedules.get(scheduleKey(opts.tenantId, scheduleId));
     if (!entry || entry.spec.tenantId !== opts.tenantId) {
       throw { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'schedule not found' };
     }
@@ -1420,7 +1684,7 @@ export function createDagControlScheduler(options: {
   }
 
   function pause(scheduleId: string, tenantId: string): DagScheduleView {
-    const entry = schedules.get(scheduleId);
+    const entry = schedules.get(scheduleKey(tenantId, scheduleId));
     if (!entry || entry.spec.tenantId !== tenantId) {
       throw { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'schedule not found' };
     }
@@ -1430,7 +1694,7 @@ export function createDagControlScheduler(options: {
   }
 
   function resume(scheduleId: string, tenantId: string, runtimeEnv: ControlPlaneEnv = env): DagScheduleView {
-    const entry = schedules.get(scheduleId);
+    const entry = schedules.get(scheduleKey(tenantId, scheduleId));
     if (!entry || entry.spec.tenantId !== tenantId) {
       throw { status: 404, code: 'SCHEDULE_NOT_FOUND', message: 'schedule not found' };
     }
@@ -1471,7 +1735,7 @@ export function createDagControlScheduler(options: {
     for (const entry of schedules.values()) {
       if (allowed.has(entry.spec.tenantId)) items.push(toView(entry));
     }
-    return items.sort((a, b) => a.scheduleId.localeCompare(b.scheduleId));
+    return items.sort((a, b) => a.scheduleId.localeCompare(b.scheduleId) || a.tenantId.localeCompare(b.tenantId));
   }
 
   function activeTimerCount(): number {
@@ -1524,8 +1788,11 @@ export interface RegisterDagControlPlaneOptions {
   killSwitch?: DagControlKillSwitch;
   killSwitchFile?: string | null;
   killSwitchStatFn?: (path: string) => unknown;
+  killSwitchAuditCooldownMs?: number;
+  maxLatchedTenants?: number;
   onKillSwitchAudit?: (event: Record<string, unknown>) => void;
   observability?: ReturnType<typeof createDagObservabilityStore>;
+  maxObservabilityTenants?: number;
   nowMs?: () => number;
   maxSchedulesPerTenant?: number;
   maxSchedulesTotal?: number;
@@ -1697,16 +1964,24 @@ export function registerDagControlPlaneRoutes(
   options: RegisterDagControlPlaneOptions = {},
 ) {
   const getEnv = () => options.env ?? process.env;
-  const observability = options.observability ?? createDagObservabilityStore();
+  const observability = options.observability ?? createDagObservabilityStore(
+    DAG_MAX_OBSERVABILITY_EVENTS,
+    options.maxObservabilityTenants ?? DAG_OBSERVABILITY_MAX_TENANTS,
+  );
 
-  // F5：为控制面 Kill-Switch 接入结构化 onAudit 回调（FS 异常确定性 fail-closed 同步写可观测事件与 authz_log）
+  // F5 & O4：为控制面 Kill-Switch 接入结构化 onAudit 回调（状态跃迁去重 + 冷却窗口限频，同步写可观测事件与 authz_log）
   const emitKillSwitchAudit = (evt: Record<string, unknown>) => {
     if (typeof options.onKillSwitchAudit === 'function') {
       try { options.onKillSwitchAudit(evt); } catch {}
     }
     const auditTenant = textOf(evt.tenant_id) ?? '__global__';
+    const eventType = String(evt.eventType ?? 'dag.kill_switch.fs_error_fail_closed');
+    const isRecovered = eventType === 'dag.kill_switch.recovered';
+    const ksState = (textOf(evt.kill_switch_state) as DagKillSwitchState | null)
+      ?? (isRecovered ? 'INACTIVE' : 'FS_ERROR_FAIL_CLOSED');
+    const reasonCode = isRecovered ? null : String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE');
     observability.record({
-      event_type: String(evt.eventType ?? 'dag.kill_switch.fs_error_fail_closed'),
+      event_type: eventType,
       tenant_id: auditTenant,
       trigger_source: 'control_schedule',
       task_run_id: null,
@@ -1715,10 +1990,10 @@ export function registerDagControlPlaneRoutes(
       execution_mode: 'DAG_DETERMINISTIC',
       pool_slots_active: null,
       pool_slots_max: resolveControlPlanePoolMaxSlots(getEnv()),
-      kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+      kill_switch_state: ksState,
       duration_ms: 0,
-      outcome: 'REJECTED',
-      reason_code: String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
+      outcome: isRecovered ? 'KILL_SWITCH_CHANGED' : 'REJECTED',
+      reason_code: reasonCode,
       lease_id: null,
       correlation_id: null,
       schedule_id: null,
@@ -1728,12 +2003,14 @@ export function registerDagControlPlaneRoutes(
       resource: 'dag-kill-switch:global',
       action: 'run.task.control',
       requestId: 'dag-kill-switch-audit',
-      reason: String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
-      allowed: false,
+      reason: isRecovered ? 'DAG_KILL_SWITCH_RECOVERED' : String(evt.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
+      allowed: isRecovered,
       dataScope: {
-        eventType: evt.eventType ?? 'dag.kill_switch.fs_error_fail_closed',
-        kill_switch_state: evt.kill_switch_state ?? 'FS_ERROR_FAIL_CLOSED',
+        eventType,
+        kill_switch_state: ksState,
         error_code: evt.error_code ?? null,
+        transition: evt.transition ?? null,
+        suppressed_count: typeof evt.suppressed_count === 'number' ? evt.suppressed_count : 0,
       },
     }).catch(() => {});
   };
@@ -1743,6 +2020,9 @@ export function registerDagControlPlaneRoutes(
     killSwitchFile: options.killSwitchFile,
     statFn: options.killSwitchStatFn,
     onAudit: emitKillSwitchAudit,
+    auditCooldownMs: options.killSwitchAuditCooldownMs,
+    nowMs: options.nowMs,
+    maxLatchedTenants: options.maxLatchedTenants,
   });
   const orchestrator = createDagControlPlaneOrchestrator({
     pool,
@@ -1803,7 +2083,7 @@ export function registerDagControlPlaneRoutes(
     }
   });
 
-  // 2) 查询定时调度列表（F6：逐租户 PDP 过滤 + L0-1 Flag Gate）
+  // 2) 查询定时调度列表（F6：逐租户 PDP 过滤 + L0-1 Flag Gate + O4 单次全局哨兵评估）
   app.get('/api/v1/dag/schedules', async (req: any, reply: any) => {
     const runtimeEnv = getEnv();
     const permittedTenants = await resolveAuthorizedDagTenants(pool, ROUTE_SECURITY.dagScheduleList, req, reply, 'dag-schedule');
@@ -1811,13 +2091,11 @@ export function registerDagControlPlaneRoutes(
     if (!isDagControlPlaneEnabled(runtimeEnv)) {
       return fail(reply, 503, 'DAG_CONTROL_PLANE_DISABLED', 'DAG control-plane is disabled (DAG_CONTROL_PLANE_ENABLED is OFF)');
     }
-    const primaryStatus = permittedTenants.length === 1
-      ? killSwitch.evaluate(runtimeEnv, permittedTenants[0])
-      : killSwitch.evaluate(runtimeEnv);
+    const ksBatch = killSwitch.evaluateForTenants(runtimeEnv, permittedTenants);
     return {
       schedulerEnabled: isDagSchedulerEnabled(runtimeEnv),
-      killSwitch: primaryStatus,
-      tenantKillSwitches: Object.fromEntries(permittedTenants.map((tid) => [tid, killSwitch.evaluate(runtimeEnv, tid)])),
+      killSwitch: ksBatch.primary,
+      tenantKillSwitches: ksBatch.byTenant,
       items: scheduler.listForTenants(permittedTenants),
     };
   });
@@ -2029,11 +2307,15 @@ export function registerDagControlPlaneRoutes(
       return fail(reply, 400, 'KILL_SWITCH_ACTION_INVALID', 'action must be "engage" or "disengage"');
     }
     let pausedSchedules = 0;
-    if (action === 'engage') {
-      killSwitch.engageTenant(tenantId, textOf(body.reason) ?? 'TENANT_OPERATOR_ENGAGED');
-      pausedSchedules = scheduler.pauseForTenant(tenantId);
-    } else {
-      killSwitch.disengageTenant(tenantId);
+    try {
+      if (action === 'engage') {
+        killSwitch.engageTenant(tenantId, textOf(body.reason) ?? 'TENANT_OPERATOR_ENGAGED');
+        pausedSchedules = scheduler.pauseForTenant(tenantId);
+      } else {
+        killSwitch.disengageTenant(tenantId);
+      }
+    } catch (err: any) {
+      return fail(reply, err?.status ?? 500, err?.code ?? 'KILL_SWITCH_FAILED', err?.message ?? 'kill-switch failed', err?.details);
     }
     const status = killSwitch.evaluate(runtimeEnv, tenantId);
     observability.record({
@@ -2114,16 +2396,14 @@ export function registerDagControlPlaneRoutes(
       // 只读汇总在最小桩 DB 单测中可优雅降级为内存快照
     }
 
-    const primaryKillSwitch = permittedTenants.length === 1
-      ? killSwitch.evaluate(runtimeEnv, permittedTenants[0])
-      : killSwitch.evaluate(runtimeEnv);
+    const ksBatch = killSwitch.evaluateForTenants(runtimeEnv, permittedTenants);
 
     return {
       controlPlaneEnabled: isDagControlPlaneEnabled(runtimeEnv),
       schedulerEnabled: isDagSchedulerEnabled(runtimeEnv),
       permittedTenants,
-      killSwitch: primaryKillSwitch,
-      tenantKillSwitches: Object.fromEntries(permittedTenants.map((tid) => [tid, killSwitch.evaluate(runtimeEnv, tid)])),
+      killSwitch: ksBatch.primary,
+      tenantKillSwitches: ksBatch.byTenant,
       pool: {
         pool_slots_active: activeSlots,
         pool_slots_max: maxSlots,

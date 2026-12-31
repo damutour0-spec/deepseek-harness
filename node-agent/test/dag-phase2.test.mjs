@@ -99,8 +99,15 @@ test('Phase 2 ExecutionPool: 硬上限 <= 16（clamp 与 fail_closed 严格校�
     16,
   );
 
-  // F3：node-agent 生产路径解析默认统一为 8，设为 16 返回 16，超 16 clamp 或 strict fail-closed
+  // F3 & O3：node-agent 生产路径解析完整优先级（DAG_EXECUTION_POOL_MAX_SLOTS > legacy MAX_CONCURRENT_TASKS > 默认 8，硬上限 <= 16）
   assert.equal(resolveNodeExecutionPoolMaxSlots({}), 8);
+  assert.equal(resolveNodeExecutionPoolMaxSlots({ MAX_CONCURRENT_TASKS: '16' }), 16);
+  assert.equal(resolveNodeExecutionPoolMaxSlots({ MAX_CONCURRENT_TASKS: '16', DAG_EXECUTION_POOL_MAX_SLOTS: '8' }), 8);
+  assert.equal(resolveNodeExecutionPoolMaxSlots({ MAX_CONCURRENT_TASKS: '24' }, { warn: () => {} }), 16);
+  assert.throws(
+    () => resolveNodeExecutionPoolMaxSlots({ MAX_CONCURRENT_TASKS: '24', DAG_EXECUTION_POOL_STRICT: 'true' }),
+    (err) => err?.code === POOL_ERROR_CODES.POOL_CONFIG_EXCEEDS_MAX_SLOTS,
+  );
   assert.equal(resolveNodeExecutionPoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '16' }), 16);
   assert.equal(resolveNodeExecutionPoolMaxSlots({ DAG_EXECUTION_POOL_MAX_SLOTS: '24' }, { warn: () => {} }), 16);
   assert.throws(
@@ -416,6 +423,113 @@ test('F5 & F10: Flag OFF 零 Kill-Switch 轮询器启动；Flag ON 后台轮询�
     dagKillSwitch.stopPolling();
     assert.equal(dagKillSwitch.isPolling(), false);
     dagKillSwitch.clearAuditEvents();
+    dagKillSwitch.resetAuditGate();
+    dagKillSwitch.disengage();
+  }
+});
+
+test('O4 (F5): 节点侧持久 FS 异常状态跃迁去重与冷却窗口限频（100% fail-closed 不受影响，零双审计洪峰）', async () => {
+  dagKillSwitch.stopPolling();
+  dagKillSwitch.disengage();
+  dagKillSwitch.clearAuditEvents();
+  dagKillSwitch.resetAuditGate();
+
+  let fakeNow = 10_000;
+  let fsMode = 'EIO';
+  const statFn = () => {
+    if (fsMode === 'ENOENT') {
+      const e = new Error('missing');
+      e.code = 'ENOENT';
+      throw e;
+    }
+    if (fsMode === 'PRESENT') return { isFile: () => true };
+    const e = new Error(`fs error ${fsMode}`);
+    e.code = fsMode;
+    throw e;
+  };
+
+  const audits = [];
+  const warnings = [];
+  const env = {
+    DAG_RUNNER_ENABLED: 'true',
+    DAG_RUNNER_KILL_SWITCH_FILE: '/sim/node-o4.kill',
+  };
+
+  try {
+    dagKillSwitch.configureAudit({ auditCooldownMs: 60_000, nowMs: () => fakeNow });
+    const evalOpts = {
+      statFn,
+      warn: (m) => warnings.push(m),
+      onAudit: (evt) => audits.push(evt),
+      now: () => new Date(fakeNow).toISOString(),
+    };
+
+    // 1) 冷却窗口内连续 5 次评估/轮询（模拟 pollCancellations + dedicated poller 并发共享同一开关实例）：
+    //    每次判定 100% fail-closed，但仅发出 1 次结构化审计与告警
+    for (let i = 0; i < 5; i += 1) {
+      fakeNow += 1_000;
+      const st = dagKillSwitch.evaluate(env, evalOpts);
+      assert.equal(st.active, true, 'must stay 100% fail-closed on every evaluation');
+      assert.equal(st.state, 'FS_ERROR_FAIL_CLOSED');
+      assert.equal(st.errorCode, 'EIO');
+      dagKillSwitch.poll(env, evalOpts);
+    }
+    assert.equal(audits.length, 1, 'persistent identical FS error within cooldown must emit exactly 1 audit');
+    assert.equal(warnings.length, 1);
+    assert.equal(audits[0].eventType, 'dag.kill_switch.fs_error_fail_closed');
+    assert.equal(audits[0].transition, 'entered');
+    assert.equal(audits[0].error_code, 'EIO');
+
+    // 2) 错误码变化（EIO -> EACCES）立即发出一次新审计
+    fsMode = 'EACCES';
+    fakeNow += 1_000;
+    const stAcc = dagKillSwitch.evaluate(env, evalOpts);
+    assert.equal(stAcc.active, true);
+    assert.equal(stAcc.errorCode, 'EACCES');
+    assert.equal(audits.length, 2);
+    assert.equal(audits[1].error_code, 'EACCES');
+    assert.equal(audits[1].transition, 'entered');
+
+    // 3) 冷却窗口内持续 EACCES 抑制，超过 60_000ms 后发一次心跳提醒（含 suppressed_count）
+    fakeNow += 10_000;
+    assert.equal(dagKillSwitch.evaluate(env, evalOpts).active, true);
+    assert.equal(audits.length, 2);
+    fakeNow += 55_000;
+    assert.equal(dagKillSwitch.evaluate(env, evalOpts).active, true);
+    assert.equal(audits.length, 3);
+    assert.equal(audits[2].transition, 'heartbeat');
+    assert.equal(audits[2].suppressed_count, 1);
+
+    // 4) 恢复到 INACTIVE（ENOENT）：清空去重状态并记录恢复事件；再次故障立即重新告警
+    fsMode = 'ENOENT';
+    fakeNow += 1_000;
+    const stRec = dagKillSwitch.evaluate(env, evalOpts);
+    assert.equal(stRec.active, false);
+    assert.equal(stRec.state, 'INACTIVE');
+    assert.equal(audits.length, 4);
+    assert.equal(audits[3].eventType, 'dag.kill_switch.recovered');
+    assert.equal(audits[3].previous_state, 'FS_ERROR_FAIL_CLOSED');
+    assert.equal(audits[3].previous_error_code, 'EACCES');
+
+    // 再次进入 EACCES 立即发审计（不因之前冷却被吞）
+    fsMode = 'EACCES';
+    fakeNow += 1_000;
+    assert.equal(dagKillSwitch.evaluate(env, evalOpts).active, true);
+    assert.equal(audits.length, 5);
+    assert.equal(audits[4].eventType, 'dag.kill_switch.fs_error_fail_closed');
+    assert.equal(audits[4].transition, 'entered');
+
+    // 5) 哨兵文件出现（FILE_SENTINEL）同样去重且恢复后清空
+    fsMode = 'PRESENT';
+    fakeNow += 1_000;
+    assert.equal(dagKillSwitch.evaluate(env, evalOpts).state, 'FILE_SENTINEL');
+    assert.equal(dagKillSwitch.evaluate(env, evalOpts).state, 'FILE_SENTINEL');
+    assert.equal(audits.length, 6);
+    assert.equal(audits[5].eventType, 'dag.kill_switch.file_sentinel_active');
+  } finally {
+    dagKillSwitch.stopPolling();
+    dagKillSwitch.clearAuditEvents();
+    dagKillSwitch.resetAuditGate();
     dagKillSwitch.disengage();
   }
 });

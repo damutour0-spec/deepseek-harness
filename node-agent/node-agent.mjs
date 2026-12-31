@@ -51,6 +51,8 @@ import {
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
 import {
+  DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS,
+  createDagKillSwitchAuditGate,
   evaluateDagKillSwitch,
   hasForbiddenInputDagPlan,
   isDagKillSwitchActive,
@@ -143,26 +145,42 @@ const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifact
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
 const STOP_FLAG_DIR = process.env.DSH_STOP_FLAG_DIR ?? join(ARTIFACT_ROOT, 'stopflags');
-// PR-A Phase 1（P1-5）+ Phase 2（Obs 1 / F5）：独立运行时 Kill-Switch（文件哨兵 + 内存开关 + FS 异常确定性 fail-closed + 有界轮询 + 结构化审计）。
+// PR-A Phase 1（P1-5）+ Phase 2（Obs 1 / F5 / O4）：独立运行时 Kill-Switch（文件哨兵 + 内存开关 + FS 异常确定性 fail-closed + 有界轮询 + 状态跃迁去重/冷却限频结构化审计）。
 const DEFAULT_DAG_KILL_SWITCH_FILE = process.env.DAG_RUNNER_KILL_SWITCH_FILE ?? join(ARTIFACT_ROOT, 'dag-runner.kill');
+const DEFAULT_DAG_KILL_SWITCH_AUDIT_COOLDOWN_MS = Number.isFinite(Number(process.env.DAG_RUNNER_KILL_SWITCH_AUDIT_COOLDOWN_MS))
+  ? Math.max(0, Number(process.env.DAG_RUNNER_KILL_SWITCH_AUDIT_COOLDOWN_MS))
+  : DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS;
 let dagKillSwitchLatched = false;
 let dagKillSwitchPollTimer = null;
 const dagKillSwitchAuditEvents = [];
-function emitNodeKillSwitchAudit(auditEvent, reportFn = reportEvent) {
+// O4：pollCancellations、dedicated poller 与 dispatch 入口共享同一去重/冷却状态，消除持久 FS 异常下的双审计洪峰
+const dagKillSwitchAuditGate = createDagKillSwitchAuditGate({
+  auditCooldownMs: DEFAULT_DAG_KILL_SWITCH_AUDIT_COOLDOWN_MS,
+});
+function defaultNodeKillSwitchReportFn() {
+  return NODE_ID && INSTANCE_ID ? reportEvent : null;
+}
+function emitNodeKillSwitchAudit(auditEvent, reportFn = undefined) {
+  const eventType = auditEvent?.eventType ?? 'dag.kill_switch.fs_error_fail_closed';
+  const isRecovered = eventType === 'dag.kill_switch.recovered';
   const structured = Object.freeze({
-    eventType: auditEvent?.eventType ?? 'dag.kill_switch.fs_error_fail_closed',
+    eventType,
     nodeId: NODE_ID ?? null,
     runtimeInstanceId: INSTANCE_ID ?? null,
-    reasonCode: auditEvent?.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE',
-    killSwitchState: auditEvent?.kill_switch_state ?? 'FS_ERROR_FAIL_CLOSED',
+    reasonCode: isRecovered ? null : (auditEvent?.reason_code ?? 'DAG_KILL_SWITCH_ACTIVE'),
+    killSwitchState: auditEvent?.kill_switch_state ?? (isRecovered ? 'INACTIVE' : 'FS_ERROR_FAIL_CLOSED'),
     errorCode: auditEvent?.error_code ?? null,
+    transition: auditEvent?.transition ?? null,
+    suppressedCount: typeof auditEvent?.suppressed_count === 'number' ? auditEvent.suppressed_count : 0,
+    previousState: auditEvent?.previous_state ?? null,
     occurredAt: auditEvent?.occurred_at ?? new Date().toISOString(),
   });
   dagKillSwitchAuditEvents.push(structured);
   if (dagKillSwitchAuditEvents.length > 100) dagKillSwitchAuditEvents.shift();
-  if (typeof reportFn === 'function') {
-    void Promise.resolve().then(() => reportFn({
-      eventId: `evt.dag-killswitch-fs-error.${Date.now()}.${randomUUID().slice(0, 8)}`,
+  const effectiveReport = reportFn === undefined ? defaultNodeKillSwitchReportFn() : reportFn;
+  if (typeof effectiveReport === 'function') {
+    void Promise.resolve().then(() => effectiveReport({
+      eventId: `evt.dag-killswitch.${Date.now()}.${randomUUID().slice(0, 8)}`,
       ...structured,
     })).catch(() => {});
   }
@@ -193,6 +211,8 @@ export const dagKillSwitch = {
     runtimeKillSwitch: dagKillSwitchLatched,
     ...(opts.statFn ? { statFn: opts.statFn } : {}),
     ...(opts.warn ? { warn: opts.warn } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+    auditGate: opts.auditGate !== undefined ? opts.auditGate : dagKillSwitchAuditGate,
     onAudit: opts.onAudit ?? ((evt) => emitNodeKillSwitchAudit(evt, opts.reportEvent)),
   }),
   isActive: (env = process.env, opts = {}) => dagKillSwitch.evaluate(env, opts).active,
@@ -211,17 +231,30 @@ export const dagKillSwitch = {
     if (state.active) return abortInflightDagTasks('DAG_KILL_SWITCH_ACTIVE');
     return 0;
   },
-  startPolling: ({ env = process.env, intervalMs = undefined, statFn = undefined, onAudit = undefined, reportEvent: reportFn = undefined } = {}) => {
+  startPolling: ({
+    env = process.env,
+    intervalMs = undefined,
+    statFn = undefined,
+    onAudit = undefined,
+    reportEvent: reportFn = undefined,
+    auditCooldownMs = undefined,
+    nowMs = undefined,
+    auditGate = undefined,
+  } = {}) => {
     if (dagKillSwitchPollTimer) return false;
     const ms = intervalMs !== undefined
       ? resolveDagKillSwitchPollMs({ DAG_RUNNER_KILL_SWITCH_POLL_MS: String(intervalMs) })
       : resolveDagKillSwitchPollMs(env);
+    if (auditGate === undefined && (auditCooldownMs !== undefined || nowMs !== undefined)) {
+      dagKillSwitchAuditGate.configure({ auditCooldownMs, nowMs });
+    }
     const effectiveAudit = (evt) => {
-      const record = emitNodeKillSwitchAudit(evt, reportFn ?? (onAudit ? null : reportEvent));
+      const record = emitNodeKillSwitchAudit(evt, reportFn !== undefined ? reportFn : (onAudit ? null : undefined));
       if (typeof onAudit === 'function') onAudit(evt, record);
     };
+    const nowIso = typeof nowMs === 'function' ? () => new Date(nowMs()).toISOString() : undefined;
     dagKillSwitchPollTimer = setInterval(() => {
-      dagKillSwitch.poll(env, { statFn, onAudit: effectiveAudit });
+      dagKillSwitch.poll(env, { statFn, onAudit: effectiveAudit, auditGate, now: nowIso });
     }, ms);
     if (typeof dagKillSwitchPollTimer.unref === 'function') dagKillSwitchPollTimer.unref();
     return true;
@@ -233,10 +266,23 @@ export const dagKillSwitch = {
     return true;
   },
   isPolling: () => Boolean(dagKillSwitchPollTimer),
+  configureAudit: (opts = {}) => {
+    dagKillSwitchAuditGate.configure(opts);
+  },
+  resetAuditGate: () => {
+    dagKillSwitchAuditGate.reset();
+    dagKillSwitchAuditGate.configure({
+      auditCooldownMs: DEFAULT_DAG_KILL_SWITCH_AUDIT_COOLDOWN_MS,
+      nowMs: () => Date.now(),
+    });
+  },
   auditEvents: () => [...dagKillSwitchAuditEvents],
-  clearAuditEvents: () => { dagKillSwitchAuditEvents.length = 0; },
+  clearAuditEvents: () => {
+    dagKillSwitchAuditEvents.length = 0;
+    dagKillSwitchAuditGate.reset();
+  },
 };
-/** F5 & F10：仅在 DAG_RUNNER_ENABLED=true 时启动带结构化 onAudit 的后台 Kill-Switch 轮询；Flag OFF 零定时器。 */
+/** F5 & F10 & O4：仅在 DAG_RUNNER_ENABLED=true 时启动带结构化 onAudit 与冷却去重的后台 Kill-Switch 轮询；Flag OFF 零定时器。 */
 export function startDagKillSwitchLoopIfEnabled(env = process.env, opts = {}) {
   if (!isDagRunnerEnabled(env)) return false;
   return dagKillSwitch.startPolling({
@@ -245,6 +291,9 @@ export function startDagKillSwitchLoopIfEnabled(env = process.env, opts = {}) {
     statFn: opts.statFn,
     onAudit: opts.onAudit,
     reportEvent: opts.reportEvent,
+    auditCooldownMs: opts.auditCooldownMs,
+    nowMs: opts.nowMs,
+    auditGate: opts.auditGate,
   });
 }
 // H-12 / TC-RUN-08：SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3。
@@ -2355,6 +2404,9 @@ async function executeTask(task, deps = {}) {
         killSwitchFile: killSwitchPath,
         runtimeKillSwitch: dagKillSwitchLatched,
         ...(deps.killSwitchStatFn ? { statFn: deps.killSwitchStatFn } : {}),
+        auditGate: deps.killSwitchAuditGate !== undefined
+          ? deps.killSwitchAuditGate
+          : (deps.killSwitchStatFn ? undefined : dagKillSwitchAuditGate),
         onAudit: emitDagAudit,
       });
     };
@@ -2373,6 +2425,9 @@ async function executeTask(task, deps = {}) {
         killSwitchFile: killSwitchPath,
         runtimeKillSwitch: dagKillSwitchLatched,
         ...(deps.killSwitchStatFn ? { statFn: deps.killSwitchStatFn } : {}),
+        killSwitchAuditGate: deps.killSwitchAuditGate !== undefined
+          ? deps.killSwitchAuditGate
+          : (deps.killSwitchStatFn ? undefined : dagKillSwitchAuditGate),
         ...(typeof deps.isKillSwitchActive === 'function' || typeof deps.evaluateKillSwitch === 'function'
           ? { runtimeKillSwitch: evaluateKillSwitchNow().active }
           : {}),
