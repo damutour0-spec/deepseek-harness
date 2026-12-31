@@ -83,7 +83,7 @@ export interface ImSendResult {
 export interface ImAdapter {
   readonly provider: ImProviderId;
   readonly priority: number;
-  readonly phaseStatus: 'phase1-full' | 'phase2-contract-skeleton';
+  readonly phaseStatus: 'phase1-full' | 'phase2-full' | 'phase2-contract-skeleton';
   readonly capabilities: ImCapabilities;
   readonly transportPolicy: ImAdapterTransportPolicy;
   healthCheck(): Promise<{ configured: boolean; reachable: boolean | null; reason: string | null }>;

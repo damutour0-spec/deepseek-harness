@@ -12,9 +12,11 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import {
+  cookieSecureSuffix,
   HUMAN_TOKEN_AUDIENCES,
   HUMAN_TOKEN_COOKIES,
   issueToken,
+  type CookieRequestLike,
 } from '../auth-tokens.js';
 import { digestContent } from '../compiler.js';
 import { PAD_STATION_ROLES } from '../console-role-gate.js';
@@ -31,6 +33,7 @@ import {
 } from '../route-security.js';
 import {
   isPadEnabled,
+  isPadWorkstationEnhancedEnabled,
   loadPadQrMesServices,
   loadPadQrSigningKey,
   loadPadQrTrustedPublicKeys,
@@ -71,12 +74,12 @@ function normalizedRolesOf(auth: any): string[] {
     : [];
 }
 
-/** P1-1：Pad Cookie 默认强制 Secure；仅非生产环境显式 AUTH_COOKIE_SECURE=false 时允许省略。 */
-export function padCookieSecureSuffix(env: Record<string, string | undefined> = process.env): string {
-  if (env.DEPLOYMENT_ENV !== 'production' && env.AUTH_COOKIE_SECURE === 'false') {
-    return '';
-  }
-  return '; Secure';
+/** P1-1 & Phase 2：统一使用 cookieSecureSuffix（兼看 NODE_ENV/DEPLOYMENT_ENV 与 HTTPS 反代，默认 Secure）。 */
+export function padCookieSecureSuffix(
+  env: Record<string, string | undefined> = process.env,
+  req?: CookieRequestLike,
+): string {
+  return cookieSecureSuffix(env, req);
 }
 
 function checkPadCsrf(req: FastifyRequest): { ok: boolean; reason: string | null } {
@@ -297,7 +300,7 @@ export function registerPadRoutes(
       claims: { sid: sessionId, tid: requestedTenant, stationId },
     });
 
-    const secure = padCookieSecureSuffix();
+    const secure = padCookieSecureSuffix(process.env, req as any);
     // B-08 / P1-1：下发 mfg_pad_ro（默认 Secure，Path=/api/v1/pad; SameSite=Strict）并同步主动清理 Path=/ 的 mfg_token
     reply.header('set-cookie', [
       `${HUMAN_TOKEN_COOKIES.pad}=${padToken}; HttpOnly; SameSite=Strict; Path=/api/v1/pad; Max-Age=${PAD_SESSION_MAX_TTL_SECONDS}${secure}`,
@@ -322,6 +325,7 @@ export function registerPadRoutes(
       userId: auth.userId,
       expiresAt: expiresIso,
       idleTimeoutSeconds: PAD_SESSION_IDLE_TIMEOUT_SECONDS,
+      enhancedUxEnabled: isPadWorkstationEnhancedEnabled(),
     };
   });
 
@@ -335,7 +339,11 @@ export function registerPadRoutes(
     if (!check.ok) {
       return reply.code(check.status).send({ error: { code: check.code, message: check.message, requestId } });
     }
-    return check.session;
+    return {
+      ...check.session,
+      idleTimeoutSeconds: PAD_SESSION_IDLE_TIMEOUT_SECONDS,
+      enhancedUxEnabled: isPadWorkstationEnhancedEnabled(),
+    };
   });
 
   // 3) POST /api/v1/pad/logout
@@ -357,7 +365,7 @@ export function registerPadRoutes(
       sessionId,
       new Date(nowMsFn()).toISOString(),
     ]);
-    const secure = padCookieSecureSuffix();
+    const secure = padCookieSecureSuffix(process.env, req as any);
     reply.header('set-cookie', `${HUMAN_TOKEN_COOKIES.pad}=; HttpOnly; SameSite=Strict; Path=/api/v1/pad; Max-Age=0${secure}`);
     await writeRouteAudit(pool, {
       actor: routeActor(auth),

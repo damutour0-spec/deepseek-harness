@@ -38,16 +38,26 @@ import {
 import { clientCertificateFingerprint } from './tls.js';
 
 // 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
+// PR-B Phase 2：移除历史残留的 '/admin'（与 console-role-gate 对齐，杜绝 /admin 绕过全局鉴权），
+// 仅保留精确公开端点并用精确路径匹配（禁 startsWith 前缀误放行）。
 export const PUBLIC_PREFIXES: readonly string[] = Object.freeze([
-  '/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback',
+  '/healthz', '/auth/wecom/login', '/auth/wecom/callback',
 ]);
+
+export function isPublicAuthPath(urlOrPath: string): boolean {
+  const path = urlOrPath.split('?')[0];
+  return PUBLIC_PREFIXES.includes(path);
+}
 
 /** 请求上挂载的受众判定结果（审计/诊断用，不进入响应）。 */
 export const REQUEST_ENDPOINT_AUDIENCE_KEY = 'endpointAudience';
 
 function isPublicEmbedRoute(method: string, urlPath: string): boolean {
+  if (method === 'OPTIONS' && (urlPath === '/api/v1/embed/session/exchange' || urlPath === '/api/v1/embed/session/from-sso' || urlPath.startsWith('/api/v1/embed/v1/widgets/'))) {
+    return true;
+  }
   if (method === 'POST' && urlPath === '/api/v1/embed/session/exchange') return true;
-  if (method === 'GET' && urlPath.startsWith('/embed/v1/t/')) return true;
+  if (method === 'GET' && (urlPath.startsWith('/embed/v1/t/') || urlPath === '/embed/v1/runtime.js')) return true;
   return false;
 }
 
@@ -73,7 +83,7 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
     // P1-12：仅放行 `POST /api/v1/node-tasks/<taskId>/report`（节点共享 token 自校验；GET 查询仍走人类认证）。
     // PR-B：放行 WebSDK 一次性 ticket 交换入口（自校验 ticket+Origin）与 /embed/v1/t/:tenantId/:widgetType（动态 CSP 壳）。
     if (
-      PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))
+      isPublicAuthPath(urlPath)
       || isNodeTaskReportRequest(req.method, req.url)
       || isPublicEmbedRoute(req.method, urlPath)
     ) return;

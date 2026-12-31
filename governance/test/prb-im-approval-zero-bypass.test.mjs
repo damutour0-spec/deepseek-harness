@@ -496,7 +496,11 @@ test('E1-APR-10: post-IM-approval runtime consumption enforces market_grant.revo
   );
 });
 
-test('P1-4: real non-owner eaagp_app role enforces append-only on im_link_revocation & v75 audit tables while preserving pad/embed operations', async () => {
+// Boundary note (PR #201 QA Obs #4 / Phase 2 vs Phase 3):
+// This offline test uses `SET LOCAL ROLE eaagp_app` inside isolated EmbeddedPostgres to verify v83 DDL GRANT/REVOKE
+// semantics (role-level contract test). Real connection-level `eaagp_app` login verification (`DATABASE_URL` as
+// non-owner role on target host) remains a Phase 3 pre-deployment hard gate and is NOT claimed here.
+test('P1-4 (Phase 2 offline role-level DDL contract): SET LOCAL ROLE eaagp_app enforces append-only on im_link_revocation & v75 audit tables', async () => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

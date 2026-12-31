@@ -179,6 +179,7 @@ export type ImRedactedErrorCode =
   | 'IM_TIMEOUT'
   | 'IM_EGRESS_DENIED'
   | 'IM_UNSAFE_PAYLOAD'
+  | 'IM_PROVIDER_DISABLED'
   | 'IM_PROVIDER_NOT_CONFIGURED'
   | 'IM_PROVIDER_NOT_IMPLEMENTED'
   | 'IM_PROVIDER_ERROR';
@@ -191,10 +192,12 @@ export function assertImResponseRedacted(input: {
   error?: unknown;
   egressDenied?: boolean;
   unsafePayload?: boolean;
+  providerDisabled?: boolean;
   notConfigured?: boolean;
   notImplemented?: boolean;
 }): { errorCode: ImRedactedErrorCode; retryable: boolean } {
   if (input.unsafePayload) return { errorCode: 'IM_UNSAFE_PAYLOAD', retryable: false };
+  if (input.providerDisabled) return { errorCode: 'IM_PROVIDER_DISABLED', retryable: false };
   if (input.egressDenied) return { errorCode: 'IM_EGRESS_DENIED', retryable: false };
   if (input.notConfigured) return { errorCode: 'IM_PROVIDER_NOT_CONFIGURED', retryable: false };
   if (input.notImplemented) return { errorCode: 'IM_PROVIDER_NOT_IMPLEMENTED', retryable: false };

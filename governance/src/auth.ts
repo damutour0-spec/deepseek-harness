@@ -5,7 +5,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { issueToken } from './auth-tokens.js';
+import { cookieSecureSuffix, issueToken } from './auth-tokens.js';
 import { validateSafeInternalRedirect } from './auth-redirect.js';
 import { evaluateSurfaceAccess, isConsoleRoleGateEnabled } from './console-role-gate.js';
 import { SINGLE_TENANT_GRANT_ROLES, SINGLE_TENANT_GRANT_CODE, lockRoleTenantSubject, activeTenantsOf } from './policy.js';
@@ -86,7 +86,8 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
       'INSERT INTO oauth_login_state (state_hash,browser_nonce_hash,expires_at,redirect_path) VALUES ($1,$2,now()+interval \'10 minutes\',$3)',
       [hash(state), hash(nonce), redirectPath],
     );
-    reply.header('set-cookie', `${OAUTH_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=600${process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
+    const oauthSecure = cookieSecureSuffix(process.env, req as any);
+    reply.header('set-cookie', `${OAUTH_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=600${oauthSecure}`);
     const url =
       `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${corpId}` +
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
@@ -113,9 +114,10 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     const user = await pool.query("SELECT status FROM users WHERE id=$1", [ui.UserId]);
     if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
     // 登录成功：写 host-only HttpOnly token cookie（不含 Domain=，B-01/B-08 物理隔离独立嵌入子域）
-    const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
+    // PR-B Phase 2：与 pad/embed 统一使用 cookieSecureSuffix（兼看 NODE_ENV/DEPLOYMENT_ENV 与 HTTPS 反代，默认 Secure）
+    const secure = cookieSecureSuffix(process.env, req as any);
     reply.header('set-cookie', [
-      `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`,
+      `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0${secure}`,
       `mfg_token=${issueToken(ui.UserId, { claims: { authMethod: 'wecom-sso' } })}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
     ]);
     // B-03：仅信任 oauth_login_state 原子消费出的 redirect_path，发送 Location 前二次校验；

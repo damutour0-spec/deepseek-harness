@@ -36,6 +36,12 @@ export const IM_DEFAULT_TIMEOUT_MS = 5000;
 export const IM_MAX_TIMEOUT_MS = 10000;
 export const IM_DEFAULT_MAX_RETRIES = 5;
 
+export const IM_DINGTALK_ENABLED_ENV = 'IM_DINGTALK_ENABLED';
+export const IM_FEISHU_ENABLED_ENV = 'IM_FEISHU_ENABLED';
+export const IM_WECOM_KILL_SWITCH_ENV = 'IM_WECOM_KILL_SWITCH';
+export const IM_DINGTALK_KILL_SWITCH_ENV = 'IM_DINGTALK_KILL_SWITCH';
+export const IM_FEISHU_KILL_SWITCH_ENV = 'IM_FEISHU_KILL_SWITCH';
+
 const boolFlag = (value: string | undefined): boolean =>
   String(value ?? 'false').trim().toLowerCase() === 'true';
 
@@ -43,12 +49,32 @@ export function isImAdapterEnabled(env: ImEnv = process.env): boolean {
   return boolFlag(env.IM_ADAPTER_ENABLED);
 }
 
+/**
+ * PR-B Phase 2：单平台独立默认 OFF 开关与 Kill-Switch。
+ *   - wecom：第一优先基线，受 IM_ADAPTER_ENABLED 与 IM_WECOM_KILL_SWITCH 控制；
+ *   - dingtalk（第二）：必须 IM_ADAPTER_ENABLED=true && IM_DINGTALK_ENABLED=true && IM_DINGTALK_KILL_SWITCH!=true；
+ *   - feishu（第三）：必须 IM_ADAPTER_ENABLED=true && IM_FEISHU_ENABLED=true && IM_FEISHU_KILL_SWITCH!=true。
+ */
+export function isImProviderEnabled(provider: ImProviderId, env: ImEnv = process.env): boolean {
+  if (!isImAdapterEnabled(env)) return false;
+  if (provider === 'wecom') {
+    return !boolFlag(env[IM_WECOM_KILL_SWITCH_ENV]);
+  }
+  if (provider === 'dingtalk') {
+    return boolFlag(env[IM_DINGTALK_ENABLED_ENV]) && !boolFlag(env[IM_DINGTALK_KILL_SWITCH_ENV]);
+  }
+  if (provider === 'feishu') {
+    return boolFlag(env[IM_FEISHU_ENABLED_ENV]) && !boolFlag(env[IM_FEISHU_KILL_SWITCH_ENV]);
+  }
+  return false;
+}
+
 /** B-05：独立于 OUTBOX_DELIVERY_ENABLED；仅当 IM_ADAPTER_ENABLED=true && IM_OUTBOX_NOTIFIER_ENABLED=true 时生效。 */
 export function isImOutboxNotifierEnabled(env: ImEnv = process.env): boolean {
   return isImAdapterEnabled(env) && boolFlag(env.IM_OUTBOX_NOTIFIER_ENABLED);
 }
 
-export function parseEnabledImProviders(raw: string | undefined): ImProviderId[] {
+export function parseEnabledImProviders(raw: string | undefined, env?: ImEnv): ImProviderId[] {
   const valid = new Set<string>(IM_PROVIDER_PRIORITY);
   const requested = new Set(
     String(raw ?? '')
@@ -57,7 +83,8 @@ export function parseEnabledImProviders(raw: string | undefined): ImProviderId[]
       .filter((s) => valid.has(s)),
   );
   // 保持 Owner OQ-08 修订后的确定性优先级顺序：wecom -> dingtalk -> feishu
-  return IM_PROVIDER_PRIORITY.filter((p) => requested.has(p));
+  // 若传入 env，额外执行各平台独立默认 OFF 开关与 Kill-Switch 门禁
+  return IM_PROVIDER_PRIORITY.filter((p) => requested.has(p) && (!env || isImProviderEnabled(p, env)));
 }
 
 function parseKeyRingJson(rawJson: string, label: string): ImKeyRingEntry[] {
@@ -173,7 +200,7 @@ export function resolveAndAssertImConfig(env: ImEnv = process.env): ImResolvedCo
   return {
     enabled: true,
     outboxNotifierEnabled: isImOutboxNotifierEnabled(env),
-    enabledProviders: parseEnabledImProviders(env.IM_PROVIDERS_ENABLED),
+    enabledProviders: parseEnabledImProviders(env.IM_PROVIDERS_ENABLED, env),
     internalBaseUrl,
     linkTtlSeconds: boundedInt(env.IM_LINK_TTL_SECONDS, IM_DEFAULT_LINK_TTL_SECONDS, 60, IM_MAX_LINK_TTL_SECONDS),
     tenantPolicyMode: 'deny-by-default',

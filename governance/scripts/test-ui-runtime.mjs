@@ -125,6 +125,19 @@ async function main() {
     'scripts/validate-context-ui.mjs',
     'scripts/validate-context-snapshot-ui.mjs',
   ]) await run(script, env);
+
+  // PR-B Phase 2：真实双 Origin Chrome E2E（UI-B-05..07 + Widget GET Origin 收紧）
+  console.log('\n[UI 5b/5] Running PR-B Phase 2 real dual-origin browser suite (UI-B-05..07)...');
+  const prbDualOrigin = spawn(process.execPath, ['--import', 'tsx', 'scripts/test-prb-dual-origin-ui.mjs'], {
+    cwd: governanceDir,
+    env: {
+      ...process.env,
+      PRB_UI_DATABASE_URL: `postgres://${db.user}:${db.password}@127.0.0.1:${pgPort}/${db.database}`,
+    },
+    stdio: 'inherit',
+  });
+  const [prbCode] = await once(prbDualOrigin, 'exit');
+  if (prbCode !== 0) throw new Error(`scripts/test-prb-dual-origin-ui.mjs failed with exit code ${prbCode}`);
 }
 
 let failed = false;

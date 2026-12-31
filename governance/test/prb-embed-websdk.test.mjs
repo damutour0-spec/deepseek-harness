@@ -12,9 +12,9 @@ import EmbeddedPostgres, { freePort } from './embedded-pg-lifecycle.mjs';
 import { ensureEaagpAppRole, migrations } from '../db/migrations.mjs';
 import { buildGovernanceApp } from '../src/index.ts';
 import { issueToken } from '../src/auth-tokens.ts';
-import { assertEmbedOriginIsolation, buildTenantEmbedCsp, resolveTenantEmbedOrigins } from '../src/embed/index.ts';
+import { assertEmbedOriginIsolation, buildTenantEmbedCsp, isEmbedPortalHostEnabled, resolveTenantEmbedOrigins } from '../src/embed/index.ts';
 import { registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts';
-import { registerEmbedRoutes } from '../src/embed/routes.ts';
+import { embedCookieSecureSuffix, registerEmbedRoutes } from '../src/embed/routes.ts';
 import { QmsAdapterError, QMS_ERROR_CODES } from '../src/integrations/qms-core.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -502,4 +502,130 @@ test('P1-3: embed exchange and from-sso require strict HTTPS Origin header (no b
   });
   assert.equal(ssoSpoofBody.statusCode, 403);
   assert.equal(ssoSpoofBody.json().error.code, 'EMBED_ORIGIN_NOT_ALLOWED');
+});
+
+test('Phase 2 QA Obs #1 & #3: Widget GET strictly requires authorized HTTPS Origin (no fallback), CORS preflight never uses *, NODE_ENV=production forces Secure, and EMBED_KILL_SWITCH disables immediately', async () => {
+  // 1) Unified Secure cookie rule honors NODE_ENV=production, DEPLOYMENT_ENV=production, and HTTPS proxy headers
+  assert.equal(embedCookieSecureSuffix({}), '; Secure');
+  assert.equal(embedCookieSecureSuffix({ AUTH_COOKIE_SECURE: 'false' }), '');
+  assert.equal(embedCookieSecureSuffix({ NODE_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }), '; Secure');
+  assert.equal(embedCookieSecureSuffix({ DEPLOYMENT_ENV: 'production', AUTH_COOKIE_SECURE: 'false' }), '; Secure');
+  assert.equal(
+    embedCookieSecureSuffix({ AUTH_COOKIE_SECURE: 'false' }, { headers: { 'x-forwarded-proto': 'https' } }),
+    '; Secure',
+  );
+
+  // 2) Obtain valid embed session cookie for tenant-a / https://oa-a.corp
+  const consoleToken = issueToken('biz-user');
+  const ssoRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/embed/session/from-sso',
+    headers: { authorization: `Bearer ${consoleToken}`, origin: 'https://oa-a.corp' },
+    payload: { tenantId: 'tenant-a' },
+  });
+  assert.equal(ssoRes.statusCode, 200);
+  assert.equal(ssoRes.headers['access-control-allow-origin'], 'https://oa-a.corp');
+  const embedToken = String(ssoRes.headers['set-cookie']).match(/mfg_embed_ro=([^;]+)/)[1];
+
+  // 3) Widget GET missing Origin / Origin: null / http Origin / unauthorized Origin -> ALL 403 fail-closed!
+  for (const url of [
+    '/api/v1/embed/v1/widgets/kitting-summary?workOrderNo=WO-MOCK-KITTED-001',
+    '/api/v1/embed/v1/widgets/quality-records?productNo=P-QMS-1001',
+    '/api/v1/embed/v1/widgets/my-approval-badge',
+    '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-nonexistent',
+  ]) {
+    const missing = await app.inject({
+      method: 'GET',
+      url,
+      headers: { cookie: `mfg_embed_ro=${embedToken}` },
+    });
+    assert.equal(missing.statusCode, 403, `${url} missing Origin must 403`);
+    assert.equal(missing.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+    const nullOri = await app.inject({
+      method: 'GET',
+      url,
+      headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'null' },
+    });
+    assert.equal(nullOri.statusCode, 403, `${url} Origin:null must 403`);
+    assert.equal(nullOri.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+    const httpOri = await app.inject({
+      method: 'GET',
+      url,
+      headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'http://oa-a.corp' },
+    });
+    assert.equal(httpOri.statusCode, 403, `${url} HTTP Origin must 403`);
+    assert.equal(httpOri.json().error.code, 'EMBED_ORIGIN_REQUIRED');
+
+    const evilOri = await app.inject({
+      method: 'GET',
+      url,
+      headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'https://evil.corp' },
+    });
+    assert.equal(evilOri.statusCode, 403, `${url} unauthorized Origin must 403`);
+    assert.equal(evilOri.json().error.code, 'EMBED_ORIGIN_NOT_ALLOWED');
+    assert.equal(evilOri.headers['access-control-allow-origin'], undefined);
+  }
+
+  // 4) GET /embed/v1/t/:tenantId/:widgetType rejects explicit unauthorized Origin header
+  const shellBadOrigin = await app.inject({
+    method: 'GET',
+    url: '/embed/v1/t/tenant-a/kitting-summary',
+    headers: { origin: 'https://evil.corp' },
+  });
+  assert.equal(shellBadOrigin.statusCode, 403);
+  assert.match(String(shellBadOrigin.headers['content-security-policy']), /frame-ancestors 'none'/);
+
+  // 5) OPTIONS preflight echoes ONLY exact allowlisted origin (never '*') and rejects unlisted origins
+  const preflightOk = await app.inject({
+    method: 'OPTIONS',
+    url: '/api/v1/embed/v1/widgets/kitting-summary',
+    headers: { origin: 'https://oa-a.corp' },
+  });
+  assert.equal(preflightOk.statusCode, 204);
+  assert.equal(preflightOk.headers['access-control-allow-origin'], 'https://oa-a.corp');
+  assert.equal(preflightOk.headers['access-control-allow-credentials'], 'true');
+
+  const preflightDeny = await app.inject({
+    method: 'OPTIONS',
+    url: '/api/v1/embed/v1/widgets/kitting-summary',
+    headers: { origin: 'https://evil.corp' },
+  });
+  assert.equal(preflightDeny.statusCode, 403);
+  assert.equal(preflightDeny.headers['access-control-allow-origin'], undefined);
+
+  // 6) task-result-card succeeds with valid Origin + returns tenant-scoped taskRun
+  await pool.query("INSERT INTO node (id, name, tenant_id, status) VALUES ('node-emb-p2','Node Emb P2','tenant-a','online') ON CONFLICT (id) DO NOTHING");
+  await pool.query("INSERT INTO runtime_instance (id, node_id, status) VALUES ('ri-emb-p2','node-emb-p2','ready') ON CONFLICT (id) DO NOTHING");
+  await pool.query("INSERT INTO task_run (id, runtime_instance_id, status) VALUES ('run-emb-p2-1','ri-emb-p2','completed') ON CONFLICT (id) DO NOTHING");
+  const taskCardRes = await app.inject({
+    method: 'GET',
+    url: '/api/v1/embed/v1/widgets/task-result-card?taskRunId=run-emb-p2-1',
+    headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'https://oa-a.corp' },
+  });
+  assert.equal(taskCardRes.statusCode, 200);
+  assert.equal(taskCardRes.json().status, 'OK');
+  assert.equal(taskCardRes.json().taskRun.taskRunId, 'run-emb-p2-1');
+  assert.equal(taskCardRes.headers['access-control-allow-origin'], 'https://oa-a.corp');
+
+  // 7) EMBED_PORTAL_HOST_ENABLED defaults OFF & EMBED_KILL_SWITCH overrides EMBED_ENABLED=true
+  assert.equal(isEmbedPortalHostEnabled({ EMBED_ENABLED: 'true' }), false);
+  assert.equal(isEmbedPortalHostEnabled({ EMBED_ENABLED: 'true', EMBED_PORTAL_HOST_ENABLED: 'true' }), true);
+  assert.equal(isEmbedPortalHostEnabled({ EMBED_ENABLED: 'true', EMBED_PORTAL_HOST_ENABLED: 'true', EMBED_KILL_SWITCH: 'true' }), false);
+
+  const prevKs = process.env.EMBED_KILL_SWITCH;
+  process.env.EMBED_KILL_SWITCH = 'true';
+  try {
+    const killedRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/embed/v1/widgets/my-approval-badge',
+      headers: { cookie: `mfg_embed_ro=${embedToken}`, origin: 'https://oa-a.corp' },
+    });
+    assert.equal(killedRes.statusCode, 503);
+    assert.equal(killedRes.json().error.code, 'EMBED_DISABLED');
+  } finally {
+    if (prevKs === undefined) delete process.env.EMBED_KILL_SWITCH;
+    else process.env.EMBED_KILL_SWITCH = prevKs;
+  }
 });

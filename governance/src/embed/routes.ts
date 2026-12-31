@@ -13,7 +13,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import { HUMAN_TOKEN_AUDIENCES, HUMAN_TOKEN_COOKIES, issueToken } from '../auth-tokens.js';
+import {
+  cookieSecureSuffix,
+  HUMAN_TOKEN_AUDIENCES,
+  HUMAN_TOKEN_COOKIES,
+  issueToken,
+  type CookieRequestLike,
+} from '../auth-tokens.js';
 import { digestContent } from '../compiler.js';
 import { EMBED_READ_ROLES } from '../console-role-gate.js';
 import { validateSafeProductOrBatch, validateSafeWorkOrderNo } from '../pad/qr.js';
@@ -29,6 +35,7 @@ import {
   buildTenantEmbedCsp,
   EMBED_SESSION_TTL_SECONDS,
   EMBED_TICKET_TTL_SECONDS,
+  isConfiguredTenantEmbedOrigin,
   isEmbedEnabled,
   loadEmbedPortalServices,
   normalizeStrictHttpsOrigin,
@@ -57,11 +64,157 @@ function normalizedRolesOf(auth: any): string[] {
     : [];
 }
 
-function embedCookieHeader(token: string, maxAge: number): string {
-  const secure = process.env.DEPLOYMENT_ENV !== 'production' && process.env.AUTH_COOKIE_SECURE === 'false' ? '' : '; Secure';
+/** PR-B Phase 2：与 auth/pad 统一使用 cookieSecureSuffix（兼看 NODE_ENV/DEPLOYMENT_ENV 与 HTTPS 反代，默认 Secure）。 */
+export function embedCookieSecureSuffix(
+  env: Record<string, string | undefined> = process.env,
+  req?: CookieRequestLike,
+): string {
+  return cookieSecureSuffix(env, req);
+}
+
+function embedCookieHeader(token: string, maxAge: number, req?: CookieRequestLike): string {
+  const secure = embedCookieSecureSuffix(process.env, req);
   // host-only Cookie（无 Domain=），Path=/api/v1/embed，SameSite=None; Partitioned (CHIPS)
   return `${HUMAN_TOKEN_COOKIES.embed}=${token}; HttpOnly${secure}; SameSite=None; Partitioned; Path=/api/v1/embed; Max-Age=${maxAge}`;
 }
+
+function applyExactEmbedCorsHeaders(reply: FastifyReply, exactAllowedOrigin: string): void {
+  // 严格按单租户校验通过后的精确 Origin 下发 CORS，严禁 '*' 通配
+  reply.header('Access-Control-Allow-Origin', exactAllowedOrigin);
+  reply.header('Access-Control-Allow-Credentials', 'true');
+  reply.header('Vary', 'Origin');
+}
+
+const EMBED_IFRAME_RUNTIME_JS = `'use strict';
+(function () {
+  var PROTOCOL = 'eaagp.embed.msg/v1';
+  var SDK_VERSION = '0.2.0';
+  var NONCE_RE = /^[A-Za-z0-9_-]{22,64}$/;
+  var body = document.body;
+  var root = document.getElementById('eaagp-embed-root');
+  if (!body || !root) return;
+
+  var tenantId = body.getAttribute('data-embed-tenant') || '';
+  var widgetId = body.getAttribute('data-embed-widget') || '';
+  var consoleOrigin = body.getAttribute('data-console-origin') || '';
+  var allowedOrigins = [];
+  try {
+    var parsed = JSON.parse(body.getAttribute('data-embed-allowed-origins') || '[]');
+    if (Array.isArray(parsed)) allowedOrigins = parsed;
+  } catch (e) {
+    allowedOrigins = [];
+  }
+
+  var boundHostOrigin = null;
+  var boundNonce = null;
+  var lastInboundSeq = 0;
+  var outboundSeq = 0;
+
+  function postToHost(type, payload) {
+    if (!boundHostOrigin || !boundNonce || !window.parent) return;
+    outboundSeq += 1;
+    window.parent.postMessage({
+      protocol: PROTOCOL,
+      channelNonce: boundNonce,
+      seq: outboundSeq,
+      type: type,
+      payload: payload
+    }, boundHostOrigin);
+  }
+
+  function renderStatus(text, contextInfo) {
+    root.textContent = '';
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-embed-runtime', 'ready');
+    wrap.setAttribute('data-tenant-id', tenantId);
+    wrap.setAttribute('data-widget-id', widgetId);
+    var title = document.createElement('div');
+    title.setAttribute('data-testid', 'embed-status-text');
+    title.textContent = text;
+    wrap.appendChild(title);
+    if (contextInfo) {
+      var ctxEl = document.createElement('div');
+      ctxEl.setAttribute('data-testid', 'embed-context-text');
+      ctxEl.textContent = contextInfo;
+      wrap.appendChild(ctxEl);
+    }
+    var btnValid = document.createElement('button');
+    btnValid.type = 'button';
+    btnValid.setAttribute('data-testid', 'embed-open-valid-link');
+    btnValid.textContent = 'Open Internal Approval';
+    btnValid.addEventListener('click', function () {
+      if (consoleOrigin) {
+        postToHost('embed:open_internal_link', {
+          linkType: 'approval_detail',
+          targetUrl: consoleOrigin + '/approve/apr.ui-b-06'
+        });
+      }
+    });
+    var btnEvil = document.createElement('button');
+    btnEvil.type = 'button';
+    btnEvil.setAttribute('data-testid', 'embed-open-evil-link');
+    btnEvil.textContent = 'Test Untrusted Link';
+    btnEvil.addEventListener('click', function () {
+      postToHost('embed:open_internal_link', {
+        linkType: 'approval_detail',
+        targetUrl: 'javascript:alert(1)'
+      });
+    });
+    var btnExternal = document.createElement('button');
+    btnExternal.type = 'button';
+    btnExternal.setAttribute('data-testid', 'embed-open-external-link');
+    btnExternal.textContent = 'Test External Link';
+    btnExternal.addEventListener('click', function () {
+      postToHost('embed:open_internal_link', {
+        linkType: 'approval_detail',
+        targetUrl: 'https://evil.example.test/approve/apr.ui-b-06'
+      });
+    });
+    wrap.appendChild(btnValid);
+    wrap.appendChild(btnEvil);
+    wrap.appendChild(btnExternal);
+    root.appendChild(wrap);
+  }
+
+  window.addEventListener('message', function (event) {
+    var expectedOrigin = boundHostOrigin || (allowedOrigins.indexOf(event.origin) >= 0 ? event.origin : '');
+    if (!expectedOrigin || event.origin !== expectedOrigin) return;
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    if (data.protocol !== PROTOCOL) return;
+    if (typeof data.channelNonce !== 'string' || !NONCE_RE.test(data.channelNonce)) return;
+    if (boundNonce && data.channelNonce !== boundNonce) return;
+    if (typeof data.seq !== 'number' || data.seq <= lastInboundSeq) return;
+    if (!data.payload || typeof data.payload !== 'object' || Array.isArray(data.payload)) return;
+
+    if (data.type === 'host:init') {
+      if (boundNonce) return;
+      if (data.payload.hostOrigin !== event.origin) return;
+      if (data.payload.tenantId !== tenantId) return;
+      boundHostOrigin = event.origin;
+      boundNonce = data.channelNonce;
+      lastInboundSeq = data.seq;
+      renderStatus('READY:' + tenantId + ':' + widgetId, '');
+      postToHost('embed:ready', { widgetId: widgetId, sdkVersion: SDK_VERSION });
+      postToHost('embed:resize', { heightPx: 240 });
+      postToHost('embed:state', { status: 'ready' });
+      return;
+    }
+    if (!boundNonce) return;
+    lastInboundSeq = data.seq;
+    if (data.type === 'host:context.update') {
+      var info = JSON.stringify(data.payload);
+      renderStatus('READY:' + tenantId + ':' + widgetId, info);
+      postToHost('embed:state', { status: 'ready' });
+      return;
+    }
+    if (data.type === 'host:refresh') {
+      postToHost('embed:state', { status: 'ready' });
+    }
+  });
+})();
+`;
 
 function extractRequestOrigin(req: FastifyRequest): string | null {
   const raw = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
@@ -128,11 +281,27 @@ async function validateActiveEmbedSessionAndOrigin(
     return null;
   }
 
-  // B-01：每次 Widget API 请求强制校验该租户允许白名单 + 会话绑定 hostOrigin
+  // B-01 / Phase 2 Widget GET Origin 收紧：
+  // 强制要求有效 HTTPS Origin 请求头（缺失、Origin: null、HTTP 或非白名单一律 fail-closed 403，绝不回退 boundOrigin）
   const allowedOrigins = resolveTenantEmbedOrigins(tenantId);
+  const rawOriginHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
   const reqOrigin = extractRequestOrigin(req);
-  const effectiveOrigin = reqOrigin ?? boundOrigin;
-  if (!allowedOrigins.includes(boundOrigin) || !allowedOrigins.includes(effectiveOrigin) || (reqOrigin && reqOrigin !== boundOrigin)) {
+  if (!reqOrigin) {
+    await writeRouteAudit(pool, {
+      actor: routeActor(auth),
+      resource: `embed-widget:${tenantId}`,
+      action: 'run.tool.invoke',
+      requestId,
+      reason: 'EMBED_ORIGIN_REQUIRED',
+      allowed: false,
+      dataScope: { tenantId, boundOrigin, rawOrigin: rawOriginHeader ? rawOriginHeader.slice(0, 128) : null },
+    });
+    reply.code(403).send({
+      error: { code: 'EMBED_ORIGIN_REQUIRED', message: 'valid HTTPS Origin header is required for widget requests', requestId },
+    });
+    return null;
+  }
+  if (!allowedOrigins.includes(boundOrigin) || !allowedOrigins.includes(reqOrigin) || reqOrigin !== boundOrigin) {
     await writeRouteAudit(pool, {
       actor: routeActor(auth),
       resource: `embed-widget:${tenantId}`,
@@ -145,6 +314,7 @@ async function validateActiveEmbedSessionAndOrigin(
     reply.code(403).send({ error: { code: 'EMBED_ORIGIN_NOT_ALLOWED', message: 'request origin is not allowed for tenant', requestId } });
     return null;
   }
+  applyExactEmbedCorsHeaders(reply, reqOrigin);
 
   const { rows } = await pool.query(
     'SELECT session_id, user_id, tenant_id, host_origin, expires_at, revoked_at FROM embed_session WHERE session_id=$1',
@@ -194,6 +364,42 @@ export function registerEmbedRoutes(
     return lazyFacade;
   }
 
+  // 0) CORS 预检（仅对已配置 HTTPS 租户 Origin 精确回显，严禁 '*'）
+  const handleEmbedPreflight = async (req: FastifyRequest, reply: FastifyReply) => {
+    const requestId = routeRequestId(req);
+    if (!assertEmbedEnabledAndIsolated(reply, requestId)) return;
+    const reqOrigin = extractRequestOrigin(req);
+    if (!reqOrigin || !isConfiguredTenantEmbedOrigin(reqOrigin)) {
+      return reply.code(403).send({
+        error: { code: reqOrigin ? 'EMBED_ORIGIN_NOT_ALLOWED' : 'EMBED_ORIGIN_REQUIRED', message: 'preflight origin is not allowed', requestId },
+      });
+    }
+    applyExactEmbedCorsHeaders(reply, reqOrigin);
+    reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    reply.header('Access-Control-Max-Age', '300');
+    return reply.code(204).send();
+  };
+  app.options('/api/v1/embed/session/exchange', handleEmbedPreflight);
+  app.options('/api/v1/embed/session/from-sso', handleEmbedPreflight);
+  app.options('/api/v1/embed/v1/widgets/:widgetType', handleEmbedPreflight);
+
+  // 0.5) GET /embed/v1/runtime.js：严格同源（script-src 'self'）iframe 协议运行时，无 unsafe-inline
+  app.get('/embed/v1/runtime.js', async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Cache-Control', 'no-store');
+    if (!isEmbedEnabled()) {
+      return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_DISABLED');
+    }
+    try {
+      assertEmbedOriginIsolation();
+    } catch {
+      return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_ORIGIN_ISOLATION_INVALID');
+    }
+    return reply.code(200).type('application/javascript; charset=utf-8').send(EMBED_IFRAME_RUNTIME_JS);
+  });
+
   // 1) GET /embed/v1/t/:tenantId/:widgetType：每租户动态下发 CSP frame-ancestors（B-01）
   app.get('/embed/v1/t/:tenantId/:widgetType', async (req: FastifyRequest, reply: FastifyReply) => {
     const params = req.params as { tenantId?: string; widgetType?: string };
@@ -208,8 +414,9 @@ export function registerEmbedRoutes(
       return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_DISABLED');
     }
 
+    let origins: { embedOrigin: string; consoleOrigin: string };
     try {
-      assertEmbedOriginIsolation();
+      origins = assertEmbedOriginIsolation();
     } catch {
       reply.header('Content-Security-Policy', buildTenantEmbedCsp([]));
       return reply.code(503).type('text/plain; charset=utf-8').send('EMBED_ORIGIN_ISOLATION_INVALID');
@@ -227,7 +434,19 @@ export function registerEmbedRoutes(
       return reply.code(403).type('text/plain; charset=utf-8').send('EMBED_TENANT_ORIGINS_NOT_CONFIGURED');
     }
 
-    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>EAAGP Embed</title></head><body data-embed-tenant="${tenantId.replace(/[^A-Za-z0-9._-]/g, '')}" data-embed-widget="${widgetType}"><div id="eaagp-embed-root"></div></body></html>`;
+    // 若调用方显式携带 Origin 请求头，同样严格校对该租户白名单（fail-closed）
+    if (typeof req.headers.origin === 'string' && req.headers.origin.trim() !== '') {
+      const reqOrigin = extractRequestOrigin(req);
+      if (!reqOrigin || !allowedOrigins.includes(reqOrigin)) {
+        reply.header('Content-Security-Policy', buildTenantEmbedCsp([]));
+        return reply.code(403).type('text/plain; charset=utf-8').send('EMBED_ORIGIN_NOT_ALLOWED');
+      }
+    }
+
+    const safeTenant = tenantId.replace(/[^A-Za-z0-9._-]/g, '');
+    const encodedAllowedOrigins = JSON.stringify(allowedOrigins).replace(/"/g, '&quot;');
+    const safeConsoleOrigin = origins.consoleOrigin.replace(/"/g, '&quot;');
+    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>EAAGP Embed</title><script src="/embed/v1/runtime.js" defer></script></head><body data-embed-tenant="${safeTenant}" data-embed-widget="${widgetType}" data-embed-allowed-origins="${encodedAllowedOrigins}" data-console-origin="${safeConsoleOrigin}"><div id="eaagp-embed-root"></div></body></html>`;
     return reply.code(200).type('text/html; charset=utf-8').send(html);
   });
 
@@ -447,7 +666,8 @@ export function registerEmbedRoutes(
       audience: HUMAN_TOKEN_AUDIENCES.embed,
       claims: { sid: sessionId, tid: row.tenant_id, hostOrigin: reqOrigin },
     });
-    reply.header('set-cookie', embedCookieHeader(token, EMBED_SESSION_TTL_SECONDS));
+    reply.header('set-cookie', embedCookieHeader(token, EMBED_SESSION_TTL_SECONDS, req as any));
+    applyExactEmbedCorsHeaders(reply, reqOrigin);
 
     await writeRouteAudit(pool, {
       actor: row.user_id,
@@ -526,7 +746,8 @@ export function registerEmbedRoutes(
       audience: HUMAN_TOKEN_AUDIENCES.embed,
       claims: { sid: sessionId, tid: tenantId, hostOrigin },
     });
-    reply.header('set-cookie', embedCookieHeader(token, EMBED_SESSION_TTL_SECONDS));
+    reply.header('set-cookie', embedCookieHeader(token, EMBED_SESSION_TTL_SECONDS, req as any));
+    applyExactEmbedCorsHeaders(reply, hostOrigin);
 
     await writeRouteAudit(pool, {
       actor: routeActor(auth),
@@ -653,6 +874,52 @@ export function registerEmbedRoutes(
       widgetId: 'my-approval-badge',
       tenantId: session.tenantId,
       pendingCount,
+      internalConsoleUrl: `${origins.consoleOrigin}/`,
+    };
+  });
+
+  // 8) GET /api/v1/embed/v1/widgets/task-result-card（Phase 2：只读任务结果摘要卡，严禁写路径与原始敏感上下文）
+  app.get('/api/v1/embed/v1/widgets/task-result-card', async (req: FastifyRequest, reply: FastifyReply) => {
+    const requestId = routeRequestId(req);
+    const origins = assertEmbedEnabledAndIsolated(reply, requestId);
+    if (!origins) return;
+    const session = await validateActiveEmbedSessionAndOrigin(pool, req, reply, requestId, nowMsFn());
+    if (!session) return;
+
+    const query = (req.query ?? {}) as { taskRunId?: unknown };
+    const taskRunId = typeof query.taskRunId === 'string' ? query.taskRunId.trim() : '';
+    if (!taskRunId || !/^[A-Za-z0-9._:-]{2,128}$/.test(taskRunId)) {
+      return reply.code(400).send({ error: { code: 'EMBED_QUERY_INVALID', message: 'valid taskRunId is required', requestId } });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT tr.id, tr.status, tr.created_at, tr.updated_at
+         FROM task_run tr
+         JOIN runtime_instance ri ON ri.id = tr.runtime_instance_id
+         JOIN node n ON n.id = ri.node_id
+        WHERE tr.id = $1 AND n.tenant_id = $2`,
+      [taskRunId, session.tenantId],
+    );
+    const row = rows[0] as { id: string; status: string; created_at?: string | Date | null; updated_at?: string | Date | null } | undefined;
+    if (!row) {
+      return {
+        widgetId: 'task-result-card',
+        tenantId: session.tenantId,
+        status: 'NOT_FOUND',
+        taskRun: null,
+        internalConsoleUrl: `${origins.consoleOrigin}/`,
+      };
+    }
+    return {
+      widgetId: 'task-result-card',
+      tenantId: session.tenantId,
+      status: 'OK',
+      taskRun: {
+        taskRunId: row.id,
+        status: row.status,
+        createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+        updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+      },
       internalConsoleUrl: `${origins.consoleOrigin}/`,
     };
   });

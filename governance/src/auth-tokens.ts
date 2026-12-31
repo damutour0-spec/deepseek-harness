@@ -87,6 +87,49 @@ export function verifyToken(token: string, options: TokenOptions = {}): Record<s
   }
 }
 
+export interface CookieRequestLike {
+  protocol?: string;
+  headers?: Record<string, string | string[] | undefined>;
+  raw?: { socket?: { encrypted?: boolean } };
+}
+
+/**
+ * 统一生产环境 Cookie 安全判定（兼看 NODE_ENV 与 DEPLOYMENT_ENV，fail-closed）。
+ */
+export function isProductionCookieEnv(env: TokenEnvironment = process.env): boolean {
+  const deployEnv = String(env.DEPLOYMENT_ENV ?? '').trim().toLowerCase();
+  const nodeEnv = String(env.NODE_ENV ?? '').trim().toLowerCase();
+  return deployEnv === 'production' || nodeEnv === 'production';
+}
+
+function isHttpsOrProxiedHttps(req?: CookieRequestLike): boolean {
+  if (!req) return false;
+  if (String(req.protocol ?? '').trim().toLowerCase() === 'https') return true;
+  if (req.raw?.socket?.encrypted === true) return true;
+  const xfp = req.headers?.['x-forwarded-proto'];
+  const firstProto = (Array.isArray(xfp) ? xfp[0] : xfp ?? '').split(',')[0]?.trim().toLowerCase();
+  return firstProto === 'https';
+}
+
+/**
+ * 统一 Cookie Secure 后缀判定（PR-B Phase 2：收口 console/auth、embed 与 pad 三处口径）：
+ *   - 生产环境（NODE_ENV=production 或 DEPLOYMENT_ENV=production）恒强制 '; Secure'；
+ *   - HTTPS 直连或 HTTPS 反代（x-forwarded-proto: https）恒强制 '; Secure'；
+ *   - 非生产纯 HTTP 默认 '; Secure'（fail-closed）；仅显式 AUTH_COOKIE_SECURE=false 时允许省略。
+ */
+export function cookieSecureSuffix(
+  env: TokenEnvironment = process.env,
+  req?: CookieRequestLike,
+): string {
+  if (isProductionCookieEnv(env) || isHttpsOrProxiedHttps(req)) {
+    return '; Secure';
+  }
+  if (String(env.AUTH_COOKIE_SECURE ?? '').trim().toLowerCase() === 'false') {
+    return '';
+  }
+  return '; Secure';
+}
+
 export function parseCookieValue(cookieHeader: string | undefined, cookieName: string): string {
   if (!cookieHeader) return '';
   for (const part of cookieHeader.split(';')) {

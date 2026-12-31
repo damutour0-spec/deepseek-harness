@@ -719,7 +719,11 @@ export const ROUTE_SECURITY = {
   }),
   embedWidgetApprovalBadge: defineRoute({
     id: 'embed.widget.approval-badge', family: 'embed', method: 'GET', path: '/api/v1/embed/v1/widgets/my-approval-badge',
-    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'approval.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + per-tenant Origin (read-only count)' },
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'approval.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + strict per-tenant Origin (read-only count)' },
+  }),
+  embedWidgetTaskResultCard: defineRoute({
+    id: 'embed.widget.task-result-card', family: 'embed', method: 'GET', path: '/api/v1/embed/v1/widgets/task-result-card',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.tool.invoke', resourceResolver: 'embed.widget', tenantScope: 'caller', audit: 'metadata', enforcement: 'route-guard', pep: 'EMBED_ENABLED + aud=mfg-embed-ro + strict per-tenant Origin (read-only task summary)' },
   }),
   padSessionCreate: defineRoute({
     id: 'pad.session.create', family: 'pad', method: 'POST', path: '/api/v1/pad/session',
