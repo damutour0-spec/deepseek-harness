@@ -12,7 +12,7 @@ import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
 
 import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-lifecycle.mjs';
-import { insertGrantRow } from './gapc-p0-05-fixture.mjs';
+import { insertGrantRow, revokeGrantFixture } from './gapc-p0-05-fixture.mjs';
 import { seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { digestContent } from '../src/compiler.ts';
 import { registerDagControlPlaneRoutes } from '../src/dag-control-plane.ts';
@@ -274,33 +274,59 @@ after(async () => {
   }
 });
 
-test('E1 F4 & L0-1: Flags OFF 时所有 Phase 2 路由（含 kill-switch 与 observability）均返回 503 且零 DB 写入', async () => {
+test('E1 F4 & L0-1 & O5: Flags OFF 时已授权调用者访问全部 8 条 Phase 2 路由均返回 503 且零 DB 写入', async () => {
   const adminA = { 'x-user': 'u.admin.a', 'x-roles': 'admin', 'x-tenants': TENANT_A };
   assert.equal(cpHandle.scheduler.activeTimerCount(), 0);
 
-  const r1 = await app.inject({
-    method: 'POST',
-    url: '/api/v1/dag/triggers',
-    headers: adminA,
-    payload: {
-      assignmentId: seeded.a.assignmentId,
-      taskDefinitionVersionId: seeded.a.tdVersionId,
-      leaseId: seeded.a.leaseId,
-      marketSessionId: seeded.a.sessionId,
-      input: { materialCodes: ['MAT-1'] },
-    },
-  });
+  const triggerPayload = {
+    assignmentId: seeded.a.assignmentId,
+    taskDefinitionVersionId: seeded.a.tdVersionId,
+    leaseId: seeded.a.leaseId,
+    marketSessionId: seeded.a.sessionId,
+    input: { materialCodes: ['MAT-1'] },
+  };
+
+  // 全部 8 条 /api/v1/dag/* 路由逐一断言 503 DAG_CONTROL_PLANE_DISABLED
+  const r1 = await app.inject({ method: 'POST', url: '/api/v1/dag/triggers', headers: adminA, payload: triggerPayload });
   assert.equal(r1.statusCode, 503);
   assert.equal(r1.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
 
-  const r2 = await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: adminA, payload: { action: 'engage' } });
+  const r2 = await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: adminA });
   assert.equal(r2.statusCode, 503);
+  assert.equal(r2.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
 
-  const r3 = await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: adminA });
+  const r3 = await app.inject({
+    method: 'POST',
+    url: '/api/v1/dag/schedules',
+    headers: adminA,
+    payload: { ...triggerPayload, scheduleId: 'sched.off.1', intervalMs: 60_000, startTimer: false },
+  });
   assert.equal(r3.statusCode, 503);
+  assert.equal(r3.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
 
-  const r4 = await app.inject({ method: 'GET', url: '/api/v1/dag/schedules', headers: adminA });
+  const r4 = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.off.1/pause', headers: adminA });
   assert.equal(r4.statusCode, 503);
+  assert.equal(r4.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+  const r5 = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.off.1/resume', headers: adminA });
+  assert.equal(r5.statusCode, 503);
+  assert.equal(r5.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+  const r6 = await app.inject({ method: 'POST', url: '/api/v1/dag/schedules/sched.off.1/fire', headers: adminA });
+  assert.equal(r6.statusCode, 503);
+  assert.equal(r6.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+  const r7Tenant = await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: adminA, payload: { action: 'engage' } });
+  assert.equal(r7Tenant.statusCode, 503);
+  assert.equal(r7Tenant.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+  const r7Global = await app.inject({ method: 'POST', url: '/api/v1/dag/kill-switch', headers: adminA, payload: { action: 'engage', scope: 'global' } });
+  assert.equal(r7Global.statusCode, 503);
+  assert.equal(r7Global.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
+
+  const r8 = await app.inject({ method: 'GET', url: '/api/v1/dag/observability', headers: adminA });
+  assert.equal(r8.statusCode, 503);
+  assert.equal(r8.json().error.code, 'DAG_CONTROL_PLANE_DISABLED');
 
   const count = Number((await pool.query('SELECT count(*)::int AS n FROM task_run')).rows[0].n);
   assert.equal(count, 0);
@@ -566,4 +592,75 @@ test('E1 F4 & L0-1 & F6: 真实 PG 定时触发去重 + Observability SQL 聚合
     },
   });
   assert.equal(blockedB.statusCode, 503);
+});
+
+test('E1 O5: 真实 PG 过期 Lease 与撤权 Grant 负向校验（确定性 409 拒绝 + 精确单条 authz_log + 零新 task_run）', async () => {
+  envState.DAG_CONTROL_PLANE_ENABLED = 'true';
+  envState.DAG_SCHEDULER_ENABLED = 'true';
+  cpHandle.killSwitch.disengageGlobal();
+  cpHandle.killSwitch.disengageTenant(TENANT_A);
+  cpHandle.killSwitch.disengageTenant(TENANT_B);
+
+  const adminA = { 'x-user': 'u.admin.a', 'x-roles': 'admin', 'x-tenants': TENANT_A };
+  const adminB = { 'x-user': 'u.admin.b', 'x-roles': 'admin', 'x-tenants': TENANT_B };
+
+  // 1) 真实 PG 过期 Lease（保持 status='ACTIVE' 但更新 expires_at <= now()）→ 确定性 409 LEASE_EXPIRED + 精确 1 条 authz_log + 0 新 task_run
+  await pool.query(
+    `UPDATE market_lease SET expires_at = now() - interval '5 minutes' WHERE lease_id = $1`,
+    [seeded.a.leaseId],
+  );
+
+  const beforeExpAuthz = Number((await pool.query('SELECT count(*)::int AS n FROM authz_log')).rows[0].n);
+  const beforeExpRuns = Number((await pool.query('SELECT count(*)::int AS n FROM task_run')).rows[0].n);
+  const expRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/dag/triggers',
+    headers: adminA,
+    payload: {
+      assignmentId: seeded.a.assignmentId,
+      taskDefinitionVersionId: seeded.a.tdVersionId,
+      leaseId: seeded.a.leaseId,
+      marketSessionId: seeded.a.sessionId,
+      input: { materialCodes: ['MAT-EXP-LEASE'] },
+    },
+  });
+  assert.equal(expRes.statusCode, 409, `expected 409 LEASE_EXPIRED, got ${expRes.statusCode}: ${expRes.body}`);
+  assert.equal(expRes.json().error.code, 'LEASE_EXPIRED');
+  const afterExpAuthz = Number((await pool.query('SELECT count(*)::int AS n FROM authz_log')).rows[0].n);
+  const afterExpRuns = Number((await pool.query('SELECT count(*)::int AS n FROM task_run')).rows[0].n);
+  assert.equal(afterExpAuthz - beforeExpAuthz, 1, 'O5: real PG expired lease must insert exactly 1 authz_log row');
+  assert.equal(afterExpRuns, beforeExpRuns, 'O5: real PG expired lease must not insert any new task_run');
+
+  // 2) 真实 PG 撤权 Grant（market_grant.status='REVOKED'）→ 确定性 409 ASSIGNMENT_GRANT_REVOKED + 精确 1 条 authz_log + 0 新 task_run + Assignment 置 draining
+  const revoked = await revokeGrantFixture(pool, {
+    tenantId: TENANT_B,
+    grantId: seeded.b.grantId,
+    reason: 'e1 o5 grant revoke test',
+    actor: 'c.e1.o5',
+  });
+  assert.equal(revoked?.status, 'REVOKED');
+
+  const beforeRevAuthz = Number((await pool.query('SELECT count(*)::int AS n FROM authz_log')).rows[0].n);
+  const beforeRevRuns = Number((await pool.query('SELECT count(*)::int AS n FROM task_run')).rows[0].n);
+  const revRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/dag/triggers',
+    headers: adminB,
+    payload: {
+      assignmentId: seeded.b.assignmentId,
+      taskDefinitionVersionId: seeded.b.tdVersionId,
+      leaseId: seeded.b.leaseId,
+      marketSessionId: seeded.b.sessionId,
+      input: { materialCodes: ['MAT-REV-GRANT'] },
+    },
+  });
+  assert.equal(revRes.statusCode, 409, `expected 409 ASSIGNMENT_GRANT_REVOKED, got ${revRes.statusCode}: ${revRes.body}`);
+  assert.equal(revRes.json().error.code, 'ASSIGNMENT_GRANT_REVOKED');
+  const afterRevAuthz = Number((await pool.query('SELECT count(*)::int AS n FROM authz_log')).rows[0].n);
+  const afterRevRuns = Number((await pool.query('SELECT count(*)::int AS n FROM task_run')).rows[0].n);
+  assert.equal(afterRevAuthz - beforeRevAuthz, 1, 'O5: real PG revoked grant must insert exactly 1 authz_log row');
+  assert.equal(afterRevRuns, beforeRevRuns, 'O5: real PG revoked grant must not insert any new task_run');
+
+  const asgRow = (await pool.query('SELECT state FROM runtime_assignments WHERE id=$1', [seeded.b.assignmentId])).rows[0];
+  assert.equal(asgRow?.state, 'draining', 'O5: revoked grant must drain the real PG runtime_assignment');
 });

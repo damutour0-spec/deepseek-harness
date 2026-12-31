@@ -28,6 +28,7 @@ export const DAG_RUNNER_KILL_SWITCH_POLL_MS_ENV = 'DAG_RUNNER_KILL_SWITCH_POLL_M
 export const DAG_KILL_SWITCH_POLL_DEFAULT_MS = 1_000;
 export const DAG_KILL_SWITCH_POLL_MIN_MS = 100;
 export const DAG_KILL_SWITCH_POLL_MAX_MS = 5_000;
+export const DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS = 60_000;
 export const DAG_FALLBACK_POLICY_FAIL_CLOSED = 'FAIL_CLOSED';
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -65,13 +66,103 @@ export function resolveDagKillSwitchPollMs(env = process.env, options = {}) {
 }
 
 /**
- * Obs 1：确定性 fail-closed Kill-Switch 判定器。
+ * O4 (F5)：Kill-Switch 审计状态跃迁去重 + 冷却窗口限频器（绝不削弱 fail-closed 判定本身）。
+ * - 首次进入 FS_ERROR_FAIL_CLOSED / FILE_SENTINEL、错误码变化、或从 INACTIVE 恢复后再次故障 → 立即放行审计；
+ * - 持续相同故障期间在 auditCooldownMs 内抑制重复审计与报告流，超过冷却窗口放行一次心跳提醒；
+ * - 恢复到 INACTIVE 时清空去重状态并放行一次恢复事件。
+ */
+export function createDagKillSwitchAuditGate({
+  auditCooldownMs = DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS,
+  nowMs = () => Date.now(),
+} = {}) {
+  let cooldownMs = Math.max(
+    0,
+    Number.isFinite(Number(auditCooldownMs)) ? Number(auditCooldownMs) : DAG_KILL_SWITCH_AUDIT_COOLDOWN_DEFAULT_MS,
+  );
+  let clock = typeof nowMs === 'function' ? nowMs : () => Date.now();
+  let lastState = 'INACTIVE';
+  let lastErrorCode = null;
+  let lastAuditAtMs = null;
+  let suppressedCount = 0;
+
+  return {
+    evaluate(status) {
+      const state = status?.state ?? 'INACTIVE';
+      const errCode = status?.errorCode ?? null;
+      if (state === 'FS_ERROR_FAIL_CLOSED' || state === 'FILE_SENTINEL') {
+        const now = clock();
+        const isTransition = lastState !== state || lastErrorCode !== errCode;
+        const elapsed = lastAuditAtMs === null ? Infinity : (now - lastAuditAtMs);
+        if (isTransition || elapsed >= cooldownMs) {
+          const suppressed = suppressedCount;
+          lastState = state;
+          lastErrorCode = errCode;
+          lastAuditAtMs = now;
+          suppressedCount = 0;
+          return {
+            shouldEmit: true,
+            transition: isTransition ? 'entered' : 'heartbeat',
+            suppressedCount: suppressed,
+          };
+        }
+        suppressedCount += 1;
+        return { shouldEmit: false, transition: 'suppressed', suppressedCount };
+      }
+      if (state === 'INACTIVE') {
+        if (lastState === 'FS_ERROR_FAIL_CLOSED' || lastState === 'FILE_SENTINEL') {
+          const previousState = lastState;
+          const previousErrorCode = lastErrorCode;
+          const suppressed = suppressedCount;
+          lastState = 'INACTIVE';
+          lastErrorCode = null;
+          lastAuditAtMs = null;
+          suppressedCount = 0;
+          return {
+            shouldEmit: true,
+            transition: 'recovered',
+            suppressedCount: suppressed,
+            previousState,
+            previousErrorCode,
+          };
+        }
+        lastState = 'INACTIVE';
+        lastErrorCode = null;
+        lastAuditAtMs = null;
+        suppressedCount = 0;
+        return { shouldEmit: false, transition: 'unchanged', suppressedCount: 0 };
+      }
+      lastState = state;
+      lastErrorCode = null;
+      lastAuditAtMs = null;
+      suppressedCount = 0;
+      return { shouldEmit: false, transition: 'unchanged', suppressedCount: 0 };
+    },
+    configure(opts = {}) {
+      if (opts.auditCooldownMs !== undefined && Number.isFinite(Number(opts.auditCooldownMs))) {
+        cooldownMs = Math.max(0, Number(opts.auditCooldownMs));
+      }
+      if (typeof opts.nowMs === 'function') {
+        clock = opts.nowMs;
+      }
+    },
+    reset() {
+      lastState = 'INACTIVE';
+      lastErrorCode = null;
+      lastAuditAtMs = null;
+      suppressedCount = 0;
+    },
+  };
+}
+
+/**
+ * Obs 1 & O4：确定性 fail-closed Kill-Switch 判定器。
  * - 内存锁存（runtimeKillSwitch=true）→ active=true (LATCHED)；
  * - 使用 statSync 检查哨兵文件：
  *   - 文件存在 → active=true (FILE_SENTINEL)；
  *   - err.code === 'ENOENT' → active=false (INACTIVE)；
  *   - 任意其他文件系统异常（EACCES/EPERM/EIO/ENOTDIR/异常等）→ 确定性 fail-closed（active=true, FS_ERROR_FAIL_CLOSED），
- *     并发出明确结构化告警与审计事件（绝不 fail-open）。
+ *     并发出明确结构化告警与审计事件（绝不 fail-open）；
+ * - 传入 auditGate 时仅对审计/告警流执行状态跃迁去重与冷却窗口限频，fail-closed 判定 100% 不变。
  */
 export function evaluateDagKillSwitch({
   env = process.env,
@@ -80,13 +171,24 @@ export function evaluateDagKillSwitch({
   statFn = statSync,
   warn = undefined,
   onAudit = undefined,
+  auditGate = undefined,
   now = () => new Date().toISOString(),
 } = {}) {
   const file = typeof killSwitchFile === 'string' && killSwitchFile.trim()
     ? killSwitchFile.trim()
     : (typeof env?.[DAG_RUNNER_KILL_SWITCH_FILE_ENV] === 'string' ? env[DAG_RUNNER_KILL_SWITCH_FILE_ENV].trim() : '');
+  const nowIso = () => (typeof now === 'function' ? String(now()) : String(now));
+  const emitAuditSafe = (evt) => {
+    if (typeof onAudit === 'function') {
+      try {
+        onAudit(evt);
+      } catch {
+        // 审计回调异常不得影响 fail-closed 结论
+      }
+    }
+  };
   if (runtimeKillSwitch === true) {
-    return Object.freeze({
+    const res = Object.freeze({
       active: true,
       state: 'LATCHED',
       reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
@@ -94,9 +196,11 @@ export function evaluateDagKillSwitch({
       errorCode: null,
       errorMessage: null,
     });
+    auditGate?.evaluate(res);
+    return res;
   }
   if (!file) {
-    return Object.freeze({
+    const res = Object.freeze({
       active: false,
       state: 'INACTIVE',
       reasonCode: null,
@@ -104,10 +208,26 @@ export function evaluateDagKillSwitch({
       errorCode: null,
       errorMessage: null,
     });
+    if (auditGate) {
+      const gate = auditGate.evaluate(res);
+      if (gate.shouldEmit && gate.transition === 'recovered') {
+        emitAuditSafe({
+          eventType: 'dag.kill_switch.recovered',
+          kill_switch_state: 'INACTIVE',
+          previous_state: gate.previousState ?? null,
+          previous_error_code: gate.previousErrorCode ?? null,
+          reason_code: null,
+          error_code: null,
+          suppressed_count: gate.suppressedCount,
+          occurred_at: nowIso(),
+        });
+      }
+    }
+    return res;
   }
   try {
     statFn(file);
-    return Object.freeze({
+    const res = Object.freeze({
       active: true,
       state: 'FILE_SENTINEL',
       reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
@@ -115,9 +235,24 @@ export function evaluateDagKillSwitch({
       errorCode: null,
       errorMessage: null,
     });
+    if (auditGate) {
+      const gate = auditGate.evaluate(res);
+      if (gate.shouldEmit) {
+        emitAuditSafe({
+          eventType: 'dag.kill_switch.file_sentinel_active',
+          kill_switch_state: 'FILE_SENTINEL',
+          reason_code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+          error_code: null,
+          transition: gate.transition,
+          suppressed_count: gate.suppressedCount,
+          occurred_at: nowIso(),
+        });
+      }
+    }
+    return res;
   } catch (err) {
     if (err && err.code === 'ENOENT') {
-      return Object.freeze({
+      const res = Object.freeze({
         active: false,
         state: 'INACTIVE',
         reasonCode: null,
@@ -125,25 +260,26 @@ export function evaluateDagKillSwitch({
         errorCode: null,
         errorMessage: null,
       });
+      if (auditGate) {
+        const gate = auditGate.evaluate(res);
+        if (gate.shouldEmit && gate.transition === 'recovered') {
+          emitAuditSafe({
+            eventType: 'dag.kill_switch.recovered',
+            kill_switch_state: 'INACTIVE',
+            previous_state: gate.previousState ?? null,
+            previous_error_code: gate.previousErrorCode ?? null,
+            reason_code: null,
+            error_code: null,
+            suppressed_count: gate.suppressedCount,
+            occurred_at: nowIso(),
+          });
+        }
+      }
+      return res;
     }
     const errorCode = typeof err?.code === 'string' && err.code ? err.code : 'FS_STAT_ERROR';
     const errorMessage = String(err?.message ?? err ?? 'kill-switch filesystem check failed').slice(0, 200);
-    const emitWarn = typeof warn === 'function' ? warn : (msg) => console.warn(msg);
-    emitWarn(`[dag-kill-switch] filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
-    if (typeof onAudit === 'function') {
-      try {
-        onAudit({
-          eventType: 'dag.kill_switch.fs_error_fail_closed',
-          kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
-          reason_code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
-          error_code: errorCode,
-          occurred_at: typeof now === 'function' ? String(now()) : String(now),
-        });
-      } catch {
-        // 审计回调异常不得影响 fail-closed 结论
-      }
-    }
-    return Object.freeze({
+    const res = Object.freeze({
       active: true,
       state: 'FS_ERROR_FAIL_CLOSED',
       reasonCode: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
@@ -151,6 +287,20 @@ export function evaluateDagKillSwitch({
       errorCode,
       errorMessage,
     });
+    const gate = auditGate ? auditGate.evaluate(res) : null;
+    if (!gate || gate.shouldEmit) {
+      const emitWarn = typeof warn === 'function' ? warn : (msg) => console.warn(msg);
+      emitWarn(`[dag-kill-switch] filesystem check error (${errorCode}); enforcing deterministic FAIL_CLOSED`);
+      emitAuditSafe({
+        eventType: 'dag.kill_switch.fs_error_fail_closed',
+        kill_switch_state: 'FS_ERROR_FAIL_CLOSED',
+        reason_code: DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE,
+        error_code: errorCode,
+        ...(gate ? { transition: gate.transition, suppressed_count: gate.suppressedCount } : {}),
+        occurred_at: nowIso(),
+      });
+    }
+    return res;
   }
 }
 
@@ -389,6 +539,7 @@ export function resolveDagRoute({
   killSwitchFile = null,
   runtimeKillSwitch = false,
   statFn = statSync,
+  killSwitchAuditGate = undefined,
   onAudit = undefined,
   now = () => new Date().toISOString(),
   warn = undefined,
@@ -562,7 +713,7 @@ export function resolveDagRoute({
   }
 
   // P1-5 & Obs 1：独立运行时 Kill-Switch（文件哨兵 / 内存开关 / FS 异常确定性 fail-closed，无需重启）
-  const ks = evaluateDagKillSwitch({ env, killSwitchFile, runtimeKillSwitch, statFn, warn, onAudit, now });
+  const ks = evaluateDagKillSwitch({ env, killSwitchFile, runtimeKillSwitch, statFn, warn, onAudit, auditGate: killSwitchAuditGate, now });
   if (ks.active) {
     return build('REJECTED', 'ROUTE_KILL_SWITCH_ACTIVE', DAG_ERROR_CODES.DAG_KILL_SWITCH_ACTIVE, {
       killSwitchState: ks.state,
