@@ -55,11 +55,17 @@
 | `supportedScopes` | — | Provider ACL 允许的 scope（空 = 不限制） |
 | `freshnessSeconds` | — | 1..86400，默认 30 |
 | `authRequirements.roles` | — | Provider ACL 角色（空 = 不限制） |
-| `config` | 视类型 | `knowledge-snapshot`: `{snapshotId}`；`ragflow-index`: `{engineDatasetId, indexBuildId, engineIndexVersion?, aclRefs?, topK?}`；禁止明文 secret 键（用 `secretRef`） |
+| `config` | 视类型 | `knowledge-snapshot`: `{snapshotId}`；`ragflow-index`: `{engineDatasetId, indexBuildId, engineIndexVersion?, aclRefs?, topK?, scope?}`（可选 `scope` 取值 `'build'` 或 `'adopt'`，缺省省略保持 `'build'` 兼容且不注入 key、不改既有资产 `content_digest`；非法值 fail-closed 422 `CONTEXT_PROVIDER_DECLARATION_INVALID`）；禁止明文 secret 键（用 `secretRef`） |
 | `assetId` | 绑定必填 | `^context\.[a-z0-9][a-z0-9._-]{1,120}$` |
 | `assetVersion` | 绑定必填 | `major.minor.patch` |
 | `providerRef` | 绑定必填 | `^[a-z][a-z0-9-]{1,63}@\d+\.\d+\.\d+$`，版本必须等于 `assetVersion` |
 | `publish` | — | 默认 `true`；`false` 只到 FROZEN（Session 语义会 fail-closed） |
+
+`ragflow-index` 的 `config.scope` 语义与安全边界（PR #204 / OD-03）：
+
+- **合法值与向后兼容**：`config.scope?: 'build' | 'adopt'`（与 `RagflowRetrieveInput['scope']` 对齐）。省略（`undefined`）时保持缺省 `'build'` 行为，规范化声明不会注入 `config.scope` 键，不改变既有资产的 `content_digest`；非法值（如 `'all'`、`''`、`null`、非字符串或大小写/空白不匹配）在声明校验与运行时解析阶段均 fail-closed 返回 422 `CONTEXT_PROVIDER_DECLARATION_INVALID`。
+- **防提权边界**：`scope` **仅**来自服务端声明/注册并冻结的 `config.scope`，绝不读取调用方请求体 `body.scope`（防止调用方通过请求体从 `'build'` 提权至 `'adopt'` 绕过逐文档 ACL）。
+- **`'adopt'` 授权模型**：`'build'` 模式仅接受 EAAGP 编码文档并执行逐文档 `aclRefs` 过滤；声明 `config.scope: 'adopt'` 时关闭 adapter 侧 per-document ACL 过滤（接受既有非编码 RAGFlow dataset），访问控制依赖 Version 级 PDP（`context.resolve`）+ Provider ACL（`authRequirements`/`supportedScopes`）+ 冻结 Provider 资产绑定。
 
 响应（节选）：
 
@@ -270,7 +276,10 @@
 - 未绑定 → 409 `CONTEXT_PROVIDER_ASSET_UNBOUND`；
 - 授权顺序与 check-access 相同；Provider ACL 拒绝 → 403 `CONTEXT_PROVIDER_ACCESS_DENIED`，响应**不含 `contextItems`**；
 - `contextHash` 覆盖 `assetVersionId/providerRef/assetContentDigest/items`；
-- `ragflow-index`：每项 `contentDigest=digestContent(text)`（可复算），引擎 chunk digest 在 `locator.providerChunkDigest`；
+- `ragflow-index`：
+  - 每项 `contentDigest=digestContent(text)`（可复算），引擎 chunk digest 在 `locator.providerChunkDigest`；
+  - `scope` 仅来自服务端声明/注册的 `config.scope`（`'build' | 'adopt'`，缺省省略保持 `'build'` 兼容且不向 adapter 传入 `scope` 键；非法值在调用 `adapter.retrieve` 前 fail-closed 422 `CONTEXT_PROVIDER_DECLARATION_INVALID`），请求体 `body.scope` 一律忽略；`scope: 'adopt'` 关闭 adapter 逐文档 ACL 过滤并依赖 Version 级 PDP + Provider ACL + 冻结资产绑定；
+  - 通过 P1-5 Runtime Resolve（`POST /api/v1/runtime/resolve`，`kind: 'CONTEXT_RESOLVE'`）调用时，已校验的 `request.topK`（1..50，未传回退 `config.topK` 再回退 `5`）与 `request.filters.documentIds`（映射为 `filterDocumentIds`）透传至 `resolveContextProvider`；该两项透传仅对 `ragflow-index` 生效（`request-facts` / `knowledge-snapshot` 不消费）。
 - ContextForge providerRef → 503，不触达外部系统。
 
 ---
@@ -317,7 +326,7 @@
 | `CONTEXT_PROVIDER_REF_MISMATCH` | 409 | `provider_ref` 与版本声明不一致 / delivery 非 REFERENCE / ref 版本与 version 不一致 |
 | `CONTEXT_PROVIDER_VERSION_NOT_PUBLISHED` | 409 | 已绑定但未发布 |
 | `CONTEXT_PROVIDER_TENANT_MISMATCH` | 403 | Session/调用租户与资产租户不一致 |
-| `CONTEXT_PROVIDER_DECLARATION_INVALID` | 422/409 | 声明/资产 id/版本/digest 非法 |
+| `CONTEXT_PROVIDER_DECLARATION_INVALID` | 422/409 | 声明/`config.scope`/资产 id/版本/digest 非法 |
 | `CONTEXT_PROVIDER_VERSION_LABEL_INVALID` | 422 | 版本标签非 semver |
 | `CONTEXT_PROVIDER_EVALUATION_FAILED` | 409 | `context.provider-contract/1` 评估失败 |
 | `CONTEXT_RESOLVE_DENIED` | 403 | PDP DENY |
@@ -359,4 +368,4 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/context-providers/cp.mfg-order-con
   -d '{"principal":{"kind":"service","roles":["context-runner"],"scopes":["ctx.work"],"tenantId":"tenant-a"},"sessionId":"ses.ctx.1","taskId":"task.ctx.1","grantId":"grant.ctx.1","facts":[{"text":"工单事实","sourceRef":"mes.wo.1","version":"v1"}]}'
 ```
 
-测试证据：`governance/test/p1-context-provider.test.mjs`（11 用例）、`p1-context-forge-adapter.test.mjs`（5 用例）、`p1-context-acl-merge.test.mjs`（2 用例）。
+测试证据：`governance/test/p1-context-provider.test.mjs`（15 用例，含 PR #204 新增 3 个 `ragflow-index` `scope` 离线用例）、`p1-context-forge-adapter.test.mjs`（5 用例）、`p1-context-acl-merge.test.mjs`（2 用例）、`p1-runtime-resolve.test.mjs`（含 PR #204 新增 `CONTEXT_RESOLVE` `topK`/`filters.documentIds` 透传离线用例）；真实 RAGFlow `E-09a`/`E-09b` 仍 **NOT RUN**（须隔离 LAB 另行授权验证）。

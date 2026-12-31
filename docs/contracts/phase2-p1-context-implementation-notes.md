@@ -128,7 +128,7 @@ POST /api/v1/context-providers（带 assetId/assetVersion/providerRef）
 |---|---|---|
 | `request-facts` | P0 已有，P1 治理接线 | 请求事实分节；来源/版本由调用方声明，digest 复算。 |
 | `knowledge-snapshot` | P0 已有，P1 治理接线 | 固定 Knowledge 快照 + 查询 token 匹配；ACL 按 chunk 过滤。 |
-| `ragflow-index` | **P1-4 新增** | 走 P1-3 `integrations/ragflow-adapter.ts`（默认确定性 mock）；`retrieve` 结果映射为 ContextItem，`contentDigest=digestContent(text)`（引擎 chunk digest 只放 locator）；Provider ACL 拒绝 → 403；引擎不可用 → 503。真实 RAGFlow **NOT RUN**（待 O-02）。 |
+| `ragflow-index` | **P1-4 新增；PR #204 补齐 `scope`/透传** | 走 P1-3 `integrations/ragflow-adapter.ts`（默认确定性 mock）；支持可选 `config.scope`（`'build'` 或 `'adopt'`，缺省省略不注入 key 保持 `'build'` 兼容、不改既有资产 `content_digest`；非法值 fail-closed 422 `CONTEXT_PROVIDER_DECLARATION_INVALID`；绝不读取请求体 `body.scope` 防 `build` → `adopt` 提权；`'adopt'` 关闭 adapter 逐文档 ACL 过滤并依赖 Version 级 PDP + Provider ACL + 冻结资产绑定）；`CONTEXT_RESOLVE` 透传 `request.topK` 与 `request.filters.documentIds`（仅对 `ragflow-index` 生效）；`retrieve` 结果映射为 ContextItem，`contentDigest=digestContent(text)`（引擎 chunk digest 只放 locator）；Provider ACL 拒绝 → 403；引擎不可用 → 503。真实 RAGFlow 及 `E-09a`/`E-09b` **NOT RUN**（需隔离 LAB 另行授权验证）。 |
 | `context-forge@*` | **可选 Adapter，fail-closed** | 只实现接口与 describe；默认 disabled，resolve 503 `CONTEXT_FORGE_ADAPTER_UNAVAILABLE`；配置完整但远端未实现 → 503 `CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED`；**零网络请求**、不绕过 PDP/PEP。真实 ContextForge **NOT RUN**（待 O-02/D1）。 |
 
 ## 6. ACL 合并（P1-1 差距项）
@@ -176,7 +176,7 @@ cd governance
 3. **Studio 路由收紧（已追认，P1-11 D3）**：check-access/resolve 现在总是过 PDP（`context.resolve`）。历史 Studio 若未种子 policy 会 403（默认拒绝，符合 SEC「无管理员基线放行」）。route-security 仍把两条路由登记为 human 调用者，Agent 不得用 Studio 绕过会话授权（ADR-0019 决策 2/6）。P1-11 已将该行为变化追认为安全基线，并要求历史租户显式回填 policy、P1-9 console 按[勘误 D3 §3.4 清单](./phase2-p1-contract-errata-2026-11-25.md#34-p1-9-console-使用方确认清单必须逐项确认并留证)适配。
 4. **Publisher 评估门**：`context` 资产 `lifecycle_policy.requiresApproval=false`，但通用生命周期仍要求 passed evaluation；本卡实现真实确定性评估器并写 `asset_evaluation_runs`，未绕过状态机。
 5. **P1-4 与 P1-5 分工**：Runtime Resolve `POST /api/v1/runtime/resolve` 的 P3 Lease / P4 Manifest Entry 逐字匹配 / P10 审计检查点属 P1-5。本卡导出的 `assertProviderBindingForSession` / `loadContextProviderBinding` 是 P1-5 的 Session 引用门依赖；**未**在本卡伪造 Manifest/Lease 事实。
-6. **未执行**：真实 RAGFlow（O-02）、真实 ContextForge（O-02/D1）、生产部署、`npm test` 全量（本轮按模块回归 + 定向套件）。测试中的 RAGFlow 为进程内确定性 mock，不得作为真机验收结论。
+6. **未执行**：真实 RAGFlow（O-02 及 `E-09a`/`E-09b` 实机联调，需隔离 LAB 另行授权验证）、真实 ContextForge（O-02/D1）、生产部署、`npm test` 全量（本轮按模块回归 + 定向套件）。测试中的 RAGFlow（含 PR #204 离线用例）均为进程内确定性 mock，不得作为真机验收结论。
 
 ## 9. 错误码（域内新增，不进入 `TARGET_ERROR_CODES`）
 
@@ -205,6 +205,7 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-31 | **OD-03 / PR #204（mergeCommit `d21136080857da1cd6b8d9e9616316e355bb2afd`）**：补齐 `ragflow-index` 可选 `config.scope`（`'build'` / `'adopt'`，对齐 `RagflowRetrieveInput['scope']`）声明校验与透传：`context-provider-contract.ts`（`normalizeRagflowScope`）在省略时不注入 `config.scope` 键、不改既有资产 `content_digest`，非法值 fail-closed 422 `CONTEXT_PROVIDER_DECLARATION_INVALID`；`context-ragflow-provider.ts` 运行时二次校验并仅透传服务端 `config.scope`，绝不读取调用方请求体 `body.scope`（防止 `build` → `adopt` 越权绕过逐文档 ACL）；`scope: 'adopt'` 关闭 adapter 逐文档 ACL 过滤并依赖 Version 级 PDP + Provider ACL + 冻结资产绑定；`delivery/runtime-resolve.ts`（`resolveContextReference`）在 `CONTEXT_RESOLVE` 中透传已校验的 `request.topK`（缺省回退 `config.topK` / `5`）与 `request.filters.documentIds`（映射为 `filterDocumentIds`），仅对 `ragflow-index` 生效。**纯离线边界**：仅经 100% 离线 mock 单测验证（`p1-context-provider.test.mjs` 新增 3 用例、`p1-runtime-resolve.test.mjs` 新增 1 用例，零网络请求）；真实 RAGFlow `E-09a`/`E-09b` 需隔离 LAB 另行授权验证（**NOT RUN**）。 |
 | 2026-12-15 | **item 132（eval_status 投影回写）**：Context 发布真实评估结果时，与评估行同事务经 `asset-production.ts` 共享投影函数 `projectAssetEvaluationStatus` 回写 `asset_version.eval_status`（passed/failed）；`context-provider-version.ts` 不内联 `UPDATE asset_version`（满足 GAPA-R2-00.APP-WRITE 扫描守卫）。RolePackage 组包不再需要测试夹具手工补该列，Context 八行原生走通 BuildArtifact → Release。 |
 | 2026-12-14 | **M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`**：新增 §11 Context REFERENCE 闭包（五项字段进入 Release/Manifest CONTEXT 条目；缺任一项拒绝进入可消费 Release；实时解析不产生新 AssetVersion）。 |
 | 2026-11-25 | **P1-11 勘误追认**：§8-1 providerRef 允许点（D1，实现/测试已同步）；§8-3 Studio check-access/resolve 总是过 PDP 已追认（D3），历史租户 policy 回填与 P1-9 清单见勘误决议。 |
