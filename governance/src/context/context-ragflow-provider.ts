@@ -17,6 +17,7 @@ import { defaultRagFlowAdapter, RagFlowError } from '../integrations/ragflow-ada
 import {
   CONTEXT_ERROR_CODES,
   contextError,
+  normalizeRagflowScope,
   type ContextProviderBinding,
 } from './context-provider-contract.js';
 
@@ -64,6 +65,7 @@ export async function resolveRagflowIndexProvider(input: {
   }
   const aclRefs = mergeAclRefs(config.aclRefs, body?.aclRefs);
   const topK = Number.isInteger(body?.topK) ? Number(body.topK) : (Number.isInteger(config.topK) ? Number(config.topK) : 5);
+  const scope = normalizeRagflowScope(config.scope);
   const adapter = defaultRagFlowAdapter();
   try {
     const result = await adapter.retrieve({
@@ -76,6 +78,7 @@ export async function resolveRagflowIndexProvider(input: {
       topK,
       aclRefs,
       filterDocumentIds: Array.isArray(body?.filters?.documentIds) ? body.filters.documentIds : undefined,
+      ...(scope !== undefined ? { scope } : {}),
     });
     const items: ContextItem[] = result.items.map((item) => ({
       key: `knowledge:${item.chunkId}`,
