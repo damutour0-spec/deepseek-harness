@@ -140,3 +140,45 @@ export function contextForgeAdapterFor(providerRef: unknown, env: Record<string,
   if (!isContextForgeProviderRef(providerRef)) return null;
   return createContextForgeAdapter(String(providerRef).trim(), env);
 }
+
+// M5 预热（默认 OFF）：最小只读治理适配器导出；不影响既有 P1 `createContextForgeAdapter` 默认 fail-closed 行为。
+export {
+  CONTEXTFORGE_ADAPTER_ENABLED_ENV,
+  CONTEXTFORGE_ADAPTER_KILL_SWITCH_ENV,
+  CONTEXTFORGE_ALLOWED_ORIGINS_ENV,
+  CONTEXTFORGE_BASE_URL_ENV,
+  CONTEXTFORGE_READONLY_ALLOWED_METHODS,
+  CONTEXTFORGE_READONLY_DEFAULTS,
+  CONTEXTFORGE_READONLY_ENDPOINTS,
+  CONTEXTFORGE_READONLY_ERROR_CODES,
+  CONTEXTFORGE_TIMEOUT_MS_ENV,
+  ContextForgeReadOnlyError,
+  assertOutboundOriginAllowed,
+  assertReadOnlyHttpMethod,
+  createContextForgeReadOnlyAdapter,
+  evaluateContextForgeFeatureGate,
+  formatContextForgeLogEntry,
+  parseAllowedOrigins,
+  sanitizeContextForgeText,
+  validateBaseUrl,
+  validateTenantId,
+} from './context-forge-readonly-adapter.js';
+export type {
+  ContextForgeCatalogResult,
+  ContextForgeDiscoverInput,
+  ContextForgeDiscoverServersResult,
+  ContextForgeDiscoverToolsResult,
+  ContextForgeFeatureGateStatus,
+  ContextForgeHealthInput,
+  ContextForgeHealthResult,
+  ContextForgeInputSchemaSummary,
+  ContextForgeLogEventInput,
+  ContextForgeReadOnlyAdapter,
+  ContextForgeReadOnlyAdapterInfo,
+  ContextForgeReadOnlyAdapterOptions,
+  ContextForgeReadOnlyErrorCode,
+  ContextForgeReadOnlyHttpMethod,
+  ContextForgeSanitizedLogEntry,
+  ContextForgeServerDescriptor,
+  ContextForgeToolDescriptor,
+} from './context-forge-readonly-adapter.js';
