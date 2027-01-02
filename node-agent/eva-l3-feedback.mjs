@@ -32,6 +32,7 @@ export const EVA_L3_REASON_CODES = Object.freeze({
   EVA_L3_UNKNOWN_FIELD_FORBIDDEN: 'EVA_L3_UNKNOWN_FIELD_FORBIDDEN',
   EVA_L3_SCHEMA_INVALID: 'EVA_L3_SCHEMA_INVALID',
   EVA_L3_SENSITIVE_DATA_BLOCKED: 'EVA_L3_SENSITIVE_DATA_BLOCKED',
+  EVA_L3_EMIT_FAILED: 'EVA_L3_EMIT_FAILED',
   EVA_L3_EMITTED: 'EVA_L3_EMITTED',
 });
 
@@ -101,11 +102,16 @@ export const EVA_L3_SAFE_ERROR_CODES = Object.freeze([
 
 const ALLOWED_TOP_FIELD_SET = new Set(EVA_L3_BUSINESS_OUTCOME_FIELDS);
 const ALLOWED_METRIC_KEY_SET = new Set(EVA_L3_ALLOWED_METRIC_KEYS);
+const SAFE_KNOWN_PATH_KEYS = new Set([
+  ...EVA_L3_BUSINESS_OUTCOME_FIELDS,
+  ...EVA_L3_ALLOWED_METRIC_KEYS,
+]);
 const SAFE_ERROR_CODE_SET = new Set(EVA_L3_SAFE_ERROR_CODES);
 const OUTCOME_STATUS_SET = new Set(EVA_L3_OUTCOME_STATUSES);
 const EXECUTION_MODE_SET = new Set(EVA_L3_EXECUTION_MODES);
 
 const SHA256_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+const SAFE_BLOCKED_FIELD_RE = /^[a-zA-Z0-9_.-]{1,48}$/;
 const TENANT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const OUTCOME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{1,95}$/;
 const TASK_DEF_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@-]{1,127}$/;
@@ -146,29 +152,84 @@ export const EVA_L3_SENSITIVE_PATTERNS = Object.freeze([
   Object.freeze({ id: 'pii_email', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ }),
 ]);
 
-/** 独立硬开关：仅严格 'true' 或 '1' 视为启用，其余一律 false（默认 OFF）。 */
+/** 独立硬开关：仅严格精确匹配 'true' 或 '1'（不 trim）视为启用，其余一律 false（默认 OFF）。 */
 export function isEvaL3FeedbackEnabled(env = process.env) {
-  const raw = String(env?.[EVA_L3_FEEDBACK_ENABLED_ENV] ?? '').trim();
+  const raw = env?.[EVA_L3_FEEDBACK_ENABLED_ENV];
   return raw === 'true' || raw === '1';
 }
 
+function matchSensitiveRulesOnString(str) {
+  if (typeof str !== 'string' || !str) return [];
+  // 纯 SHA-256 哈希串（如 frozen_spec_digest）本身不含明文凭据或 PII，跳过防止随机十六进制串误报
+  if (SHA256_DIGEST_RE.test(str)) return [];
+  const hits = [];
+  for (const rule of EVA_L3_SENSITIVE_PATTERNS) {
+    if (rule.re.test(str)) hits.push(rule.id);
+  }
+  return hits;
+}
+
+function formatSafePathSegment(key) {
+  if (SAFE_KNOWN_PATH_KEYS.has(key)) return `.${key}`;
+  const hashPrefix = digestOf(String(key)).slice(7, 19);
+  return `.[key#${hashPrefix}]`;
+}
+
 /**
- * 对任意结构的所有字符串字段及最终 JSON 序列化串执行确定性敏感信息红扫。
- * 严禁返回敏感原文，仅返回命中的 ruleId 与脱敏字段路径。
+ * 递归扫描全部对象键名（先于任何未声明字段处理执行）：
+ * - 命中敏感规则的键名绝不回显原始键文本，仅返回 matchedRules、脱敏路径与 key sha256 哈希。
+ */
+function scanObjectKeysForSensitiveData(value, rootPath = '$') {
+  const safeRoot = rootPath === '$' || SAFE_BLOCKED_FIELD_RE.test(rootPath) ? rootPath : '$';
+  const matchedRuleSet = new Set();
+  const blockedPathSet = new Set();
+  let firstBlockedKeyHash = null;
+
+  const walkKeys = (node, path, depth) => {
+    if (depth > 12) return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i += 1) {
+        walkKeys(node[i], `${path}[${i}]`, depth + 1);
+      }
+      return;
+    }
+    if (isPlainObject(node)) {
+      for (const [k, v] of Object.entries(node)) {
+        const nextPath = `${path}${formatSafePathSegment(k)}`;
+        const keyHits = matchSensitiveRulesOnString(k);
+        if (keyHits.length > 0) {
+          if (!firstBlockedKeyHash) firstBlockedKeyHash = digestOf(String(k));
+          for (const ruleId of keyHits) matchedRuleSet.add(ruleId);
+          blockedPathSet.add(`${nextPath}.$key`);
+        }
+        walkKeys(v, nextPath, depth + 1);
+      }
+    }
+  };
+
+  walkKeys(value, safeRoot, 0);
+  return Object.freeze({
+    clean: matchedRuleSet.size === 0,
+    matchedRules: Object.freeze([...matchedRuleSet].sort()),
+    blockedPaths: Object.freeze([...blockedPathSet].sort()),
+    blockedFieldHash: firstBlockedKeyHash,
+  });
+}
+
+/**
+ * 对任意结构的所有对象键名、字符串字段及最终 JSON 序列化串执行确定性敏感信息红扫。
+ * 严禁返回敏感原文或原始非白名单键名，仅返回命中的 ruleId 与脱敏字段路径。
  */
 export function scanForSensitiveData(value, rootPath = '$') {
+  const safeRoot = rootPath === '$' || SAFE_BLOCKED_FIELD_RE.test(rootPath) ? rootPath : '$';
   const matchedRuleSet = new Set();
   const blockedPathSet = new Set();
 
   const scanString = (str, path) => {
-    if (typeof str !== 'string' || !str) return;
-    // 纯 SHA-256 哈希串（如 frozen_spec_digest）本身不含明文凭据或 PII，跳过防止随机十六进制串误报
-    if (SHA256_DIGEST_RE.test(str)) return;
-    for (const rule of EVA_L3_SENSITIVE_PATTERNS) {
-      if (rule.re.test(str)) {
-        matchedRuleSet.add(rule.id);
-        blockedPathSet.add(path);
-      }
+    const hits = matchSensitiveRulesOnString(str);
+    for (const ruleId of hits) {
+      matchedRuleSet.add(ruleId);
+      blockedPathSet.add(path);
     }
   };
 
@@ -186,20 +247,22 @@ export function scanForSensitiveData(value, rootPath = '$') {
     }
     if (isPlainObject(node)) {
       for (const [k, v] of Object.entries(node)) {
-        walk(v, `${path}.${k}`, depth + 1);
+        const nextPath = `${path}${formatSafePathSegment(k)}`;
+        scanString(k, `${nextPath}.$key`);
+        walk(v, nextPath, depth + 1);
       }
     }
   };
 
-  walk(value, rootPath, 0);
+  walk(value, safeRoot, 0);
 
   // 兜底：对整包规范化序列化文本（脱去合法 sha256 摘要占位）再扫一次，防止跨字段拼接绕过
   try {
     const serialized = canonicalJson(value).replace(/sha256:[0-9a-f]{64}/g, 'sha256:<digest>');
-    scanString(serialized, `${rootPath}.$serialized`);
+    scanString(serialized, `${safeRoot}.$serialized`);
   } catch {
     matchedRuleSet.add('unserializable_payload');
-    blockedPathSet.add(`${rootPath}.$serialized`);
+    blockedPathSet.add(`${safeRoot}.$serialized`);
   }
 
   return Object.freeze({
@@ -222,12 +285,22 @@ function buildSafeAuditEvent({
   killSwitchState = 'INACTIVE',
   matchedRules = [],
   blockedField = null,
+  blockedFieldHash = null,
   occurredAt,
 }) {
   const safeClean = (str, re) => (
-    typeof str === 'string' && re.test(str) && scanForSensitiveData(str).clean ? str : null
+    typeof str === 'string' && re.test(str) && matchSensitiveRulesOnString(str).length === 0 ? str : null
   );
   const suppressIdentifiers = reasonCode === EVA_L3_REASON_CODES.EVA_L3_SENSITIVE_DATA_BLOCKED;
+  const safeBlockedField = (
+    !suppressIdentifiers
+    && typeof blockedField === 'string'
+    && SAFE_BLOCKED_FIELD_RE.test(blockedField)
+    && matchSensitiveRulesOnString(blockedField).length === 0
+  ) ? blockedField : null;
+  const safeBlockedFieldHash = typeof blockedFieldHash === 'string' && SHA256_DIGEST_RE.test(blockedFieldHash)
+    ? blockedFieldHash
+    : (typeof blockedField === 'string' && !safeBlockedField ? digestOf(blockedField) : null);
   return deepFreeze({
     eventType,
     emitted,
@@ -240,7 +313,8 @@ function buildSafeAuditEvent({
     outcome_digest: typeof outcomeDigest === 'string' && SHA256_DIGEST_RE.test(outcomeDigest) ? outcomeDigest : null,
     kill_switch_state: killSwitchState,
     matched_rules: [...matchedRules],
-    blocked_field: typeof blockedField === 'string' ? blockedField.slice(0, 64) : null,
+    blocked_field: safeBlockedField,
+    blocked_field_hash: safeBlockedFieldHash,
     occurred_at: occurredAt,
   });
 }
@@ -326,14 +400,36 @@ export function validateAndProjectBusinessOutcome({
     };
   }
 
-  // 2) 严格顶层字段白名单检查（检测到未声明字段直接 fail-closed，绝不静默透传或回显其值）
+  // 2) 字段名先红扫：任意层级键名命中敏感规则立即 fail-closed（零原始键名回显）
+  const keyScan = scanObjectKeysForSensitiveData(payload, 'outcome');
+  if (!keyScan.clean) {
+    return {
+      ok: false,
+      reasonCode: EVA_L3_REASON_CODES.EVA_L3_SENSITIVE_DATA_BLOCKED,
+      message: 'Sensitive data detected in field name by EVA L3 red-scan gate (blocked fail-closed)',
+      details: {
+        blockedField: null,
+        blockedFieldHash: keyScan.blockedFieldHash,
+        matchedRules: keyScan.matchedRules,
+        blockedPaths: keyScan.blockedPaths,
+      },
+    };
+  }
+
+  // 3) 严格顶层字段白名单检查（未声明字段名仅在符合安全短标识符且未命中红扫时回显，否则置空并留哈希）
   for (const key of Object.keys(payload)) {
     if (!ALLOWED_TOP_FIELD_SET.has(key)) {
+      const safeName = SAFE_BLOCKED_FIELD_RE.test(key) ? key : null;
       return {
         ok: false,
         reasonCode: EVA_L3_REASON_CODES.EVA_L3_UNKNOWN_FIELD_FORBIDDEN,
-        message: `Undeclared field "${key}" is forbidden in EVA L3 BusinessOutcome`,
-        details: { blockedField: key },
+        message: safeName
+          ? `Undeclared field "${safeName}" is forbidden in EVA L3 BusinessOutcome`
+          : 'Undeclared field is forbidden in EVA L3 BusinessOutcome',
+        details: {
+          blockedField: safeName,
+          blockedFieldHash: digestOf(String(key)),
+        },
       };
     }
   }
@@ -398,11 +494,20 @@ export function validateAndProjectBusinessOutcome({
     }
     for (const metricKey of Object.keys(payload.metrics_summary)) {
       if (!ALLOWED_METRIC_KEY_SET.has(metricKey)) {
+        const candidate = `metrics_summary.${metricKey}`;
+        const safeName = SAFE_BLOCKED_FIELD_RE.test(metricKey) && SAFE_BLOCKED_FIELD_RE.test(candidate)
+          ? candidate
+          : null;
         return {
           ok: false,
           reasonCode: EVA_L3_REASON_CODES.EVA_L3_UNKNOWN_FIELD_FORBIDDEN,
-          message: `Undeclared metric "${metricKey}" is forbidden in metrics_summary`,
-          details: { blockedField: `metrics_summary.${metricKey}` },
+          message: safeName
+            ? `Undeclared metric "${metricKey}" is forbidden in metrics_summary`
+            : 'Undeclared metric is forbidden in metrics_summary',
+          details: {
+            blockedField: safeName,
+            blockedFieldHash: digestOf(String(candidate)),
+          },
         };
       }
     }
@@ -792,6 +897,7 @@ export function emitEvaL3BusinessOutcome({
       killSwitchState: ks.state,
       matchedRules: projected.details?.matchedRules ?? [],
       blockedField: projected.details?.blockedField ?? projected.details?.field ?? null,
+      blockedFieldHash: projected.details?.blockedFieldHash ?? null,
       occurredAt,
     });
     emitAuditSafe(auditEvent);
@@ -812,14 +918,55 @@ export function emitEvaL3BusinessOutcome({
       outcome: null,
       outcomeDigest: null,
       matchedRules: Object.freeze([...(projected.details?.matchedRules ?? [])]),
+      blockedPaths: Object.freeze([...(projected.details?.blockedPaths ?? [])]),
       blockedField: auditEvent.blocked_field,
+      blockedFieldHash: auditEvent.blocked_field_hash,
       auditEvent,
     });
   }
 
-  // 4) 仅通过全部门禁后发射脱敏 BusinessOutcome 与纯哈希审计
+  // 4) 仅通过全部门禁后发射脱敏 BusinessOutcome 与纯哈希审计（安全捕获 onEmit 异常，绝不冒泡或回显原始错误堆栈）
   if (typeof onEmit === 'function') {
-    onEmit(projected.outcome, { outcomeDigest: projected.outcomeDigest });
+    try {
+      onEmit(projected.outcome, { outcomeDigest: projected.outcomeDigest });
+    } catch {
+      const failAudit = buildSafeAuditEvent({
+        eventType: 'eva.l3.feedback.emit_failed',
+        emitted: false,
+        reasonCode: EVA_L3_REASON_CODES.EVA_L3_EMIT_FAILED,
+        tenantId: projected.outcome.tenant_id,
+        templateId: projected.outcome.template_id,
+        taskDefinitionId: projected.outcome.task_definition_id,
+        frozenSpecDigest: projected.outcome.frozen_spec_digest,
+        outcomeId: projected.outcome.outcome_id,
+        outcomeDigest: projected.outcomeDigest,
+        killSwitchState: ks.state,
+        occurredAt,
+      });
+      emitAuditSafe(failAudit);
+      recordToolEventSafe(toolEvents, {
+        taskRunId: context?.task_run_id,
+        sessionId: context?.session_id,
+        emitted: false,
+        reasonCode: EVA_L3_REASON_CODES.EVA_L3_EMIT_FAILED,
+        taskDefinitionId: failAudit.task_definition_id,
+        frozenSpecDigest: failAudit.frozen_spec_digest,
+        leaseId: projected.outcome.lease_id,
+        correlationId: projected.outcome.correlation_id,
+        killSwitchState: ks.state,
+        durationMs: projected.outcome.duration_ms,
+        outcomeDigest: projected.outcomeDigest,
+        matchedRules: [],
+      });
+      return Object.freeze({
+        emitted: false,
+        reasonCode: EVA_L3_REASON_CODES.EVA_L3_EMIT_FAILED,
+        killSwitchState: ks.state,
+        outcome: null,
+        outcomeDigest: projected.outcomeDigest,
+        auditEvent: failAudit,
+      });
+    }
   }
   const auditEvent = buildSafeAuditEvent({
     eventType: 'eva.l3.feedback.emitted',

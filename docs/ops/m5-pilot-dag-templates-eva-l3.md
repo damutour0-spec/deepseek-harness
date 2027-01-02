@@ -30,9 +30,10 @@
 
 ### 2.1 默认 OFF 硬开关与治理门禁
 
-- **独立开关**：`EVA_L3_FEEDBACK_ENABLED` 默认 **`false`（OFF）**，仅 `isEvaL3FeedbackEnabled(env)` 严格匹配 `'true'` 或 `'1'` 时放行；其余值（含未设置、`'false'`、`'0'`、`'TRUE'`、`'yes'`、`'on'`）确定性返回 `{ emitted: false, reasonCode: 'EVA_L3_FEEDBACK_DISABLED' }`，零副作用、零发射。
+- **独立开关**：`EVA_L3_FEEDBACK_ENABLED` 默认 **`false`（OFF）**，仅 `isEvaL3FeedbackEnabled(env)` 严格精确匹配 `'true'` 或 `'1'`（不 `.trim()`）时放行；其余值（含未设置、`'false'`、`'0'`、`' true '`、`' 1 '`、`'TRUE'`、`'yes'`、`'on'`）确定性返回 `{ emitted: false, reasonCode: 'EVA_L3_FEEDBACK_DISABLED' }`，零副作用、零发射。
 - **Kill-Switch 联动**：调用 `dag-router.mjs#evaluateDagKillSwitch`；文件哨兵、内存锁存或 FS 异常一律确定性 fail-closed 返回 `EVA_L3_KILL_SWITCH_ACTIVE`。
 - **治理与租户隔离**：拒绝 `frozen_task_spec_verified !== true`、缺失/非法 `sha256:` `frozen_spec_digest`、非法/跨租户 `tenant_id` 或未登记 `template_id`；未验签或跨租户拒绝时严格置空 `task_definition_id: null`，严禁跨租户信息泄漏。
+- **回调异常隔离**：`onEmit` 回调包裹在 `try/catch` 内，抛错时不冒泡、不回显原始异常堆栈或下游连接串，写脱敏审计并返回确定性 `{ emitted: false, reasonCode: 'EVA_L3_EMIT_FAILED' }`。
 
 ### 2.2 白名单脱敏契约（`eaagp.eva-l3-business-outcome/v1`）
 
@@ -41,9 +42,12 @@
 - **`metrics_summary` 数值白名单（8 项，拒绝任意未声明指标键）**：
   `total_items`、`shortage_count`、`rework_count`、`kitting_rate_pct`、`material_line_count`、`defect_record_count`、`total_required_qty`、`total_bad_amount`。
 
-### 2.3 敏感信息红扫门禁（fail-closed，零原文回显）
+### 2.3 敏感信息红扫门禁（fail-closed，零原文与零敏感键名回显）
 
-`scanForSensitiveData` 对全部字段值与规范化 JSON 序列化文本执行双遍红扫（合法 `sha256:<64hex>` 摘要占位豁免防误报），命中以下任一类别即返回 `EVA_L3_SENSITIVE_DATA_BLOCKED` 且**绝不在报错、返回值或审计事件中回显敏感原文**：
+- **字段名先红扫、后校验**：`scanObjectKeysForSensitiveData` 在未声明字段校验之前递归扫描全部对象键名（16 项敏感规则）。命中敏感规则的键名直接触发 `EVA_L3_SENSITIVE_DATA_BLOCKED`，且 `blockedField` 与 `auditEvent.blocked_field` 强制置为 `null`（仅保留 `blockedFieldHash: 'sha256:...'` 供脱敏定位）；非安全字符/超长动态键名同样置空并留哈希，**绝不将原始键名写入报错 `message`、返回值或审计对象**。
+- **脱敏扫描路径**：`scanForSensitiveData` 对全部键名、字段值与规范化 JSON 序列化文本执行双遍红扫（合法 `sha256:<64hex>` 摘要占位豁免防误报）；`blockedPaths` 仅保留已知白名单键名，任何动态/未声明/敏感键统一替换为 `.[key#<sha256前12位>]`，彻底杜绝路径回显原始键名。
+
+命中以下任一类别即返回 `EVA_L3_SENSITIVE_DATA_BLOCKED` 且**绝不在报错、返回值或审计事件中回显敏感原文或敏感键名**：
 
 1. **明文凭据/密钥/Token**：`password`/`passwd`/`secret`/`api_key`/`private_key` 赋值或关键字、`Bearer `、`sk-`、`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`、`AKIA...`、JWT 三段串、`enr.<hex>`、`-----BEGIN ... PRIVATE KEY-----`。
 2. **连接串与敏感本地路径**：`postgres://`、`mysql://`、`oracle://` 等凭据 URI；Windows 密钥目录路径；`/run/secrets`、`/opt/eaagp/.runtime/security`、`/etc/shadow`、`~/.ssh`；`.pem`/`.key`/`.p12`/`.pfx`/`.jks`/`.jwt` 敏感文件名。
@@ -64,21 +68,21 @@
 | `node-agent/dag-pilot-templates.mjs` | `L482-L577` | `validateReadOnlyPilotTemplate` 静态只读策略守卫 |
 | `node-agent/dag-pilot-templates.mjs` | `L601-L669` | 深度冻结模板导出、`listPilotDagTemplates` 与 `buildPilotTemplateDigestSummary` |
 | `node-agent/dag-pilot-templates.mjs` | `L672-L862` | `validatePilotTemplateInput`、`buildPilotFrozenTaskForFixture` 与无旁路 `evaluatePilotTemplateRoute` |
-| `node-agent/eva-l3-feedback.mjs` | `L21-L100` | `EVA_L3_FEEDBACK_ENABLED_ENV`、理由码、白名单字段/指标/安全错误码常量 |
-| `node-agent/eva-l3-feedback.mjs` | `L130-L210` | `EVA_L3_SENSITIVE_PATTERNS`、`isEvaL3FeedbackEnabled` 与 `scanForSensitiveData` 红扫门禁 |
-| `node-agent/eva-l3-feedback.mjs` | `L302-L634` | `validateAndProjectBusinessOutcome` 治理前置、字段白名单与前后红扫投影 |
-| `node-agent/eva-l3-feedback.mjs` | `L640-L861` | `buildBusinessOutcomePayloadFromDagResult` 与 `emitEvaL3BusinessOutcome` 统一 fail-closed 入口 |
+| `node-agent/eva-l3-feedback.mjs` | `L21-L101` | `EVA_L3_FEEDBACK_ENABLED_ENV`、理由码（含 `EVA_L3_EMIT_FAILED`）、白名单字段/指标/安全错误码常量 |
+| `node-agent/eva-l3-feedback.mjs` | `L136-L273` | `EVA_L3_SENSITIVE_PATTERNS`、严格精确匹配 `isEvaL3FeedbackEnabled`、键名先红扫 `scanObjectKeysForSensitiveData` 与脱敏路径 `scanForSensitiveData` |
+| `node-agent/eva-l3-feedback.mjs` | `L376-L739` | `validateAndProjectBusinessOutcome` 键名先红扫、治理前置、字段白名单与前后红扫投影 |
+| `node-agent/eva-l3-feedback.mjs` | `L745-L1008` | `buildBusinessOutcomePayloadFromDagResult` 与 `emitEvaL3BusinessOutcome`（含 `onEmit` 异常安全捕获） |
 | `node-agent/config.env.example` | `L79-L82` | 仅追加默认 OFF 注释（`EVA_L3_FEEDBACK_ENABLED=false` 及只读试点模板约束说明） |
 | `node-agent/test/m5-pilot-dag-templates.test.mjs` | `L50-L467` | 5 组试点模板离线端到端与门禁拦截单测（`M5-TPL-01..05`） |
-| `node-agent/test/eva-l3-feedback.test.mjs` | `L72-L429` | 6 组 EVA L3 脱敏契约与红扫拦截单测（`EVA-L3-01..06`） |
+| `node-agent/test/eva-l3-feedback.test.mjs` | `L73-L648` | 8 组 EVA L3 脱敏契约、密钥形态字段名防回显、`onEmit` 异常与拒绝分支全覆盖单测（`EVA-L3-01..08`） |
 
 ### 3.2 本地离线测试结果
 
 | 套件 | 命令 | 精确结果 | 状态 |
 |---|---|---|---|
-| M5 试点模板 + EVA L3 新增单测 | `node --test node-agent/test/m5-pilot-dag-templates.test.mjs node-agent/test/eva-l3-feedback.test.mjs` | 11 tests: 11 pass, 0 fail（`M5-TPL-01..05` 5/5 + `EVA-L3-01..06` 6/6） | **PASS (E0)** |
+| M5 试点模板 + EVA L3 新增单测 | `node --test node-agent/test/m5-pilot-dag-templates.test.mjs node-agent/test/eva-l3-feedback.test.mjs` | 13 tests: 13 pass, 0 fail（`M5-TPL-01..05` 5/5 + `EVA-L3-01..08` 8/8） | **PASS (E0)** |
 | PR-A 既有 DAG 单测回归 | `node --test node-agent/test/dag-schema.test.mjs node-agent/test/dag-router.test.mjs node-agent/test/dag-runner.test.mjs node-agent/test/dag-phase2.test.mjs` | 48 tests: 48 pass, 0 fail | **PASS (E0)** |
-| `node-agent` 全套离线单测（排除需桌面 DSH 的 `erp-mcp.e2e.test.mjs`） | `node --test`（52 个 `node-agent/test/*.test.mjs` 文件） | 406 tests: 405 pass, 0 fail, 1 skipped | **PASS (E0)** |
+| `node-agent` 全套离线单测（排除需桌面 DSH 的 `erp-mcp.e2e.test.mjs`） | `node --test`（52 个 `node-agent/test/*.test.mjs` 文件） | 408 tests: 407 pass, 0 fail, 1 skipped | **PASS (E0)** |
 | 节点包构建与脚本零回归 | `node --test deploy/test/node-pkg-builder.test.mjs deploy/test/node-scripts.test.mjs` | 12 tests: 12 pass, 0 fail（`fileCount=72`、LF 规范化与 15/15 校验不变） | **PASS (E0)** |
 
 ---

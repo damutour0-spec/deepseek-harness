@@ -26,6 +26,7 @@ import {
   emitEvaL3BusinessOutcome,
   isEvaL3FeedbackEnabled,
   scanForSensitiveData,
+  validateAndProjectBusinessOutcome,
 } from '../eva-l3-feedback.mjs';
 import { createToolEventReporter } from '../tool-events.mjs';
 
@@ -69,9 +70,9 @@ function makeVerifiedContext(overrides = {}) {
   };
 }
 
-test('EVA-L3-01: EVA_L3_FEEDBACK_ENABLED 默认 OFF 及非 true/1 值一律 fail-closed 且零副作用', () => {
+test('EVA-L3-01: EVA_L3_FEEDBACK_ENABLED 默认 OFF 及非精确 true/1（含空白）一律 fail-closed 且零副作用', () => {
   assert.equal(isEvaL3FeedbackEnabled({}), false);
-  for (const val of [undefined, '', 'false', '0', 'TRUE', 'yes', 'on', '2', 'enabled']) {
+  for (const val of [undefined, null, '', 'false', '0', 'TRUE', 'yes', 'on', '2', 'enabled', ' true ', ' 1 ', 'true\n', '\t1', true, 1]) {
     assert.equal(isEvaL3FeedbackEnabled({ EVA_L3_FEEDBACK_ENABLED: val }), false, `val=${String(val)}`);
     let emitCalled = 0;
     let auditCalled = 0;
@@ -426,4 +427,222 @@ test('EVA-L3-06: 未声明原始字段与非法 error_code / metrics_summary 额
   assert.equal(rRawError.emitted, false);
   assert.equal(rRawError.reasonCode, EVA_L3_REASON_CODES.EVA_L3_SCHEMA_INVALID);
   assert.equal(rRawError.blockedField, 'error_code');
+});
+
+test('EVA-L3-07: L0 防回显 — 顶层与嵌套对象密钥形态字段名先红扫阻断，blockedField 置空留哈希、blockedPaths 不带原始键且零原文泄漏', () => {
+  const envOn = { EVA_L3_FEEDBACK_ENABLED: 'true' };
+
+  const secretKeyCases = [
+    { name: 'top_bearer', key: 'Bearer ' + 'tok_KeyLeakCheck9988', expectRule: 'bearer_token' },
+    { name: 'top_sk_key', key: 'sk-' + 'syntheticKeyName88776655', expectRule: 'sk_api_key' },
+    { name: 'top_ghp_key', key: 'ghp_' + 'z9y8x7w6v5u4t3s2r1q0', expectRule: 'github_token' },
+    { name: 'top_postgres_uri', key: 'postgres://' + 'kuser:kpw@127.0.0.1:5432/eaagp', expectRule: 'db_connection_uri' },
+    { name: 'top_pem_header', key: ['-----BEGIN', 'RSA PRIVATE KEY-----'].join(' '), expectRule: 'pem_private_key' },
+    { name: 'top_win_key_path', key: 'E:' + '\\' + 'key' + '\\' + 'secret-node.pem', expectRule: 'windows_secret_path' },
+    { name: 'top_unix_secret_path', key: '/run/' + 'secrets/jwt_signing_key', expectRule: 'unix_secret_path' },
+    { name: 'top_cn_mobile', key: '13800138000', expectRule: 'pii_cn_mobile' },
+    { name: 'top_email', key: 'secret-op@factory-demo.invalid', expectRule: 'pii_email' },
+    { name: 'top_password_assign', key: 'pass' + 'word=TopSecretKey42', expectRule: 'secret_keyword_assignment' },
+  ];
+
+  // 1) 顶层密钥形态未声明字段名
+  for (const tc of secretKeyCases) {
+    let emitCalled = 0;
+    const audits = [];
+    const payload = makeValidPayload({ [tc.key]: 'dummy' });
+
+    const direct = validateAndProjectBusinessOutcome({
+      context: makeVerifiedContext(),
+      payload,
+      now: () => FIXED_NOW,
+    });
+    assert.equal(direct.ok, false, tc.name);
+    assert.equal(direct.reasonCode, EVA_L3_REASON_CODES.EVA_L3_SENSITIVE_DATA_BLOCKED, tc.name);
+    assert.equal(direct.details.blockedField, null, tc.name);
+    assert.match(direct.details.blockedFieldHash, /^sha256:[0-9a-f]{64}$/, tc.name);
+    assert.ok(direct.details.matchedRules.includes(tc.expectRule), tc.name);
+    assert.equal(direct.message.includes(tc.key), false, `${tc.name}: message must not echo key`);
+
+    const res = emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext(),
+      payload,
+      onEmit: () => { emitCalled += 1; },
+      onAudit: (evt) => audits.push(evt),
+      now: () => FIXED_NOW,
+    });
+    assert.equal(res.emitted, false, tc.name);
+    assert.equal(res.reasonCode, EVA_L3_REASON_CODES.EVA_L3_SENSITIVE_DATA_BLOCKED, tc.name);
+    assert.equal(res.blockedField, null, tc.name);
+    assert.match(res.blockedFieldHash, /^sha256:[0-9a-f]{64}$/, tc.name);
+    assert.equal(res.auditEvent.blocked_field, null, tc.name);
+    assert.equal(res.auditEvent.blocked_field_hash, res.blockedFieldHash, tc.name);
+    assert.equal(emitCalled, 0, tc.name);
+    assert.ok(res.blockedPaths.every((p) => !p.includes(tc.key) && p.includes('.[key#')), `${tc.name}: blockedPaths must redact dynamic keys`);
+
+    const serialized = JSON.stringify({ direct, res, audits });
+    assert.equal(serialized.includes(tc.key), false, `${tc.name}: result/audit must NEVER echo secret-shaped key`);
+  }
+
+  // 2) 嵌套对象（metrics_summary 内）密钥形态字段名
+  const nestedSecretKey = 'sk-' + 'nestedMetricSecret123456';
+  const nestedAudits = [];
+  const nestedRes = emitEvaL3BusinessOutcome({
+    env: envOn,
+    context: makeVerifiedContext(),
+    payload: makeValidPayload({
+      metrics_summary: {
+        total_items: 10,
+        [nestedSecretKey]: 99,
+      },
+    }),
+    onAudit: (evt) => nestedAudits.push(evt),
+    now: () => FIXED_NOW,
+  });
+  assert.equal(nestedRes.emitted, false);
+  assert.equal(nestedRes.reasonCode, EVA_L3_REASON_CODES.EVA_L3_SENSITIVE_DATA_BLOCKED);
+  assert.equal(nestedRes.blockedField, null);
+  assert.equal(nestedRes.auditEvent.blocked_field, null);
+  assert.match(nestedRes.blockedFieldHash, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(nestedRes.blockedPaths.some((p) => p.startsWith('outcome.metrics_summary.[key#') && p.endsWith('].$key')));
+  assert.equal(JSON.stringify({ nestedRes, nestedAudits }).includes(nestedSecretKey), false);
+
+  // 3) 非敏感但含非法字符/超长的未声明键名同样置空 blockedField 并保留哈希，绝不回显原始键名
+  const unsafeLongKey = 'unsafe key with spaces & !@# ' + 'x'.repeat(30);
+  const longAudits = [];
+  const longRes = emitEvaL3BusinessOutcome({
+    env: envOn,
+    context: makeVerifiedContext(),
+    payload: makeValidPayload({ [unsafeLongKey]: 'v' }),
+    onAudit: (evt) => longAudits.push(evt),
+    now: () => FIXED_NOW,
+  });
+  assert.equal(longRes.emitted, false);
+  assert.equal(longRes.reasonCode, EVA_L3_REASON_CODES.EVA_L3_UNKNOWN_FIELD_FORBIDDEN);
+  assert.equal(longRes.blockedField, null);
+  assert.equal(longRes.auditEvent.blocked_field, null);
+  assert.match(longRes.blockedFieldHash, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify({ longRes, longAudits }).includes(unsafeLongKey), false);
+
+  // 4) 直接调用 scanForSensitiveData：动态键名与值命中红扫时 blockedPaths 均不带原始动态键
+  const directDynamicKey = 'dyn_secret_bucket';
+  const scanOut = scanForSensitiveData({
+    [directDynamicKey]: 'Bearer ' + 'tok_DirectScanCheck77',
+    ['sk-' + 'directKeyCheck998877']: 'ok',
+  }, 'root');
+  assert.equal(scanOut.clean, false);
+  assert.ok(scanOut.matchedRules.includes('bearer_token'));
+  assert.ok(scanOut.matchedRules.includes('sk_api_key'));
+  assert.equal(JSON.stringify(scanOut).includes(directDynamicKey), false);
+  assert.equal(JSON.stringify(scanOut).includes('directKeyCheck998877'), false);
+});
+
+test('EVA-L3-08: onEmit 抛错安全捕获与脱敏审计 + 其余拒绝分支全覆盖', async () => {
+  const envOn = { EVA_L3_FEEDBACK_ENABLED: 'true' };
+
+  // 1) onEmit 抛错不冒泡、不回显原始异常堆栈/凭据，返回确定性 EVA_L3_EMIT_FAILED 并写脱敏审计 + 纯哈希 WAL
+  const dir = mkdtempSync(join(tmpdir(), 'eva-l3-emitfail-'));
+  try {
+    const walSent = [];
+    const toolEvents = createToolEventReporter({
+      directory: dir,
+      send: async (evt) => walSent.push(evt),
+      instanceId: 'dsh-eva-fail',
+      nodeId: 'node-eva-fail',
+    });
+    const audits = [];
+    const sinkSecret = 'postgres://' + 'sink_u:sink_pw@127.0.0.1:5432/eval_sink';
+    const res = emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext(),
+      payload: makeValidPayload(),
+      onEmit: () => {
+        throw new Error(`sink write failed: ${sinkSecret}`);
+      },
+      onAudit: (evt) => audits.push(evt),
+      toolEvents,
+      now: () => FIXED_NOW,
+    });
+    await toolEvents.flush();
+
+    assert.equal(res.emitted, false);
+    assert.equal(res.reasonCode, EVA_L3_REASON_CODES.EVA_L3_EMIT_FAILED);
+    assert.equal(res.outcome, null);
+    assert.match(res.outcomeDigest, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].eventType, 'eva.l3.feedback.emit_failed');
+    assert.equal(audits[0].reason_code, EVA_L3_REASON_CODES.EVA_L3_EMIT_FAILED);
+    assert.equal(walSent.length, 1);
+    assert.equal(walSent[0].resultCode, 'DENIED');
+    assert.equal(JSON.stringify({ res, audits, walSent }).includes(sinkSecret), false);
+    assert.equal(JSON.stringify({ res, audits, walSent }).includes('sink write failed'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 2) 非对象 payload
+  assert.equal(
+    emitEvaL3BusinessOutcome({ env: envOn, context: makeVerifiedContext(), payload: null, now: () => FIXED_NOW }).reasonCode,
+    EVA_L3_REASON_CODES.EVA_L3_SCHEMA_INVALID,
+  );
+
+  // 3) 非法 tenant_id
+  for (const badTenant of [undefined, '', 'TENANT-UPPER', 'tenant a', '../etc']) {
+    const r = emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext(),
+      payload: makeValidPayload({ tenant_id: badTenant }),
+      now: () => FIXED_NOW,
+    });
+    assert.equal(r.emitted, false);
+    assert.equal(r.reasonCode, EVA_L3_REASON_CODES.EVA_L3_TENANT_INVALID, `tenant=${String(badTenant)}`);
+  }
+
+  // 4) frozen_spec_digest 缺失或与 expected_frozen_spec_digest 不匹配
+  assert.equal(
+    emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext(),
+      payload: makeValidPayload({ frozen_spec_digest: undefined }),
+      now: () => FIXED_NOW,
+    }).reasonCode,
+    EVA_L3_REASON_CODES.EVA_L3_FROZEN_DIGEST_INVALID,
+  );
+  assert.equal(
+    emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext({ expected_frozen_spec_digest: 'sha256:' + '1'.repeat(64) }),
+      payload: makeValidPayload(),
+      now: () => FIXED_NOW,
+    }).reasonCode,
+    EVA_L3_REASON_CODES.EVA_L3_FROZEN_DIGEST_INVALID,
+  );
+
+  // 5) 非法 outcome_status / 非法 execution_mode / 非法 schema_version
+  for (const [label, patch] of [
+    ['bad_status', { outcome_status: 'PARTIAL_OK' }],
+    ['bad_mode', { execution_mode: 'DSH_REASONING' }],
+    ['bad_schema', { schema_version: 'eaagp.eva-l3-business-outcome/v99' }],
+    ['neg_duration', { duration_ms: -1 }],
+    ['float_duration', { duration_ms: 12.5 }],
+    ['over_duration', { duration_ms: 3_600_001 }],
+    ['over_steps', { step_count: 33 }],
+    ['over_tools', { tool_call_count: 21 }],
+    ['nan_metric', { metrics_summary: { total_items: Number.NaN } }],
+    ['inf_metric', { metrics_summary: { shortage_count: Number.POSITIVE_INFINITY } }],
+    ['neg_metric', { metrics_summary: { rework_count: -1 } }],
+    ['pct_over_100', { metrics_summary: { kitting_rate_pct: 100.1 } }],
+    ['too_many_tags', { desensitized_tags: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'] }],
+    ['bad_tag', { desensitized_tags: ['UPPER_BAD_TAG'] }],
+    ['bad_recorded_at', { recorded_at: '2027/01/02 10:00:00' }],
+  ]) {
+    const r = emitEvaL3BusinessOutcome({
+      env: envOn,
+      context: makeVerifiedContext(),
+      payload: makeValidPayload(patch),
+      now: () => FIXED_NOW,
+    });
+    assert.equal(r.emitted, false, label);
+    assert.equal(r.reasonCode, EVA_L3_REASON_CODES.EVA_L3_SCHEMA_INVALID, label);
+  }
 });
